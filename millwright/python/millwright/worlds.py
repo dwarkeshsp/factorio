@@ -103,7 +103,7 @@ def make_up(base, seed):
     raw = copy.deepcopy(base.raw)
     raw["name"] = f"world-{seed}"
     old_price, have = prices(base), known(base)
-    parts = {k for r in base.recipes.values() for k in r.ingredients} - base.fluids - {"wood"}
+    parts = {k for r in base.recipes.values() for k in r.ingredients} - base.fluids - {"wood", "firearm-magazine", "piercing-rounds-magazine", "grenade"}
     at = {r["id"]: i for i, r in enumerate(raw["recipes"])}
     price = {i: old_price[i] for i in RAW}
     usual = [r for r in map(base.recipe, base.order(sorted(base.items))[::-1]) if r]  # ingredients first, so that costs do not pile up along a chain

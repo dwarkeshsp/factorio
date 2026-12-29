@@ -62,6 +62,7 @@ python3 -m millwright.inherit OUT.json --stage green --seed 7 --shifts 60     # 
 python3 -m millwright.worlds RULES.json --seed 7                              # other recipes at about the same total cost; play it with run --rules RULES.json
 python3 -m millwright.baseline ../data/plans/green-1.json --minutes 60        # what the factory scores if nobody builds anything
 python3 -m millwright.diagnose OUT                                            # a finished game: breakages, recovery, repeated mistakes, where the time went
+python3 -m millwright.film OUT                                                # a finished game as a video, with what the player was thinking; web/watch.html shows several
 ```
 
 - `data/plans/` holds ready ones. `green` factories make red and green science at about 1,500 parts; `blue` ones add oil, plastic, engines and blue science at about 3,000. Points count from the moment the player takes over.

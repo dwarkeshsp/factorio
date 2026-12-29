@@ -157,8 +157,8 @@ class Claude(Player):
         return Reply(calls, " ".join(b.text for b in r.content if b.type == "text"),
                      " ".join(b.thinking for b in r.content if b.type == "thinking"), stop, seconds, usd, tokens)
 
-    def write_notes(self):
-        r, _, tokens, usd = self._ask([*self.history, {"role": "user", "content": NOTES}], tool_choice={"type": "none"})
+    def write_notes(self, ask=NOTES):
+        r, _, tokens, usd = self._ask([*self.history, {"role": "user", "content": ask}], tool_choice={"type": "none"})
         return " ".join(b.text for b in r.content if b.type == "text").strip(), usd, tokens
 
 
@@ -233,8 +233,8 @@ class OpenAI(Player):
         thinking = " ".join(s.get("text", "") for i in r["output"] if i["type"] == "reasoning" for s in i.get("summary") or [])
         return Reply(calls, self._text(r), thinking, stop, seconds, usd, tokens)
 
-    def write_notes(self):
-        r, _, tokens, usd = self._ask([*self.history, {"role": "user", "content": [{"type": "input_text", "text": NOTES}]}], tool_choice="none")
+    def write_notes(self, ask=NOTES):
+        r, _, tokens, usd = self._ask([*self.history, {"role": "user", "content": [{"type": "input_text", "text": ask}]}], tool_choice="none")
         return self._text(r), usd, tokens
 
 
@@ -309,8 +309,8 @@ class Gemini(Player):
         stop = "refusal" if r["finish"] in self.REFUSALS else "cut_off" if r["finish"] == "MAX_TOKENS" else "act" if calls else "silent"
         return Reply(calls, self._text(r), self._text(r, True), stop, seconds, usd, tokens)
 
-    def write_notes(self):
-        r, _, tokens, usd = self._ask([*self.history, {"role": "user", "parts": [{"text": NOTES}]}], toolConfig={"functionCallingConfig": {"mode": "NONE"}})
+    def write_notes(self, ask=NOTES):
+        r, _, tokens, usd = self._ask([*self.history, {"role": "user", "parts": [{"text": ask}]}], toolConfig={"functionCallingConfig": {"mode": "NONE"}})
         return self._text(r), usd, tokens
 
 
