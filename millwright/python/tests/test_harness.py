@@ -1,0 +1,117 @@
+"""The harness, checked without any paid call. Needs `cargo build --release` first."""
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from millwright import prompts, run  # noqa: E402
+from millwright.actions import compile_until_error  # noqa: E402
+from millwright.players import Claude, OpenAI, Script, cost  # noqa: E402
+
+BASE = {"model": "script", "effort": "", "seed": 1, "rules": "base", "minutes": 2, "window": 1, "speed": 0, "usd": 1e9, "prompt": "1"}
+WALK = [{"action": "hold", "keys": ["d"], "seconds": 5}]
+
+
+def log(out):
+    return [json.loads(x) for x in open(out / "log.jsonl")]
+
+
+def test_paused_game_costs_only_the_actions(tmp_path):
+    s = run.play(tmp_path / "g", Script([WALK] * 3, seconds=40), BASE)
+    assert s["game_time"] == "0:15" and s["ended"] == "stopped acting"
+    assert s["score"] is None  # it never reached the scored minutes
+    assert run.replay(tmp_path / "g")
+
+
+def test_thinking_is_charged_at_the_chosen_speed(tmp_path):
+    run.play(tmp_path / "g", Script([WALK] * 2, seconds=8), {**BASE, "speed": 0.25})
+    assert [r["tick_after"] for r in log(tmp_path / "g")[:2]] == [420, 840]  # 2 s of thought charged, then 5 s of walking
+    assert run.replay(tmp_path / "g")
+
+
+def test_game_ends_on_time_and_is_scored(tmp_path):
+    s = run.play(tmp_path / "g", Script([[{"action": "wait", "seconds": 50}]] * 9), BASE)
+    assert s["ended"] == "time" and s["report"]["tick"] == 7200 and s["score"] == 0
+
+
+def test_score_uses_only_the_last_minutes():
+    r = {"machine_value_by_minute": [5, 10, 30, 60]}
+    assert run.score(r, 4, 2)["score"] == 25
+    assert run.score(r, 4, 4)["score"] == 15
+    assert run.score(r, 5, 2)["score"] is None
+
+
+def test_bad_action_stops_the_batch_and_says_why():
+    e, wrong = compile_until_error([WALK[0], {"action": "click", "x": 5000, "y": 3}, WALK[0]])
+    assert len(e) == 3 and "action 2" in wrong and "off the" in wrong
+    assert "needs" in compile_until_error([{"action": "press"}])[1]
+    assert compile_until_error(None)[1]
+
+
+def test_prices():
+    c = {"input": 1_000_000, "output": 0, "cache_write": 0, "cache_read": 0}
+    assert cost("claude-opus-5-6", c) == 4 and cost("claude-haiku-5-5", c) == 0.5
+
+
+class Block(NS):
+    def to_dict(self):
+        return dict(self.__dict__)
+
+
+class FakeClaude:
+    """Acts once, says something without acting, then acts for the rest of the game."""
+
+    def __init__(self):
+        self.sent, self.messages = [], self
+
+    def stream(self, **k):
+        self.sent.append(json.loads(json.dumps(k)))
+        n = len(self.sent)
+        note = k.get("tool_choice") == {"type": "none"}
+        content = [Block(type="text", text="note to self" if note else "hm")]
+        if not note and n != 2:
+            content.append(Block(type="tool_use", id=f"t{n}", name="act", input={"actions": WALK}))
+        r = NS(content=content, stop_reason="end_turn" if note or n == 2 else "tool_use",
+               usage=NS(input_tokens=10, output_tokens=100, cache_creation_input_tokens=5, cache_read_input_tokens=60_000 * (n == 4)))
+        return Stream(r)
+
+
+class Stream:
+    def __init__(self, r): self.r = r
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def get_final_message(self): return self.r
+
+
+def test_claude_conversation(tmp_path):
+    fake = FakeClaude()
+    p = Claude("claude-opus-5-6", prompts.system(1, 1, 0), client=fake, notes_at=50_000)
+    s = run.play(tmp_path / "g", p, {**BASE, "minutes": 1})
+    assert s["ended"] == "time" and s["usd"] > 0 and run.replay(tmp_path / "g")
+    # Every tool call is answered by the next message, and history only grows until notes replace it.
+    for a, b in zip(fake.sent, fake.sent[1:]):
+        if len(b["messages"]) > len(a["messages"]):
+            assert b["messages"][: len(a["messages"])] == a["messages"]
+        use = [c["id"] for m in b["messages"] if m["role"] == "assistant" for c in m["content"] if c["type"] == "tool_use"]
+        got = [c["tool_use_id"] for m in b["messages"] if m["role"] == "user" and isinstance(m["content"], list) for c in m["content"] if c["type"] == "tool_result"]
+        assert use == got
+    after = next(k for k in fake.sent[5:])
+    assert len(after["messages"]) == 1 and "note to self" in after["messages"][0]["content"][0]["text"]
+
+
+def test_openai_conversation(tmp_path):
+    sent = []
+
+    def post(body):
+        sent.append(json.loads(json.dumps(body)))
+        call = {"type": "function_call", "call_id": f"c{len(sent)}", "name": "act", "arguments": json.dumps({"actions": WALK}) if len(sent) != 2 else "{bad"}
+        return {"status": "completed", "output": [{"type": "reasoning", "summary": [{"type": "summary_text", "text": "why"}], "encrypted_content": "x"}, call],
+                "usage": {"input_tokens": 1000, "output_tokens": 50, "input_tokens_details": {"cached_tokens": 900}}}
+
+    p = OpenAI("gpt-6.1-sol", prompts.system(1, 1, 1), post=post)
+    s = run.play(tmp_path / "g", p, {**BASE, "minutes": 1})
+    assert s["ended"] == "time"
+    assert "must be a list" in log(tmp_path / "g")[1]["notes"][0]
+    outs = [i for i in sent[-1]["input"] if i.get("type") == "function_call_output"]
+    assert len(outs) == len(sent) - 1 and outs[-1]["output"][-1]["type"] == "input_image"

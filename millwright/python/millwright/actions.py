@@ -16,40 +16,67 @@ scroll {direction: up|down, amount?, x?, y?}
 wait {seconds}"""
 
 
+KEYS = {"w", "a", "s", "d", "e", "t", "m", "p", "h", "r", "q", "f", "shift", "ctrl", "alt", "escape", *"0123456789"}
+_NAMES = {"esc": "escape", "control": "ctrl"}
+
+
+def _key(k):
+    k = str(k).lower()
+    k = _NAMES.get(k, k)
+    if k not in KEYS:
+        raise ValueError(f"the game has no key {k!r}")
+    return k
+
+
+def _point(x, y):
+    x, y = int(x), int(y)
+    if not (0 <= x < 1280 and 0 <= y < 720):
+        raise ValueError(f"({x}, {y}) is off the 1280 by 720 screen")
+    return x, y
+
+
 def ticks(seconds):
     return max(0, min(round(float(seconds) * 60), 60 * 60))
 
 
 def _with(mods, inner):
-    mods = [m.lower() for m in mods or []]
+    mods = [_key(m) for m in mods or []]
     return [{"t": "key_down", "key": m} for m in mods] + inner + [{"t": "key_up", "key": m} for m in mods]
 
 
 def compile_action(a):
     kind = a["action"]
-    move = [{"t": "move", "x": int(a["x"]), "y": int(a["y"]), "ticks": MOVE}] if "x" in a and "y" in a else []
+    move = []
+    if "x" in a and "y" in a:
+        x, y = _point(a["x"], a["y"])
+        move = [{"t": "move", "x": x, "y": y, "ticks": MOVE}]
+    elif kind in ("move", "click"):
+        raise ValueError(f"{kind} needs x and y")
     wait = lambda n: {"t": "wait", "ticks": n}
     b = a.get("button", "left")
+    if b not in ("left", "right"):
+        raise ValueError(f"the mouse has no {b!r} button")
     if kind == "move":
         return move
     if kind == "click":
         one = [{"t": "down", "button": b}, wait(PRESS), {"t": "up", "button": b}, wait(GAP)]
         return move + _with(a.get("modifiers"), one * max(1, min(int(a.get("count", 1)), 50)))
     if kind == "drag":
-        pts = a["path"]
+        pts = [_point(*p) for p in a["path"]]
+        if len(pts) < 2:
+            raise ValueError("a drag needs at least two points")
         n = max(MOVE, ticks(a.get("seconds", 0.25 * (len(pts) - 1))) // max(1, len(pts) - 1))
-        legs = [{"t": "move", "x": int(x), "y": int(y), "ticks": n} for x, y in pts[1:]]
-        start = {"t": "move", "x": int(pts[0][0]), "y": int(pts[0][1]), "ticks": MOVE}
+        legs = [{"t": "move", "x": x, "y": y, "ticks": n} for x, y in pts[1:]]
+        start = {"t": "move", "x": pts[0][0], "y": pts[0][1], "ticks": MOVE}
         return [start] + _with(a.get("modifiers"), [{"t": "down", "button": b}, wait(1), *legs, wait(1), {"t": "up", "button": b}])
     if kind == "hold":
-        keys = [k.lower() for k in a.get("keys", [])]
+        keys = [_key(k) for k in a.get("keys", [])]
         mouse = "button" in a
         down = [{"t": "key_down", "key": k} for k in keys] + ([{"t": "down", "button": b}] if mouse else [])
         up = [{"t": "key_up", "key": k} for k in keys] + ([{"t": "up", "button": b}] if mouse else [])
         return move + down + [wait(ticks(a["seconds"]))] + up
     if kind == "press":
-        k = a["key"].lower()
-        k = {"esc": "escape", "control": "ctrl"}.get(k, k)
+        k = _key(a["key"])
         return _with(a.get("modifiers"), [{"t": "key_down", "key": k}, wait(PRESS), {"t": "key_up", "key": k}, wait(GAP)])
     if kind == "scroll":
         return move + [{"t": "scroll", "up": a["direction"] == "up"}, wait(2)] * max(1, min(int(a.get("amount", 1)), 20))
@@ -60,3 +87,45 @@ def compile_action(a):
 
 def compile_actions(actions):
     return [e for a in actions for e in compile_action(a)]
+
+
+def compile_until_error(actions):
+    """The events of every action up to the first one that makes no sense, and what was wrong with it."""
+    events = []
+    if not isinstance(actions, list):
+        return [], "actions must be a list"
+    for i, a in enumerate(actions, 1):
+        try:
+            events += compile_action(a)
+        except KeyError as e:
+            return events, f"action {i} was not done, nor any after it: it needs {e}"
+        except (ValueError, TypeError, AttributeError) as e:
+            return events, f"action {i} was not done, nor any after it: {e}"
+    return events, None
+
+
+def _obj(props, required, about):
+    return {"type": "object", "properties": props, "required": required, "additionalProperties": False, "description": about}
+
+
+def tool_schema():
+    """The one tool a model has: a list of things a hand on a mouse and keyboard can do."""
+    x, y = {"type": "integer", "description": "0 to 1279, from the left"}, {"type": "integer", "description": "0 to 719, from the top"}
+    button = {"type": "string", "enum": ["left", "right"]}
+    mods = {"type": "array", "items": {"type": "string", "enum": ["shift", "ctrl"]}, "description": "Keys held during the action"}
+    secs = {"type": "number", "description": "0 to 60"}
+    k = lambda name: {"type": "string", "enum": [name]}
+    kinds = [
+        _obj({"action": k("move"), "x": x, "y": y}, ["action", "x", "y"], "Move the pointer"),
+        _obj({"action": k("click"), "x": x, "y": y, "button": button, "modifiers": mods, "count": {"type": "integer"}}, ["action", "x", "y"], "Click"),
+        _obj({"action": k("drag"), "path": {"type": "array", "items": {"type": "array", "items": {"type": "integer"}}, "description": "Points as [x, y]"},
+              "button": button, "modifiers": mods, "seconds": secs}, ["action", "path"], "Press the button at the first point, pass through the others, release at the last"),
+        _obj({"action": k("hold"), "keys": {"type": "array", "items": {"type": "string"}}, "button": button, "x": x, "y": y, "seconds": secs},
+             ["action", "seconds"], "Hold keys, a mouse button or both together for a time"),
+        _obj({"action": k("press"), "key": {"type": "string"}, "modifiers": mods}, ["action", "key"], "Press and release a key"),
+        _obj({"action": k("scroll"), "direction": {"type": "string", "enum": ["up", "down"]}, "amount": {"type": "integer"}, "x": x, "y": y},
+             ["action", "direction"], "Turn the mouse wheel"),
+        _obj({"action": k("wait"), "seconds": secs}, ["action", "seconds"], "Do nothing for a time"),
+    ]
+    return {"type": "object", "properties": {"actions": {"type": "array", "items": {"anyOf": kinds}, "description": "Done in order"}},
+            "required": ["actions"], "additionalProperties": False}

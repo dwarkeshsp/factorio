@@ -12,7 +12,7 @@ One deterministic program holds the world, the interface and the drawing. So a g
 
 Walking, mining, hand-crafting, belts (corners, side-loading, undergrounds, splitters), four inserters, burner and electric drills, furnaces, assemblers, chests, pipes, steam power, poles, labs, red and green science, 16 technologies, map, production screen and tooltips.
 
-Not in yet: oil, trains, circuits, robots, enemies, blueprints and later science. The model harness, scoring runs and mid-game surprises are not in yet either.
+Not in yet: oil, trains, circuits, robots, enemies, blueprints and later science. Mid-game surprises are not in yet either.
 
 ## Run it
 
@@ -37,11 +37,25 @@ with Game(seed=1, rules="data/changed-numbers.json") as g:
     print(g.report())             # production and research, for scoring; never shown to a model
 ```
 
+## Test a model
+
+```
+pip install -e 'python[dev]'
+python3 -m millwright.run OUT --model claude-opus-5-6 --minutes 60 --usd 10
+python3 -m millwright.run OUT --replay           # plays the log again and checks that it matches
+python3 -m pytest python/tests                   # free: stand-in models, no paid calls
+```
+
+- The game stands still while the model thinks. With `--speed 1` (or `0.25`) it runs on for as long as the model thought, at that speed, before the model's actions are done. Failed or retried requests are not charged.
+- The score is the value machines made per minute over the last 10 minutes. A game that stops early has no score.
+- Every model has the same prompt and the same single tool, a list of mouse and keyboard actions. When its history grows long it writes notes and goes on from those.
+- `--usd` is required for a model: no turn starts once that much is spent.
+
 ## Layout
 
 - `data/`: the rules as JSON. `base` is the normal game, `parts` starts with a small factory's worth of parts, `changed-numbers` looks the same but has different recipes. Written by `tools/make_rules.py` and `tools/make_variants.py`.
 - `src/world.rs`, `layout.rs`, `belts.rs`, `sim.rs`, `player.rs`: the simulation, 60 steps a second in whole numbers.
 - `src/ui.rs`, `view.rs`, `art.rs`, `gfx.rs`: the interface and drawing.
 - `src/session.rs`: input events in, frames out. The command-line program (`main.rs`) and the browser build (`web.rs`) both sit on it.
-- `python/millwright/`: the Python driver and the action set.
+- `python/millwright/`: the Python driver, the action set, the prompt, the model players and the run loop.
 - `assets/`: DejaVu fonts, under their own licence.
