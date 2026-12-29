@@ -12,13 +12,33 @@ use std::rc::Rc;
 pub type Pic = Rc<(Sprite, Shade)>;
 const RED: C = rgb(0xe0483c);
 
-/// The picture of a creature. Kinds without one of their own borrow the medium biter, recoloured.
+/// A picture made for a box `side` tiles wide, drawn so that its middle falls on the point it is put at.
+fn centred(key: &str, side: f32, px: i32) -> Option<(Sprite, Shade)> {
+    let mut s = pack::load(key, px)?;
+    let h = (side * px as f32 / 2.0) as i32;
+    s.0.ox -= h; s.0.oy -= h; s.1.ox -= h; s.1.oy -= h;
+    Some(s)
+}
+fn tint(s: &mut Sprite, c: C, k: i32) { for p in s.px.iter_mut() { if p[3] > 0 { let a = p[3]; *p = mix(*p, c, k); p[3] = a; } } }
+/// How wide the box around a creature's picture is, in tiles, and whether it was drawn at that size.
+fn side(id: &str) -> (f32, bool) { match id { "medium-spitter" => (1.3, true), "big-spitter" | "big-biter" => (1.8, true), "behemoth-spitter" | "behemoth-biter" => (2.5, true), _ => (1.0, false) } }
+/// The picture of a creature: `face` one of eight ways, `step` one of eight strides, or 8 for a dead one.
 pub fn creature(q: &UnitP, face: u8, step: u8, z: i32) -> (Sprite, Shade) {
-    let px = (z * q.scale / 100).max(4);
-    if let Some(s) = pack::load(&format!("{}/{face}/{step}", q.id), px) { return s; }
-    let mut s = pack::load(&format!("medium-biter/{face}/{step}"), px).expect("creature");
-    let tint = match q.id.as_str() { "big-biter" => rgb(0x3f6cc0), "behemoth-biter" => rgb(0x4fae4a), "small-spitter" => rgb(0xb09a3a), "medium-spitter" => rgb(0xc8603a), "big-spitter" => rgb(0x6a55c8), _ => rgb(0x5fc25a) };
-    for c in s.0.px.iter_mut() { if c[3] > 0 { let k = c[3]; *c = mix(*c, tint, 40); c[3] = k; } }
+    let (w, own) = side(&q.id);
+    let px = if own { z } else { (z * q.scale / 100).max(4) };
+    if step == 8 {
+        let size = q.id.split('-').next().unwrap();
+        let mut s = centred(&format!("{size}-dead"), match size { "big" => 1.8, "behemoth" => 2.5, _ => 1.0 }, if size == "medium" { px.max(z * q.scale / 100) } else { px }).expect("dead creature");
+        if q.look == "spitter" { tint(&mut s.0, rgb(0x8a9440), 25); }
+        return s;
+    }
+    centred(&format!("{}/{face}/{}", q.id, if own { step & 6 } else { step }), w, px).or_else(|| centred(&format!("medium-biter/{face}/{step}"), 1.0, px)).expect("creature")
+}
+/// A worm: the same animal in four sizes and colours.
+pub fn worm(q: &UnitP, tier: usize, face: u8, step: u8, z: i32) -> (Sprite, Shade) {
+    let mut s = centred(&format!("worm/{face}/{step}"), 2.0, (z * [80, 100, 125, 150][tier.min(3)] / 100).max(4)).expect("worm");
+    let _ = q;
+    if tier > 0 { tint(&mut s.0, [0, 0xa8503a, 0x4a68b0, 0x4f9a48].map(rgb)[tier.min(3)], 34); }
     s
 }
 /// Everyone on foot but the player: how far down the map they stand, the picture and where it goes.
@@ -31,11 +51,19 @@ pub fn walkers(sp: &mut Sprites, g: &Game, ui: &Ui) -> Vec<(i32, Pic, i32, i32)>
         if sx < -2 * z || sy < -2 * z || sx > ui.w + 2 * z || sy > ui.h + 3 * z { continue; }
         let q = &g.p.combat.units[u.kind as usize];
         let step = if u.walking { ((g.s.world.tick / 3 + u.id as u64) % 8) as u8 } else { (u.id % 8) as u8 };
-        let half = (z * q.scale / 100).max(4) / 2;
-        v.push((u.y, sp.creature(q, u.kind, u.face, step, z), sx - half, sy - half));
+        v.push((u.y, sp.creature(q, u.kind, u.face, step, z), sx, sy));
+    }
+    for id in &g.s.combat.worms {
+        let Some(e) = g.s.world.get(*id) else { continue };
+        let Some(k) = g.p.combat.worm_of[e.p as usize] else { continue };
+        let (sx, sy) = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2);
+        if sx < -3 * z || sy < -3 * z || sx > ui.w + 3 * z || sy > ui.h + 4 * z || !g.s.world.is_charted(e.x, e.y) { continue; }
+        v.push((e.cy2() * T / 2, sp.worm(&g.p.combat.worms[k], k, e.phase.rem_euclid(8) as u8, ((g.s.world.tick / 12 + *id as u64) % 4) as u8, z), sx, sy));
     }
     v
 }
+
+pub fn fallen(z: i32) -> (Sprite, Shade) { centred("fallen", 1.0, z).expect("fallen character") }
 
 fn disc(cv: &mut Canvas, x: f32, y: f32, r: f32, c: C) { cv.line(x, y, x + 0.01, y, r * 2.0, c); }
 fn ring(cv: &mut Canvas, x: f32, y: f32, r: f32, w: f32, c: C) { let n = 72; for i in 0..n { let (a, b) = (i as f32 / n as f32 * std::f32::consts::TAU, (i + 1) as f32 / n as f32 * std::f32::consts::TAU); cv.line(x + a.cos() * r, y + a.sin() * r, x + b.cos() * r, y + b.sin() * r, w, c); } }
@@ -58,8 +86,9 @@ pub fn floor(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
                 let q = &g.p.combat.units[*unit as usize]; let r = q.scale as f32 / 100.0 * u;
                 disc(cv, sx, sy, r * 0.42, [96, 26, 22, (fade * 120 / 255) as u8]);
                 for i in 0..3 { let h = hash(17, x + i, *y); disc(cv, sx + ((h % 100) as f32 / 100.0 - 0.5) * r * 1.3, sy + ((h / 100 % 100) as f32 / 100.0 - 0.5) * r, r * 0.1, [96, 26, 22, (fade * 120 / 255) as u8]); }
-                let pic = sp.creature(q, *unit, *face, 0, ui.scale()); let h = (ui.scale() * q.scale / 100).max(4) / 2;
-                cv.blit_a(&pic.0, sx as i32 - h, sy as i32 - h + (0.08 * u) as i32, fade * 170 / 255, Some(rgb(0x3a2420)));
+                let _ = face;
+                let pic = sp.creature(q, *unit, 0, 8, ui.scale());
+                cv.blit_a(&pic.0, sx as i32, sy as i32, fade, None);
             }
             Show::Wreck { w } => {
                 let r = *w as f32 * 0.5 * u;
@@ -71,35 +100,9 @@ pub fn floor(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     }
     for c in &g.s.combat.corpses { if let Some((x, y)) = on(c.x, c.y) {
         disc(cv, x, y, 0.45 * u, [60, 16, 14, 110]);
-        cv.line(x - 0.3 * u, y, x + 0.16 * u, y, 0.3 * u, rgb(0x2a2420)); cv.line(x - 0.3 * u, y - 0.02 * u, x + 0.14 * u, y - 0.02 * u, 0.24 * u, rgb(0xc47a2c));
-        cv.line(x - 0.3 * u, y + 0.06 * u, x - 0.58 * u, y + 0.16 * u, 0.12 * u, rgb(0x6b4a2a)); cv.line(x - 0.3 * u, y - 0.06 * u, x - 0.6 * u, y - 0.08 * u, 0.12 * u, rgb(0x6b4a2a)); cv.line(x, y + 0.08 * u, x + 0.1 * u, y + 0.34 * u, 0.1 * u, rgb(0xa8652a));
-        disc(cv, x + 0.32 * u, y, 0.15 * u, rgb(0xd8b088)); disc(cv, x + 0.35 * u, y - 0.02 * u, 0.11 * u, rgb(0x7d766a));
+        let pic = sp.fallen(ui.scale());
+        cv.blit(&pic.0, x as i32, y as i32);
     } }
-}
-
-/// A worm: a thick neck of rings rising out of the ground, leaning the way it faces.
-pub fn worm(cv: &mut Canvas, g: &Game, ui: &Ui, e: &Ent) {
-    let Some(k) = g.p.combat.worm_of[e.p as usize] else { return };
-    let q = &g.p.combat.worms[k];
-    let (sx, sy) = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2);
-    let u = ui.scale() as f32 * q.scale as f32 / 100.0;
-    let (x, y) = (sx as f32, sy as f32 + 0.25 * u);
-    let a = (e.phase as f32 - 2.0) / 8.0 * std::f32::consts::TAU;
-    let sway = ((g.s.world.tick as f32 / 40.0 + e.id as f32).sin()) * 0.06;
-    let lunge = (e.prog as f32 - (q.cooldown - 14) as f32).max(0.0) / 14.0;
-    let (c, d) = [(rgb(0x9a7d52), rgb(0x5f4a30)), (rgb(0xa0503c), rgb(0x5e2c22)), (rgb(0x5670a8), rgb(0x303e62)), (rgb(0x5d9650), rgb(0x31552b))][k.min(3)];
-    disc(cv, x, y + 0.06 * u, 0.74 * u, rgb(0x43352a)); disc(cv, x, y, 0.62 * u, rgb(0x5d4937));
-    let n = 9;
-    let mut at = (x, y);
-    for i in 0..=n {
-        let f = i as f32 / n as f32; let bend = f * f * (0.55 + lunge * 0.5);
-        at = (x + (a.cos() * bend + sway * f) * u, y + a.sin() * bend * 0.6 * u - f * (1.5 - lunge * 0.35) * u * (1.0 - 0.25 * f));
-        let r = (0.36 - 0.1 * f + if i % 2 == 0 { 0.03 } else { 0.0 }) * u;
-        disc(cv, at.0, at.1, r + 0.035 * u, crate::gfx::a(rgb(0x1c1612), 255)); disc(cv, at.0, at.1, r, mix(d, c, (45.0 + 55.0 * f) as i32)); disc(cv, at.0 - r * 0.3, at.1 - r * 0.3, r * 0.45, mix(c, rgb(0xffffff), 18));
-    }
-    let m = (at.0 + a.cos() * 0.13 * u, at.1 + a.sin() * 0.1 * u);
-    disc(cv, m.0, m.1, 0.17 * u, rgb(0x2a0f10)); disc(cv, m.0, m.1, 0.09 * u, rgb(0x9fc23c));
-    for k in 0..6 { let b = k as f32 / 6.0 * std::f32::consts::TAU; cv.line(m.0 + b.cos() * 0.18 * u, m.1 + b.sin() * 0.18 * u, m.0 + b.cos() * 0.09 * u, m.1 + b.sin() * 0.09 * u, 0.045 * u, rgb(0xe6dcc4)); }
 }
 
 /// What flies and flashes, and how much health is left.
@@ -181,8 +184,9 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
     if g.p.combat.player.health == 0 { return; }
     const S: i32 = 40;
     let pl = &g.s.player;
-    let (x, y) = (ui.w / 2 + 5 * (S + 2) + 16, ui.h - 2 * (S + 2) - 8);
-    v.push(Elem::Area { r: R::new(x - 6, y - 6, 3 * (S + 2) + 10, 2 * (S + 2) + 14), act: Act::Rack });
+    // To the right of the quickbars and the shortcut bar.
+    let (x, y) = (ui.w / 2 + 10 * (S + 2) + 32, ui.h - 2 * (S + 2) - 6);
+    v.push(Elem::Area { r: R::new(x - 6, y - 6, 3 * (S + 2) + 10, 2 * (S + 2) + 12), act: Act::Rack });
     for i in 0..3 {
         let r = |k: i32| R::new(x + i as i32 * (S + 2), y + k * (S + 2), S, S);
         v.push(Elem::Slot { r: r(0), item: pl.guns[i].get(), n: 0, act: Act::Gun(i), dim: false, mark: i == pl.gun && pl.guns[i].n > 0 });
@@ -190,14 +194,14 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
         if pl.open_mag[i].n > 0 { let most = g.p.combat.ammo_of[pl.open_mag[i].item as usize].map_or(10, |a| a.shots) as i32; v.push(Elem::Bar { r: R::new(r(1).x + 3, r(1).y + S - 5, S - 6, 3), k: pl.open_mag[i].n as i32 * 100 / most, c: rgb(0xe0b036) }); }
     }
     let (now, most) = g.player_health();
-    if now < most { let k = (now * 100 / most) as i32; v.push(Elem::Bar { r: R::new(ui.w / 2 - 216, y - 18, 432, 9), k, c: if k > 50 { rgb(0x4fc25a) } else if k > 25 { rgb(0xe0b036) } else { RED } }); }
+    if now < most { let k = (now * 100 / most) as i32; v.push(Elem::Bar { r: R::new(ui.w / 2 - 210, if pl.tool == crate::plans::Tool::None { y - 18 } else { y - 46 }, 420, 9), k, c: if k > 50 { rgb(0x4fc25a) } else if k > 25 { rgb(0xe0b036) } else { RED } }); }
     let t = g.s.world.tick;
     let mut row = 0;
     for (a, one, many) in [(Alarm::Destroyed, "Building destroyed", "Buildings destroyed"), (Alarm::Attacked, "Building under attack", "Buildings under attack"), (Alarm::NoAmmo, "Turret out of ammunition", "Turrets out of ammunition")] {
         let n = g.s.combat.alarms.iter().filter(|x| x.3 == a && t - x.2 < 600).count();
         if n == 0 { continue; }
-        v.push(Elem::Area { r: R::new(10, 10 + row * 30, 250, 26), act: Act::Alarm });
-        v.push(Elem::Label { x: 42, y: 14 + row * 30, size: 13, bold: true, text: if n == 1 { one.into() } else { format!("{many}, {n} places") }, c: if a == Alarm::NoAmmo { rgb(0xffd75a) } else { rgb(0xffb4a4) } });
+        v.push(Elem::Area { r: R::new(10, 32 + row * 30, 250, 26), act: Act::Alarm });
+        v.push(Elem::Label { x: 42, y: 36 + row * 30, size: 13, bold: true, text: if n == 1 { one.into() } else { format!("{many}, {n} places") }, c: if a == Alarm::NoAmmo { rgb(0xffd75a) } else { rgb(0xffb4a4) } });
         row += 1;
     }
 }
@@ -239,5 +243,3 @@ pub fn facts(g: &Game, e: &Ent, f: &mut Vec<String>) {
 }
 /// Trees in thick smog lose their leaves: how a tree at a place should be tinted.
 pub fn withered(g: &Game, e: &Ent) -> Option<C> { let a = g.s.combat.areas.get((e.y / CHUNK * CHUNKS + e.x / CHUNK) as usize)?; if a.bare == 0 || a.trees == 0 { return None; } if hash(41, e.x, e.y) % (a.trees * 3) < a.bare { Some(rgb(0x6d5f50)) } else { None } }
-/// Which neighbours a wall joins.
-pub fn wall_mask(g: &Game, x: i32, y: i32) -> u8 { (0..4).filter(|d| g.s.world.at(x + DX[*d], y + DY[*d]).map_or(false, |o| g.p.ents[o.p as usize].kind == Kind::Wall)).map(|d| 1 << d).sum() }

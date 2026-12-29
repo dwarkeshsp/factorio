@@ -191,9 +191,9 @@ impl Game {
                 for b in a + 1..(a + 12).min(order.len()) {
                     let j = order[b].2;
                     let (dx, dy) = (units[j].x - units[i].x, units[j].y - units[i].y);
-                    let room = (p.combat.units[units[i].kind as usize].scale + p.combat.units[units[j].kind as usize].scale) * T / 400;
+                    let room = (p.combat.units[units[i].kind as usize].scale + p.combat.units[units[j].kind as usize].scale) * T / 320;
                     if dx.abs() >= room || dy.abs() >= room { continue; }
-                    let push = 5;
+                    let push = 9;
                     let (sx, sy) = (if dx > 0 || (dx == 0 && i < j) { push } else { -push }, if dy > 0 || (dy == 0 && i < j) { push } else { -push });
                     for (k, s) in [(i, -1), (j, 1)] { let (nx, ny) = (units[k].x + sx * s, units[k].y + sy * s); if !self.solid(nx, ny) { units[k].x = nx; units[k].y = ny; } }
                 }

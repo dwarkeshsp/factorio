@@ -15,15 +15,17 @@ use crate::ground::Ground;
 use crate::pack::{self, Shade};
 use std::rc::Rc;
 
-type Pic = Rc<(Sprite, Shade)>;
+pub type Pic = Rc<(Sprite, Shade)>;
 #[derive(Default)]
 pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, creatures: HashMap<(u8, u8, u8, i32), Pic> }
 
 impl Sprites {
     pub fn creature(&mut self, q: &crate::combat::UnitP, kind: u8, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((kind, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::creature(q, face, step, z))).clone() }
+    pub fn worm(&mut self, q: &crate::combat::UnitP, tier: usize, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((100 + tier as u8, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::worm(q, tier, face, step, z))).clone() }
+    pub fn fallen(&mut self, z: i32) -> Pic { self.creatures.entry((200, 0, 0, z)).or_insert_with(|| Rc::new(crate::combat_view::fallen(z))).clone() }
     pub fn icon(&mut self, p: &Protos, i: Id, px: i32) -> Rc<Sprite> { self.icons.entry((i, px)).or_insert_with(|| Rc::new(art::icon(p, i, px))).clone() }
-    fn entity(&mut self, p: &Protos, id: Id, pose: u8, frame: u8, on: bool, z: i32) -> Pic { self.map.entry((id, pose as u16 | (frame as u16) << 5 | (on as u16) << 10, z)).or_insert_with(|| Rc::new(art::entity(p, id, pose, frame, on, z))).clone() }
-    fn belt(&mut self, dir: u8, bend: Option<u8>, frame: u8, tier: usize, part: u8, z: i32) -> Rc<Sprite> {
+    pub fn entity(&mut self, p: &Protos, id: Id, pose: u8, frame: u8, on: bool, z: i32) -> Pic { self.map.entry((id, pose as u16 | (frame as u16) << 5 | (on as u16) << 10, z)).or_insert_with(|| Rc::new(art::entity(p, id, pose, frame, on, z))).clone() }
+    pub fn belt(&mut self, dir: u8, bend: Option<u8>, frame: u8, tier: usize, part: u8, z: i32) -> Rc<Sprite> {
         self.belts.entry((dir as u16 | bend.map_or(7, |b| b as u16) << 2 | (frame as u16) << 5 | (tier as u16) << 9 | (part as u16) << 11, z)).or_insert_with(|| Rc::new(art::belt(dir, bend, frame, tier, part, z))).clone()
     }
     fn person(&mut self, face: u8, step: u8, z: i32) -> Pic { self.people.entry((face, step, z)).or_insert_with(|| Rc::new(pack::load(&if step > 7 { format!("person/{face}/idle") } else { format!("person/{face}/{step}") }, z).unwrap())).clone() }
@@ -110,7 +112,8 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let on = if q.kind == Kind::Underground { e.entrance } else { e.status == Status::Working || e.status == Status::LowPower };
         let pose = match q.kind {
             Kind::Pipe => { let mut m = 0; for d in 0..4 { if let Some(o) = w.at(e.x + DX[d], e.y + DY[d]) { if layout::ports(p, o).iter().any(|t| (t.1, t.2) == (e.x + DX[d], e.y + DY[d]) && t.3 as usize == (d + 2) % 4) { m |= 1 << d; } } } m }
-            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Turret => e.phase as u8, Kind::Wall => combat_view::wall_mask(g, e.x, e.y), _ => e.dir,
+            Kind::Wall => (0..4).fold(0, |m, d| if w.at(e.x + DX[d], e.y + DY[d]).map_or(false, |o| o.p == e.p) { m | 1 << d } else { m }),
+            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.status == Status::Ready) as u8, Kind::Turret => e.phase as u8, _ => e.dir,
         };
         (e, sp.entity(p, e.p, pose, if on { ph } else { 0 }, on, z))
     }).collect();
@@ -143,7 +146,6 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         match if p.ents[e.p as usize].kind == Kind::Tree { combat_view::withered(g, e) } else { None } { Some(c) => cv.blit_a(&s.0, sx, sy, 255, Some(c)), None => cv.blit(&s.0, sx, sy) }
     }
     for k in &walkers[next..] { cv.blit(&k.1 .0, k.2, k.3); }
-    for e in &list { if p.ents[e.p as usize].kind == Kind::Worm { combat_view::worm(cv, g, ui, e); } }
     for (e, j) in &arms {
         let q = &p.ents[e.p as usize];
         let (sx, sy) = at(e.x, e.y);
@@ -174,6 +176,12 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             for i in 1..=12 { let t = i as f32 / 12.0; let q = (a0.0 + (b0.0 - a0.0) * t, a0.1 + (b0.1 - a0.1) * t + 4.0 * sag * t * (1.0 - t)); cv.line(last.0, last.1, q.0, q.1, (u / 22.0).max(1.0), rgb(0xb06a38)); last = q; }
         } }
     }
+    // A rocket on its way up, gathering speed.
+    for e in list.iter().filter(|e| p.ents[e.p as usize].kind == Kind::Silo && e.cursor > 0) {
+        let t = (Game::RISE - e.cursor) as f32 / 60.0;
+        let (sx, sy) = at(e.x + 3, e.y + 3);
+        if let Some(s) = pack::load("rocket", z) { cv.blit(&s.0, sx, sy - (t * t * 0.14 * u) as i32); }
+    }
     let dark = darkness(w.tick);
     if dark > 0 {
         let mut lights = vec![(ui.w as f32 / 2.0, ui.h as f32 / 2.0, 9.0 * u, 0.75)];
@@ -203,6 +211,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             else { l(cv, 0.6, 0.12, 0.36, 0.52, 0.12); l(cv, 0.36, 0.52, 0.64, 0.5, 0.12); l(cv, 0.64, 0.5, 0.4, 0.9, 0.12); }
         }
     }
+    crate::overlay::plans(cv, sp, g, ui);
     combat_view::above(cv, g, ui);
     let over_world = g.s.player.aim_world && g.s.player.down.is_none();
     // The hand: an outline of what would be built.

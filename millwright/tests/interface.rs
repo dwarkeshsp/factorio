@@ -1,0 +1,306 @@
+//! The mouse and keyboard, used as a player would, on an empty flat field.
+use millwright::{plans::*, player::Link, session::*, sim::*, ui::*, world::*};
+
+fn field() -> Session {
+    let mut s = Session::new(include_str!("../data/base.json"), 1).unwrap();
+    let g = &mut s.g;
+    let n = (SIZE * SIZE) as usize;
+    let v = g.s.world.version;
+    g.s.world.ents = vec![None]; g.s.world.free.clear(); g.s.world.built.clear(); g.s.world.grid = vec![0; n]; g.s.world.water = vec![false; n]; g.s.world.ore = vec![Ore::default(); n]; g.s.world.version = v + 1;
+    for t in 0..g.p.techs.len() { g.finish_tech(t); }
+    g.s.player.inv.resize(200, Stack::default());
+    for (i, n) in [("transport-belt", 200), ("underground-belt", 10), ("inserter", 50), ("assembling-machine-1", 20), ("assembling-machine-2", 5), ("iron-chest", 20), ("small-electric-pole", 50), ("iron-plate", 300), ("coal", 100), ("stone-furnace", 10), ("copper-plate", 100), ("burner-mining-drill", 5)] { give(g, i, n); }
+    s
+}
+fn give(g: &mut Game, item: &str, n: u32) { let p = g.p.clone(); g.s.player.add(&p, p.item(item), n); }
+fn ev(s: &mut Session, t: &str) { for e in serde_json::from_str::<Vec<Event>>(t).unwrap() { s.event(&e); } }
+fn key(s: &mut Session, k: &str) {
+    let mut parts: Vec<&str> = k.split('+').collect();
+    let last = parts.pop().unwrap();
+    for m in &parts { s.event(&Event::KeyDown { key: m.to_string() }); }
+    s.event(&Event::KeyDown { key: last.into() }); s.run(2); s.event(&Event::KeyUp { key: last.into() });
+    for m in &parts { s.event(&Event::KeyUp { key: m.to_string() }); }
+}
+/// The middle of a tile, counted from the character's, on the screen.
+fn px(s: &Session, x: i32, y: i32) -> (i32, i32) { let (tx, ty) = s.g.s.player.tile(); s.ui.to_screen(&s.g, (tx + x) * T + T / 2, (ty + y) * T + T / 2) }
+fn drag(s: &mut Session, mods: &[&str], b: &str, path: &[(i32, i32)]) {
+    let at: Vec<_> = path.iter().map(|q| px(s, q.0, q.1)).collect();
+    s.event(&Event::Move { x: at[0].0, y: at[0].1, ticks: 2 });
+    for m in mods { s.event(&Event::KeyDown { key: m.to_string() }); }
+    s.event(&Event::Down { button: b.into() }); s.run(1);
+    for q in &at[1..] { s.event(&Event::Move { x: q.0, y: q.1, ticks: 6 }); }
+    s.run(1); s.event(&Event::Up { button: b.into() }); s.run(1);
+    for m in mods { s.event(&Event::KeyUp { key: m.to_string() }); }
+}
+fn click(s: &mut Session, mods: &[&str], b: &str, x: i32, y: i32) { drag(s, mods, b, &[(x, y)]) }
+fn hold(s: &mut Session, item: &str) { let i = s.g.p.item(item); s.g.grab(i); }
+fn at(s: &Session, x: i32, y: i32) -> Option<&Ent> { let (tx, ty) = s.g.s.player.tile(); s.g.s.world.at(tx + x, ty + y) }
+fn name(s: &Session, x: i32, y: i32) -> String { at(s, x, y).map_or(String::new(), |e| s.g.p.ents[e.p as usize].id.clone()) }
+fn ghost(s: &Session, x: i32, y: i32) -> Option<Ghost> { let (tx, ty) = s.g.s.player.tile(); s.g.s.player.plans.ghost_at(tx + x, ty + y).map(|g| g.1.clone()) }
+
+#[test]
+fn a_belt_dragged_crookedly_stays_straight_and_turns_with_r() {
+    let mut s = field();
+    s.g.s.player.hand_dir = 1;
+    hold(&mut s, "transport-belt");
+    let (a, b, c) = (px(&s, -6, 2), px(&s, 0, 3), px(&s, 0, 6));
+    s.event(&Event::Move { x: a.0, y: a.1, ticks: 2 });
+    s.event(&Event::Down { button: "left".into() });
+    s.event(&Event::Move { x: b.0, y: b.1, ticks: 4 });
+    key(&mut s, "r");
+    s.event(&Event::Move { x: c.0, y: c.1, ticks: 4 });
+    s.event(&Event::Up { button: "left".into() });
+    for x in -6..0 { assert_eq!(at(&s, x, 2).unwrap().dir, 1, "tile {x}"); }
+    for y in 2..=6 { assert_eq!(at(&s, 0, y).unwrap().dir, 2, "tile {y}"); }
+    assert!(at(&s, 0, 7).is_none() && at(&s, -3, 3).is_none());
+}
+
+#[test]
+fn a_belt_dragged_over_a_machine_goes_under_it() {
+    let mut s = field();
+    hold(&mut s, "assembling-machine-1");
+    click(&mut s, &[], "left", 0, 4);
+    s.g.s.player.hand_dir = 1;
+    hold(&mut s, "transport-belt");
+    drag(&mut s, &[], "left", &[(-5, 4), (5, 4)]);
+    assert_eq!((name(&s, -2, 4).as_str(), name(&s, 2, 4).as_str(), name(&s, 0, 4).as_str()), ("underground-belt", "underground-belt", "assembling-machine-1"));
+    assert!(at(&s, -2, 4).unwrap().entrance && !at(&s, 2, 4).unwrap().entrance);
+    assert_eq!(s.g.s.player.count(s.g.p.item("underground-belt")), 8);
+    assert_eq!(name(&s, 5, 4), "transport-belt");
+}
+
+#[test]
+fn copy_paste_turn_fill_and_undo() {
+    let mut s = field();
+    hold(&mut s, "assembling-machine-1");
+    click(&mut s, &[], "left", -5, -3);
+    let id = at(&s, -5, -3).unwrap().id;
+    let gear = s.g.p.recipe_for(s.g.p.item("iron-gear-wheel")).unwrap();
+    set_recipe(&mut s.g, id, gear);
+    s.g.s.player.hand_dir = 2;
+    hold(&mut s, "inserter");
+    click(&mut s, &[], "left", -5, -1);
+    key(&mut s, "q");
+    key(&mut s, "ctrl+c");
+    drag(&mut s, &[], "left", &[(-7, -5), (-3, 0)]);
+    assert_eq!(s.g.s.player.tool, Tool::Paste);
+    // A quarter turn puts the inserter on the west side, reaching west.
+    let p = px(&s, 4, 3);
+    s.event(&Event::Move { x: p.0, y: p.1, ticks: 2 });
+    key(&mut s, "r");
+    click(&mut s, &[], "left", 4, 3);
+    let i = s.g.s.player.plans.ghosts.values().find(|g| g.p == s.g.p.ent("inserter")).unwrap().clone();
+    let a = s.g.s.player.plans.ghosts.values().find(|g| g.p != i.p).unwrap().clone();
+    assert_eq!((i.dir, i.x + 1, a.set.recipe), (3, a.x, Some(gear as u16)));
+    // Building the machine on its ghost gives it the recipe.
+    key(&mut s, "q");
+    hold(&mut s, "assembling-machine-1");
+    let t = s.g.s.player.tile();
+    click(&mut s, &[], "left", a.x + 1 - t.0, a.y + 1 - t.1);
+    let e = at(&s, a.x + 1 - t.0, a.y + 1 - t.1).unwrap();
+    assert_eq!((e.recipe, s.g.s.player.plans.ghosts.len()), (Some(gear as u16), 1));
+    let built = e.id;
+    // Undo: first the building, which is marked for removal, then the paste.
+    key(&mut s, "q");
+    key(&mut s, "ctrl+z");
+    assert!(s.g.s.player.plans.decon.contains_key(&built));
+    key(&mut s, "ctrl+z");
+    assert!(s.g.s.player.plans.ghosts.is_empty());
+    key(&mut s, "ctrl+y"); key(&mut s, "ctrl+shift+z");
+    assert!(!s.g.s.player.plans.decon.contains_key(&built));
+    assert_eq!(s.g.s.player.plans.ghosts.len(), 1);
+}
+
+#[test]
+fn undoing_a_removal_leaves_a_ghost_that_the_item_fills() {
+    let mut s = field();
+    hold(&mut s, "iron-chest");
+    drag(&mut s, &[], "left", &[(2, 2), (5, 2)]);
+    key(&mut s, "q");
+    let p = px(&s, 3, 2);
+    s.event(&Event::Move { x: p.0, y: p.1, ticks: 1 });
+    s.event(&Event::Down { button: "right".into() }); s.run(60); s.event(&Event::Up { button: "right".into() });
+    assert_eq!(name(&s, 3, 2), "");
+    key(&mut s, "ctrl+z");
+    assert!(ghost(&s, 3, 2).is_some());
+    key(&mut s, "q");
+    assert_eq!(s.g.s.player.hand.get(), Some(s.g.p.item("iron-chest")));
+    click(&mut s, &[], "left", 3, 2);
+    assert_eq!((name(&s, 3, 2).as_str(), ghost(&s, 3, 2)), ("iron-chest", None));
+}
+
+#[test]
+fn planners_mark_and_unmark_and_building_on_top_upgrades() {
+    let mut s = field();
+    hold(&mut s, "assembling-machine-1");
+    click(&mut s, &[], "left", -4, 0); click(&mut s, &[], "left", 4, 0);
+    key(&mut s, "q");
+    key(&mut s, "alt+u");
+    drag(&mut s, &[], "left", &[(-6, -2), (6, 2)]);
+    assert_eq!(s.g.s.player.plans.upgrade.len(), 2);
+    assert!(s.ui.alt, "Alt in a combination must not switch the machine labels");
+    drag(&mut s, &["shift"], "left", &[(-6, -2), (-3, 2)]);
+    assert_eq!(s.g.s.player.plans.upgrade.len(), 1);
+    key(&mut s, "q");
+    hold(&mut s, "assembling-machine-2");
+    click(&mut s, &[], "left", 4, 0);
+    assert_eq!((name(&s, 4, 0).as_str(), s.g.s.player.plans.upgrade.len()), ("assembling-machine-2", 0));
+    key(&mut s, "q");
+    key(&mut s, "alt+d");
+    drag(&mut s, &[], "left", &[(-6, -2), (6, 2)]);
+    assert_eq!(s.g.s.player.plans.decon.len(), 2);
+    drag(&mut s, &[], "right", &[(-6, -2), (6, 2)]);
+    assert_eq!(s.g.s.player.plans.decon.len(), 0);
+}
+
+#[test]
+fn trees_block_a_paste_until_shift_marks_them() {
+    let mut s = field();
+    let (x, y) = s.g.s.player.tile();
+    let p = s.g.p.clone();
+    s.g.s.world.place_raw(&p, p.ent("tree"), x + 4, y + 3, 0);
+    hold(&mut s, "iron-chest");
+    click(&mut s, &[], "left", -4, 3);
+    key(&mut s, "q"); key(&mut s, "ctrl+c");
+    drag(&mut s, &[], "left", &[(-4, 3), (-4, 3)]);
+    click(&mut s, &[], "left", 4, 3);
+    assert!(ghost(&s, 4, 3).is_none());
+    click(&mut s, &["shift"], "left", 4, 3);
+    assert!(ghost(&s, 4, 3).is_some() && s.g.s.player.plans.decon.len() == 1);
+    // Cutting the tree leaves the ghost.
+    key(&mut s, "q");
+    let q = px(&s, 4, 3);
+    s.event(&Event::Move { x: q.0, y: q.1, ticks: 1 });
+    s.event(&Event::Down { button: "right".into() }); s.run(70); s.event(&Event::Up { button: "right".into() });
+    assert!(at(&s, 4, 3).is_none());
+}
+
+#[test]
+fn quickbars_pages_and_links() {
+    let mut s = field();
+    let belt = s.g.p.item("transport-belt");
+    hold(&mut s, "transport-belt");
+    let (qx, qy) = (640 - 210 + 20, 720 - 90 + 20);
+    let slot = |s: &mut Session, i: i32, row: i32, b: &str| { s.event(&Event::Move { x: qx + i * 42, y: qy + row * 42, ticks: 1 }); s.event(&Event::Down { button: b.into() }); s.event(&Event::Up { button: b.into() }); };
+    slot(&mut s, 2, 0, "left");
+    assert_eq!(s.g.s.player.quick[2], Some(Link::Item(belt)));
+    key(&mut s, "q"); key(&mut s, "3");
+    assert_eq!(s.g.s.player.hand.get(), Some(belt));
+    key(&mut s, "3");
+    assert_eq!(s.g.s.player.hand.n, 0);
+    key(&mut s, "shift+4");
+    assert_eq!(s.ui.bars, [3, 1]);
+    key(&mut s, "3");
+    assert_eq!(s.g.s.player.hand.n, 0);
+    key(&mut s, "shift+1"); key(&mut s, "x");
+    assert_eq!(s.ui.bars, [1, 0]);
+    slot(&mut s, 2, 1, "right");
+    assert_eq!(s.g.s.player.hand.n, 50);
+    key(&mut s, "q");
+    slot(&mut s, 2, 1, "middle");
+    assert_eq!(s.g.s.player.quick[2], None);
+    // An item that has run out gives a ghost to plan with.
+    s.g.s.player.quick[0] = Some(Link::Item(s.g.p.item("lab")));
+    key(&mut s, "x"); key(&mut s, "1");
+    assert_eq!(s.g.s.player.tool, Tool::Ghost(s.g.p.item("lab")));
+    click(&mut s, &[], "left", 5, 0);
+    assert!(ghost(&s, 5, 0).is_some());
+}
+
+#[test]
+fn control_drag_fills_every_furnace() {
+    let mut s = field();
+    hold(&mut s, "stone-furnace");
+    for x in [-6, -3, 0, 3] { click(&mut s, &[], "left", x, 3); }
+    key(&mut s, "q");
+    hold(&mut s, "coal");
+    drag(&mut s, &["ctrl"], "right", &[(-6, 3), (3, 3)]);
+    let fuel: Vec<u32> = [-6, -3, 0, 3].iter().map(|x| at(&s, *x, 3).unwrap().fuel.n).collect();
+    assert!(fuel.iter().all(|n| *n > 0), "{fuel:?}");
+}
+
+#[test]
+fn z_drops_on_ground_and_belt_and_a_save_keeps_it() {
+    let mut s = field();
+    s.g.s.player.hand_dir = 1;
+    hold(&mut s, "transport-belt");
+    drag(&mut s, &[], "left", &[(-2, 3), (3, 3)]);
+    key(&mut s, "q");
+    hold(&mut s, "iron-plate");
+    for (x, y) in [(2, 1), (-2, 3)] { let p = px(&s, x, y); s.event(&Event::Move { x: p.0, y: p.1, ticks: 1 }); key(&mut s, "z"); }
+    assert_eq!(s.g.s.world.ground.len(), 1);
+    assert_eq!((-2..4).map(|x| { let t = &at(&s, x, 3).unwrap().tracks[0]; t.lanes[0].len() + t.lanes[1].len() }).sum::<usize>(), 1);
+    let saved = s.save();
+    let mut t = Session::load(&saved).unwrap();
+    assert_eq!(t.g.s.world.ground.len(), 1);
+    t.g.s.world.version -= 1; // each save counts as a change
+    assert!(saved == t.save());
+}
+
+#[test]
+fn blueprints_are_named_kept_and_placed() {
+    let mut s = field();
+    hold(&mut s, "iron-chest");
+    drag(&mut s, &[], "left", &[(-6, 3), (-4, 3)]);
+    key(&mut s, "q"); key(&mut s, "alt+b");
+    drag(&mut s, &[], "left", &[(-7, 2), (-3, 4)]);
+    assert_eq!(s.ui.open, Open::Draft);
+    s.ui.field = Some(Field::Name);
+    for k in ["shift+r", "o", "w", "space", "2", "enter"] { key(&mut s, k); }
+    assert!(s.g.s.player.keys == [false; 4], "typing must not walk");
+    s.ui.press(&mut s.g, Act::SaveDraft, Mouse::Left);
+    assert_eq!((s.g.s.player.plans.prints[0].name.as_str(), s.g.s.player.tool, s.ui.open), ("Row 2", Tool::Print(0), Open::None));
+    click(&mut s, &[], "left", 4, 3);
+    assert_eq!(s.g.s.player.plans.ghosts.len(), 3);
+}
+
+#[test]
+fn four_turns_or_two_flips_change_nothing() {
+    let s = field();
+    let p = &s.g.p;
+    let part = |id: &str, x, y, dir| Ghost { p: p.ent(id), x, y, dir, entrance: true, set: Settings::default() };
+    let a = Print { parts: vec![part("splitter", 0, 0, 1), part("boiler", 2, 0, 0), part("steam-engine", 0, 3, 1), part("transport-belt", 5, 1, 2)], w: 6, h: 6, ..Default::default() };
+    let mut b = a.clone();
+    for _ in 0..4 { b.turn(p, false); } assert_eq!(a.parts, b.parts);
+    b.turn(p, false); b.turn(p, true); assert_eq!(a.parts, b.parts);
+    for v in [true, false] { b.flip(p, v); assert_ne!(a.parts, b.parts); b.flip(p, v); assert_eq!(a.parts, b.parts); }
+}
+
+#[test]
+fn the_research_queue_runs_in_order() {
+    let mut s = Session::new(include_str!("../data/base.json"), 1).unwrap();
+    let t = |s: &Session, id: &str| s.g.p.techs.iter().position(|t| t.id == id).unwrap();
+    let pack = t(&s, "automation-science-pack");
+    for k in ["electronics", "steam-power"] { let k = t(&s, k); s.g.finish_tech(k); }
+    s.g.finish_tech(pack);
+    let (a, b, c) = (t(&s, "logistics"), t(&s, "logistic-science-pack"), t(&s, "logistics-2"));
+    assert!(!s.g.can_queue(c));
+    for k in [a, b, c] { s.ui.press(&mut s.g, Act::StartResearch(k), Mouse::Left); }
+    s.run(1);
+    assert_eq!((s.g.s.player.plans.queue.clone(), s.g.s.research.current), (vec![a, b, c], Some(a)));
+    s.g.finish_tech(a); s.run(1);
+    assert_eq!(s.g.s.research.current, Some(b));
+    s.g.dequeue(b); s.run(1);
+    assert_eq!((s.g.s.player.plans.queue.len(), s.g.s.research.current), (0, None));
+}
+
+#[test]
+fn graphs_count_what_was_made_and_used() {
+    let mut s = field();
+    let gear = s.g.p.recipe_for(s.g.p.item("iron-gear-wheel")).unwrap();
+    s.run(3);
+    s.g.craft(gear, 5);
+    s.run(360);
+    let h = &s.g.s.player.history;
+    let (g, i) = (s.g.p.item("iron-gear-wheel"), s.g.p.item("iron-plate"));
+    assert!(h.made.totals(1).contains(&(g, 5)) && h.used.totals(1).contains(&(i, 10)), "{:?} {:?}", h.made.totals(1), h.used.totals(1));
+}
+
+#[test]
+fn every_window_draws_and_escape_leads_to_the_controls() {
+    let mut s = field();
+    for k in ["e", "e", "t", "t", "p", "p", "b", "b", "m", "tab", "escape", "escape"] { key(&mut s, k); s.frame(); }
+    assert_eq!(s.ui.open, Open::None);
+    ev(&mut s, r#"[{"t":"key_down","key":"escape"}]"#);
+    assert_eq!(s.ui.open, Open::Help);
+}

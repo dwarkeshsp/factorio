@@ -8,16 +8,17 @@ PRESS = 3  # ticks a click or key press is held
 GAP = 2  # ticks after releasing
 
 ACTIONS = """move {x, y}
-click {x, y, button?: left|right, modifiers?: [shift, ctrl], count?}
+click {x, y, button?: left|right|middle, modifiers?: [shift, ctrl], count?}
 drag {path: [[x, y], ...], button?, modifiers?, seconds?}      press at the first point, pass through the rest, release
 hold {keys?: [w, a, s, d, ...], button?: left|right, x?, y?, seconds}   hold keys and/or a mouse button together
-press {key, modifiers?}
-scroll {direction: up|down, amount?, x?, y?}
+press {key, modifiers?: [shift, ctrl, alt]}
+type {text}      letters, digits and spaces, into a text box that has been clicked
+scroll {direction: up|down, amount?, x?, y?, modifiers?}
 wait {seconds}"""
 
 
-KEYS = {"w", "a", "s", "d", "e", "t", "m", "p", "h", "r", "q", "f", "shift", "ctrl", "alt", "escape", *"0123456789"}
-_NAMES = {"esc": "escape", "control": "ctrl"}
+KEYS = {"shift", "ctrl", "alt", "escape", "enter", "tab", "space", "backspace", *"abcdefghijklmnopqrstuvwxyz0123456789-"}
+_NAMES = {"esc": "escape", "control": "ctrl", "return": "enter", " ": "space", "del": "backspace"}
 
 
 def _key(k):
@@ -54,7 +55,7 @@ def compile_action(a):
         raise ValueError(f"{kind} needs x and y")
     wait = lambda n: {"t": "wait", "ticks": n}
     b = a.get("button", "left")
-    if b not in ("left", "right"):
+    if b not in ("left", "right", "middle"):
         raise ValueError(f"the mouse has no {b!r} button")
     if kind == "move":
         return move
@@ -78,8 +79,11 @@ def compile_action(a):
     if kind == "press":
         k = _key(a["key"])
         return _with(a.get("modifiers"), [{"t": "key_down", "key": k}, wait(PRESS), {"t": "key_up", "key": k}, wait(GAP)])
+    if kind == "type":
+        keys = [_key(c) for c in str(a["text"])[:40]]
+        return [e for k in keys for e in ({"t": "key_down", "key": k}, wait(PRESS), {"t": "key_up", "key": k}, wait(GAP))]
     if kind == "scroll":
-        return move + [{"t": "scroll", "up": a["direction"] == "up"}, wait(2)] * max(1, min(int(a.get("amount", 1)), 20))
+        return move + _with(a.get("modifiers"), [{"t": "scroll", "up": a["direction"] == "up"}, wait(2)] * max(1, min(int(a.get("amount", 1)), 20)))
     if kind == "wait":
         return [wait(ticks(a["seconds"]))]
     raise ValueError(f"unknown action {kind!r}")
@@ -111,8 +115,8 @@ def _obj(props, required, about):
 def tool_schema():
     """The one tool a model has: a list of things a hand on a mouse and keyboard can do."""
     x, y = {"type": "integer", "description": "0 to 1279, from the left"}, {"type": "integer", "description": "0 to 719, from the top"}
-    button = {"type": "string", "enum": ["left", "right"]}
-    mods = {"type": "array", "items": {"type": "string", "enum": ["shift", "ctrl"]}, "description": "Keys held during the action"}
+    button = {"type": "string", "enum": ["left", "right", "middle"]}
+    mods = {"type": "array", "items": {"type": "string", "enum": ["shift", "ctrl", "alt"]}, "description": "Keys held during the action"}
     secs = {"type": "number", "description": "0 to 60"}
     k = lambda name: {"type": "string", "enum": [name]}
     kinds = [
@@ -123,7 +127,8 @@ def tool_schema():
         _obj({"action": k("hold"), "keys": {"type": "array", "items": {"type": "string"}}, "button": button, "x": x, "y": y, "seconds": secs},
              ["action", "seconds"], "Hold keys, a mouse button or both together for a time"),
         _obj({"action": k("press"), "key": {"type": "string"}, "modifiers": mods}, ["action", "key"], "Press and release a key"),
-        _obj({"action": k("scroll"), "direction": {"type": "string", "enum": ["up", "down"]}, "amount": {"type": "integer"}, "x": x, "y": y},
+        _obj({"action": k("type"), "text": {"type": "string", "description": "Letters, digits and spaces"}}, ["action", "text"], "Type into a text box that has been clicked"),
+        _obj({"action": k("scroll"), "direction": {"type": "string", "enum": ["up", "down"]}, "amount": {"type": "integer"}, "x": x, "y": y, "modifiers": mods},
              ["action", "direction"], "Turn the mouse wheel"),
         _obj({"action": k("wait"), "seconds": secs}, ["action", "seconds"], "Do nothing for a time"),
     ]
