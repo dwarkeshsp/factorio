@@ -1,0 +1,334 @@
+//! The windows that are not about one machine: quickbars and shortcuts, technologies, graphs, blueprints, planners, item selection and help.
+use crate::gfx::*;
+use crate::history::{Series, POINTS, SPANS};
+use crate::plans::*;
+use crate::player::Link;
+use crate::proto::*;
+use crate::sim::Game;
+use crate::ui::*;
+
+const LINES: [u32; 10] = [0xf2b84b, 0x5cb8e6, 0xe8705a, 0x7fcf6b, 0xc58be8, 0xf08fb8, 0x4fd0bd, 0xd9d56a, 0x9fb0ff, 0xc99a6b];
+const DIVIDE: C = rgb(0x3a444e);
+fn label(v: &mut Vec<Elem>, x: i32, y: i32, size: u8, bold: bool, c: C, t: impl Into<String>) { v.push(Elem::Label { x, y, size, bold, text: t.into(), c }); }
+
+/// Text broken into lines of about `n` letters.
+fn wrap(t: &str, n: usize) -> Vec<String> { let mut out = vec![String::new()]; for w in t.split(' ') { if !out.last().unwrap().is_empty() && out.last().unwrap().len() + 1 + w.len() > n { out.push(String::new()); } let l = out.last_mut().unwrap(); if !l.is_empty() { l.push(' '); } *l += w; } out }
+pub fn watts(w: i64) -> String { if w >= 1_000_000 { format!("{}.{:02} MW", w / 1_000_000, w % 1_000_000 / 10_000) } else { format!("{}.{} kW", w / 1000, w % 1000 / 100) } }
+/// A rate a minute, given in thousandths.
+fn rate(m: i64) -> String { if m >= 10_000_000 { format!("{}.{}k/m", m / 1_000_000, m % 1_000_000 / 100_000) } else if m >= 100_000 { format!("{}/m", (m + 500) / 1000) } else { format!("{}.{}/m", m / 1000, m % 1000 / 100) } }
+
+/// Where every technology's card stands: a column for each step from the start, ordered to keep lines short.
+fn tree(p: &Protos) -> Vec<(i32, i32)> {
+    let n = p.techs.len();
+    let mut depth = vec![0usize; n];
+    for _ in 0..n { let mut same = true; for (i, t) in p.techs.iter().enumerate() { let d = t.prereqs.iter().map(|q| depth[*q] + 1).max().unwrap_or(0); if d != depth[i] { depth[i] = d; same = false; } } if same { break; } }
+    let mut row = vec![0i32; n];
+    for d in 0..=depth.iter().copied().max().unwrap_or(0) {
+        let mut col: Vec<usize> = (0..n).filter(|i| depth[*i] == d).collect();
+        let pull = |i: usize, row: &Vec<i32>| { let q = &p.techs[i].prereqs; if q.is_empty() { i as i32 * 100 } else { q.iter().map(|k| row[*k] * 100).sum::<i32>() / q.len() as i32 } };
+        col.sort_by_key(|i| (pull(*i, &row), *i));
+        // Each card wants to sit level with what it needs, one below the other at least.
+        let mut next = 0;
+        for i in col { let want = if d == 0 { 0 } else { pull(i, &row) / 100 - 1 }; row[i] = want.max(next); next = row[i] + 1; }
+    }
+    (0..n).map(|i| (depth[i] as i32, row[i])).collect()
+}
+pub fn bonus(k: &str, n: i64) -> String { match k { "mining_speed_pct" => format!("Character mines {n}% faster"), "inventory_slots" => format!("{n} more inventory slots"), "lab_speed_pct" => format!("Labs work {n}% faster"), k => format!("{}: +{n}", k.replace("_pct", " (%)").replace('_', " ")) } }
+
+impl Ui {
+    /// Bottom of the screen: crafting queue, two quickbars, and the shortcut bar.
+    pub fn bottom(&self, g: &Game, v: &mut Vec<Elem>) {
+        let pl = &g.s.player;
+        let (w, h) = (self.w, self.h);
+        let (qx, qy) = (w / 2 - 5 * (S + 2), h - 2 * (S + 2) - 6);
+        v.push(Elem::Area { r: R::new(qx - 28, qy - 6, 10 * (S + 2) + 34, 2 * (S + 2) + 12), act: Act::Panel });
+        for b in 0..2 {
+            let y = qy + b as i32 * (S + 2);
+            v.push(Elem::Tab { r: R::new(qx - 24, y, 20, S), text: (self.bars[b] + 1).to_string(), act: Act::Bar(b), on: b == 0 });
+            for i in 0..10 {
+                let r = R::new(qx + i as i32 * (S + 2), y, S, S);
+                let act = Act::Quick(b * 10 + i);
+                self.link(g, v, r, pl.quick[self.bars[b] * 10 + i], act);
+                if b == 0 { label(v, r.x + 3, r.y, 10, true, SOFT, ((i + 1) % 10).to_string()); }
+            }
+        }
+        // Crafting queue, one square for each run of the same recipe.
+        let jobs = &pl.jobs;
+        let (mut i, mut n) = (0, 0);
+        while i < jobs.len() && n < 18 {
+            let mut k = i;
+            while k + 1 < jobs.len() && jobs[k + 1].recipe == jobs[i].recipe { k += 1; }
+            let rec = &g.p.recipes[jobs[i].recipe as usize];
+            let r = R::new(10 + n % 9 * (S + 2), h - S - 8 - n / 9 * (S + 8), S, S);
+            v.push(Elem::Slot { r, item: Some(rec.item), n: (k - i + 1) as u32 * rec.count, act: Act::Job(k), dim: false, mark: false });
+            if i == 0 { v.push(Elem::Bar { r: R::new(r.x, r.y - 6, S, 5), k: (jobs[0].prog * 100 / g.job_ticks(&jobs[0]).max(1)) as i32, c: ACCENT }); }
+            i = k + 1; n += 1;
+        }
+        // Shortcut bar.
+        let sx = qx + 10 * (S + 2) + 14;
+        v.push(Elem::Area { r: R::new(sx - 4, qy - 6, 5 * (S + 2) + 6, 2 * (S + 2) + 12), act: Act::Panel });
+        let t = pl.tool;
+        let l = &pl.plans;
+        for (k, (gl, on, tip)) in [(Glyph::Undo, !l.undo.is_empty(), "Undo  Ctrl+Z"), (Glyph::Redo, !l.redo.is_empty(), "Redo  Ctrl+Y"), (Glyph::Copy, t == Tool::Copy, "Copy an area  Ctrl+C"), (Glyph::Cut, t == Tool::Cut, "Cut an area  Ctrl+X"), (Glyph::Paste, t == Tool::Paste, "Paste  Ctrl+V"),
+            (Glyph::Info, self.alt, "Show what machines make  Alt"), (Glyph::Print, t == Tool::NewPrint, "New blueprint  Alt+B"), (Glyph::Decon, t == Tool::Decon, "Mark for removal  Alt+D  (right-click: settings)"), (Glyph::Upgrade, t == Tool::Upgrade, "Mark for upgrade  Alt+U  (right-click: settings)"), (Glyph::Library, self.open == Open::Library, "Blueprint library  B")].into_iter().enumerate() {
+            v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + k as i32 / 5 * (S + 2), S, S), g: gl, act: Act::Do(gl), on, tip });
+        }
+        // What the buttons do with the tool in hand.
+        let hint = match t {
+            Tool::None => match pl.hand.get().and_then(|i| g.p.items[i as usize].place) { Some(_) => "", None => "" },
+            Tool::Copy => "Copy: drag over buildings.  Shift: make it a blueprint.  Q: stop", Tool::Cut => "Cut: drag over buildings to copy them and mark them for removal.  Q: stop",
+            Tool::Paste => "Paste: click to plan it here.  R: turn.  H, V: flip.  Shift: build around obstacles.  Shift+wheel: older copies.  Q: stop",
+            Tool::NewPrint => "New blueprint: drag over buildings.  Q: stop", Tool::Print(_) => "Blueprint: click to plan it here.  R: turn.  H, V: flip.  Shift: build around obstacles.  Q: stop",
+            Tool::Decon => "Mark for removal: drag over things.  Shift or right button: take marks off.  Q: stop", Tool::Upgrade => "Mark for upgrade: drag over things.  Shift or right button: take marks off.  Q: stop",
+            Tool::Ghost(_) => "You have none, so this places a ghost to fill in later.  R: turn.  Q: stop",
+        };
+        if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, qy - 34, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, qy - 31, 12, false, TEXT, hint); }
+        if let Some(b) = self.bar_menu {
+            let r = R::new(qx - 28, qy - 10 * 30 - 20, 10 * 28 + 44, 10 * 30 + 12);
+            v.push(Elem::Area { r, act: Act::Panel });
+            v.push(Elem::Box { r, c: rgb(0x262c33) });
+            for k in 0..10 {
+                let y = r.y + 6 + k as i32 * 30;
+                v.push(Elem::Tab { r: R::new(r.x + 6, y, 26, 28), text: (k + 1).to_string(), act: Act::SetBar(b, k), on: self.bars.contains(&k) });
+                for i in 0..10 { self.link(g, v, R::new(r.x + 36 + i as i32 * 28, y, 27, 27), pl.quick[k * 10 + i], Act::SetBar(b, k)); }
+            }
+        }
+    }
+    fn link(&self, g: &Game, v: &mut Vec<Elem>, r: R, l: Option<Link>, act: Act) {
+        let pl = &g.s.player;
+        match l {
+            Some(Link::Tool(Tool::Print(i))) => v.push(Elem::Paper { r, icons: pl.plans.prints.get(i).map_or(vec![], |d| d.icons.clone()), act, name: pl.plans.prints.get(i).map_or(String::new(), |d| d.name.clone()), mark: pl.tool == Tool::Print(i) }),
+            Some(Link::Tool(t)) => { let (g, tip) = match t { Tool::Copy => (Glyph::Copy, "Copy"), Tool::Cut => (Glyph::Cut, "Cut"), Tool::NewPrint => (Glyph::Print, "New blueprint"), Tool::Upgrade => (Glyph::Upgrade, "Mark for upgrade"), _ => (Glyph::Decon, "Mark for removal") }; v.push(Elem::Glyph { r, g, act, on: pl.tool == t, tip }); }
+            l => { let item = match l { Some(Link::Item(i)) => Some(i), _ => None }; let n = item.map_or(0, |k| pl.count(k) + if pl.hand.get() == Some(k) { pl.hand.n } else { 0 }); v.push(Elem::Slot { r, item, n, act, dim: n == 0, mark: item.is_some() && item == pl.hand.get() }); }
+        }
+    }
+
+    /// Top right: small map, buttons for the big windows, and the research under way.
+    pub fn corner(&self, g: &Game, v: &mut Vec<Elem>) {
+        let x = self.w - 214;
+        v.push(Elem::Area { r: R::new(x, 6, 206, 206), act: Act::Do(Glyph::Map) });
+        for (k, (gl, tip)) in [(Glyph::Tech, "Technologies  T"), (Glyph::Stats, "Production  P"), (Glyph::Map, "Map  M or Tab"), (Glyph::Library, "Blueprint library  B"), (Glyph::Help, "All controls  Esc")].into_iter().enumerate() { v.push(Elem::Glyph { r: R::new(x + k as i32 * 41 + 1, 215, 40, 30), g: gl, act: Act::Do(gl), on: false, tip }); }
+        let b = R::new(x, 248, 206, 46);
+        v.push(Elem::Area { r: b, act: Act::OpenTech });
+        match g.s.research.current {
+            Some(t) => {
+                let k = g.s.research.progress[t] * 100 / (g.p.techs[t].count as i64 * g.p.techs[t].unit_ticks * 1000).max(1);
+                let mut name = g.p.techs[t].name.clone(); if name.len() > 24 { name.truncate(22); name += "..."; }
+                label(v, b.x + 8, b.y + 5, 12, true, TEXT, name); label(v, b.x + 172, b.y + 22, 12, false, TEXT, format!("{k}%")); v.push(Elem::Bar { r: R::new(b.x + 8, b.y + 28, 156, 9), k: k as i32, c: ACCENT });
+            }
+            None => { label(v, b.x + 8, b.y + 5, 12, true, SOFT, "No research selected"); label(v, b.x + 8, b.y + 24, 11, false, SOFT, "Press T for technologies"); }
+        }
+        // For someone who has read nothing.
+        if g.s.world.tick < 36_000 && self.open == Open::None { label(v, 12, 8, 13, true, rgb(0xffe9b0), "Esc: list of all controls"); }
+    }
+
+    pub fn techs(&self, g: &Game, v: &mut Vec<Elem>) {
+        let p = &g.p;
+        let l = &g.s.player.plans;
+        let (x, y, w, h) = (20, 12, self.w - 40, self.h - 112);
+        panel(v, R::new(x, y, w, h), "Technologies");
+        // Left: the queue, then the chosen technology.
+        let lx = x + 14;
+        label(v, lx, y + 40, 12, true, SOFT, format!("Research queue ({} of 7)", l.queue.len()));
+        for k in 0..7 { let r = R::new(lx + k as i32 * 42, y + 60, S, S); match l.queue.get(k) { Some(t) => v.push(Elem::Slot { r, item: art_of(p, *t), n: (g.s.research.progress[*t] * 100 / (p.techs[*t].count as i64 * p.techs[*t].unit_ticks * 1000).max(1)) as u32, act: Act::Unqueue(*t), dim: false, mark: k == 0 }), None => v.push(Elem::Slot { r, item: None, n: 0, act: Act::Panel, dim: true, mark: false }) } }
+        v.push(Elem::Line { x0: x + 1, y0: y + 110, x1: x + 316, y1: y + 110, c: DIVIDE });
+        let t = &p.techs[self.tech];
+        let mut ly = y + 118;
+        let mut put = |v: &mut Vec<Elem>, size: u8, bold: bool, c: C, t: String| { for s in wrap(&t, if size > 14 { 27 } else { 42 }) { label(v, lx, ly, size, bold, c, s); ly += size as i32 + 7; } ly };
+        put(v, 16, true, TEXT, t.name.clone());
+        let done = g.s.research.done[self.tech];
+        if done { put(v, 13, true, GOOD, "Researched".into()); }
+        match t.trigger {
+            Some((i, n)) => { put(v, 12, false, SOFT, "Found by making things, not in a lab:".into()); let have = (g.s.stats.machine_made[i as usize] + g.s.stats.hand_made[i as usize]).min(n as u64); ly = put(v, 12, true, TEXT, format!("Make {} {} ({} so far)", n, p.items[i as usize].name.to_lowercase(), have)); }
+            None => {
+                ly = put(v, 12, false, SOFT, format!("{} units, {} s each in one lab", t.count, t.unit_ticks / 60));
+                for (k, i) in t.packs.iter().enumerate() { v.push(Elem::Slot { r: R::new(lx + k as i32 * 42, ly, S, S), item: Some(*i), n: t.count, act: Act::Panel, dim: false, mark: false }); }
+                ly += 48;
+                let k = g.s.research.progress[self.tech] * 100 / (t.count as i64 * t.unit_ticks * 1000).max(1);
+                if !done { v.push(Elem::Bar { r: R::new(lx, ly, 200, 9), k: k as i32, c: ACCENT }); label(v, lx + 210, ly - 4, 12, false, SOFT, format!("{k}%")); ly += 20; }
+            }
+        }
+        if !t.unlocks.is_empty() { label(v, lx, ly, 12, true, SOFT, "Unlocks"); ly += 19; for (k, i) in t.unlocks.iter().enumerate() { v.push(Elem::Slot { r: R::new(lx + k as i32 % 7 * 42, ly + k as i32 / 7 * 42, S, S), item: Some(*i), n: 0, act: Act::Panel, dim: false, mark: false }); } ly += (t.unlocks.len() as i32 + 6) / 7 * 42 + 6; }
+        for (k, n) in &t.bonus { label(v, lx, ly, 12, true, TEXT, bonus(k, *n)); ly += 20; }
+        if !done && t.trigger.is_none() {
+            let miss: Vec<&str> = t.prereqs.iter().filter(|q| !g.s.research.done[**q] && !l.queue.contains(q)).map(|q| p.techs[*q].name.as_str()).collect();
+            if l.queue.contains(&self.tech) { label(v, lx, ly + 4, 12, true, GOOD, if l.queue[0] == self.tech { "Being researched" } else { "Waiting in the queue" }); label(v, lx, ly + 22, 11, false, SOFT, "Right-click it in the queue to take it out"); }
+            else if miss.is_empty() { let first = l.queue.is_empty(); v.push(Elem::Button { r: R::new(lx, ly + 4, 180, 32), text: if first { "Start research" } else { "Add to queue" }.into(), act: Act::StartResearch(self.tech), on: g.can_queue(self.tech) }); }
+            else { label(v, lx, ly, 12, true, BAD, "Needs first:"); for (k, m) in miss.iter().take(6).enumerate() { label(v, lx, ly + 19 + k as i32 * 18, 12, false, TEXT, *m); } }
+        }
+        // Right: the tree, or what a search finds.
+        let r = R::new(x + 318, y + 34, w - 319, h - 35);
+        v.push(Elem::Box { r, c: rgb(0x1d2228) });
+        v.push(Elem::Area { r, act: Act::TechArea });
+        v.push(Elem::Clip(Some(r)));
+        let words = self.search.to_lowercase();
+        if !words.is_empty() {
+            let hit = p.techs.iter().enumerate().filter(|(_, t)| t.name.to_lowercase().contains(&words) || t.unlocks.iter().any(|i| p.items[*i as usize].name.to_lowercase().contains(&words)));
+            for (k, (i, _)) in hit.take(35).enumerate() { v.push(Elem::TechCard { r: R::new(r.x + 14 + k as i32 % 5 * 178, r.y + 44 + k as i32 / 5 * 84, 158, 72), t: i, sel: i == self.tech }); }
+        } else {
+            let at: Vec<R> = tree(p).iter().map(|(c, q)| R::new(r.x + 14 + c * 190 + self.tech_pan.0, r.y + 44 + q * 84 + self.tech_pan.1, 158, 72)).collect();
+            for (i, t) in p.techs.iter().enumerate() { for q in &t.prereqs {
+                let (a, b) = (at[*q], at[i]); let hot = i == self.tech || *q == self.tech;
+                let c = if hot { ACCENT } else { rgb(0x4a555e) };
+                let (y0, y1, mx) = (a.y + a.h / 2, b.y + b.h / 2, b.x - 16);
+                if b.x < r.x || a.x > r.x + r.w { continue; }
+                for (p0, p1) in [((a.x + a.w, y0), (mx, y0)), ((mx, y0), (mx, y1)), ((mx, y1), (b.x, y1))] { v.push(Elem::Line { x0: p0.0, y0: p0.1, x1: p1.0, y1: p1.1, c }); }
+            } }
+            for i in 0..p.techs.len() { let b = at[i]; if b.x < r.x + r.w && b.x + b.w > r.x && b.y < r.y + r.h && b.y + b.h > r.y { v.push(Elem::TechCard { r: b, t: i, sel: i == self.tech }); } }
+        }
+        v.push(Elem::Clip(None));
+        v.push(Elem::Field { r: R::new(r.x + 10, r.y + 8, 220, 24), text: self.search.clone(), hint: "Search (Ctrl+F)", field: Field::Search, on: self.field == Some(Field::Search) });
+        v.push(Elem::Box { r: R::new(r.x + 238, r.y + 8, 520, 24), c: rgb(0x1d2228) });
+        label(v, r.x + 246, r.y + 12, 11, false, SOFT, "Drag to move the tree; wheel up and down, Shift+wheel sideways.  Shift+click: add to queue");
+        v.push(close(x + w - 4, y));
+    }
+
+    fn spans(&self, v: &mut Vec<Elem>, x: i32, y: i32) { for (k, (_, name)) in SPANS.iter().enumerate() { v.push(Elem::Tab { r: R::new(x + k as i32 * 50, y, 48, 24), text: name.to_string(), act: Act::Span(k), on: k == self.span }); } }
+
+    /// One side of a graph window: the graph, then a row for each line in it.
+    fn side(&self, v: &mut Vec<Elem>, x: i32, y: i32, title: &str, s: Option<&Series>, name: &dyn Fn(Id) -> (Option<Id>, String), show: &dyn Fn(i64) -> String, scale: i64) {
+        label(v, x, y, 13, true, TEXT, title);
+        let all = s.map_or(vec![], |s| s.totals(self.span));
+        let ticks = s.map_or(1, |s| s.ticks(self.span));
+        let on = |i: &Id| self.only.is_empty() || self.only.contains(i);
+        let color = |k: usize| rgb(LINES[k % LINES.len()]);
+        let shown: Vec<(usize, Id)> = all.iter().enumerate().filter(|(_, t)| on(&t.0)).map(|(k, t)| (k, t.0)).take(10).collect();
+        let step = SPANS[self.span].0 as i64;
+        let lines: Vec<(C, Vec<i64>)> = shown.iter().map(|(k, i)| (color(*k), s.unwrap().points(self.span).map(|p| p.iter().find(|q| q.0 == *i).map_or(0, |q| q.1) * scale / step).collect())).collect();
+        let top = lines.iter().flat_map(|l| l.1.iter().copied()).max().unwrap_or(0);
+        v.push(Elem::Graph { r: R::new(x, y + 24, 420, 170), lines, top, unit: show(top) });
+        let most = all.first().map_or(1, |t| t.1).max(1);
+        for (k, (i, n)) in all.iter().take(16).enumerate() {
+            let (cx, cy) = (x + (k as i32 % 2) * 212, y + 204 + k as i32 / 2 * 34);
+            let r = R::new(cx, cy, 206, 32);
+            let (icon, text) = name(*i);
+            v.push(Elem::Slot { r: R::new(cx, cy, 32, 32), item: icon, n: 0, act: Act::Only(*i), dim: !on(i), mark: self.only.contains(i) });
+            v.push(Elem::Bar { r: R::new(cx + 38, cy + 22, 160, 5), k: (n * 100 / most) as i32, c: if on(i) { color(k) } else { rgb(0x555f68) } });
+            label(v, cx + 38, cy + 3, 11, false, TEXT, if text.len() > 16 { format!("{}.", &text[..15]) } else { text });
+            label(v, cx + 142, cy + 3, 11, true, TEXT, show(n * scale / ticks));
+            v.push(Elem::Area { r, act: Act::Only(*i) });
+        }
+        if all.is_empty() { label(v, x, y + 206, 12, false, SOFT, "Nothing in this time"); }
+        if all.len() > 16 { label(v, x, y + 478, 11, false, SOFT, format!("and {} more", all.len() - 16)); }
+    }
+
+    pub fn stats(&self, g: &Game, v: &mut Vec<Elem>) {
+        let (x, y) = self.place(890, 590);
+        panel(v, R::new(x, y, 890, 590), "Production");
+        for (k, t) in ["Items", "Buildings"].iter().enumerate() { v.push(Elem::Tab { r: R::new(x + 14 + k as i32 * 112, y + 42, 110, 26), text: t.to_string(), act: Act::Tab(k), on: k == self.stat_tab }); }
+        self.spans(v, x + 574, y + 43);
+        if !self.only.is_empty() { v.push(Elem::Button { r: R::new(x + 450, y + 43, 100, 24), text: "Show all".into(), act: Act::AllLines, on: true }); }
+        let h = &g.s.player.history;
+        let p = &g.p;
+        // Counts a tick, shown as thousandths a minute.
+        if self.stat_tab == 0 {
+            let name = |i: Id| (Some(i), p.items[i as usize].name.clone());
+            self.side(v, x + 14, y + 80, "Production", Some(&h.made), &name, &rate, 3_600_000); self.side(v, x + 456, y + 80, "Consumption", Some(&h.used), &name, &rate, 3_600_000);
+        } else {
+            let name = |i: Id| (p.ents[i as usize].item, p.ents[i as usize].name.clone());
+            self.side(v, x + 14, y + 80, "Built", Some(&h.built), &name, &rate, 3_600_000); self.side(v, x + 456, y + 80, "Removed", Some(&h.removed), &name, &rate, 3_600_000);
+        }
+        label(v, x + 14, y + 570, 11, false, SOFT, format!("The graphs cover up to {} points each. Click an item to see only its line.", POINTS));
+        v.push(close(x + 886, y));
+    }
+
+    pub fn power(&self, g: &Game, id: u32, v: &mut Vec<Elem>) {
+        let (x, y) = self.place(890, 590);
+        panel(v, R::new(x, y, 890, 590), "Electric network");
+        v.push(close(x + 886, y));
+        let net = g.layout.net.get(id as usize).copied().unwrap_or(-1);
+        let (need, can) = if net >= 0 { g.s.power.get(net as usize).copied().unwrap_or((0, 0)) } else { (0, 0) };
+        let got = need.min(can);
+        let sat = if need > 0 { got * 100 / need } else { 100 };
+        for (k, (name, n, of, c)) in [("Satisfaction", got, need, if sat >= 100 { GOOD } else if sat > 50 { rgb(0xd9a52f) } else { BAD }), ("Production", got, can, ACCENT)].into_iter().enumerate() {
+            let bx = x + 14 + k as i32 * 282;
+            label(v, bx, y + 40, 12, true, SOFT, name);
+            v.push(Elem::Bar { r: R::new(bx, y + 58, 262, 10), k: if of > 0 { (n * 100 / of) as i32 } else { 0 }, c });
+            label(v, bx + 96, y + 40, 12, false, TEXT, format!("{} of {}", watts(n), watts(of)));
+        }
+        self.spans(v, x + 574, y + 43);
+        let s = g.net_name(net).and_then(|n| g.s.player.history.power.get(&n));
+        let name = |i: Id| (g.p.ents[i as usize].item, g.p.ents[i as usize].name.clone());
+        // Joules a tick, shown as watts.
+        self.side(v, x + 14, y + 80, "Consumption", s.map(|s| &s.0), &name, &watts, 60); self.side(v, x + 456, y + 80, "Production", s.map(|s| &s.1), &name, &watts, 60);
+    }
+
+    pub fn library(&self, g: &Game, v: &mut Vec<Elem>) {
+        let (x, y) = self.place(620, 440);
+        panel(v, R::new(x, y, 620, 440), "Blueprint library");
+        v.push(close(x + 616, y));
+        v.push(Elem::Button { r: R::new(x + 14, y + 42, 150, 28), text: "New blueprint".into(), act: Act::Do(Glyph::Print), on: true });
+        label(v, x + 176, y + 48, 12, false, SOFT, "Click: take in hand.  Right-click: open.");
+        for (i, d) in g.s.player.plans.prints.iter().enumerate().take(28) {
+            let (cx, cy) = (x + 14 + i as i32 % 7 * 85, y + 82 + i as i32 / 7 * 88);
+            v.push(Elem::Paper { r: R::new(cx + 8, cy, 64, 64), icons: d.icons.clone(), act: Act::Take(i), name: d.name.clone(), mark: false });
+            label(v, cx, cy + 66, 11, false, TEXT, if d.name.chars().count() > 12 { d.name.chars().take(11).collect::<String>() + "." } else { d.name.clone() });
+        }
+        if g.s.player.plans.prints.is_empty() { for (k, t) in ["No blueprints yet.", "Press New blueprint, then drag over buildings to save their layout.", "Placing one lays out ghosts, which you fill in by building over them."].iter().enumerate() { label(v, x + 14, y + 90 + k as i32 * 20, 12, false, SOFT, *t); } }
+    }
+
+    pub fn drafting(&self, g: &Game, v: &mut Vec<Elem>) {
+        let Some(d) = &self.draft else { return };
+        let (x, y) = self.place(720, 480);
+        panel(v, R::new(x, y, 720, 480), if self.draft_of.is_some() { "Blueprint" } else { "New blueprint" });
+        v.push(close(x + 716, y));
+        label(v, x + 14, y + 46, 12, true, SOFT, "Name");
+        v.push(Elem::Field { r: R::new(x + 64, y + 42, 236, 26), text: d.name.clone(), hint: "Click to name it", field: Field::Name, on: self.field == Some(Field::Name) });
+        label(v, x + 14, y + 86, 12, true, SOFT, "Icons");
+        for k in 0..4 { let r = R::new(x + 64 + k * 42, y + 76, S, S); v.push(Elem::Slot { r, item: d.icons.get(k as usize).copied(), n: 0, act: Act::DraftIcon(k as usize), dim: false, mark: false }); }
+        label(v, x + 14, y + 128, 12, true, SOFT, format!("{} things, {} by {} tiles", d.parts.len(), d.w, d.h));
+        for (k, (e, n)) in d.count().iter().take(21).enumerate() { v.push(Elem::Slot { r: R::new(x + 14 + k as i32 % 7 * 42, y + 150 + k as i32 / 7 * 42, S, S), item: g.p.ents[*e as usize].item, n: *n, act: Act::Panel, dim: false, mark: false }); }
+        v.push(Elem::Plan { r: R::new(x + 320, y + 42, 386, 380), print: d.clone() });
+        let by = y + 440;
+        v.push(Elem::Button { r: R::new(x + 556, by, 150, 28), text: if self.draft_of.is_some() { "Save" } else { "Create blueprint" }.into(), act: Act::SaveDraft, on: true });
+        v.push(Elem::Button { r: R::new(x + 14, by, 100, 28), text: if self.draft_of.is_some() { "Delete" } else { "Discard" }.into(), act: Act::DropDraft, on: true });
+        v.push(Elem::Button { r: R::new(x + 124, by, 180, 28), text: "Upgrade its things".into(), act: Act::UpgradeDraft, on: true });
+    }
+
+    pub fn planner(&self, g: &Game, up: bool, v: &mut Vec<Elem>) {
+        let l = &g.s.player.plans;
+        let (x, y) = self.place(460, 330);
+        panel(v, R::new(x, y, 460, 330), if up { "Upgrade planner" } else { "Deconstruction planner" });
+        v.push(close(x + 456, y));
+        let slot = |v: &mut Vec<Elem>, r: R, e: Option<Id>, act: Act| v.push(Elem::Slot { r, item: e.and_then(|e| g.p.ents[e as usize].item), n: 0, act, dim: false, mark: false });
+        if up {
+            for (k, t) in ["Left: what to change. Right: what it becomes. Right-click clears.", "With nothing set, everything goes up one step where it can."].iter().enumerate() { label(v, x + 14, y + 42 + k as i32 * 18, 12, false, SOFT, *t); }
+            for k in 0..12 { let (cx, cy) = (x + 14 + k as i32 % 3 * 148, y + 90 + k as i32 / 3 * 54); let q = l.rules.get(k); slot(v, R::new(cx, cy, S, S), q.map(|q| q.0), Act::Rule(k, false)); v.push(Elem::Line { x0: cx + 46, y0: cy + 20, x1: cx + 62, y1: cy + 20, c: SOFT }); v.push(Elem::Line { x0: cx + 57, y0: cy + 15, x1: cx + 62, y1: cy + 20, c: SOFT }); v.push(Elem::Line { x0: cx + 57, y0: cy + 25, x1: cx + 62, y1: cy + 20, c: SOFT }); slot(v, R::new(cx + 68, cy, S, S), q.and_then(|q| q.1), Act::Rule(k, true)); }
+        } else {
+            for (k, t) in ["Only these are marked. With nothing set, everything is.", "Click to choose, right-click to clear."].iter().enumerate() { label(v, x + 14, y + 42 + k as i32 * 18, 12, false, SOFT, *t); }
+            for k in 0..20 { slot(v, R::new(x + 14 + k as i32 % 10 * 42, y + 90 + k as i32 / 10 * 42, S, S), l.decon_only.get(k).copied(), Act::Filter(k)); }
+            v.push(Elem::Tab { r: R::new(x + 14, y + 192, 200, 28), text: "Trees and rocks only".into(), act: Act::Wild, on: l.wild_only });
+        }
+        v.push(Elem::Button { r: R::new(x + 300, y + 288, 146, 28), text: "Take in hand".into(), act: Act::Do(if up { Glyph::Upgrade } else { Glyph::Decon }), on: true });
+    }
+
+    /// The item selection window, over whatever is open.
+    pub fn picker(&self, g: &Game, v: &mut Vec<Elem>) {
+        let p = &g.p;
+        let (x, y) = ((self.w - 432) / 2, 130);
+        let title = match self.pick { Some(Pick::To(_)) => "What it becomes", Some(Pick::From(_)) => "What to change", Some(Pick::Only(_)) => "What to mark", _ => "Choose an item" };
+        v.push(Elem::Area { r: R::new(0, 0, self.w, self.h), act: Act::Panel });
+        v.push(Elem::Panel { r: R::new(x, y, 432, 440), title: title.into() });
+        let list: Vec<Id> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; match self.pick {
+            Some(Pick::Only(_) | Pick::From(_)) => e.is_some(), Some(Pick::To(k)) => match (e, g.s.player.plans.rules.get(k)) { (Some(e), Some(r)) => e != r.0 && family(p, r.0, e), _ => false }, _ => true } }).collect();
+        self.shelves(g, x + 11, y + 40, v, &list, &mut |i, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
+        v.push(close(x + 428, y));
+    }
+
+    pub fn help(&self, v: &mut Vec<Elem>) {
+        let (x, y) = (self.w / 2 - 620, 8);
+        panel(v, R::new(x, y, 1240, 606), "Controls");
+        v.push(close(x + 1236, y));
+        let left: [(&str, &str); 25] = [("W A S D", "Walk"), ("Left click", "Open a building, or build what is in your hand; hold and drag for a row"), ("Right click (hold)", "Mine ore, trees, rocks and buildings"), ("E", "Inventory and crafting; closes any window"), ("Q", "Empty your hand, or take one like what is under the pointer"),
+            ("R, Shift+R", "Turn what is in your hand or under the pointer"), ("H, V", "Flip it sideways, or top to bottom"), ("F (hold)", "Pick up things on the ground and belts near you"), ("Z", "Drop one from your hand: on the ground, a belt, into a machine"), ("Mouse wheel", "Zoom"),
+            ("", ""), ("Click a slot", "Take the stack, or put it down.  Right-click: half, or put one"), ("Shift+click a slot", "Move the stack to the other side.  Right-click: half"), ("Ctrl+click a slot", "Move all of that item; on an empty slot, everything"), ("Ctrl+click a building", "Put in what you hold, or take what it made.  Right-click: half"),
+            ("Ctrl+drag", "The same for every building you pass over"), ("", ""), ("1 to 0", "Take the item on the top quickbar"), ("Shift+1 to 0", "Choose which of ten quickbars is on top"), ("X", "Swap the two quickbars"), ("Click empty slot", "Set it to what you hold, or choose an item"), ("Middle click", "Clear a quickbar slot"), ("Alt", "Show or hide what machines make"), ("Ctrl+F", "Search in a window"), ("Esc", "Close a window, or open this list")];
+        let right: [(&str, &str); 22] = [("T", "Technologies"), ("P", "Production graphs"), ("M or Tab", "Map"), ("B", "Blueprint library"), ("Click a pole", "Power of its network"), ("", ""),
+            ("Shift+right click", "Copy a building's settings"), ("Shift+left click", "Paste them on another; on a pole, take its wires off"), ("Shift+left click", "With a building in hand: place a ghost of it"), ("Ctrl+Shift+click", "The same, marking what is in the way for removal"), ("", ""),
+            ("Ctrl+C, Ctrl+X", "Copy or cut: drag over an area"), ("Ctrl+V", "Paste as ghosts.  Shift: build around obstacles"), ("Shift+wheel", "While pasting: earlier copies"), ("Alt+B", "New blueprint from an area"), ("Alt+D", "Mark an area for removal.  Shift+drag: unmark"), ("Alt+U", "Mark an area for upgrade.  Shift+drag: unmark"), ("Ctrl+Z, Ctrl+Y", "Undo, redo"), ("", ""),
+            ("Ghosts", "Plans only: build the real thing on them to fill them in."), ("Red crosses", "Marked for removal: mine them yourself."), ("Yellow arrows", "Marked for upgrade: build the better one on top.")];
+        for (cx, kw, rows) in [(x + 16, 150, &left[..]), (x + 660, 140, &right[..])] { let mut yy = y + 42; for (k, t) in rows { if k.is_empty() { yy += 10; continue; } label(v, cx, yy, 12, true, TEXT, *k); label(v, cx + kw, yy, 12, false, SOFT, *t); yy += 23; } }
+    }
+}
+/// The item whose picture stands for a technology.
+pub fn art_of(p: &Protos, t: usize) -> Option<Id> { p.techs[t].unlocks.first().or(p.techs[t].packs.last()).copied() }

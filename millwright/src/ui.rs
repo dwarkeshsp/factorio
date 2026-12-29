@@ -2,6 +2,8 @@
 //! the same list is drawn and used to work out what a click hit, so the two cannot disagree.
 use crate::gfx::*;
 
+use crate::plans::*;
+use crate::player::Link;
 use crate::proto::*;
 use crate::sim::Game;
 use crate::world::*;
@@ -10,29 +12,81 @@ use serde::{Deserialize, Serialize};
 pub const ZOOMS: [i32; 8] = [6, 8, 12, 16, 24, 32, 48, 64];
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help }
+pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum SlotRef { Slot(usize), Out(usize), Fuel }
+/// What the item selection window is choosing for.
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
+pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize) }
+/// The text box being typed in.
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
+pub enum Field { Search, Name }
+/// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Act { Panel, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Quick(usize), Job(usize), OpenTech, MapArea }
+pub enum Glyph { Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Act {
+    Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, TechArea,
+    Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild,
+}
 pub enum Elem {
     Panel { r: R, title: String },
     Label { x: i32, y: i32, size: u8, bold: bool, text: String, c: C },
     Slot { r: R, item: Option<Id>, n: u32, act: Act, dim: bool, mark: bool },
     Bar { r: R, k: i32, c: C },
     Button { r: R, text: String, act: Act, on: bool },
+    Tab { r: R, text: String, act: Act, on: bool },
+    Glyph { r: R, g: Glyph, act: Act, on: bool, tip: &'static str },
+    /// A blueprint as a slot shows it: up to four of its things on blue paper.
+    Paper { r: R, icons: Vec<Id>, act: Act, name: String, mark: bool },
+    /// A blueprint laid out in full, scaled to fit.
+    Plan { r: R, print: Print },
+    Field { r: R, text: String, hint: &'static str, field: Field, on: bool },
+    Graph { r: R, lines: Vec<(C, Vec<i64>)>, top: i64, unit: String },
+    Icon { r: R, item: Id },
+    Box { r: R, c: C },
     TechCard { r: R, t: usize, sel: bool },
     Line { x0: i32, y0: i32, x1: i32, y1: i32, c: C },
     Area { r: R, act: Act },
+    /// What follows shows, and can be clicked, only inside this rectangle.
+    Clip(Option<R>),
+}
+impl Elem {
+    fn target(&self) -> Option<(R, Act)> {
+        match self {
+            Elem::Slot { r, act, .. } | Elem::Button { r, act, .. } | Elem::Area { r, act } | Elem::Tab { r, act, .. } | Elem::Glyph { r, act, .. } | Elem::Paper { r, act, .. } => Some((*r, *act)),
+            Elem::TechCard { r, t, .. } => Some((*r, Act::Tech(*t))), Elem::Field { r, field, .. } => Some((*r, Act::Focus(*field))),
+            Elem::Panel { r, .. } => Some((*r, Act::Panel)), _ => None,
+        }
+    }
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct R { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
-impl R { pub fn new(x: i32, y: i32, w: i32, h: i32) -> R { R { x, y, w, h } } pub fn has(&self, p: (i32, i32)) -> bool { p.0 >= self.x && p.1 >= self.y && p.0 < self.x + self.w && p.1 < self.y + self.h } }
+impl R { pub const fn new(x: i32, y: i32, w: i32, h: i32) -> R { R { x, y, w, h } } pub fn has(&self, p: (i32, i32)) -> bool { p.0 >= self.x && p.1 >= self.y && p.0 < self.x + self.w && p.1 < self.y + self.h } }
+
+/// A drag that does the same thing to every building the pointer passes over.
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
+pub enum Sweep { Give { half: bool, last: u32 }, Paste { last: u32 } }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Mouse { Left, Right, Middle }
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Ui {
-    pub w: i32, pub h: i32, pub open: Open, pub mouse: (i32, i32), pub shift: bool, pub ctrl: bool, pub zoom: usize, pub alt: bool, pub tech: usize,
-    pub map_zoom: i32, pub map_pan: (i32, i32), pub panning: Option<(i32, i32)>,
+    pub w: i32, pub h: i32, pub open: Open, pub mouse: (i32, i32), pub shift: bool, pub ctrl: bool, pub zoom: usize,
+    /// Whether machines show what they make, and whether the Alt key is down and has been used as part of a combination.
+    pub alt: bool, pub alt_down: bool, pub alt_used: bool,
+    pub tech: usize, pub tech_pan: (i32, i32), pub map_zoom: i32, pub map_pan: (i32, i32), pub panning: Option<(i32, i32)>,
+    pub pick: Option<Pick>, pub field: Option<Field>, pub search: String, pub tab: usize,
+    /// Production window: which list, which span of time, and the lines picked out.
+    pub stat_tab: usize, pub span: usize, pub only: Vec<Id>,
+    /// How far windows have been dragged from the middle, and where the drag was last.
+    pub off: (i32, i32), pub moving: Option<(i32, i32)>,
+    /// The two quickbars on screen, top first, and which of them is being changed.
+    pub bars: [usize; 2], pub bar_menu: Option<usize>,
+    /// Where a planning tool's drag began, in tiles, and whether with the right button.
+    pub select: Option<((i32, i32), bool)>, pub sweep: Option<Sweep>,
+    /// The blueprint in the blueprint window, and its place in the library if it has one.
+    pub draft: Option<Print>, pub draft_of: Option<usize>,
 }
 
 pub const TEXT: C = rgb(0xe8ecef);
@@ -40,7 +94,7 @@ pub const SOFT: C = rgb(0x9fb0b8);
 pub const GOOD: C = rgb(0x6fd08c);
 pub const BAD: C = rgb(0xf0786a);
 pub const ACCENT: C = rgb(0x3bb8a6);
-const S: i32 = 40;
+pub const S: i32 = 40;
 
 pub fn group(p: &Protos, item: Id) -> usize {
     match p.items[item as usize].place.map(|e| p.ents[e as usize].kind) {
@@ -51,84 +105,74 @@ pub fn group(p: &Protos, item: Id) -> usize {
 pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine) }
 
 impl Ui {
-    pub fn new(w: i32, h: i32) -> Ui { Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, tech: 0, map_zoom: 3, map_pan: (0, 0), panning: None } }
+    pub fn new(w: i32, h: i32) -> Ui {
+        Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, alt_down: false, alt_used: false, tech: 0, tech_pan: (0, 0), map_zoom: 3, map_pan: (0, 0), panning: None,
+            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None }
+    }
     pub fn scale(&self) -> i32 { ZOOMS[self.zoom] }
     pub fn to_world(&self, g: &Game, m: (i32, i32)) -> (i32, i32) { let z = self.scale(); (g.s.player.x + (m.0 - self.w / 2) * T / z, g.s.player.y + (m.1 - self.h / 2) * T / z) }
     pub fn to_screen(&self, g: &Game, x: i32, y: i32) -> (i32, i32) { let z = self.scale(); (self.w / 2 + ((x - g.s.player.x) * z).div_euclid(T), self.h / 2 + ((y - g.s.player.y) * z).div_euclid(T)) }
 
     // ---- what is on the screen ----
 
-    pub fn scene(&self, g: &Game) -> Vec<Elem> {
+    pub fn scene(&self, g: &Game) -> Vec<Elem> { self.list(g, true) }
+    /// Everything on the screen. Without `full`, numbers that take long to work out are left at zero: enough to know what a click hits.
+    fn list(&self, g: &Game, full: bool) -> Vec<Elem> {
         let mut v = vec![];
         let (w, h) = (self.w, self.h);
-        // Quickbar.
-        let qx = w / 2 - 5 * (S + 2);
-        v.push(Elem::Area { r: R::new(qx - 6, h - S - 14, 10 * (S + 2) + 12, S + 14), act: Act::Panel });
-        for i in 0..10 {
-            let item = g.s.player.quick[i];
-            let n = item.map_or(0, |k| g.s.player.count(k) + if g.s.player.hand.get() == Some(k) { g.s.player.hand.n } else { 0 });
-            v.push(Elem::Slot { r: R::new(qx + i as i32 * (S + 2), h - S - 8, S, S), item, n, act: Act::Quick(i), dim: n == 0, mark: item.is_some() && item == g.s.player.hand.get() });
-            v.push(Elem::Label { x: qx + i as i32 * (S + 2) + 3, y: h - S - 8, size: 10, bold: true, text: ((i + 1) % 10).to_string(), c: SOFT });
-        }
-        // Crafting queue, one square for each run of the same recipe.
-        let jobs = &g.s.player.jobs;
-        let (mut i, mut col) = (0, 0);
-        while i < jobs.len() && col < 9 {
-            let mut k = i;
-            while k + 1 < jobs.len() && jobs[k + 1].recipe == jobs[i].recipe { k += 1; }
-            let rec = &g.p.recipes[jobs[i].recipe as usize];
-            let r = R::new(10 + col * (S + 2), h - S - 8, S, S);
-            v.push(Elem::Slot { r, item: Some(rec.item), n: (k - i + 1) as u32 * rec.count, act: Act::Job(k), dim: false, mark: false });
-            if i == 0 { v.push(Elem::Bar { r: R::new(r.x, r.y - 6, S, 5), k: (jobs[0].prog * 100 / g.job_ticks(&jobs[0]).max(1)) as i32, c: ACCENT }); }
-            i = k + 1; col += 1;
-        }
-        // Research box under the small map.
-        let bx = R::new(w - 214, 216, 206, 46);
-        v.push(Elem::Area { r: R::new(w - 214, 6, 206, 206), act: Act::Panel });
-        v.push(Elem::Area { r: bx, act: Act::OpenTech });
-        match g.s.research.current {
-            Some(t) => { let tech = &g.p.techs[t]; let k = g.s.research.progress[t] * 100 / (tech.count as i64 * tech.unit_ticks * 1000);
-                v.push(Elem::Label { x: bx.x + 8, y: bx.y + 5, size: 12, bold: true, text: tech.name.clone(), c: TEXT }); v.push(Elem::Label { x: bx.x + 172, y: bx.y + 5, size: 12, bold: false, text: format!("{k}%"), c: TEXT });
-                v.push(Elem::Bar { r: R::new(bx.x + 8, bx.y + 28, 190, 9), k: k as i32, c: ACCENT }); }
-            None => { v.push(Elem::Label { x: bx.x + 8, y: bx.y + 5, size: 12, bold: true, text: "No research selected".into(), c: SOFT }); v.push(Elem::Label { x: bx.x + 8, y: bx.y + 24, size: 11, bold: false, text: "Press T for technologies".into(), c: SOFT }); }
-        }
+        self.bottom(g, &mut v);
+        self.corner(g, &mut v);
+        let (ax, ay) = self.place(868, 440);
         match self.open {
             Open::None => {}
-            Open::Character => { let (ax, ay) = (w / 2 - 432, 96); self.inventory(g, ax, ay, &mut v, "Character"); self.crafting(g, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); }
-            Open::Entity(id) => { let (ax, ay) = (w / 2 - 432, 96); if g.s.world.get(id).is_some() { self.inventory(g, ax, ay, &mut v, "Inventory"); self.entity(g, id, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); } }
+            Open::Character => { self.inventory(g, ax, ay, &mut v, "Character"); self.crafting(g, ax + 436, ay, full, &mut v); v.push(close(ax + 864, ay)); }
+            Open::Entity(id) => if g.s.world.get(id).is_some() { self.inventory(g, ax, ay, &mut v, "Inventory"); self.entity(g, id, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); },
             Open::Tech => self.techs(g, &mut v),
             Open::Map => { v.push(Elem::Area { r: R::new(0, 0, w, h), act: Act::MapArea }); v.push(Elem::Label { x: 14, y: 10, size: 14, bold: true, text: "Map. Drag to move, scroll to zoom, M or E to close".into(), c: TEXT }); }
-            Open::Stats => self.stats(g, &mut v),
-            Open::Help => self.help(&mut v),
+            Open::Stats => self.stats(g, &mut v), Open::Power(id) => self.power(g, id, &mut v),
+            Open::Help => self.help(&mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v),
         }
+        if self.pick.is_some() { self.picker(g, &mut v); }
         v
     }
+    /// Where a window of this size stands: in the middle, or wherever its title bar has been dragged to.
+    pub fn place(&self, w: i32, h: i32) -> (i32, i32) { ((self.w / 2 - w / 2 + self.off.0).clamp(80 - w, self.w - 80), ((self.h - 100 - h) / 2 + self.off.1).clamp(0, self.h - 140)) }
 
     fn inventory(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>, title: &str) {
         let inv = &g.s.player.inv;
         let rows = (inv.len() as i32 + 9) / 10;
-        v.push(Elem::Panel { r: R::new(x, y, 432, 54 + rows * (S + 1)), title: title.into() });
+        panel(v, R::new(x, y, 432, 54 + rows * (S + 1)), title);
         for (i, s) in inv.iter().enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + (i as i32 % 10) * (S + 1), y + 40 + (i as i32 / 10) * (S + 1), S, S), item: s.get(), n: s.n, act: Act::Inv(i), dim: false, mark: false }); }
     }
 
-    fn recipes(&self, g: &Game, x: i32, mut y: i32, v: &mut Vec<Elem>, act: fn(usize) -> Act, counts: bool) -> i32 {
-        for (k, name) in ["Logistics", "Production", "Intermediate products"].iter().enumerate() {
-            let list: Vec<usize> = g.p.items.iter().enumerate().filter(|(i, _)| group(&g.p, *i as Id) == k).filter_map(|(i, _)| g.p.recipe_for(i as Id)).filter(|r| g.s.research.enabled[*r] && !g.p.recipes[*r].smelt).collect();
-            if list.is_empty() { continue; }
-            v.push(Elem::Label { x, y, size: 12, bold: true, text: name.to_string(), c: SOFT });
-            y += 20;
-            for (j, r) in list.iter().enumerate() {
-                let n = if counts { g.craftable(*r, 100) } else { 0 };
-                v.push(Elem::Slot { r: R::new(x + (j as i32 % 10) * (S + 1), y + (j as i32 / 10) * (S + 1), S, S), item: Some(g.p.recipes[*r].item), n: n * g.p.recipes[*r].count, act: act(*r), dim: counts && n == 0, mark: false });
-            }
-            y += (list.len() as i32 + 9) / 10 * (S + 1) + 8;
-        }
-        y
+    /// Tabs and a search box, then the recipes of the open tab a family to a row. While searching, all tabs together.
+    fn recipes(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>, act: fn(usize) -> Act, counts: bool) {
+        let list: Vec<(Id, usize)> = (0..g.p.items.len()).filter_map(|i| g.p.recipe_for(i as Id).map(|r| (i as Id, r))).filter(|(_, r)| g.s.research.enabled[*r] && !g.p.recipes[*r].smelt).collect();
+        self.shelves(g, x, y, v, &list.iter().map(|k| k.0).collect::<Vec<_>>(), &mut |i, r, v| {
+            let k = list.iter().find(|k| k.0 == i).unwrap().1;
+            let n = if counts { g.craftable(k, 100) } else { 0 };
+            v.push(Elem::Slot { r, item: Some(i), n: n * g.p.recipes[k].count, act: act(k), dim: counts && n == 0, mark: false });
+        });
     }
-    fn crafting(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>) {
-        v.push(Elem::Panel { r: R::new(x, y, 432, 382), title: "Crafting".into() });
-        self.recipes(g, x + 11, y + 38, v, Act::Recipe, true);
-        v.push(Elem::Label { x: x + 11, y: y + 358, size: 11, bold: false, text: "Click: craft 1.  Right-click: 5.  Shift+click: all.".into(), c: SOFT });
+    /// Lay items out on the tabbed shelves that the crafting, recipe and item selection windows share.
+    pub fn shelves(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>, list: &[Id], slot: &mut dyn FnMut(Id, R, &mut Vec<Elem>)) {
+        let searching = !self.search.is_empty();
+        for (k, name) in TABS.iter().enumerate() { v.push(Elem::Tab { r: R::new(x + k as i32 * 103, y, 101, 28), text: name.to_string(), act: Act::Tab(k), on: !searching && k == self.tab }); }
+        v.push(Elem::Field { r: R::new(x, y + 34, 200, 24), text: self.search.clone(), hint: "Search (Ctrl+F)", field: Field::Search, on: self.field == Some(Field::Search) });
+        let words = self.search.to_lowercase();
+        let (mut col, mut yy, mut last) = (0, y + 66, None);
+        for i in list.iter().copied().filter(|i| if searching { g.p.items[*i as usize].name.to_lowercase().contains(&words) } else { group(&g.p, *i) == self.tab }) {
+            let row = shelf(&g.p, i);
+            if col == 10 || (last.is_some() && last != Some(row) && !searching) { col = 0; yy += S + 1; }
+            slot(i, R::new(x + col * (S + 1), yy, S, S), v);
+            last = Some(row); col += 1;
+        }
+        if last.is_none() { v.push(Elem::Label { x, y: yy + 4, size: 12, bold: false, text: if searching { "Nothing by that name" } else { "Nothing here yet" }.into(), c: SOFT }); }
+    }
+    fn crafting(&self, g: &Game, x: i32, y: i32, full: bool, v: &mut Vec<Elem>) {
+        panel(v, R::new(x, y, 432, 440), "Crafting");
+        self.recipes(g, x + 11, y + 40, v, Act::Recipe, full);
+        v.push(Elem::Label { x: x + 11, y: y + 416, size: 11, bold: false, text: "Click: craft 1.  Right-click: 5.  Shift+click: all.".into(), c: SOFT });
     }
 
     fn entity(&self, g: &Game, id: u32, x: i32, y: i32, v: &mut Vec<Elem>) {
@@ -137,12 +181,12 @@ impl Ui {
         let q = &p.ents[e.p as usize];
         let rows = if q.kind == Kind::Chest { (e.slots.len() as i32 + 9) / 10 } else { 0 };
         let picking = q.kind == Kind::Assembler && e.recipe.is_none();
-        v.push(Elem::Panel { r: R::new(x, y, 432, if picking { 382 } else { 230.max(54 + rows * (S + 1)) }), title: q.name.clone() });
+        panel(v, R::new(x, y, 432, if picking { 440 } else { 230.max(54 + rows * (S + 1)) }), &q.name);
         let (lx, mut ly) = (x + 14, y + 42);
         let slot = |v: &mut Vec<Elem>, x: i32, y: i32, s: &Stack, hint: Option<Id>, r: SlotRef| v.push(Elem::Slot { r: R::new(x, y, S, S), item: s.get().or(hint), n: s.n, act: Act::Ent(r), dim: s.n == 0, mark: false });
         let label = |v: &mut Vec<Elem>, x: i32, y: i32, t: &str| v.push(Elem::Label { x, y, size: 12, bold: false, text: t.into(), c: SOFT });
         if q.kind == Kind::Chest { for (i, s) in e.slots.iter().enumerate() { slot(v, x + 11 + (i as i32 % 10) * (S + 1), y + 40 + (i as i32 / 10) * (S + 1), s, None, SlotRef::Slot(i)); } return; }
-        if picking { label(v, lx, ly - 4, "Choose what this machine makes"); self.recipes(g, x + 11, y + 60, v, Act::Pick, false); return; }
+        if picking { self.recipes(g, x + 11, y + 40, v, Act::Pick, false); v.push(Elem::Label { x: x + 11, y: y + 416, size: 11, bold: false, text: "Choose what this machine makes".into(), c: SOFT }); return; }
         v.push(Elem::Label { x: lx, y: ly, size: 13, bold: true, text: e.status.text().into(), c: if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT } });
         ly += 28;
         match q.kind {
@@ -187,147 +231,181 @@ impl Ui {
         f
     }
 
-    fn techs(&self, g: &Game, v: &mut Vec<Elem>) {
-        let p = &g.p;
-        let (x, y, w, h) = (30, 30, self.w - 60, self.h - 100);
-        v.push(Elem::Panel { r: R::new(x, y, w, h), title: "Technologies".into() });
-        v.push(close(x + w - 4, y));
-        let mut depth = vec![0usize; p.techs.len()];
-        for _ in 0..p.techs.len() { for (i, t) in p.techs.iter().enumerate() { depth[i] = t.prereqs.iter().map(|q| depth[*q] + 1).max().unwrap_or(0); } }
-        let mut row = vec![0i32; p.techs.len() + 1];
-        let mut at = vec![R::new(0, 0, 0, 0); p.techs.len()];
-        for i in 0..p.techs.len() { let d = depth[i]; at[i] = R::new(x + 330 + d as i32 * 176, y + 46 + row[d] * 84, 158, 72); row[d] += 1; }
-        for (i, t) in p.techs.iter().enumerate() { for q in &t.prereqs { let (a, b) = (at[*q], at[i]); v.push(Elem::Line { x0: a.x + a.w, y0: a.y + a.h / 2, x1: b.x, y1: b.y + b.h / 2, c: if i == self.tech { ACCENT } else { rgb(0x55616a) } }); } }
-        for i in 0..p.techs.len() { v.push(Elem::TechCard { r: at[i], t: i, sel: i == self.tech }); }
-        let t = &p.techs[self.tech];
-        let (lx, mut ly) = (x + 16, y + 48);
-        let label = |v: &mut Vec<Elem>, ly: &mut i32, s: String, size: u8, bold: bool, c: C| { v.push(Elem::Label { x: lx, y: *ly, size, bold, text: s, c }); *ly += size as i32 + 9; };
-        label(v, &mut ly, t.name.clone(), 16, true, TEXT);
-        let done = g.s.research.done[self.tech];
-        if done { label(v, &mut ly, "Researched".into(), 13, true, GOOD); }
-        match t.trigger {
-            Some((i, n)) => { label(v, &mut ly, "Found by making things, not in a lab:".into(), 12, false, SOFT); let have = (g.s.stats.machine_made[i as usize] + g.s.stats.hand_made[i as usize]).min(n as u64); label(v, &mut ly, format!("Make {} {} ({} so far)", n, p.items[i as usize].name.to_lowercase(), have), 12, true, TEXT); }
-            None => {
-                label(v, &mut ly, format!("Cost: {} units, {} s each in one lab", t.count, t.unit_ticks / 60), 12, false, SOFT);
-                for (k, i) in t.packs.iter().enumerate() { v.push(Elem::Slot { r: R::new(lx + k as i32 * 44, ly, S, S), item: Some(*i), n: t.count, act: Act::Panel, dim: false, mark: false }); }
-                ly += 52;
-                let k = g.s.research.progress[self.tech] * 100 / (t.count as i64 * t.unit_ticks * 1000);
-                if !done { label(v, &mut ly, format!("Progress {k}%"), 12, false, SOFT); }
-            }
-        }
-        if !t.unlocks.is_empty() { label(v, &mut ly, "Unlocks".into(), 12, true, SOFT); for (k, i) in t.unlocks.iter().enumerate() { v.push(Elem::Slot { r: R::new(lx + k as i32 * 44, ly, S, S), item: Some(*i), n: 0, act: Act::Panel, dim: false, mark: false }); } ly += 54; }
-        for (k, n) in &t.bonus { label(v, &mut ly, match k.as_str() { "mining_speed_pct" => format!("Character mines {n}% faster"), "inventory_slots" => format!("{n} more inventory slots"), _ => format!("Labs work {n}% faster") }, 12, true, TEXT); }
-        if !done && t.trigger.is_none() {
-            let miss: Vec<&str> = t.prereqs.iter().filter(|q| !g.s.research.done[**q]).map(|q| p.techs[*q].name.as_str()).collect();
-            if miss.is_empty() { let cur = g.s.research.current == Some(self.tech); v.push(Elem::Button { r: R::new(lx, ly + 4, 180, 32), text: if cur { "Being researched".into() } else { "Start research".into() }, act: Act::StartResearch(self.tech), on: !cur }); }
-            else { label(v, &mut ly, "Needs first:".into(), 12, true, BAD); for m in miss { label(v, &mut ly, m.into(), 12, false, TEXT); } }
-        }
-    }
-
-    fn stats(&self, g: &Game, v: &mut Vec<Elem>) {
-        let (x, y) = (self.w / 2 - 330, 60);
-        v.push(Elem::Panel { r: R::new(x, y, 660, 560), title: "Production".into() });
-        v.push(close(x + 656, y));
-        for (dx, t) in [(60, "Item"), (290, "Last full minute"), (440, "Made in total"), (560, "By machines")] { v.push(Elem::Label { x: x + dx, y: y + 40, size: 12, bold: true, text: t.into(), c: SOFT }); }
-        let st = &g.s.stats;
-        let zero = vec![0u64; g.p.items.len()];
-        let k = st.made_by_minute.len();
-        let (a, b) = (if k >= 1 { &st.made_by_minute[k - 1] } else { &zero }, if k >= 2 { &st.made_by_minute[k - 2] } else { &zero });
-        let mut rows: Vec<usize> = (0..g.p.items.len()).filter(|i| st.machine_made[*i] + st.hand_made[*i] > 0).collect();
-        rows.sort_by_key(|i| std::cmp::Reverse((a[*i] - b[*i], st.machine_made[*i] + st.hand_made[*i])));
-        for (j, i) in rows.iter().take(12).enumerate() {
-            let yy = y + 62 + j as i32 * 41;
-            v.push(Elem::Slot { r: R::new(x + 12, yy, 38, 38), item: Some(*i as Id), n: 0, act: Act::Panel, dim: false, mark: false });
-            for (dx, t) in [(60, g.p.items[*i].name.clone()), (290, (a[*i] - b[*i]).to_string()), (440, (st.machine_made[*i] + st.hand_made[*i]).to_string()), (560, st.machine_made[*i].to_string())] { v.push(Elem::Label { x: x + dx, y: yy + 10, size: 13, bold: false, text: t, c: TEXT }); }
-        }
-    }
-
-    fn help(&self, v: &mut Vec<Elem>) {
-        let (x, y) = (self.w / 2 - 370, 50);
-        v.push(Elem::Panel { r: R::new(x, y, 740, 600), title: "Controls".into() });
-        v.push(close(x + 736, y));
-        let rows = [("W A S D", "Walk"), ("E", "Open or close your inventory and crafting"), ("Left click", "Open a building; build what is in your hand; hold and drag to build a row"), ("Right click (hold)", "Mine ore, trees, rocks and buildings"),
-            ("Q", "Put away what is in your hand; over a building with an empty hand, take one like it"), ("R, Shift+R", "Turn what is in your hand, or the building under the pointer"), ("Ctrl+left click a building", "Empty hand: take what it made. Item in hand: put it in"),
-            ("Ctrl+right click a building", "The same with half"), ("Shift+left click a slot", "Move the stack to the other side"), ("Ctrl+left click a slot", "Move all of that item to the other side"), ("Right click a slot", "Take half; with an item in hand, put one down"),
-            ("Shift+right, Shift+left click", "Copy a machine's recipe, then paste it on another"), ("1 to 0", "Take the item in that quickbar slot. Click a slot holding an item to set it"), ("F", "Pick up items on the ground and on belts near you"), ("T", "Technologies"), ("M", "Map"),
-            ("P", "Production"), ("Alt", "Show or hide what machines make"), ("Mouse wheel", "Zoom"), ("Esc", "Close a window; with none open, this list")];
-        for (i, (k, t)) in rows.iter().enumerate() { let yy = y + 42 + i as i32 * 27; v.push(Elem::Label { x: x + 16, y: yy, size: 12, bold: true, text: k.to_string(), c: TEXT }); v.push(Elem::Label { x: x + 230, y: yy, size: 12, bold: false, text: t.to_string(), c: SOFT }); }
-    }
-
     pub fn hit(&self, sc: &[Elem], m: (i32, i32)) -> Option<Act> {
-        sc.iter().rev().find_map(|e| match e {
-            Elem::Slot { r, act, .. } | Elem::Button { r, act, .. } | Elem::Area { r, act } if r.has(m) => Some(*act),
-            Elem::TechCard { r, t, .. } if r.has(m) => Some(Act::Tech(*t)), Elem::Panel { r, .. } if r.has(m) => Some(Act::Panel), _ => None,
-        })
+        let (mut clip, mut out) = (None, None);
+        for e in sc {
+            if let Elem::Clip(c) = e { clip = *c; }
+            if clip.map_or(true, |c: R| c.has(m)) { if let Some((r, act)) = e.target() { if r.has(m) { out = Some(act); } } }
+        }
+        out
     }
+    fn under(&self, g: &Game) -> Option<Act> { self.hit(&self.list(g, false), self.mouse) }
 
     // ---- input ----
 
     /// Point the character's aim at what is under the mouse. Called before every tick, since the view moves with the character.
-    pub fn aim(&self, g: &mut Game) {
-        let over = self.hit(&self.scene(g), self.mouse).is_some();
+    pub fn aim(&mut self, g: &mut Game) {
+        let over = self.under(g).is_some();
         let a = self.to_world(g, self.mouse);
-        // A fast drag is filled in tile by tile so that rows have no gaps.
-        if g.s.player.left && !over && g.s.player.aim_world {
+        let busy = g.s.player.left || self.sweep.is_some();
+        // A fast drag is filled in half a tile at a time so that rows have no gaps.
+        if busy && !over && g.s.player.aim_world {
             let o = g.s.player.aim;
             let n = ((a.0 - o.0).abs().max((a.1 - o.1).abs()) / (T / 2)).min(200);
-            for i in 1..n { g.s.player.aim = (o.0 + (a.0 - o.0) * i / n, o.1 + (a.1 - o.1) * i / n); if g.ghost().is_some() { g.drag_build(); } }
+            for i in 1..n { g.s.player.aim = (o.0 + (a.0 - o.0) * i / n, o.1 + (a.1 - o.1) * i / n); if g.s.player.left && g.ghost().is_some() { g.drag_build(); } self.sweeping(g); }
         }
         g.s.player.aim = a;
         g.s.player.aim_world = !over;
+        if !over { self.sweeping(g); }
+    }
+    fn sweeping(&mut self, g: &mut Game) {
+        let Some(w) = self.sweep else { return };
+        let id = g.entity_under(g.s.player.aim.0, g.s.player.aim.1);
+        let (Sweep::Give { last, .. } | Sweep::Paste { last }) = w;
+        if id == last { return; }
+        self.sweep = Some(match w { Sweep::Give { half, .. } => Sweep::Give { half, last: id }, Sweep::Paste { .. } => Sweep::Paste { last: id } });
+        if id == 0 || !g.in_reach(id) { return; }
+        let kind = g.p.ents[g.s.world.get(id).unwrap().p as usize].kind;
+        match w {
+            Sweep::Give { half, .. } => if openable(kind) { self.quick_transfer(g, id, half); },
+            Sweep::Paste { .. } => if let Some(c) = g.s.player.copied.clone() { g.paste_settings(id, &c); },
+        }
     }
 
     pub fn mouse_move(&mut self, g: &mut Game, x: i32, y: i32) {
         self.mouse = (x.clamp(0, self.w - 1), y.clamp(0, self.h - 1));
-        if let Some(f) = self.panning { self.map_pan.0 += (self.mouse.0 - f.0) * T / self.map_zoom; self.map_pan.1 += (self.mouse.1 - f.1) * T / self.map_zoom; self.panning = Some(self.mouse); }
+        let by = |f: (i32, i32)| (self.mouse.0 - f.0, self.mouse.1 - f.1);
+        if let Some(f) = self.moving { let d = by(f); self.off = (self.off.0 + d.0, self.off.1 + d.1); self.moving = Some(self.mouse); }
+        if let Some(f) = self.panning {
+            let d = by(f);
+            if self.open == Open::Tech { self.tech_pan = (self.tech_pan.0 + d.0, self.tech_pan.1 + d.1); } else { self.map_pan.0 += d.0 * T / self.map_zoom; self.map_pan.1 += d.1 * T / self.map_zoom; }
+            self.panning = Some(self.mouse);
+        }
         self.aim(g);
     }
-    pub fn scroll(&mut self, up: bool) {
-        if self.open == Open::Map { self.map_zoom = if up { (self.map_zoom + 1).min(10) } else { (self.map_zoom - 1).max(1) }; }
+    pub fn scroll(&mut self, g: &mut Game, up: bool) {
+        let n = if up { 1 } else { -1 };
+        if self.open == Open::Map { self.map_zoom = (self.map_zoom + n).clamp(1, 10); }
+        else if self.open == Open::Tech { if self.shift { self.tech_pan.0 += n * 90; } else { self.tech_pan.1 += n * 84; } }
+        else if self.shift && g.s.player.tool == Tool::Paste { let l = &mut g.s.player.plans; let k = l.clips.len(); if k > 0 { l.clip = (l.clip + if up { 1 } else { k - 1 }) % k; g.say(format!("Copy {} of {k}", g.s.player.plans.clip + 1)); } }
         else if up { self.zoom = (self.zoom + 1).min(ZOOMS.len() - 1); } else { self.zoom = self.zoom.saturating_sub(1); }
     }
-    pub fn mouse_up(&mut self, g: &mut Game, right: bool) { self.panning = None; if right { g.s.player.right = false; } else { g.s.player.left = false; g.s.player.last_built = None; } }
+    pub fn mouse_up(&mut self, g: &mut Game, b: Mouse) {
+        self.panning = None; self.moving = None; self.sweep = None;
+        let pl = &mut g.s.player;
+        match b { Mouse::Right => pl.right = false, Mouse::Left => { pl.left = false; pl.last_built = None; pl.line = None; pl.planning = None; } Mouse::Middle => {} }
+        pl.same_press = false;
+        let Some((from, right)) = self.select else { return };
+        if right != (b == Mouse::Right) || b == Mouse::Middle { return; }
+        self.select = None;
+        let t = g.s.player.tool;
+        let a = g.s.player.aim;
+        let made = g.use_tool(t, right || self.shift, from, (a.0.div_euclid(T), a.1.div_euclid(T)));
+        if let Some(pr) = made {
+            if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { self.draft = Some(pr); self.draft_of = None; g.s.player.tool = Tool::None; self.show(Open::Draft); }
+            else { g.keep_clip(pr); g.s.player.tool = Tool::Paste; }
+        }
+    }
 
-    pub fn mouse_down(&mut self, g: &mut Game, right: bool) {
+    pub fn mouse_down(&mut self, g: &mut Game, b: Mouse) {
         self.aim(g);
-        if let Some(act) = self.hit(&self.scene(g), self.mouse) { self.press(g, act, right); return; }
+        g.s.player.same_press = false;
+        let act = self.under(g);
+        if !matches!(act, Some(Act::Focus(_))) { self.field = None; }
+        if self.bar_menu.is_some() && !matches!(act, Some(Act::SetBar(..) | Act::Bar(_))) { self.bar_menu = None; }
+        if let Some(act) = act { self.press(g, act, b); return; }
+        let right = b == Mouse::Right;
+        if b == Mouse::Middle { return; }
         let (ax, ay) = g.s.player.aim;
+        let force = if self.shift { 1 + self.ctrl as u8 } else { 0 };
+        let tool = g.s.player.tool;
+        if tool.selects() { if self.select.is_none() { self.select = Some(((ax.div_euclid(T), ay.div_euclid(T)), right)); } return; }
+        if let (false, Some(pr)) = (right, g.held_print().cloned()) { let (x, y) = g.print_corner(&pr); g.place_print(&pr, x, y, force, "Planned"); return; }
         let id = g.entity_under(ax, ay);
         let reach = id != 0 && g.in_reach(id);
         let kind = g.s.world.get(id).map(|e| g.p.ents[e.p as usize].kind);
-        if id != 0 && self.ctrl && kind.map_or(false, openable) { if reach { self.quick_transfer(g, id, right); } else { g.say("Too far away to reach"); } return; }
-        if id != 0 && self.shift && kind == Some(Kind::Assembler) {
-            if right { g.s.player.copied = g.s.world.get(id).unwrap().recipe; if g.s.player.copied.is_some() { g.say("Recipe copied"); } }
-            else if let Some(r) = g.s.player.copied { if reach { set_recipe(g, id, r as usize); g.say("Recipe pasted"); } }
+        let building = g.ghost().is_some();
+        if building && !right && (force > 0 || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.last_built = None; g.s.player.planning = Some(force); g.plan_at_aim(force); return; }
+        if self.ctrl && kind.map_or(true, openable) {
+            if id == 0 || reach { self.sweep = Some(Sweep::Give { half: right, last: id }); if id != 0 { self.quick_transfer(g, id, right); } } else { g.say("Too far away to reach"); }
+            return;
+        }
+        if id != 0 && self.shift {
+            if right { let s = g.settings(g.s.world.get(id).unwrap()); if s != Settings::default() { g.s.player.copied = Some(s); g.say("Settings copied"); } }
+            else if kind == Some(Kind::Pole) { if reach { g.unwire(id); } }
+            else if let Some(c) = g.s.player.copied.clone() { self.sweep = Some(Sweep::Paste { last: id }); if reach { g.paste_settings(id, &c); g.say("Settings pasted"); } }
             return;
         }
         if right { g.s.player.right = true; return; }
-        let building = g.ghost().is_some();
         if building && (id == 0 || g.ghost_problem().is_none() || !kind.map_or(false, openable)) { g.s.player.left = true; g.s.player.last_built = None; g.build(false); return; }
-        if id != 0 && kind.map_or(false, openable) { if reach { self.open = Open::Entity(id); } else { g.say("Too far away to open: walk closer"); } }
+        if kind == Some(Kind::Pole) { if reach { self.show(Open::Power(id)); } else { g.say("Too far away to open: walk closer"); } return; }
+        if id != 0 && kind.map_or(false, openable) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
     }
+    /// Open a window, or close them all.
+    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.search.clear(); self.bar_menu = None; self.only.clear(); }
 
-    pub fn press(&mut self, g: &mut Game, act: Act, right: bool) {
+    pub fn press(&mut self, g: &mut Game, act: Act, b: Mouse) {
+        let right = b == Mouse::Right;
+        if b == Mouse::Middle { if let Act::Quick(i) = act { let k = self.bars[i / 10] * 10 + i % 10; g.s.player.quick[k] = g.s.player.quick[k].is_none().then(|| g.s.player.hand.get().map(Link::Item)).flatten(); } return; }
         let p = g.p.clone();
         match act {
             Act::Panel => {}
-            Act::Close => self.open = Open::None,
-            Act::MapArea => self.panning = Some(self.mouse),
-            Act::OpenTech => self.open = if self.open == Open::Tech { Open::None } else { Open::Tech },
-            Act::Tech(t) => self.tech = t,
-            Act::StartResearch(t) => if g.can_research(t) { g.s.research.current = Some(t); },
+            Act::Title => self.moving = Some(self.mouse),
+            Act::Close => if self.pick.is_some() { self.pick = None; self.search.clear(); } else { self.show(Open::None); },
+            Act::MapArea | Act::TechArea => self.panning = Some(self.mouse),
+            Act::OpenTech => self.toggle(Open::Tech),
+            Act::Tech(t) => { self.tech = t; if self.shift { self.enqueue(g, t); } }
+            Act::StartResearch(t) => self.enqueue(g, t),
+            Act::Unqueue(t) => if right { g.dequeue(t); } else { self.tech = t; },
             Act::Recipe(r) => { let n = if self.shift { 1000 } else if right { 5 } else { 1 }; g.craft(r, n); }
             Act::Job(i) => { if self.shift { while !g.s.player.jobs.is_empty() { let k = g.s.player.jobs.len() - 1; g.cancel_job(k); } } else { for k in 0..if right { 5 } else { 1 } { if i >= k { g.cancel_job(i - k); } } } }
             Act::Quick(i) => {
-                let pl = &mut g.s.player;
-                if right { pl.quick[i] = None; }
-                else if pl.hand.n > 0 && pl.quick[i] != Some(pl.hand.item) { pl.quick[i] = Some(pl.hand.item); }
-                else if let Some(k) = pl.quick[i] { g.grab(k); }
+                let k = self.bars[i / 10] * 10 + i % 10;
+                let held = match g.s.player.tool { Tool::None => g.s.player.hand.get().map(Link::Item), Tool::Ghost(i) => Some(Link::Item(i)), t => Some(Link::Tool(t)) };
+                match (g.s.player.quick[k], held) {
+                    (Some(l), _) => self.take(g, l, right),
+                    (None, Some(l)) if !matches!(l, Link::Tool(Tool::Paste)) => g.s.player.quick[k] = Some(l),
+                    (None, None) => { self.pick = Some(Pick::Quick(k)); self.search.clear(); }
+                    _ => {}
+                }
             }
+            Act::Bar(i) => self.bar_menu = if self.bar_menu == Some(i) { None } else { Some(i) },
+            Act::SetBar(i, k) => { self.set_bar(i, k); self.bar_menu = None; }
+            Act::Do(k) => self.shortcut(g, k, right),
+            Act::Tab(k) => { if self.open == Open::Stats { self.stat_tab = k; self.only.clear(); } else { self.tab = k; self.search.clear(); } }
+            Act::Span(k) => self.span = k,
+            Act::Focus(f) => { self.field = Some(f); if right { self.text_mut().clear(); } }
+            Act::Only(i) => if let Some(k) = self.only.iter().position(|x| *x == i) { self.only.remove(k); } else { self.only.push(i); },
+            Act::AllLines => self.only.clear(),
+            Act::Choose(i) => { let e = p.items[i as usize].place; let l = &mut g.s.player.plans; match self.pick {
+                Some(Pick::Quick(k)) => g.s.player.quick[k] = Some(Link::Item(i)),
+                Some(Pick::Only(k)) => if let Some(e) = e { if k < l.decon_only.len() { l.decon_only[k] = e; } else { l.decon_only.push(e); } },
+                Some(Pick::From(k)) => if let Some(e) = e { let to = better(&p, e); if k < l.rules.len() { l.rules[k] = (e, to); } else { l.rules.push((e, to)); } },
+                Some(Pick::To(k)) => if let (Some(e), Some(r)) = (e, l.rules.get_mut(k)) { r.1 = Some(e); },
+                Some(Pick::Icon(k)) => if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons[k] = i; } else { d.icons.push(i); } },
+                None => {}
+            } self.pick = None; self.search.clear(); }
+            Act::Take(i) => if right { self.draft = g.s.player.plans.prints.get(i).cloned(); self.draft_of = Some(i); self.show(Open::Draft); } else { self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None); },
+            Act::SaveDraft => if let Some(mut d) = self.draft.take() {
+                let l = &mut g.s.player.plans;
+                if d.name.trim().is_empty() { d.name = format!("Blueprint {}", l.prints.len() + 1); }
+                let i = match self.draft_of { Some(i) if i < l.prints.len() => { l.prints[i] = d; i } _ => { l.prints.push(d); l.prints.len() - 1 } };
+                self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None);
+            },
+            Act::DropDraft => { if let Some(i) = self.draft_of { if i < g.s.player.plans.prints.len() { g.s.player.plans.prints.remove(i); g.s.player.tool = Tool::None;
+                for q in g.s.player.quick.iter_mut() { match q { Some(Link::Tool(Tool::Print(k))) if *k == i => *q = None, Some(Link::Tool(Tool::Print(k))) if *k > i => *k -= 1, _ => {} } } } } self.draft = None; self.show(Open::Library); }
+            Act::UpgradeDraft => if let Some(d) = &mut self.draft { for x in &mut d.parts { if let Some(to) = g.upgrade_for(x.p) { x.p = to; } } for i in &mut d.icons { if let Some(to) = p.items[*i as usize].place.and_then(|e| g.upgrade_for(e)).and_then(|e| p.ents[e as usize].item) { *i = to; } } },
+            Act::Rule(k, to) => if right { if k < g.s.player.plans.rules.len() { g.s.player.plans.rules.remove(k); } } else if !to || k < g.s.player.plans.rules.len() { self.pick = Some(if to { Pick::To(k) } else { Pick::From(k) }); self.search.clear(); },
+            Act::Filter(k) => if right { if k < g.s.player.plans.decon_only.len() { g.s.player.plans.decon_only.remove(k); } } else { self.pick = Some(Pick::Only(k)); self.search.clear(); },
+            Act::DraftIcon(k) => if right { if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons.remove(k); } } } else { self.pick = Some(Pick::Icon(k)); self.search.clear(); },
+            Act::Wild => g.s.player.plans.wild_only ^= true,
             Act::Pick(r) => if let Open::Entity(id) = self.open { set_recipe(g, id, r); },
             Act::ClearRecipe => if let Open::Entity(id) = self.open { clear_recipe(g, id); },
             Act::Inv(i) => {
                 let s = g.s.player.inv.get(i).copied().unwrap_or_default();
+                g.s.player.tool = Tool::None;
+                // An empty slot stands for everything carried.
+                if s.n == 0 && self.ctrl { if let Open::Entity(id) = self.open { for s in g.s.player.inv.clone() { if s.n > 0 { let k = g.insert(id, s.item, if right { (s.n + 1) / 2 } else { s.n }, true); g.s.player.take(s.item, k); } } } return; }
                 if s.n > 0 && (self.shift || self.ctrl) {
                     if let Open::Entity(id) = self.open {
                         let n = if self.ctrl { g.s.player.count(s.item) } else { s.n };
@@ -352,12 +430,10 @@ impl Ui {
         let Some(e) = g.s.world.get_mut(id) else { return };
         let s = match r { SlotRef::Slot(i) => &mut e.slots[i], SlotRef::Out(i) => &mut e.out[i], SlotRef::Fuel => &mut e.fuel };
         let here = *s;
-        if here.n > 0 && (self.shift || self.ctrl) {
-            let item = here.item;
-            if self.ctrl { for t in e.slots.iter_mut().chain(e.out.iter_mut()) { if t.n > 0 && t.item == item { let k = g.s.player.add(&p, item, t.n); t.n -= k; } } }
-            else { let k = g.s.player.add(&p, item, here.n); s.n -= k; }
-            return;
-        }
+        g.s.player.tool = Tool::None;
+        let some = |n: u32| if right { (n + 1) / 2 } else { n };
+        if self.ctrl { for t in e.slots.iter_mut().chain(e.out.iter_mut()) { if t.n > 0 && (here.n == 0 || t.item == here.item) { let k = g.s.player.add(&p, t.item, some(t.n)); t.n -= k; } } return; }
+        if here.n > 0 && self.shift { let k = g.s.player.add(&p, here.item, some(here.n)); s.n -= k; return; }
         let h = g.s.player.hand;
         if h.n == 0 { if here.n > 0 { let k = if right { (here.n + 1) / 2 } else { here.n }; s.n -= k; g.s.player.hand = Stack::new(here.item, k); } return; }
         if matches!(r, SlotRef::Out(_)) { if here.n > 0 && here.item == h.item { let k = here.n.min(p.stack(h.item).saturating_sub(h.n)); s.n -= k; g.s.player.hand.n += k; } return; }
@@ -385,39 +461,153 @@ impl Ui {
         g.say(if got.is_empty() { "Nothing to take".to_string() } else { format!("Took {}", got.join(", ")) });
     }
 
-    pub fn key_up(&mut self, g: &mut Game, k: &str) { match k { "w" => g.s.player.keys[0] = false, "d" => g.s.player.keys[1] = false, "s" => g.s.player.keys[2] = false, "a" => g.s.player.keys[3] = false, "shift" => self.shift = false, "ctrl" => self.ctrl = false, _ => {} } }
+    fn enqueue(&mut self, g: &mut Game, t: usize) {
+        if g.can_queue(t) { g.s.player.plans.queue.push(t); } else if g.s.player.plans.queue.len() >= 7 { g.say("The research queue is full"); }
+    }
+    fn toggle(&mut self, o: Open) { let to = if self.open == o { Open::None } else { o }; self.show(to); }
+    fn set_bar(&mut self, i: usize, k: usize) { if self.bars[1 - i] == k { self.bars[1 - i] = self.bars[i]; } self.bars[i] = k; }
+    /// Take what a quickbar slot stands for: the item, a ghost of it if there is none, or a planning tool.
+    fn take(&mut self, g: &mut Game, l: Link, half: bool) {
+        match l {
+            Link::Item(i) => {
+                let name = g.p.items[i as usize].name.to_lowercase();
+                if g.s.player.count(i) == 0 && g.s.player.hand.get() != Some(i) {
+                    if g.p.items[i as usize].place.is_some() { self.hold(g, Tool::Ghost(i)); } else { g.say(format!("You have no {name}")); }
+                    return;
+                }
+                g.grab(i);
+                if half && g.s.player.hand.n > 1 { let k = g.s.player.hand.n / 2; g.s.player.hand.n -= g.s.player.add(&g.p.clone(), i, k); }
+            }
+            Link::Tool(Tool::Print(i)) if half => { self.draft = g.s.player.plans.prints.get(i).cloned(); self.draft_of = Some(i); self.show(Open::Draft); }
+            Link::Tool(t) => if half { match t { Tool::Decon => self.show(Open::Planner(false)), Tool::Upgrade => self.show(Open::Planner(true)), _ => {} } } else { self.hold(g, t); },
+        }
+    }
+    /// Empty the hand and carry a planning tool instead.
+    fn hold(&mut self, g: &mut Game, t: Tool) { g.put_hand_away(); self.select = None; if g.s.player.hand.n == 0 { g.s.player.tool = t; } }
+    pub fn shortcut(&mut self, g: &mut Game, k: Glyph, right: bool) {
+        let tool = |ui: &mut Ui, g: &mut Game, t: Tool| { if g.s.player.tool == t { g.s.player.tool = Tool::None; } else { ui.show(Open::None); ui.hold(g, t); } };
+        match k {
+            Glyph::Undo => g.undo(), Glyph::Redo => g.redo(), Glyph::Info => self.alt = !self.alt,
+            Glyph::Copy => tool(self, g, Tool::Copy), Glyph::Cut => tool(self, g, Tool::Cut), Glyph::Print => tool(self, g, Tool::NewPrint),
+            Glyph::Paste => if g.s.player.plans.clips.is_empty() { g.say("Nothing copied yet") } else { tool(self, g, Tool::Paste) },
+            Glyph::Decon => if right { self.show(Open::Planner(false)); } else { tool(self, g, Tool::Decon) }, Glyph::Upgrade => if right { self.show(Open::Planner(true)); } else { tool(self, g, Tool::Upgrade) },
+            Glyph::Library => self.toggle(Open::Library), Glyph::Tech => self.toggle(Open::Tech), Glyph::Stats => self.toggle(Open::Stats), Glyph::Map => { self.toggle(Open::Map); self.map_pan = (0, 0); } Glyph::Help => self.toggle(Open::Help),
+            Glyph::Trash => {}
+        }
+    }
+    fn text_mut(&mut self) -> &mut String { if self.field == Some(Field::Name) { if let Some(d) = &mut self.draft { return &mut d.name; } } &mut self.search }
+
+    pub fn key_up(&mut self, g: &mut Game, k: &str) {
+        match k {
+            "w" => g.s.player.keys[0] = false, "d" => g.s.player.keys[1] = false, "s" => g.s.player.keys[2] = false, "a" => g.s.player.keys[3] = false, "f" => g.s.player.picking = false,
+            "shift" => self.shift = false, "ctrl" => self.ctrl = false,
+            "alt" => { self.alt_down = false; if !self.alt_used { self.alt = !self.alt; } }
+            _ => {}
+        }
+    }
     pub fn key_down(&mut self, g: &mut Game, k: &str) {
         self.aim(g);
-        let toggle = |o: Open, me: Open| if o == me { Open::None } else { me };
+        match k { "shift" => { self.shift = true; return; } "ctrl" => { self.ctrl = true; return; } "alt" => { self.alt_down = true; self.alt_used = false; return; } _ => {} }
+        g.s.player.same_press = false;
+        if self.field.is_some() && !self.ctrl && !self.alt_down {
+            match k {
+                "enter" | "escape" | "tab" => self.field = None, "backspace" => { self.text_mut().pop(); }
+                _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { k.to_uppercase() } else { k.to_string() }, _ => return }; let t = self.text_mut(); if t.len() < 40 { *t += &c; } }
+            }
+            return;
+        }
+        if self.ctrl {
+            match k {
+                "c" => return self.shortcut(g, Glyph::Copy, false), "x" => return self.shortcut(g, Glyph::Cut, false), "v" => return self.shortcut(g, Glyph::Paste, false),
+                "z" => return if self.shift { g.redo() } else { g.undo() }, "y" => return g.redo(),
+                "f" => { if matches!(self.open, Open::Character | Open::Entity(_) | Open::Tech) || self.pick.is_some() { self.field = Some(Field::Search); } return; }
+                _ => {}
+            }
+        }
+        if self.alt_down {
+            self.alt_used = true;
+            match k { "b" => self.shortcut(g, Glyph::Print, false), "d" => self.shortcut(g, Glyph::Decon, false), "u" => self.shortcut(g, Glyph::Upgrade, false), _ => {} }
+            return;
+        }
         match k {
             "w" => g.s.player.keys[0] = true, "d" => g.s.player.keys[1] = true, "s" => g.s.player.keys[2] = true, "a" => g.s.player.keys[3] = true,
-            "shift" => self.shift = true, "ctrl" => self.ctrl = true, "alt" => self.alt = !self.alt,
-            "e" => self.open = if self.open == Open::None { Open::Character } else { Open::None },
-            "escape" => self.open = if self.open == Open::None { Open::Help } else { Open::None },
-            "t" => self.open = toggle(self.open, Open::Tech), "p" => self.open = toggle(self.open, Open::Stats),
-            "m" => { self.open = toggle(self.open, Open::Map); self.map_pan = (0, 0); }
-            "f" => g.pick_ground(),
-            "q" => {
-                if g.s.player.hand.n > 0 { g.put_hand_away(); return; }
-                if !g.s.player.aim_world { return; }
-                let (x, y) = g.s.player.aim;
-                if let Some(e) = g.s.world.get(g.entity_under(x, y)) { let d = e.dir; if let Some(i) = g.p.ents[e.p as usize].item { g.grab(i); if g.s.player.hand.n > 0 { g.s.player.hand_dir = d; } else { g.say(format!("You have no {}", g.p.items[i as usize].name.to_lowercase())); } } }
-            }
+            "e" | "escape" if self.pick.is_some() => { self.pick = None; self.search.clear(); }
+            "e" => self.show(if self.open == Open::None { Open::Character } else { Open::None }),
+            "escape" => { if self.select.is_some() { self.select = None; } else { self.show(if self.open == Open::None { Open::Help } else { Open::None }); } }
+            "t" => self.toggle(Open::Tech), "p" => self.toggle(Open::Stats), "b" => self.toggle(Open::Library),
+            "m" | "tab" => self.shortcut(g, Glyph::Map, false),
+            "f" => { g.s.player.picking = true; g.pick_ground(); }
+            "z" => g.drop_one(),
+            "x" => self.bars.swap(0, 1),
+            "h" | "v" => { let v = k == "v"; let p = g.p.clone(); if let Some(pr) = g.held_print_mut() { pr.flip(&p, v); } else if g.ghost().is_some() { g.s.player.hand_dir = flipped(g.s.player.hand_dir, v); g.s.player.last_built = None; } else { self.turn(g, |d| flipped(d, v)); } }
+            "q" => self.pipette(g),
             "r" => {
-                if g.ghost().is_some() { let b = if self.shift { 3 } else { 1 }; g.s.player.hand_dir = (g.s.player.hand_dir + b) % 4; g.s.player.last_built = None; }
-                else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && g.in_reach(id) { g.rotate_entity(id, self.shift); } }
+                let by = if self.shift { 3 } else { 1 };
+                let p = g.p.clone();
+                let back = self.shift;
+                if let Some(pr) = g.held_print_mut() { pr.turn(&p, back); }
+                else if g.ghost().is_some() { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; g.turn_line(); }
+                else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && g.in_reach(id) { g.rotate_entity(id, self.shift); } else { self.turn(g, |d| (d + by) % 4); } }
             }
-            d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => { let i = (d.as_bytes()[0] - b'0') as usize; let i = (i + 9) % 10; if let Some(k) = g.s.player.quick[i] { if g.s.player.hand.get() == Some(k) { g.put_hand_away(); } else { g.grab(k); if g.s.player.hand.n == 0 { g.say(format!("You have no {}", g.p.items[k as usize].name.to_lowercase())); } } } }
+            d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => {
+                let i = ((d.as_bytes()[0] - b'0') as usize + 9) % 10;
+                if self.shift { self.set_bar(0, i); return; }
+                if let Some(l) = g.s.player.quick[self.bars[self.ctrl as usize] * 10 + i] {
+                    let held = match l { Link::Item(k) => g.s.player.hand.get() == Some(k) || g.s.player.tool == Tool::Ghost(k), Link::Tool(t) => g.s.player.tool == t };
+                    if held { g.put_hand_away(); g.s.player.tool = Tool::None; } else { self.take(g, l, false); }
+                }
+            }
             _ => {}
         }
         // Closing windows when their entity is gone is handled on the next tick.
         self.aim(g);
     }
+    /// Turn the ghost under the pointer, or flip the building there.
+    fn turn(&mut self, g: &mut Game, f: impl Fn(u8) -> u8) {
+        if !g.s.player.aim_world { return; }
+        let (x, y) = (g.s.player.aim.0.div_euclid(T), g.s.player.aim.1.div_euclid(T));
+        let p = g.p.clone();
+        if let Some((i, o)) = g.s.player.plans.ghost_at(x, y) { let q = &p.ents[o.p as usize]; if turns(q.kind) && q.w == q.h { let o = g.s.player.plans.ghosts.get_mut(&i).unwrap(); o.dir = f(o.dir); } return; }
+        let id = g.s.world.id_at(x, y);
+        if let Some(e) = g.s.world.get(id) { let to = f(e.dir); if to != e.dir && g.in_reach(id) { g.rotate_entity(id, false); if g.s.world.get(id).unwrap().dir != to { g.rotate_entity(id, false); } } }
+    }
+    /// Q: put away what is carried, or take one like whatever is under the pointer.
+    fn pipette(&mut self, g: &mut Game) {
+        self.select = None;
+        if g.s.player.hand.n > 0 || g.s.player.tool != Tool::None { g.put_hand_away(); g.s.player.tool = Tool::None; return; }
+        if !g.s.player.aim_world {
+            let sc = self.list(g, false);
+            let hit = sc.iter().rev().find_map(|e| match e { Elem::Slot { r, item: Some(i), .. } if r.has(self.mouse) => Some(*i), _ => None });
+            if let Some(i) = hit { self.take(g, Link::Item(i), false); }
+            return;
+        }
+        let (ax, ay) = g.s.player.aim;
+        let (x, y) = (ax.div_euclid(T), ay.div_euclid(T));
+        let p = g.p.clone();
+        let from = g.s.world.get(g.entity_under(ax, ay)).map(|e| (e.p, e.dir)).or(g.s.player.plans.ghost_at(x, y).map(|o| (o.1.p, o.1.dir)));
+        if let Some((e, d)) = from { if let Some(i) = p.ents[e as usize].item { g.s.player.hand_dir = d; self.take(g, Link::Item(i), false); } return; }
+        // Over ore: the best drill carried.
+        if World::ix(x, y).map_or(false, |i| g.s.world.ore[i].n > 0) {
+            let best = (0..p.items.len()).filter(|i| p.items[*i].place.map_or(false, |e| p.ents[e as usize].kind == Kind::Drill) && g.s.player.count(*i as Id) > 0).max_by_key(|i| p.ents[p.items[*i].place.unwrap() as usize].speed_pm);
+            if let Some(i) = best { self.take(g, Link::Item(i as Id), false); }
+        }
+    }
 
-    pub fn tidy(&mut self, g: &Game) { if let Open::Entity(id) = self.open { if g.s.world.get(id).is_none() || !g.in_reach(id) { self.open = Open::None; } } }
+    pub fn tidy(&mut self, g: &Game) { if let Open::Entity(id) | Open::Power(id) = self.open { if g.s.world.get(id).is_none() || !g.in_reach(id) { self.show(Open::None); } } }
 }
 
-fn close(right: i32, top: i32) -> Elem { Elem::Button { r: R::new(right - 30, top + 6, 24, 24), text: "x".into(), act: Act::Close, on: true } }
+pub const TABS: [&str; 4] = ["Logistics", "Production", "Products", "Combat"];
+/// Families that share a shelf in the item windows.
+fn shelf(p: &Protos, i: Id) -> u32 {
+    let it = &p.items[i as usize];
+    match it.place.map(|e| p.ents[e as usize].kind) {
+        Some(Kind::Chest) => 0, Some(Kind::Belt | Kind::Underground | Kind::Splitter) => 1, Some(Kind::Inserter) => 2, Some(Kind::Pole) => 3, Some(Kind::Pipe | Kind::PipeGround) => 4,
+        Some(Kind::Pump | Kind::Boiler | Kind::Engine) => 5, Some(Kind::Drill) => 6, Some(Kind::Furnace) => 7, Some(_) => 8,
+        None => if it.id.ends_with("science-pack") { 22 } else if it.id.ends_with("-ore") || matches!(it.id.as_str(), "wood" | "coal" | "stone") { 19 } else if it.id.ends_with("-plate") || it.id.ends_with("-brick") { 20 } else { 21 },
+    }
+}
+pub fn panel(v: &mut Vec<Elem>, r: R, title: &str) { v.push(Elem::Panel { r, title: title.into() }); v.push(Elem::Area { r: R::new(r.x, r.y, r.w, 32), act: Act::Title }); }
+pub fn close(right: i32, top: i32) -> Elem { Elem::Button { r: R::new(right - 30, top + 6, 24, 24), text: "x".into(), act: Act::Close, on: true } }
 
 /// Choose what an assembler makes, handing back what it held.
 pub fn set_recipe(g: &mut Game, id: u32, r: usize) {

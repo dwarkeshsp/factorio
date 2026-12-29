@@ -1,0 +1,328 @@
+//! Plans laid over the world: ghosts of things to build, marks on things to remove or upgrade, copies, blueprints, and undo.
+//! Nothing here moves items. Placing the real thing on a ghost, or mining a marked thing, is what carries a plan out.
+use crate::proto::*;
+use crate::sim::Game;
+use crate::world::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// What a player has set on an entity, as copied from one to another and kept in ghosts and blueprints.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize, Debug)]
+pub struct Settings { pub recipe: Option<u16> }
+
+/// Something planned: where it goes, or in a blueprint where it stands from the top left corner.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
+pub struct Ghost { pub p: Id, pub x: i32, pub y: i32, pub dir: u8, pub entrance: bool, pub set: Settings }
+
+#[derive(Clone, Default, Serialize, Deserialize, Debug)]
+pub struct Print { pub name: String, pub icons: Vec<Id>, pub parts: Vec<Ghost>, pub w: i32, pub h: i32 }
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub enum Step { Add(Ghost), Del(Ghost), Upgrade { x: i32, y: i32, to: Id }, Cancel { x: i32, y: i32, to: Id }, Set { x: i32, y: i32, from: Settings, to: Settings } }
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct Deed { pub name: String, pub steps: Vec<Step> }
+
+/// What the pointer carries when it is not an item.
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
+pub enum Tool { #[default] None, Copy, Cut, Paste, NewPrint, Print(usize), Decon, Upgrade, Ghost(Id) }
+impl Tool { pub fn selects(&self) -> bool { matches!(self, Tool::Copy | Tool::Cut | Tool::NewPrint | Tool::Decon | Tool::Upgrade) } }
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Plans {
+    pub ghosts: BTreeMap<u32, Ghost>, tiles: BTreeMap<u32, u32>, next: u32,
+    /// Marked entities, with what and where they were so that a reused number is not mistaken for them.
+    pub decon: BTreeMap<u32, (Id, i32, i32)>, pub upgrade: BTreeMap<u32, (Id, i32, i32, Id)>,
+    pub clips: Vec<Print>, pub clip: usize, pub prints: Vec<Print>,
+    pub undo: Vec<Deed>, pub redo: Vec<Deed>,
+    /// Planner settings: which kinds the deconstruction planner takes (all if empty), whether only trees and rocks, and upgrade pairs.
+    pub decon_only: Vec<Id>, pub wild_only: bool, pub rules: Vec<(Id, Option<Id>)>,
+    /// Technologies waiting, the one being researched first.
+    pub queue: Vec<usize>,
+    seen: u64,
+}
+
+/// How a part of a plan fits the spot it is meant for.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Fit { Free, Same, Swap, Turn, Wild, Blocked }
+
+pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Assembler | Kind::Lab) }
+fn tile(x: i32, y: i32) -> u32 { (y * SIZE + x) as u32 }
+
+impl Plans {
+    pub fn ghost_at(&self, x: i32, y: i32) -> Option<(u32, &Ghost)> { World::ix(x, y)?; let id = *self.tiles.get(&tile(x, y))?; self.ghosts.get(&id).map(|g| (id, g)) }
+    fn add(&mut self, p: &Protos, g: Ghost) {
+        let (w, h) = World::dims(p, g.p, g.dir);
+        self.clear(g.x, g.y, w, h);
+        self.next += 1;
+        for y in g.y..g.y + h { for x in g.x..g.x + w { self.tiles.insert(tile(x, y), self.next); } }
+        self.ghosts.insert(self.next, g);
+    }
+    pub fn drop_ghost(&mut self, id: u32) -> Option<Ghost> { let g = self.ghosts.remove(&id)?; self.tiles.retain(|_, v| *v != id); Some(g) }
+    fn clear(&mut self, x: i32, y: i32, w: i32, h: i32) -> Vec<Ghost> { let mut out = vec![]; for ty in y..y + h { for tx in x..x + w { if let Some((id, _)) = self.ghost_at(tx, ty) { out.extend(self.drop_ghost(id)); } } } out }
+}
+
+impl Print {
+    /// Quarter turn clockwise.
+    pub fn turn(&mut self, p: &Protos, back: bool) {
+        for _ in 0..if back { 3 } else { 1 } {
+            for g in &mut self.parts { let (_, h) = World::dims(p, g.p, g.dir); (g.x, g.y) = (self.h - g.y - h, g.x); if turns(p.ents[g.p as usize].kind) { g.dir = (g.dir + 1) % 4; } }
+            (self.w, self.h) = (self.h, self.w);
+        }
+    }
+    pub fn flip(&mut self, p: &Protos, vertical: bool) {
+        for g in &mut self.parts {
+            let (w, h) = World::dims(p, g.p, g.dir);
+            if vertical { g.y = self.h - g.y - h; } else { g.x = self.w - g.x - w; }
+            if turns(p.ents[g.p as usize].kind) { g.dir = flipped(g.dir, vertical); }
+        }
+    }
+    /// Parts by kind, most numerous first.
+    pub fn count(&self) -> Vec<(Id, u32)> { let mut m: BTreeMap<Id, u32> = BTreeMap::new(); for g in &self.parts { *m.entry(g.p).or_insert(0) += 1; } let mut v: Vec<_> = m.into_iter().collect(); v.sort_by_key(|x| (std::cmp::Reverse(x.1), x.0)); v }
+}
+pub fn flipped(dir: u8, vertical: bool) -> u8 { if (dir % 2 == 0) == vertical { (dir + 2) % 4 } else { dir } }
+
+/// Things of one family can be swapped for each other: belts with belts, inserters with inserters.
+pub fn family(p: &Protos, a: Id, b: Id) -> bool { let (a, b) = (&p.ents[a as usize], &p.ents[b as usize]); a.item.is_some() && b.item.is_some() && a.kind == b.kind && (a.w, a.h) == (b.w, b.h) && a.burner == b.burner | matches!(a.kind, Kind::Inserter | Kind::Furnace) }
+/// The next better version of a thing, as a blank upgrade planner sees it.
+pub fn better(p: &Protos, e: Id) -> Option<Id> {
+    let id = p.ents[e as usize].id.as_str();
+    let up = match id {
+        "transport-belt" => "fast-transport-belt", "fast-transport-belt" => "express-transport-belt", "underground-belt" => "fast-underground-belt", "fast-underground-belt" => "express-underground-belt",
+        "splitter" => "fast-splitter", "fast-splitter" => "express-splitter", "burner-inserter" => "inserter", "inserter" => "fast-inserter", "fast-inserter" => "bulk-inserter",
+        "assembling-machine-1" => "assembling-machine-2", "assembling-machine-2" => "assembling-machine-3", "stone-furnace" => "steel-furnace", _ => return None,
+    };
+    p.ents.iter().position(|x| x.id == up).map(|i| i as Id)
+}
+
+pub fn wild(k: Kind) -> bool { matches!(k, Kind::Tree | Kind::Rock) }
+
+impl Game {
+    pub fn settings(&self, e: &Ent) -> Settings { Settings { recipe: if self.p.ents[e.p as usize].kind == Kind::Assembler { e.recipe } else { None } } }
+    pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e) } }
+    /// Give an entity settings copied elsewhere, as far as they fit it.
+    pub fn apply(&mut self, id: u32, s: &Settings) {
+        let Some(e) = self.s.world.get(id) else { return };
+        if self.p.ents[e.p as usize].kind == Kind::Assembler { if let Some(r) = s.recipe { if self.s.research.enabled[r as usize] { crate::ui::set_recipe(self, id, r as usize); } } }
+    }
+    /// Copy one entity's settings onto another by hand.
+    pub fn paste_settings(&mut self, id: u32, s: &Settings) {
+        let Some(e) = self.s.world.get(id) else { return };
+        let (x, y, from) = (e.x, e.y, self.settings(e));
+        self.apply(id, s);
+        let to = self.settings(self.s.world.get(id).unwrap());
+        if from != to { self.did("Pasted settings", vec![Step::Set { x, y, from, to }]); }
+    }
+
+    /// Drop marks whose entity is gone or has changed. Cheap: only looks when something was built or removed.
+    pub fn tidy_plans(&mut self) {
+        if self.s.player.plans.seen == self.s.world.version { return; }
+        let (w, l) = (&self.s.world, &mut self.s.player.plans);
+        l.seen = w.version;
+        l.decon.retain(|id, m| w.get(*id).map_or(false, |e| (e.p, e.x, e.y) == *m));
+        l.upgrade.retain(|id, m| w.get(*id).map_or(false, |e| (e.p, e.x, e.y) == (m.0, m.1, m.2)));
+    }
+
+    /// How a planned thing fits where it is meant to go. Other ghosts never stand in the way.
+    pub fn fit(&self, g: &Ghost) -> Fit {
+        let p = &self.p;
+        let (w, h) = World::dims(p, g.p, g.dir);
+        if let Some(o) = self.s.world.at(g.x, g.y) {
+            if (o.x, o.y, o.w, o.h) == (g.x, g.y, w, h) && !self.s.player.plans.decon.contains_key(&o.id) {
+                if o.p == g.p && o.dir == g.dir { return Fit::Same; }
+                if (o.p == g.p || family(p, o.p, g.p)) && p.ents[o.p as usize].kind != Kind::Underground { return if o.dir == g.dir { Fit::Swap } else { Fit::Turn }; }
+            }
+        }
+        let mut worst = Fit::Free;
+        for y in g.y..g.y + h { for x in g.x..g.x + w {
+            if World::ix(x, y).is_none() || !self.s.world.is_charted(x, y) { return Fit::Blocked; }
+            match self.s.world.at(x, y) { Some(o) if wild(p.ents[o.p as usize].kind) => worst = Fit::Wild, Some(_) => return Fit::Blocked, None => {} }
+        } }
+        // The shore and water rules, asked as if the trees were gone.
+        if worst == Fit::Free { if self.s.world.blocked(p, g.p, g.x, g.y, g.dir).is_some() { return Fit::Blocked; } }
+        else { for y in g.y..g.y + h { for x in g.x..g.x + w { if self.s.world.is_water(x, y) { return Fit::Blocked; } } } }
+        worst
+    }
+
+    /// Plan for a thing to be here. Returns whether anything changed.
+    fn want(&mut self, g: &Ghost) -> bool {
+        let p = self.p.clone();
+        if let Some(o) = self.s.world.at(g.x, g.y) { if (o.p, o.x, o.y) == (g.p, g.x, g.y) { let id = o.id; let a = self.s.player.plans.decon.remove(&id).is_some(); if a { self.s.world.version += 1; } return a; } }
+        if self.s.player.plans.ghost_at(g.x, g.y).map_or(false, |o| o.1 == g) { return false; }
+        self.s.player.plans.add(&p, g.clone());
+        true
+    }
+    /// Plan for a thing to be gone.
+    fn unwant(&mut self, g: &Ghost) -> bool {
+        if let Some((id, o)) = self.s.player.plans.ghost_at(g.x, g.y) { if o.p == g.p { self.s.player.plans.drop_ghost(id); return true; } }
+        if let Some(o) = self.s.world.at(g.x, g.y) { if o.p == g.p && (o.x, o.y) == (g.x, g.y) { let id = o.id; return self.mark(id); } }
+        false
+    }
+    fn mark(&mut self, id: u32) -> bool {
+        let Some(e) = self.s.world.get(id) else { return false };
+        let k = (e.p, e.x, e.y);
+        self.s.player.plans.upgrade.remove(&id);
+        self.s.player.plans.decon.insert(id, k).is_none()
+    }
+
+    // ---- placing plans ----
+
+    pub fn place_ghost(&mut self, g: Ghost, force: u8) -> bool { let one = Print { w: 0, h: 0, parts: vec![Ghost { x: 0, y: 0, ..g.clone() }], ..Default::default() }; self.place_print(&one, g.x, g.y, force, "Planned") }
+
+    /// Lay a print down with its corner at a tile. `force` 0 wants every part to fit; 1 clears trees and rocks and skips parts that do not fit; 2 clears everything in the way.
+    pub fn place_print(&mut self, pr: &Print, tx: i32, ty: i32, force: u8, verb: &str) -> bool {
+        let p = self.p.clone();
+        let parts: Vec<Ghost> = pr.parts.iter().map(|g| Ghost { x: g.x + tx, y: g.y + ty, ..g.clone() }).collect();
+        let fits: Vec<Fit> = parts.iter().map(|g| self.fit(g)).collect();
+        if force == 0 && fits.iter().any(|f| matches!(f, Fit::Wild | Fit::Turn | Fit::Blocked)) { self.say("Something is in the way. Hold Shift to build around it"); return false; }
+        let mut steps = vec![];
+        for (g, f) in parts.into_iter().zip(fits) {
+            let (w, h) = World::dims(&p, g.p, g.dir);
+            match f {
+                Fit::Same => { let o = self.s.world.at(g.x, g.y).unwrap(); let (id, from) = (o.id, self.settings(o)); if g.set != Settings::default() && from != g.set { self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } }
+                Fit::Turn | Fit::Blocked if force < 2 => {}
+                Fit::Swap | Fit::Turn => {
+                    let o = self.s.world.at(g.x, g.y).unwrap(); let (id, op, od) = (o.id, o.p, o.dir);
+                    if od != g.dir { let mut e = self.as_ghost(self.s.world.get(id).unwrap()); steps.push(Step::Del(e.clone())); self.s.world.get_mut(id).unwrap().dir = g.dir; self.s.world.version += 1; e.dir = g.dir; steps.push(Step::Add(e)); }
+                    if op != g.p { self.plan_upgrade(id, g.p); steps.push(Step::Upgrade { x: g.x, y: g.y, to: g.p }); }
+                    if g.set != Settings::default() { self.apply(id, &g.set); }
+                }
+                _ => {
+                    if f == Fit::Blocked && (g.y..g.y + h).any(|y| (g.x..g.x + w).any(|x| !self.s.world.is_charted(x, y) || (self.s.world.is_water(x, y) && p.ents[g.p as usize].kind != Kind::Pump))) { continue; }
+                    for y in g.y..g.y + h { for x in g.x..g.x + w { let id = self.s.world.id_at(x, y); if id != 0 && self.mark(id) { let e = self.s.world.get(id).unwrap(); if !wild(p.ents[e.p as usize].kind) { steps.push(Step::Del(self.as_ghost(e))); } } } }
+                    for o in self.s.player.plans.clear(g.x, g.y, w, h) { steps.push(Step::Del(o)); }
+                    self.s.player.plans.add(&p, g.clone());
+                    steps.push(Step::Add(g));
+                }
+            }
+        }
+        if steps.is_empty() { return false; }
+        let n = steps.len();
+        self.did(&format!("{verb} {}", if pr.w == 0 { p.ents[pr.parts[0].p as usize].name.to_lowercase() } else { format!("{n} thing{}", if n == 1 { "" } else { "s" }) }), steps);
+        true
+    }
+    fn plan_upgrade(&mut self, id: u32, to: Id) -> bool { let Some(e) = self.s.world.get(id) else { return false }; let m = (e.p, e.x, e.y, to); self.s.player.plans.upgrade.insert(id, m) != Some(m) }
+
+    /// After something real is built: it takes over the settings of a ghost of its kind, and any ghosts under it are gone.
+    pub fn fill_ghosts(&mut self, id: u32) {
+        let Some(e) = self.s.world.get(id) else { return };
+        let (ep, x, y, w, h) = (e.p, e.x, e.y, e.w, e.h);
+        for g in self.s.player.plans.clear(x, y, w, h) { if (g.x, g.y) == (x, y) && self.p.ents[g.p as usize].kind == self.p.ents[ep as usize].kind { self.apply(id, &g.set); if g.p == ep && g.dir == self.s.world.get(id).unwrap().dir { self.s.world.get_mut(id).unwrap().entrance = g.entrance; self.s.world.version += 1; } } }
+    }
+
+    // ---- picking an area ----
+
+    /// Entities and ghosts touching a rectangle of tiles (corners included), in a fixed order.
+    pub fn in_area(&self, a: (i32, i32), b: (i32, i32)) -> (Vec<u32>, Vec<u32>) {
+        let (x0, x1, y0, y1) = (a.0.min(b.0).max(0), a.0.max(b.0).min(SIZE - 1), a.1.min(b.1).max(0), a.1.max(b.1).min(SIZE - 1));
+        let (mut ids, mut gs) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
+        for y in y0..=y1 { for x in x0..=x1 { if !self.s.world.is_charted(x, y) { continue; } let i = self.s.world.id_at(x, y); if i != 0 { ids.insert(i); } if let Some((g, _)) = self.s.player.plans.ghost_at(x, y) { gs.insert(g); } } }
+        (ids.into_iter().collect(), gs.into_iter().collect())
+    }
+    /// What a planning tool would act on in an area. `other` is the shift or right-button version of the tool.
+    pub fn chosen(&self, t: Tool, other: bool, a: (i32, i32), b: (i32, i32)) -> (Vec<u32>, Vec<u32>) {
+        let (ids, gs) = self.in_area(a, b);
+        let l = &self.s.player.plans;
+        let kind = |i: &u32| { let e = self.s.world.get(*i).unwrap(); (e.p, self.p.ents[e.p as usize].kind) };
+        match t {
+            Tool::Decon if other => (ids.into_iter().filter(|i| l.decon.contains_key(i)).collect(), vec![]),
+            Tool::Decon => {
+                let ok = |e: Id| if l.wild_only { wild(self.p.ents[e as usize].kind) } else { l.decon_only.is_empty() || l.decon_only.contains(&e) };
+                (ids.into_iter().filter(|i| ok(kind(i).0) && !l.decon.contains_key(i)).collect(), gs.into_iter().filter(|i| ok(l.ghosts[i].p)).collect())
+            }
+            Tool::Upgrade if other => (ids.into_iter().filter(|i| l.upgrade.contains_key(i)).collect(), vec![]),
+            Tool::Upgrade => (ids.into_iter().filter(|i| self.upgrade_for(kind(i).0).is_some() && !l.decon.contains_key(i)).collect(), gs.into_iter().filter(|i| self.upgrade_for(l.ghosts[i].p).is_some()).collect()),
+            _ => (ids.into_iter().filter(|i| !wild(kind(i).1) && !l.decon.contains_key(i)).collect(), gs),
+        }
+    }
+    /// What the upgrade planner turns a thing into: its own rules if it has any, else the next better version that is unlocked.
+    pub fn upgrade_for(&self, e: Id) -> Option<Id> {
+        let rules = &self.s.player.plans.rules;
+        if rules.iter().any(|r| r.1.is_some()) { return rules.iter().find(|r| r.0 == e).and_then(|r| r.1).filter(|t| *t != e); }
+        better(&self.p, e)
+    }
+    /// Finish a drag with a planning tool.
+    pub fn use_tool(&mut self, t: Tool, other: bool, a: (i32, i32), b: (i32, i32)) -> Option<Print> {
+        let (ids, gs) = self.chosen(t, other, a, b);
+        if ids.is_empty() && gs.is_empty() { return None; }
+        let mut steps = vec![];
+        let mut out = None;
+        if matches!(t, Tool::Copy | Tool::Cut | Tool::NewPrint) { out = Some(self.make_print(&ids, &gs)); }
+        match t {
+            Tool::Decon if other => for i in ids { let g = self.as_ghost(self.s.world.get(i).unwrap()); let w = wild(self.p.ents[g.p as usize].kind); self.s.player.plans.decon.remove(&i); if !w { steps.push(Step::Add(g)); } },
+            Tool::Decon | Tool::Cut => {
+                for i in ids { let g = self.as_ghost(self.s.world.get(i).unwrap()); let w = wild(self.p.ents[g.p as usize].kind); if self.mark(i) && !w { steps.push(Step::Del(g)); } }
+                for i in gs { if let Some(g) = self.s.player.plans.drop_ghost(i) { steps.push(Step::Del(g)); } }
+            }
+            Tool::Upgrade if other => for i in ids { if let Some(m) = self.s.player.plans.upgrade.remove(&i) { steps.push(Step::Cancel { x: m.1, y: m.2, to: m.3 }); } },
+            Tool::Upgrade => {
+                for i in ids { let e = self.s.world.get(i).unwrap(); let (x, y, ep) = (e.x, e.y, e.p); if let Some(to) = self.upgrade_for(ep) { if self.plan_upgrade(i, to) { steps.push(Step::Upgrade { x, y, to }); } } }
+                for i in gs { let to = self.upgrade_for(self.s.player.plans.ghosts[&i].p); if let (Some(to), Some(g)) = (to, self.s.player.plans.ghosts.get_mut(&i)) { let old = g.clone(); g.p = to; let new = g.clone(); steps.push(Step::Del(old)); steps.push(Step::Add(new)); } }
+            }
+            _ => {}
+        }
+        let n = steps.len();
+        let what = match (t, other) { (Tool::Decon, true) | (Tool::Upgrade, true) => "Cancelled orders on", (Tool::Upgrade, _) => "Upgrade of", (Tool::Cut, _) => "Cut", _ => "Removal of" };
+        if n > 0 { self.did(&format!("{what} {n} thing{}", if n == 1 { "" } else { "s" }), steps); }
+        self.s.world.version += 1;
+        out
+    }
+    fn make_print(&self, ids: &[u32], gs: &[u32]) -> Print {
+        let mut parts: Vec<Ghost> = ids.iter().map(|i| self.as_ghost(self.s.world.get(*i).unwrap())).chain(gs.iter().map(|i| self.s.player.plans.ghosts[i].clone())).collect();
+        let (x0, y0) = (parts.iter().map(|g| g.x).min().unwrap(), parts.iter().map(|g| g.y).min().unwrap());
+        for g in &mut parts { g.x -= x0; g.y -= y0; }
+        parts.sort_by_key(|g| (g.y, g.x));
+        let size = |f: fn((i32, i32)) -> i32, at: fn(&Ghost) -> i32| parts.iter().map(|g| at(g) + f(World::dims(&self.p, g.p, g.dir))).max().unwrap();
+        let (w, h) = (size(|d| d.0, |g| g.x), size(|d| d.1, |g| g.y));
+        let mut pr = Print { name: String::new(), icons: vec![], parts, w, h };
+        // The biggest kinds of machine make the clearest picture.
+        let mut c = pr.count(); c.sort_by_key(|x| { let q = &self.p.ents[x.0 as usize]; (std::cmp::Reverse(q.w * q.h), std::cmp::Reverse(x.1), x.0) });
+        pr.icons = c.iter().take(4).filter_map(|x| self.p.ents[x.0 as usize].item).collect();
+        pr
+    }
+    pub fn keep_clip(&mut self, pr: Print) { let l = &mut self.s.player.plans; l.clips.insert(0, pr); l.clips.truncate(20); l.clip = 0; }
+    /// The print the pointer carries, if it carries one.
+    pub fn held_print(&self) -> Option<&Print> { let l = &self.s.player.plans; match self.s.player.tool { Tool::Paste => l.clips.get(l.clip), Tool::Print(i) => l.prints.get(i), _ => None } }
+    pub fn held_print_mut(&mut self) -> Option<&mut Print> { let l = &mut self.s.player.plans; match self.s.player.tool { Tool::Paste => l.clips.get_mut(l.clip), Tool::Print(i) => l.prints.get_mut(i), _ => None } }
+    /// Where a held print's corner goes for the current aim.
+    pub fn print_corner(&self, pr: &Print) -> (i32, i32) { let a = self.s.player.aim; let f = |a: i32, n: i32| if n % 2 == 1 { a.div_euclid(T) - n / 2 } else { (a + T / 2).div_euclid(T) - n / 2 }; (f(a.0, pr.w), f(a.1, pr.h)) }
+
+    // ---- undo ----
+
+    pub fn did(&mut self, name: &str, steps: Vec<Step>) {
+        let l = &mut self.s.player.plans;
+        l.redo.clear();
+        // Everything built or mined in one press of the button is one deed.
+        if let (true, Some(d)) = (self.s.player.same_press, l.undo.last_mut()) { if d.name == name { d.steps.extend(steps); return; } }
+        l.undo.push(Deed { name: name.into(), steps });
+        if l.undo.len() > 100 { l.undo.remove(0); }
+        self.s.player.same_press = self.s.player.left || self.s.player.right;
+    }
+    fn step(&mut self, s: &Step, forward: bool) {
+        let mark = |g: &mut Game, x: i32, y: i32, to: Id, on: bool| { let id = g.s.world.id_at(x, y); if on { if g.s.world.get(id).map_or(false, |e| e.p != to) { g.plan_upgrade(id, to); } } else { g.s.player.plans.upgrade.remove(&id); } };
+        match s {
+            Step::Add(g) => { if forward { self.want(g); } else { self.unwant(g); } }
+            Step::Del(g) => { if forward { self.unwant(g); } else { self.want(g); } }
+            Step::Upgrade { x, y, to } => mark(self, *x, *y, *to, forward),
+            Step::Cancel { x, y, to } => mark(self, *x, *y, *to, !forward),
+            Step::Set { x, y, from, to } => { let id = self.s.world.id_at(*x, *y); if id != 0 { let s = if forward { to } else { from }; self.apply(id, s); } }
+        }
+    }
+    pub fn undo(&mut self) { match self.s.player.plans.undo.pop() { Some(d) => { for s in d.steps.iter().rev() { self.step(s, false); } self.say(format!("Undone: {}", d.name.to_lowercase())); self.s.player.plans.redo.push(d); self.s.world.version += 1; } None => self.say("Nothing to undo") } }
+    pub fn redo(&mut self) { match self.s.player.plans.redo.pop() { Some(d) => { for s in &d.steps { self.step(s, true); } self.say(format!("Redone: {}", d.name.to_lowercase())); self.s.player.plans.undo.push(d); self.s.world.version += 1; } None => self.say("Nothing to redo") } }
+
+    /// Keep the research queue moving: finished technologies leave it and the first one left is worked on.
+    pub fn queue_tick(&mut self) {
+        let mut q = std::mem::take(&mut self.s.player.plans.queue);
+        q.retain(|t| !self.s.research.done[*t]);
+        if self.s.research.current != q.first().copied() { self.s.research.current = q.first().copied(); }
+        self.s.player.plans.queue = q;
+    }
+    /// Could this technology be queued now: everything it needs is done or already waiting?
+    pub fn can_queue(&self, t: usize) -> bool { let q = &self.s.player.plans.queue; let x = &self.p.techs[t]; !self.s.research.done[t] && x.trigger.is_none() && !q.contains(&t) && q.len() < 7 && x.prereqs.iter().all(|k| self.s.research.done[*k] || q.contains(k)) }
+    pub fn dequeue(&mut self, t: usize) {
+        // Whatever waited on it leaves the queue too.
+        let mut out = vec![t];
+        let l = &mut self.s.player.plans.queue;
+        while let Some(t) = out.pop() { l.retain(|k| *k != t); out.extend(l.iter().copied().filter(|k| self.p.techs[*k].prereqs.contains(&t))); }
+    }
+}

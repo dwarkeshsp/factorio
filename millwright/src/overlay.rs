@@ -1,0 +1,78 @@
+//! Plans drawn over the world: ghosts, marks, what a planning tool has hold of, and a blueprint in the hand.
+use crate::art;
+use crate::gfx::*;
+use crate::plans::*;
+use crate::proto::*;
+use crate::sim::Game;
+use crate::ui::*;
+use crate::view::Sprites;
+use crate::world::*;
+
+const GHOST: C = rgb(0x6fb7ff);
+
+/// Draw planned things with tile (0, 0) at a point. `look` gives each its strength and tint.
+pub fn parts(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, list: &[Ghost], x0: i32, y0: i32, z: i32, look: &dyn Fn(usize) -> (u32, Option<C>)) {
+    let belt = |k: Kind| matches!(k, Kind::Belt | Kind::Underground | Kind::Splitter);
+    let pipes: std::collections::BTreeSet<(i32, i32)> = list.iter().filter(|g| matches!(p.ents[g.p as usize].kind, Kind::Pipe | Kind::PipeGround)).map(|g| (g.x, g.y)).collect();
+    let mut order: Vec<usize> = (0..list.len()).collect();
+    order.sort_by_key(|i| { let g = &list[*i]; let k = p.ents[g.p as usize].kind; (k != Kind::Belt, g.y + World::dims(p, g.p, g.dir).1, g.x) });
+    for i in order {
+        let g = &list[i];
+        let q = &p.ents[g.p as usize];
+        let (alpha, tint) = look(i);
+        let (sx, sy) = (x0 + g.x * z, y0 + g.y * z);
+        let (w, h) = World::dims(p, g.p, g.dir);
+        if belt(q.kind) {
+            let part = if q.kind == Kind::Underground { if g.entrance { 1 } else { 2 } } else { 0 };
+            for ty in 0..h { for tx in 0..w { let s = sp.belt(g.dir, None, 0, art::tier(q.speed), part, z); cv.blit_a(&s, sx + tx * z, sy + ty * z, alpha, tint); } }
+        }
+        if q.kind != Kind::Belt {
+            let pose = if q.kind == Kind::Pipe { (0..4).filter(|d| pipes.contains(&(g.x + DX[*d], g.y + DY[*d]))).map(|d| 1 << d).sum() } else { g.dir };
+            let s = sp.entity(p, g.p, pose, 0, if q.kind == Kind::Underground { g.entrance } else { false }, z);
+            cv.blit_a(&s.0, sx, sy, alpha, tint);
+        }
+        if q.kind == Kind::Inserter { let (dx, dy) = (DX[g.dir as usize] as f32, DY[g.dir as usize] as f32); let u = z as f32; let c = (sx as f32 + u / 2.0, sy as f32 + u / 2.0); cv.line(c.0, c.1 - 0.25 * u, c.0 + dx * 0.7 * u, c.1 + dy * 0.7 * u - 0.2 * u, 0.12 * u, a(tint.unwrap_or(art::inserter_color(&q.id)), alpha as u8)); }
+        if let Some(r) = g.set.recipe { let k = (w * z * 2 / 5).max(8); let s = sp.icon(p, p.recipes[r as usize].item, k); cv.blit_a(&s, sx + (w * z - k) / 2, sy + (h * z - k) / 2, alpha, None); }
+    }
+}
+
+pub fn plans(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
+    let (p, z) = (&*g.p, ui.scale());
+    let l = &g.s.player.plans;
+    let at = |x: i32, y: i32| ui.to_screen(g, x * T, y * T);
+    let seen = |x: i32, y: i32| { let (sx, sy) = at(x, y); sx > -6 * z && sy > -6 * z && sx < ui.w + 6 * z && sy < ui.h + 6 * z };
+    let o = at(0, 0);
+    // The corner of the world is far off screen, so parts are drawn from the tile at the screen's middle.
+    let c = g.s.player.tile();
+    let _ = o;
+    let cs = at(c.0, c.1);
+    let near: Vec<Ghost> = l.ghosts.values().filter(|q| seen(q.x, q.y)).map(|q| Ghost { x: q.x - c.0, y: q.y - c.1, ..q.clone() }).collect();
+    parts(cv, sp, p, &near, cs.0, cs.1, z, &|_| (135, Some(GHOST)));
+    let cross = |cv: &mut Canvas, id: u32, c: C| { let Some(e) = g.s.world.get(id) else { return }; if !seen(e.x, e.y) { return; } let m = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); let k = (e.w.min(e.h) * z) as f32 * 0.3; let (x, y) = (m.0 as f32, m.1 as f32); for (cc, w) in [(rgb(0x14100f), 0.5), (c, 0.26)] { cv.line(x - k, y - k, x + k, y + k, w * k, cc); cv.line(x + k, y - k, x - k, y + k, w * k, cc); } };
+    for id in l.decon.keys() { cross(cv, *id, rgb(0xf0453a)); }
+    let arrow = |cv: &mut Canvas, id: u32, c: C| { let Some(e) = g.s.world.get(id) else { return }; if !seen(e.x, e.y) { return; } let m = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); let k = (e.w.min(e.h) * z) as f32 * 0.3; let (x, y) = (m.0 as f32, m.1 as f32); for (cc, w) in [(rgb(0x14100f), 0.5), (c, 0.26)] { cv.line(x, y + k, x, y - k, w * k, cc); cv.line(x - 0.7 * k, y - 0.25 * k, x, y - k, w * k, cc); cv.line(x + 0.7 * k, y - 0.25 * k, x, y - k, w * k, cc); } };
+    for id in l.upgrade.keys() { arrow(cv, *id, rgb(0xffd75a)); }
+    let tool = g.s.player.tool;
+    let aim = (g.s.player.aim.0.div_euclid(T), g.s.player.aim.1.div_euclid(T));
+    // A drag with a planning tool: its frame, and everything it would act on.
+    if let Some((from, right)) = ui.select {
+        let other = right || ui.shift;
+        let color = match tool { Tool::Decon if !other => rgb(0xf0453a), Tool::Copy | Tool::NewPrint => rgb(0x6fd08c), Tool::Cut => rgb(0xf0905a), Tool::Upgrade if !other => rgb(0xffd75a), _ => GHOST };
+        let (a0, b0) = ((from.0.min(aim.0), from.1.min(aim.1)), (from.0.max(aim.0) + 1, from.1.max(aim.1) + 1));
+        let (s0, s1) = (at(a0.0, a0.1), at(b0.0, b0.1));
+        cv.rect(s0.0, s0.1, s1.0 - s0.0, s1.1 - s0.1, a(color, 26)); cv.frame(s0.0, s0.1, s1.0 - s0.0, s1.1 - s0.1, 2, color);
+        let (ids, gs) = g.chosen(tool, other, from, aim);
+        for i in &ids { let e = g.s.world.get(*i).unwrap(); let q = at(e.x, e.y); cv.rect(q.0 + 1, q.1 + 1, e.w * z - 2, e.h * z - 2, a(color, 60)); cv.frame(q.0 + 1, q.1 + 1, e.w * z - 2, e.h * z - 2, 2, color); }
+        for i in &gs { let e = &l.ghosts[i]; let d = World::dims(p, e.p, e.dir); let q = at(e.x, e.y); cv.frame(q.0 + 1, q.1 + 1, d.0 * z - 2, d.1 * z - 2, 2, color); }
+        let n = ids.len() + gs.len();
+        cv.text_o(s0.0.max(6), (s0.1 - 20).max(6), &format!("{} by {}: {n} thing{}", b0.0 - a0.0, b0.1 - a0.1, if n == 1 { "" } else { "s" }), 12, color);
+    }
+    // A blueprint in the hand: green where it fits, blue where it stands already, yellow for a tree to clear, red where it cannot go.
+    if let (Some(pr), true) = (g.held_print(), g.s.player.aim_world) {
+        let (x, y) = g.print_corner(pr);
+        let looks: Vec<C> = pr.parts.iter().map(|q| match g.fit(&Ghost { x: q.x + x, y: q.y + y, ..q.clone() }) { Fit::Free => rgb(0x58f08a), Fit::Same => rgb(0x58a0ff), Fit::Swap => rgb(0xffd75a), Fit::Wild if ui.shift => rgb(0xffd75a), Fit::Turn | Fit::Blocked if ui.shift && ui.ctrl => rgb(0xffa03a), _ => rgb(0xff3a2a) }).collect();
+        let s = at(x, y);
+        parts(cv, sp, p, &pr.parts, s.0, s.1, z, &|i| (190, Some(looks[i])));
+        for (q, c) in pr.parts.iter().zip(&looks) { let d = World::dims(p, q.p, q.dir); cv.frame(s.0 + q.x * z, s.1 + q.y * z, d.0 * z, d.1 * z, 1, a(*c, 170)); }
+    }
+}
