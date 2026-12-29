@@ -107,7 +107,9 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
         }
     }
     // Messages lie over any window, on a dark strip of their own so that they can be read there.
-    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 600).take(6).enumerate() {
+    // News is at the top left already, unless a window covers it.
+    let news: Vec<&str> = if ui.open == Open::None { g.news.iter().rev().filter(|m| g.s.world.tick - m.1 < 3600).take(6).map(|m| m.0.as_str()).collect() } else { vec![] };
+    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 600 && !news.contains(&m.0.as_str())).take(6).enumerate() {
         let y = ui.h - 112 - i as i32 * 22;
         if ui.open != Open::None { let tw = cv.text_width(&m.0, 13, true); cv.rect(6, y - 2, tw + 14, 21, [18, 22, 26, 235]); }
         cv.text_o(12, y, &m.0, 13, rgb(0xffe9b0));
