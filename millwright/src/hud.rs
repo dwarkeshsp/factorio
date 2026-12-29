@@ -52,6 +52,18 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
             Elem::Area { .. } => {}
             Elem::Box { r, c } => cv.rect(r.x, r.y, r.w, r.h, *c),
             Elem::Icon { r, item } => { let s = sp.icon(p, *item, r.w.min(r.h)); cv.blit(&s, r.x, r.y); }
+            Elem::Portrait { r, id } => {
+                cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, rgb(0x4b4437));
+                let Some(e) = g.s.world.get(*id) else { continue };
+                let on = matches!(e.status, Status::Working | Status::LowPower);
+                let z = ((r.w - 16) / e.w).min((r.h - 24) / e.h).min(56);
+                let (sx, sy) = (r.x + (r.w - e.w * z) / 2, r.y + 6 + (r.h - e.h * z) / 2);
+                cv.clip = (r.x + 1, r.y + 1, r.x + r.w - 1, r.y + r.h - 1);
+                let q = &p.ents[e.p as usize];
+                if on && !matches!(q.kind, Kind::Splitter | Kind::Inserter) { let s = sp.entity(p, e.p, e.dir, (g.s.world.tick / 2 % 16) as u8, true, z); cv.blit(&s.0, sx, sy); }
+                else { crate::overlay::parts(cv, sp, p, &[crate::plans::Ghost { x: 0, y: 0, set: Default::default(), ..g.as_ghost(e) }], sx, sy, z, &|_| (255, None)); }
+                cv.clip = (0, 0, cv.w, cv.h);
+            }
             Elem::Clip(c) => cv.clip = c.map_or((0, 0, cv.w, cv.h), |c| (c.x, c.y, c.x + c.w, c.y + c.h)),
             Elem::Tab { r, text, on, .. } => { let hot = r.has(ui.mouse); cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if *on { rgb(0x2f6f68) } else if hot { rgb(0x4a5660) } else { rgb(0x343d46) }); let tw = cv.text_width(text, 12, true); cv.text(r.x + (r.w - tw) / 2, r.y + (r.h - 17) / 2, text, 12, true, if *on { TEXT } else { SOFT }); }
             Elem::Field { r, text, hint, on, .. } => {
@@ -188,13 +200,13 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if g.s.player.plans.decon.contains_key(&e.id) { lines.push((None, "Marked for removal".into(), BAD)); }
         if let Some(m) = g.s.player.plans.upgrade.get(&e.id) { lines.push((p.ents[m.3 as usize].item, "Marked for upgrade".into(), rgb(0xffd75a))); }
         if !matches!(q.kind, Kind::Tree | Kind::Rock | Kind::Chest | Kind::Pole | Kind::Pipe | Kind::PipeGround | Kind::Tank | Kind::Wall) && !is_belt(q.kind) { lines.push((None, e.status.text().into(), if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT })); }
-        if let Some(r) = e.recipe { if q.kind == Kind::Assembler { let r = &p.recipes[r as usize]; lines.push((Some(r.item), format!("Makes {}", r.name.to_lowercase()), TEXT)); } }
+        if let Some(r) = e.recipe { if q.kind == Kind::Assembler { let r = &p.recipes[r as usize]; lines.push((Some(r.item), r.name.clone(), TEXT)); } }
         let mut held: Vec<(Id, u32)> = vec![];
         for s in e.slots.iter().chain(&e.out) { if s.n > 0 { match held.iter_mut().find(|h| h.0 == s.item) { Some(h) => h.1 += s.n, None => held.push((s.item, s.n)) } } }
         for t in &e.tracks { for l in &t.lanes { for i in l { match held.iter_mut().find(|h| h.0 == i.0) { Some(h) => h.1 += 1, None => held.push((i.0, 1)) } } } }
         for (i, n) in held.iter().take(8) { lines.push((Some(*i), format!("{} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); }
         if q.burner { lines.push(match e.fuel.get() { Some(i) => (Some(i), format!("{} as fuel", e.fuel.n), TEXT), None => (None, "No fuel in stock".into(), SOFT) }); }
-        for f in ui.facts(g, e) { lines.push((None, f, SOFT)); }
+        for f in ui.facts(g, e, true) { lines.push((None, f, SOFT)); }
         for (i, n) in &q.drops { lines.push((Some(*i), format!("Gives {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); }
     } else {
         let Some(i) = World::ix(tx, ty) else { return };

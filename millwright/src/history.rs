@@ -55,7 +55,8 @@ impl Game {
         let now = [(0..n).map(|i| st.machine_made[i] + st.hand_made[i]).collect::<Vec<u64>>(), (0..n).map(|i| st.machine_used[i] + st.science_used[i] + h.hand_used[i]).collect(), h.placed.clone(), h.taken.clone()];
         for (k, s) in [&mut h.made, &mut h.used, &mut h.built, &mut h.removed].into_iter().enumerate() {
             h.last[k].resize(now[k].len(), 0);
-            let d: Vec<(Id, i64)> = (0..now[k].len()).filter(|i| now[k][*i] != h.last[k][*i]).map(|i| (i as Id, now[k][i] as i64 - h.last[k][i] as i64)).collect();
+            // Counters start again from nothing when a prepared factory is handed over.
+            let d: Vec<(Id, i64)> = (0..now[k].len()).filter(|i| now[k][*i] != h.last[k][*i]).map(|i| (i as Id, if now[k][i] < h.last[k][i] { now[k][i] } else { now[k][i] - h.last[k][i] } as i64)).collect();
             s.add(tick, &d);
         }
         h.last = now;

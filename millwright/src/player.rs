@@ -30,7 +30,7 @@ pub struct Player {
     /// The first tile of a belt being dragged out, so that it stays in line.
     pub line: Option<(i32, i32)>,
     /// Entity settings copied with shift and the right button.
-    pub copied: Option<Settings>,
+    pub copied: Option<(Id, Settings)>,
     pub tool: Tool,
     /// The button is held to lay ghosts, with this much force.
     pub planning: Option<u8>,
@@ -300,7 +300,7 @@ impl Game {
             self.s.world.remove(old.id);
             let id = self.s.world.place_raw(&p, e, x, y, dir);
             let n = self.s.world.get_mut(id).unwrap();
-            n.slots = old.slots; n.out = old.out; n.fuel = old.fuel; n.recipe = old.recipe; n.held = old.held;
+            n.slots = old.slots; n.out = old.out; n.fuel = old.fuel; n.recipe = old.recipe; n.held = old.held; n.setup = old.setup;
             if n.tracks.len() == old.tracks.len() { n.tracks = old.tracks; }
             if kind == Kind::Chest { let k = p.ents[e as usize].slots; let extra: Vec<Stack> = n.slots.drain(k.min(n.slots.len())..).collect(); n.slots.resize(k, Stack::default()); for s in extra { if s.n > 0 { self.s.player.add(&p, s.item, s.n); } } }
             n.fl = old.fl;
