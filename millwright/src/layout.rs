@@ -81,7 +81,12 @@ pub fn ports(p: &Protos, e: &Ent) -> Vec<(usize, i32, i32, u8)> {
         Kind::Engine => vec![at(0, 1, 0, 0), at(0, 1, 4, 2)],
         Kind::Tank => vec![at(0, 0, 0, 0), at(0, 0, 0, 3), at(0, 2, 2, 2), at(0, 2, 2, 1)],
         Kind::Mover => vec![at(0, 0, 1, 2), at(1, 0, 0, 0)],
-        Kind::Pumpjack => vec![at(0, 2, 0, 0)],
+        // The outlet does not turn with the machine: it is at the right end of the top or the top of the right side, and so on.
+        Kind::Pumpjack => {
+            let d = if e.flip { (4 - e.dir) % 4 } else { e.dir };
+            let (x, y) = [(2, 0), (2, 0), (0, 2), (0, 2)][d as usize];
+            vec![(0, e.x + if e.flip { 2 - x } else { x }, e.y + y, e.dir)]
+        }
         Kind::Assembler => {
             let rec = e.recipe.map(|r| &p.recipes[r as usize]);
             let (ins, outs): (&[(i32, i32, u8)], &[(i32, i32, u8)]) = if q.w == 5 { (&[(1, 4, 2), (3, 4, 2)], &[(0, 0, 0), (2, 0, 0), (4, 0, 0)]) }

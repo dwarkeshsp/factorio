@@ -619,7 +619,7 @@ impl Game {
         if e.phase < Self::PARTS { return Some("The rocket is not finished"); }
         if e.cursor > 0 { return Some("The last rocket has not come back yet"); }
         if e.slots.last().map_or(true, |s| s.n == 0) { return Some("The rocket needs a satellite to carry"); }
-        if self.s.world.pad(&self.p).is_none() { return Some("Build a cargo landing pad first, for what the rocket sends back"); }
+        if self.s.world.pad(&self.p).is_none() && self.p.ents.iter().any(|q| q.kind == Kind::Pad) { return Some("Build a cargo landing pad first, for what the rocket sends back"); }
         None
     }
     /// Send up a finished rocket with its satellite, which sends back a thousand space science packs.
