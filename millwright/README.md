@@ -49,9 +49,24 @@ python3 -m pytest python/tests                   # free: stand-in models, no pai
 ```
 
 - The game stands still while the model thinks. With `--speed 1` (or `0.25`) it runs on for as long as the model thought, at that speed, before the model's actions are done. Failed or retried requests are not charged.
-- The score is the value machines made per minute over the last 10 minutes. A game that stops early has no score.
+- The score is how much of the way to a rocket the player covered, out of 10,000: every technology the rocket needs, the silo and the rocket's 100 parts, each weighted by the raw materials and machine time in it. Stockpiles and side technologies earn nothing. A game that stops early has no score.
 - Every model has the same prompt and the same single tool, a list of mouse and keyboard actions. When its history grows long it writes notes and goes on from those.
 - `--usd` is required for a model: no turn starts once that much is spent.
+
+## Worlds to test in
+
+```
+cd python
+python3 -m millwright.inherit OUT.json --stage blue --seed 7                  # a tangled factory to take over; play it with run --plan OUT.json
+python3 -m millwright.inherit OUT.json --stage green --seed 7 --shifts 60     # the same, with four things going wrong or changing within 60 minutes
+python3 -m millwright.worlds RULES.json --seed 7                              # other recipes at about the same total cost; play it with run --rules RULES.json
+python3 -m millwright.baseline ../data/plans/green-1.json --minutes 60        # what the factory scores if nobody builds anything
+python3 -m millwright.diagnose OUT                                            # a finished game: breakages, recovery, repeated mistakes, where the time went
+```
+
+- `data/plans/` holds ready ones. `green` factories make red and green science at about 1,500 parts; `blue` ones add oil, plastic, engines and blue science at about 3,000. Points count from the moment the player takes over.
+- A plan can also change the game on the way: a recipe is replaced, an ore field runs dry, an inserter turns round, a belt loses a piece (`src/scenario.rs`).
+- `bench.html` in the browser build plays the same worlds at full speed and records every input. `python3 -m millwright.recording FILE OUT` replays the recording and scores it.
 
 ## Layout
 

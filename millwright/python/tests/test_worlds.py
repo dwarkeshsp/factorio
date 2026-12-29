@@ -44,3 +44,12 @@ def test_a_grown_factory_works_and_shifts_hurt_it(tmp_path):
         assert all(before["machine_made"].get(k, 0) > 4 for k in GREEN)
         g.events([{"t": "wait", "ticks": 6 * 3600 - 1800}])
         assert all(x["done"] for x in g.report()["shifts"])
+
+
+def test_a_factory_with_oil_makes_blue_science(tmp_path):
+    t = inherit.STAGES["blue"]
+    f = tmp_path / "p.json"
+    f.write_text(json.dumps(inherit.plan(Rules(), t["packs"], t["rate"], 1, (160, 180), 20, t["research"], t["select"], t["carry"])))
+    with Game(1, plan=f) as g:
+        g.events([{"t": "wait", "ticks": 3600}])
+        assert g.report()["machine_made"].get("chemical-science-pack", 0) > 4
