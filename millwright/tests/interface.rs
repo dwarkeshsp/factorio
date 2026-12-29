@@ -1,5 +1,5 @@
 //! The mouse and keyboard, used as a player would, on an empty flat field.
-use millwright::{plans::*, player::Link, session::*, sim::*, ui::*, world::*};
+use millwright::{plans::*, player::Link, proto::Id, session::*, sim::*, ui::*, world::*};
 
 fn field() -> Session {
     let mut s = Session::new(include_str!("../data/base.json"), 1).unwrap();
@@ -398,4 +398,20 @@ fn control_a_replaces_a_search_and_letting_go_of_a_rock_says_so() {
     s.event(&Event::Down { button: "right".into() }); s.run(100); assert!(s.g.s.player.mine_prog > 0); s.event(&Event::Up { button: "right".into() }); s.run(1);
     assert!(s.g.messages.iter().any(|m| m.0.starts_with("Stopped mining the rock at ")), "{:?}", s.g.messages);
     assert!(at(&s, 2, 1).is_some());
+}
+
+#[test]
+fn long_production_lists_scroll_to_the_last_item() {
+    let mut s = field();
+    s.run(3);
+    for i in 0..40 { s.g.s.stats.machine_made[i] += 100 - i as u64; }
+    s.run(120);
+    key(&mut s, "p");
+    let seen = |s: &Session| -> Vec<Id> { s.ui.scene(&s.g).iter().filter_map(|e| match e { Elem::Slot { act: Act::Only(i), .. } => Some(*i), _ => None }).collect() };
+    let first = seen(&s); assert_eq!(first.len(), 16);
+    s.event(&Event::Move { x: 300, y: 400, ticks: 1 });
+    for _ in 0..30 { s.event(&Event::Scroll { up: false }); }
+    assert!(seen(&s).contains(&39)); assert!(!seen(&s).contains(&first[0]));
+    for _ in 0..12 { s.event(&Event::Scroll { up: true }); }
+    assert_eq!(seen(&s), first);
 }
