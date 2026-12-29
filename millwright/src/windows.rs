@@ -13,6 +13,8 @@ fn label(v: &mut Vec<Elem>, x: i32, y: i32, size: u8, bold: bool, c: C, t: impl 
 
 /// Text broken into lines of about `n` letters.
 fn wrap(t: &str, n: usize) -> Vec<String> { let mut out = vec![String::new()]; for w in t.split(' ') { if !out.last().unwrap().is_empty() && out.last().unwrap().len() + 1 + w.len() > n { out.push(String::new()); } let l = out.last_mut().unwrap(); if !l.is_empty() { l.push(' '); } *l += w; } out }
+/// A name short enough for `n` letters, keeping the number at its end that tells it from its kin.
+fn trim(t: &str, n: usize) -> String { if t.len() <= n { return t.into(); } let tail = if t.ends_with(|c: char| c.is_ascii_digit()) { &t[t.len() - 2..] } else { "" }; format!("{}.{tail}", t[..n - 1 - tail.len()].trim_end()) }
 pub fn watts(w: i64) -> String { if w >= 1_000_000 { format!("{}.{:02} MW", w / 1_000_000, w % 1_000_000 / 10_000) } else { format!("{}.{} kW", w / 1000, w % 1000 / 100) } }
 /// A rate a minute, given in thousandths.
 fn rate(m: i64) -> String { if m >= 10_000_000 { format!("{}.{}k/m", m / 1_000_000, m % 1_000_000 / 100_000) } else if m >= 100_000 { format!("{}/m", (m + 500) / 1000) } else { format!("{}.{}/m", m / 1000, m % 1000 / 100) } }
@@ -35,6 +37,9 @@ fn tree(p: &Protos) -> Vec<(i32, i32)> {
 }
 pub fn bonus(k: &str, n: i64) -> String { match k { "mining_speed_pct" => format!("Character mines {n}% faster"), "inventory_slots" => format!("{n} more inventory slots"), "lab_speed_pct" => format!("Labs work {n}% faster"), "hand" => format!("Inserters carry {n} more"), "bulk_hand" => format!("Bulk inserters carry {n} more"), "drill_productivity_pct" => format!("{n}% more from every drill and pumpjack"),
     "bullet_damage_pct" => format!("Bullets do {n}% more damage"), "turret_damage_pct" => format!("Gun turrets do {n}% more damage"), "shooting_speed_pct" => format!("Guns fire {n}% faster"), k => format!("{}: +{n}", k.replace("_pct", " (%)").replace('_', " ")) } }
+
+/// Each point averaged with its neighbours, so that single items leaving a machine read as a rate.
+fn smooth(v: Vec<i64>) -> Vec<i64> { (0..v.len()).map(|i| { let s = &v[i.saturating_sub(4)..(i + 5).min(v.len())]; s.iter().sum::<i64>() / s.len() as i64 }).collect() }
 
 impl Ui {
     /// Bottom of the screen: crafting queue, two quickbars, and the shortcut bar.
@@ -195,7 +200,7 @@ impl Ui {
         let color = |k: usize| rgb(LINES[k % LINES.len()]);
         let shown: Vec<(usize, Id)> = all.iter().enumerate().filter(|(_, t)| on(&t.0)).map(|(k, t)| (k, t.0)).take(10).collect();
         let step = SPANS[self.span].0 as i64;
-        let lines: Vec<(C, Vec<i64>)> = shown.iter().map(|(k, i)| (color(*k), s.unwrap().points(self.span).map(|p| p.iter().find(|q| q.0 == *i).map_or(0, |q| q.1) * scale / step).collect())).collect();
+        let lines: Vec<(C, Vec<i64>)> = shown.iter().map(|(k, i)| (color(*k), smooth(s.unwrap().points(self.span).map(|p| p.iter().find(|q| q.0 == *i).map_or(0, |q| q.1) * scale / step).collect()))).collect();
         let top = lines.iter().flat_map(|l| l.1.iter().copied()).max().unwrap_or(0);
         v.push(Elem::Graph { r: R::new(x, y + 24, 420, 170), lines, top, unit: show(top) });
         let most = all.first().map_or(1, |t| t.1).max(1);
@@ -205,7 +210,7 @@ impl Ui {
             let (icon, text) = name(*i);
             v.push(Elem::Slot { r: R::new(cx, cy, 32, 32), item: icon, n: 0, act: Act::Only(*i), dim: !on(i), mark: self.only.contains(i) });
             v.push(Elem::Bar { r: R::new(cx + 38, cy + 22, 160, 5), k: (n * 100 / most) as i32, c: if on(i) { color(k) } else { rgb(0x555f68) } });
-            label(v, cx + 38, cy + 3, 11, false, TEXT, if text.len() > 16 { format!("{}.", &text[..15]) } else { text });
+            label(v, cx + 38, cy + 3, 11, false, TEXT, trim(&text, 16));
             label(v, cx + 142, cy + 3, 11, true, TEXT, show(n * scale / ticks));
             v.push(Elem::Area { r, act: Act::Only(*i) });
         }
@@ -241,17 +246,22 @@ impl Ui {
         let (need, can) = if net >= 0 { g.s.power.get(net as usize).copied().unwrap_or((0, 0)) } else { (0, 0) };
         let got = need.min(can);
         let sat = if need > 0 { got * 100 / need } else { 100 };
-        for (k, (name, n, of, c)) in [("Satisfaction", got, need, if sat >= 100 { GOOD } else if sat > 50 { rgb(0xd9a52f) } else { BAD }), ("Production", got, can, ACCENT)].into_iter().enumerate() {
-            let bx = x + 14 + k as i32 * 282;
-            label(v, bx, y + 40, 12, true, SOFT, name);
-            v.push(Elem::Bar { r: R::new(bx, y + 58, 262, 10), k: if of > 0 { (n * 100 / of) as i32 } else { 0 }, c });
-            label(v, bx + 96, y + 40, 12, false, TEXT, format!("{} of {}", watts(n), watts(of)));
+        let mut bars = vec![("Satisfaction", got, need, if sat >= 100 { GOOD } else if sat > 50 { rgb(0xd9a52f) } else { BAD }), ("Production", got, can, ACCENT)];
+        let (mut held, mut room) = (0, 0);
+        for e in g.s.world.iter() { let q = &g.p.ents[e.p as usize]; if q.kind == Kind::Accumulator && net >= 0 && g.layout.net.get(e.id as usize) == Some(&net) { held += e.energy; room += q.store; } }
+        if room > 0 { bars.push(("Stored", held, room, rgb(0x6fc7ff))); }
+        for (k, (name, n, of, c)) in bars.into_iter().enumerate() {
+            let bx = x + 14 + k as i32 * 186;
+            label(v, bx, y + 38, 12, true, SOFT, name);
+            v.push(Elem::Bar { r: R::new(bx, y + 57, 172, 8), k: if of > 0 { (n * 100 / of) as i32 } else { 0 }, c });
+            let t = if k == 2 { format!("{} of {} MJ", n / 1_000_000, of / 1_000_000) } else { format!("{} of {}", watts(n), watts(of)) };
+            label(v, bx, y + 66, 10, false, TEXT, t);
         }
         self.spans(v, x + 574, y + 43);
         let s = g.net_name(net).and_then(|n| g.s.player.history.power.get(&n));
         let name = |i: Id| (g.p.ents[i as usize].item, g.p.ents[i as usize].name.clone());
         // Joules a tick, shown as watts.
-        self.side(v, x + 14, y + 80, "Consumption", s.map(|s| &s.0), &name, &watts, 60); self.side(v, x + 456, y + 80, "Production", s.map(|s| &s.1), &name, &watts, 60);
+        self.side(v, x + 14, y + 84, "Consumption", s.map(|s| &s.0), &name, &watts, 60); self.side(v, x + 456, y + 84, "Production", s.map(|s| &s.1), &name, &watts, 60);
     }
 
     pub fn library(&self, g: &Game, v: &mut Vec<Elem>) {
@@ -307,11 +317,11 @@ impl Ui {
     pub fn picker(&self, g: &Game, v: &mut Vec<Elem>) {
         let p = &g.p;
         let (x, y) = ((self.w - 432) / 2, 130);
-        let title = match self.pick { Some(Pick::To(_)) => "What it becomes", Some(Pick::From(_)) => "What to change", Some(Pick::Only(_)) => "What to mark", _ => "Choose an item" };
+        let title = match self.pick { Some(Pick::To(_)) => "What it becomes", Some(Pick::From(_)) => "What to change", Some(Pick::Only(_)) => "What to mark", Some(Pick::Set(_)) => "What to filter", _ => "Choose an item" };
         v.push(Elem::Area { r: R::new(0, 0, self.w, self.h), act: Act::Panel });
         v.push(Elem::Panel { r: R::new(x, y, 432, 440), title: title.into() });
         let list: Vec<(Id, usize)> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; match self.pick {
-            Some(Pick::Only(_) | Pick::From(_)) => e.is_some(), Some(Pick::To(k)) => match (e, g.s.player.plans.rules.get(k)) { (Some(e), Some(r)) => e != r.0 && family(p, r.0, e), _ => false }, _ => true } }).map(|i| (i, i as usize)).collect();
+            Some(Pick::Only(_) | Pick::From(_)) => e.is_some(), Some(Pick::To(k)) => match (e, g.s.player.plans.rules.get(k)) { (Some(e), Some(r)) => e != r.0 && family(p, r.0, e), _ => false }, Some(Pick::Set(_)) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
         self.shelves(g, x + 11, y + 40, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
         v.push(close(x + 428, y));
     }
@@ -332,4 +342,8 @@ impl Ui {
     }
 }
 /// The item whose picture stands for a technology.
-pub fn art_of(p: &Protos, t: usize) -> Option<Id> { p.techs[t].unlocks.first().map(|r| p.recipes[*r].item).or(p.techs[t].packs.last().copied()) }
+pub fn art_of(p: &Protos, t: usize) -> Option<Id> {
+    let made = || p.techs[t].unlocks.iter().map(|r| p.recipes[*r].item);
+    let own = |i: &Id| p.items[*i as usize].id == p.techs[t].id;
+    made().find(own).or(made().find(|i| p.items[*i as usize].place.is_some())).or(made().next()).or(p.techs[t].packs.last().copied())
+}

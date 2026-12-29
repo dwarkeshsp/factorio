@@ -36,8 +36,32 @@ pub fn parts(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, list: &[Ghost], x0: 
     }
 }
 
+/// With details shown: filters on inserters, the preferred sides of splitters, and the modules in machines.
+fn details(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
+    let (p, z) = (&*g.p, ui.scale());
+    if !ui.alt || z < 16 { return; }
+    let (a0, b0) = (ui.to_world(g, (0, 0)), ui.to_world(g, (ui.w, ui.h)));
+    for e in g.s.world.within(a0.0.div_euclid(T) - 3, a0.1.div_euclid(T) - 3, b0.0.div_euclid(T) + 3, b0.1.div_euclid(T) + 3) {
+        let (sx, sy) = ui.to_screen(g, e.x * T, e.y * T);
+        let k = z * 7 / 16;
+        for (i, m) in e.mods.iter().enumerate().filter(|m| m.1.n > 0) { let n = e.mods.len() as i32; let x = sx + e.w * z / 2 + (i as i32 * 2 - n) * (k + 2) / 2; let y = sy + e.h * z - k - 2; cv.rect(x - 1, y - 1, k + 2, k + 2, [20, 24, 28, 190]); let s = sp.icon(p, m.item, k); cv.blit(&s, x, y); }
+        if e.setup.plain() { continue; }
+        let c = (sx + e.w * z / 2, sy + e.h * z / 2);
+        if let Some(i) = e.setup.filters.first() { cv.rect(c.0 - k / 2 - 1, c.1 - k / 2 - 1, k + 2, k + 2, [20, 24, 28, 190]); let s = sp.icon(p, *i, k); cv.blit(&s, c.0 - k / 2, c.1 - k / 2); if e.setup.except { cv.line((c.0 - k / 2) as f32, (c.1 + k / 2) as f32, (c.0 + k / 2) as f32, (c.1 - k / 2) as f32, 2.0, rgb(0xf0453a)); } }
+        // An arrowhead on the side a splitter prefers, at the back for input and the front for output.
+        if p.ents[e.p as usize].kind == Kind::Splitter { for (io, m) in e.setup.prio.iter().enumerate().filter(|m| *m.1 != 0) {
+            let d = e.dir as usize; let (f, l) = ((DX[d] as f32, DY[d] as f32), (DX[(d + 3) % 4] as f32, DY[(d + 3) % 4] as f32));
+            let u = z as f32; let (side, along) = (-0.5 * *m as f32, if io == 0 { -0.28 } else { 0.28 });
+            let at = |s: f32, a: f32| (c.0 as f32 + (l.0 * s + f.0 * a) * u, c.1 as f32 + (l.1 * s + f.1 * a) * u);
+            let (tip, a1, a2) = (at(side, along + 0.13), at(side - 0.16, along - 0.07), at(side + 0.16, along - 0.07));
+            for (w, col) in [(0.13, rgb(0x14100f)), (0.07, rgb(0xffd75a))] { cv.line(a1.0, a1.1, tip.0, tip.1, w * u, col); cv.line(a2.0, a2.1, tip.0, tip.1, w * u, col); }
+        } }
+    }
+}
+
 pub fn plans(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let (p, z) = (&*g.p, ui.scale());
+    details(cv, sp, g, ui);
     let l = &g.s.player.plans;
     let at = |x: i32, y: i32| ui.to_screen(g, x * T, y * T);
     let seen = |x: i32, y: i32| { let (sx, sy) = at(x, y); sx > -6 * z && sy > -6 * z && sx < ui.w + 6 * z && sy < ui.h + 6 * z };

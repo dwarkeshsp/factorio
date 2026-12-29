@@ -135,7 +135,8 @@ impl Game {
         if self.p.ents[e.p as usize].kind == Kind::Chest {
             let e = self.s.world.get_mut(id).unwrap();
             let mut left = n;
-            for pass in 0..2 { for s in e.slots.iter_mut() { if left > 0 && ((pass == 0 && s.n > 0 && s.item == item) || (pass == 1 && s.n == 0)) { let k = left.min(stack - s.n.min(stack)); if k > 0 { *s = Stack::new(item, s.n + k); left -= k; } } } }
+            let open = if by_hand { e.slots.len() } else { e.setup.open(e.slots.len()) };
+            for pass in 0..2 { for s in e.slots[..open].iter_mut() { if left > 0 && ((pass == 0 && s.n > 0 && s.item == item) || (pass == 1 && s.n == 0)) { let k = left.min(stack - s.n.min(stack)); if k > 0 { *s = Stack::new(item, s.n + k); left -= k; } } } }
             return n - left;
         }
         if let Some((at, cap)) = self.place_for(e, item) {
@@ -162,7 +163,7 @@ impl Game {
         let room = |s: &Stack, cap: u32| s.n == 0 || (s.item == item && s.n < cap);
         let k = self.p.ents[e.p as usize].kind;
         if is_belt(k) { return true; }
-        if k == Kind::Chest { return e.slots.iter().any(|s| room(s, self.p.stack(item))); }
+        if k == Kind::Chest { return e.slots[..e.setup.open(e.slots.len())].iter().any(|s| room(s, self.p.stack(item))); }
         self.place_for(e, item).map_or(false, |(at, cap)| room(match at { SlotAt::Slot(i) => &e.slots[i], SlotAt::Fuel => &e.fuel }, cap))
     }
 
@@ -230,6 +231,7 @@ impl Game {
         for id in ids {
             let e = self.s.world.get(id).unwrap();
             let q = e.p as usize;
+            if self.s.player.plans.decon.contains_key(&id) { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::Marked; e.active = false; continue; }
             // Share of full speed this machine's power allows, in thousandths.
             let s = if self.p.ents[q].burner { 1000 } else { let n = self.layout.net[id as usize]; if n < 0 { 0 } else { sat[n as usize] } };
             match self.p.ents[q].kind {
@@ -646,7 +648,8 @@ impl Game {
         let (fx, fy) = (x - DX[d] * q.range, y - DY[d] * q.range);
         let on = q.burner || self.layout.net[id as usize] >= 0;
         if !q.burner && s == 0 { self.s.world.get_mut(id).unwrap().active = on && (held.n > 0 || phase > 0); if held.n > 0 || phase > 0 || !on { self.no_power(id); return; } }
-        let most = self.hand_size(q);
+        let set = self.s.world.get(id).unwrap().setup.clone();
+        let most = if set.hand > 0 { self.hand_size(q).min(set.hand as u32) } else { self.hand_size(q) };
         if held.n > 0 && held.n < most && phase == 0 && self.s.world.get(id).unwrap().prog < PATIENCE {
             let from_belt = self.s.world.at(fx, fy).map_or(false, |e| is_belt(p.ents[e.p as usize].kind));
             let got = self.pick_up(fx, fy, dir, &|_, i| i == held.item).is_some();
@@ -682,7 +685,7 @@ impl Game {
             if let Some(f) = self.pick_up(fx, fy, dir, &|g, i| g.p.items[i as usize].fuel_j > 0) { self.s.world.get_mut(id).unwrap().fuel = Stack::new(f, 1); return; }
             if self.s.world.get(id).unwrap().energy < q.power { self.s.world.get_mut(id).unwrap().status = Status::NoFuel; return; }
         }
-        let Some(i) = self.pick_up(fx, fy, dir, &|g, i| g.wants(tx, ty, i)) else { let e = self.s.world.get_mut(id).unwrap(); e.status = if on { Status::Idle } else { Status::NoPower }; e.active = false; return };
+        let Some(i) = self.pick_up(fx, fy, dir, &|g, i| set.passes(i) && g.wants(tx, ty, i)) else { let e = self.s.world.get_mut(id).unwrap(); e.status = if on { Status::Idle } else { Status::NoPower }; e.active = false; return };
         // From anything but a belt or the ground the hand fills in one go.
         let mut n = 1;
         if self.s.world.at(fx, fy).map_or(false, |e| !is_belt(p.ents[e.p as usize].kind)) { while n < most && self.pick_up(fx, fy, dir, &|_, k| k == i).is_some() { n += 1; } }
