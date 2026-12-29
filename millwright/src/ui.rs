@@ -14,7 +14,7 @@ pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Act { Panel, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Quick(usize), Job(usize), OpenTech, MapArea, Launch }
+pub enum Act { Panel, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Quick(usize), Job(usize), OpenTech, MapArea, Launch, Rack, Alarm, Gun(usize), Ammo(usize) }
 pub enum Elem {
     Panel { r: R, title: String },
     Label { x: i32, y: i32, size: u8, bold: bool, text: String, c: C },
@@ -44,7 +44,7 @@ const S: i32 = 40;
 
 /// Tabs of the crafting window, in order.
 pub const TABS: [(&str, &str); 5] = [("logistics", "Logistics"), ("production", "Production"), ("intermediate", "Intermediate products"), ("combat", "Combat"), ("fluid", "Fluids")];
-pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar) }
+pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Turret) }
 
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui { Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, tech: 0, map_zoom: 3, map_pan: (0, 0), panning: None } }
@@ -88,6 +88,7 @@ impl Ui {
                 v.push(Elem::Bar { r: R::new(bx.x + 8, bx.y + 28, 190, 9), k: k as i32, c: ACCENT }); }
             None => { v.push(Elem::Label { x: bx.x + 8, y: bx.y + 5, size: 12, bold: true, text: "No research selected".into(), c: SOFT }); v.push(Elem::Label { x: bx.x + 8, y: bx.y + 24, size: 11, bold: false, text: "Press T for technologies".into(), c: SOFT }); }
         }
+        crate::combat_view::scene(g, self, &mut v);
         match self.open {
             Open::None => {}
             Open::Character => { let (ax, ay) = (w / 2 - 432, 96); self.inventory(g, ax, ay, &mut v, "Character"); self.crafting(g, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); }
@@ -164,6 +165,7 @@ impl Ui {
                 if q.kind == Kind::Assembler { v.push(Elem::Button { r: R::new(lx, ly + 2, 150, 26), text: "Change recipe".into(), act: Act::ClearRecipe, on: true }); ly += 38; }
                 if q.kind == Kind::Silo { label(v, lx, ly, &format!("Rocket parts: {} of {}", e.phase, Game::PARTS)); v.push(Elem::Bar { r: R::new(lx, ly + 22, 250, 12), k: e.phase * 100 / Game::PARTS, c: ACCENT }); v.push(Elem::Button { r: R::new(lx + 270, ly + 12, 120, 28), text: "Launch".into(), act: Act::Launch, on: e.phase >= Game::PARTS }); ly += 48; }
             }
+            Kind::Turret => { label(v, lx, ly, "Ammunition"); slot(v, lx, ly + 18, &e.slots[0], None, SlotRef::Slot(0)); ly += 70; }
             Kind::Lab => { label(v, lx, ly, "Science packs"); for (i, k) in p.packs.iter().enumerate() { slot(v, lx + i as i32 * (S + 3), ly + 18, &e.slots[i], Some(*k), SlotRef::Slot(i)); } ly += 70; }
             _ => {}
         }
@@ -204,6 +206,7 @@ impl Ui {
         for (n, t) in [(fx.speed, "speed"), (fx.power, "energy"), (fx.productivity, "productivity")] { if n != 0 { f.push(format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t)); } }
         if q.kind == Kind::Beacon { f.push(format!("Uses {}", kw(q.drain * 60))); }
         if q.power > 0 && !matches!(q.kind, Kind::Engine | Kind::Solar | Kind::Accumulator) { f.push(format!("Uses {}{}", kw(q.power * (100 + fx.power) / 100 * 60), if q.burner { " of fuel" } else { "" })); }
+        crate::combat_view::facts(g, e, &mut f);
         f
     }
 
@@ -270,9 +273,9 @@ impl Ui {
         let rows = [("W A S D", "Walk"), ("E", "Open or close your inventory and crafting"), ("Left click", "Open a building; build what is in your hand; hold and drag to build a row"), ("Right click (hold)", "Mine ore, trees, rocks and buildings"),
             ("Q", "Put away what is in your hand; over a building with an empty hand, take one like it"), ("R, Shift+R", "Turn what is in your hand, or the building under the pointer"), ("Ctrl+left click a building", "Empty hand: take what it made. Item in hand: put it in"),
             ("Ctrl+right click a building", "The same with half"), ("Shift+left click a slot", "Move the stack to the other side"), ("Ctrl+left click a slot", "Move all of that item to the other side"), ("Right click a slot", "Take half; with an item in hand, put one down"),
-            ("Shift+right, Shift+left click", "Copy a machine's recipe, then paste it on another"), ("1 to 0", "Take the item in that quickbar slot. Click a slot holding an item to set it"), ("F", "Pick up items on the ground and on belts near you"), ("T", "Technologies"), ("M", "Map"),
+            ("Shift+right, Shift+left click", "Copy a machine's recipe, then paste it on another"), ("1 to 0", "Take the item in that quickbar slot. Click a slot holding an item to set it"), ("F", "Pick up items on the ground and on belts near you"), ("Space, Shift+Space", "Shoot the enemy nearest the pointer; shoot only what is under it"), ("C", "Change to the next gun. Shift+click a gun or magazine to load it"), ("T", "Technologies"), ("M", "Map"),
             ("P", "Production"), ("Alt", "Show or hide what machines make"), ("Mouse wheel", "Zoom"), ("Esc", "Close a window; with none open, this list")];
-        for (i, (k, t)) in rows.iter().enumerate() { let yy = y + 42 + i as i32 * 27; v.push(Elem::Label { x: x + 16, y: yy, size: 12, bold: true, text: k.to_string(), c: TEXT }); v.push(Elem::Label { x: x + 230, y: yy, size: 12, bold: false, text: t.to_string(), c: SOFT }); }
+        for (i, (k, t)) in rows.iter().enumerate() { let yy = y + 42 + i as i32 * 25; v.push(Elem::Label { x: x + 16, y: yy, size: 12, bold: true, text: k.to_string(), c: TEXT }); v.push(Elem::Label { x: x + 230, y: yy, size: 12, bold: false, text: t.to_string(), c: SOFT }); }
     }
 
     pub fn hit(&self, sc: &[Elem], m: (i32, i32)) -> Option<Act> {
@@ -323,6 +326,7 @@ impl Ui {
             return;
         }
         if right { g.s.player.right = true; return; }
+        if g.use_hand() { return; }
         let building = g.ghost().is_some();
         if building && (id == 0 || g.ghost_problem().is_none() || !kind.map_or(false, openable)) { g.s.player.left = true; g.s.player.last_built = None; g.build(false); return; }
         if id != 0 && kind.map_or(false, openable) { if reach { self.open = Open::Entity(id); } else { g.say("Too far away to open: walk closer"); } }
@@ -331,7 +335,8 @@ impl Ui {
     pub fn press(&mut self, g: &mut Game, act: Act, right: bool) {
         let p = g.p.clone();
         match act {
-            Act::Panel => {}
+            Act::Panel | Act::Rack | Act::Alarm => {}
+            Act::Gun(i) | Act::Ammo(i) => g.rack_click(i, matches!(act, Act::Gun(_)), self.shift || self.ctrl),
             Act::Close => self.open = Open::None,
             Act::MapArea => self.panning = Some(self.mouse),
             Act::OpenTech => self.open = if self.open == Open::Tech { Open::None } else { Open::Tech },
@@ -357,7 +362,7 @@ impl Ui {
                         let k = g.insert(id, s.item, n, true);
                         g.s.player.take(s.item, k);
                         if k == 0 { g.say(format!("{} does not go in there, or it is full", p.items[s.item as usize].name)); }
-                    }
+                    } else { let k = g.equip(s.item, s.n); g.s.player.take(s.item, k); }
                     return;
                 }
                 let h = g.s.player.hand;
@@ -414,7 +419,7 @@ impl Ui {
         g.say(if got.is_empty() { "Nothing to take".to_string() } else { format!("Took {}", got.join(", ")) });
     }
 
-    pub fn key_up(&mut self, g: &mut Game, k: &str) { match k { "w" => g.s.player.keys[0] = false, "d" => g.s.player.keys[1] = false, "s" => g.s.player.keys[2] = false, "a" => g.s.player.keys[3] = false, "shift" => self.shift = false, "ctrl" => self.ctrl = false, _ => {} } }
+    pub fn key_up(&mut self, g: &mut Game, k: &str) { match k { "w" => g.s.player.keys[0] = false, "d" => g.s.player.keys[1] = false, "s" => g.s.player.keys[2] = false, "a" => g.s.player.keys[3] = false, "shift" => self.shift = false, "space" => g.s.player.trigger = None, "ctrl" => self.ctrl = false, _ => {} } }
     pub fn key_down(&mut self, g: &mut Game, k: &str) {
         self.aim(g);
         let toggle = |o: Open, me: Open| if o == me { Open::None } else { me };
@@ -425,6 +430,8 @@ impl Ui {
             "escape" => self.open = if self.open == Open::None { Open::Help } else { Open::None },
             "t" => self.open = toggle(self.open, Open::Tech), "p" => self.open = toggle(self.open, Open::Stats),
             "m" => { self.open = toggle(self.open, Open::Map); self.map_pan = (0, 0); }
+            "space" => g.s.player.trigger = Some(self.shift),
+            "c" => g.next_gun(),
             "f" => g.pick_ground(),
             "q" => {
                 if g.s.player.hand.n > 0 { g.put_hand_away(); return; }

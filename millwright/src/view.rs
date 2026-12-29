@@ -4,6 +4,7 @@ use crate::art::INK;
 use crate::gfx::*;
 use crate::ground;
 use crate::hud::{interface, short, EDGE, PANEL};
+use crate::combat_view;
 use crate::layout::{self, is_belt};
 use crate::proto::*;
 use crate::sim::Game;
@@ -16,9 +17,10 @@ use std::rc::Rc;
 
 type Pic = Rc<(Sprite, Shade)>;
 #[derive(Default)]
-pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)> }
+pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, creatures: HashMap<(u8, u8, u8, i32), Pic> }
 
 impl Sprites {
+    pub fn creature(&mut self, q: &crate::combat::UnitP, kind: u8, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((kind, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::creature(q, face, step, z))).clone() }
     pub fn icon(&mut self, p: &Protos, i: Id, px: i32) -> Rc<Sprite> { self.icons.entry((i, px)).or_insert_with(|| Rc::new(art::icon(p, i, px))).clone() }
     fn entity(&mut self, p: &Protos, id: Id, pose: u8, frame: u8, on: bool, z: i32) -> Pic { self.map.entry((id, pose as u16 | (frame as u16) << 5 | (on as u16) << 10, z)).or_insert_with(|| Rc::new(art::entity(p, id, pose, frame, on, z))).clone() }
     fn belt(&mut self, dir: u8, bend: Option<u8>, frame: u8, tier: usize, part: u8, z: i32) -> Rc<Sprite> {
@@ -101,13 +103,14 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         }
     }
     for ((x, y), i) in w.ground.range((tx0, i32::MIN)..=(tx1, i32::MAX)) { if *y >= ty0 && *y <= ty1 { let (sx, sy) = at(*x, *y); let k = isz.max(5); let s = sp.icon(p, *i, k); cv.blit(&s, sx + z / 2 - k / 2, sy + z / 2 - k / 2); } }
+    combat_view::floor(cv, sp, g, ui);
     // Everything solid: first all the shadows, then back to front with the character in its place.
-    let mut solid: Vec<(&&Ent, Pic)> = list.iter().filter(|e| p.ents[e.p as usize].kind != Kind::Belt).map(|e| {
+    let mut solid: Vec<(&&Ent, Pic)> = list.iter().filter(|e| !matches!(p.ents[e.p as usize].kind, Kind::Belt | Kind::Worm)).map(|e| {
         let q = &p.ents[e.p as usize];
         let on = if q.kind == Kind::Underground { e.entrance } else { e.status == Status::Working || e.status == Status::LowPower };
         let pose = match q.kind {
             Kind::Pipe => { let mut m = 0; for d in 0..4 { if let Some(o) = w.at(e.x + DX[d], e.y + DY[d]) { if layout::ports(p, o).iter().any(|t| (t.1, t.2) == (e.x + DX[d], e.y + DY[d]) && t.3 as usize == (d + 2) % 4) { m |= 1 << d; } } } m }
-            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, _ => e.dir,
+            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Turret => e.phase as u8, Kind::Wall => combat_view::wall_mask(g, e.x, e.y), _ => e.dir,
         };
         (e, sp.entity(p, e.p, pose, if on { ph } else { 0 }, on, z))
     }).collect();
@@ -128,15 +131,19 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     for (e, j) in &arms { let (sx, sy) = at(e.x, e.y); let g = j.map(|q| (sx as f32 + (0.5 + q.0 + q.2 * art::SUN.0) * u, sy as f32 + (0.5 + q.1 + q.2 * art::SUN.1) * u)); for i in 0..2 { cv.cast_line(g[i].0, g[i].1, g[i + 1].0, g[i + 1].1, 0.13 * u, 110); } }
     let pic = sp.person(g.s.player.face % 8, if g.s.player.walking { (w.tick / 3 % 8) as u8 } else { 9 }, z);
     let feet = (ui.w / 2 - z / 2, ui.h / 2 - z / 2);
-    cv.cast(&pic.1, feet.0, feet.1);
+    let mut walkers = combat_view::walkers(sp, g, ui);
+    if g.s.player.down.is_none() { walkers.push((g.s.player.y, pic, feet.0, feet.1)); }
+    walkers.sort_by_key(|k| k.0);
+    for k in &walkers { cv.cast(&k.1 .1, k.2, k.3); }
     cv.settle();
-    let mut drawn = false;
+    let mut next = 0;
     for (e, s) in &solid {
-        if !drawn && (e.y + e.h) * T > g.s.player.y + T / 4 { cv.blit(&pic.0, feet.0, feet.1); drawn = true; }
+        while next < walkers.len() && (e.y + e.h) * T > walkers[next].0 + T / 4 { let k = &walkers[next]; cv.blit(&k.1 .0, k.2, k.3); next += 1; }
         let (sx, sy) = at(e.x, e.y);
-        cv.blit(&s.0, sx, sy);
+        match if p.ents[e.p as usize].kind == Kind::Tree { combat_view::withered(g, e) } else { None } { Some(c) => cv.blit_a(&s.0, sx, sy, 255, Some(c)), None => cv.blit(&s.0, sx, sy) }
     }
-    if !drawn { cv.blit(&pic.0, feet.0, feet.1); }
+    for k in &walkers[next..] { cv.blit(&k.1 .0, k.2, k.3); }
+    for e in &list { if p.ents[e.p as usize].kind == Kind::Worm { combat_view::worm(cv, g, ui, e); } }
     for (e, j) in &arms {
         let q = &p.ents[e.p as usize];
         let (sx, sy) = at(e.x, e.y);
@@ -196,7 +203,8 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             else { l(cv, 0.6, 0.12, 0.36, 0.52, 0.12); l(cv, 0.36, 0.52, 0.64, 0.5, 0.12); l(cv, 0.64, 0.5, 0.4, 0.9, 0.12); }
         }
     }
-    let over_world = g.s.player.aim_world;
+    combat_view::above(cv, g, ui);
+    let over_world = g.s.player.aim_world && g.s.player.down.is_none();
     // The hand: an outline of what would be built.
     if let (Some((e, x, y, dir)), true) = (g.ghost(), over_world) {
         let q = &p.ents[e as usize];
@@ -230,10 +238,11 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
 /// A stand-in for something not yet built, to ask where its pipes would join.
 fn probe(p: Id, x: i32, y: i32, dir: u8) -> Ent { Ent { p, x, y, dir, entrance: true, ..Ent::default() } }
 
-fn map_color(g: &Game, x: i32, y: i32) -> C {
+fn map_color(g: &Game, x: i32, y: i32) -> C { if g.s.world.is_charted(x, y) { combat_view::haze(g, x, y, plain_color(g, x, y)) } else { rgb(0x0c0e10) } }
+fn plain_color(g: &Game, x: i32, y: i32) -> C {
     let w = &g.s.world;
     if !w.is_charted(x, y) { return rgb(0x0c0e10); }
-    if let Some(e) = w.at(x, y) { return match g.p.ents[e.p as usize].kind { Kind::Tree => rgb(0x46683a), Kind::Rock => rgb(0x8d867a), k if is_belt(k) => rgb(0xe0c05a), Kind::Pipe | Kind::PipeGround => rgb(0x9fc3d8), Kind::Pole => rgb(0xf08a4a), _ => rgb(0x4fd0ff) }; }
+    if let Some(e) = w.at(x, y) { return match g.p.ents[e.p as usize].kind { Kind::Tree => rgb(0x46683a), Kind::Rock => rgb(0x8d867a), k if is_belt(k) => rgb(0xe0c05a), Kind::Pipe | Kind::PipeGround => rgb(0x9fc3d8), Kind::Pole => rgb(0xf08a4a), k if combat_view::map_color(k).is_some() => combat_view::map_color(k).unwrap(), _ => rgb(0x4fd0ff) }; }
     let o = w.ore[World::ix(x, y).unwrap()];
     if o.n > 0 { return ore_color(&g.p, o.item); }
     if w.is_water(x, y) { rgb(0x2f6f93) } else { rgb(0x77804d) }
@@ -247,6 +256,7 @@ fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
     cv.rect(x - 3, y - 3, n + 6, n + 6, EDGE);
     let v = &sp.small_map.as_ref().unwrap().1;
     for j in 0..n { for i in 0..n { cv.dot(x + i, y + j, v[(j * n + i) as usize]); } }
+    for (t, c, s) in combat_view::dots(g) { let (i, j) = ((t.0 - px + n / 2).clamp(0, n - 1), (t.1 - py + n / 2).clamp(0, n - 1)); if s < 7 && (i, j) != (t.0 - px + n / 2, t.1 - py + n / 2) { continue; } cv.rect((x + i - s / 2).max(x), (y + j - s / 2).max(y), s, s, c); }
     cv.rect(x + n / 2 - 2, y + n / 2 - 2, 5, 5, EDGE);
     cv.rect(x + n / 2 - 1, y + n / 2 - 1, 3, 3, rgb(0xffffff));
 }
@@ -255,6 +265,7 @@ fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
     let z = ui.map_zoom;
     let (cx, cy) = (ui.w / 2 + ui.map_pan.0 * z / T, ui.h / 2 + ui.map_pan.1 * z / T);
+    for (t, c, s) in combat_view::dots(g) { let (x, y) = (ui.w / 2 + ((t.0 * T + T / 2 - g.s.player.x + ui.map_pan.0) * z).div_euclid(T), ui.h / 2 + ((t.1 * T + T / 2 - g.s.player.y + ui.map_pan.1) * z).div_euclid(T)); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
     cv.rect(cx - 5, cy - 5, 11, 11, EDGE); cv.rect(cx - 3, cy - 3, 7, 7, rgb(0xffffff));
     cv.text_o(cx + 9, cy - 8, "You", 12, TEXT);
     let t = map_tile(g, ui, ui.mouse);
