@@ -16,6 +16,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from .rules import Rules
+from .worlds import known, needs, prices, variation
 
 N, E, S, W = 0, 1, 2, 3
 DX, DY = (0, 1, 0, -1), (-1, 0, 1, 0)
@@ -444,6 +445,25 @@ def plan(rules, packs, rate, seed, corner, warm_minutes=60, research=(), select=
     return {"setup": s + [dict(do="run", ticks=warm_minutes * 3600), dict(do="reset_stats")]}
 
 
+def shifts(rules, packs, seed, minutes):
+    """Four things that happen to a grown factory, at even distances through a game: two that nobody announces, an ore
+    field that runs dry, and a recipe that changes for good, with a notice on the screen."""
+    rng = random.Random(f"shifts-{seed}")
+    made = [i for i in rules.order(packs) if i in rules.recipes and rules.recipes[i].category == "craft" and i not in packs]
+    dug = [i for i in rules.order(packs) if i not in rules.recipes and i != "coal"]
+    item = rng.choice([i for i in made if sum(i in rules.recipes[k].ingredients for k in [*made, *packs]) > 1] or made)
+    old = next(r for r in rules.raw["recipes"] if r["id"] == item)
+    price, have = prices(rules), known(rules)[item]
+    usable = [k for k in [*made, "iron-plate", "copper-plate", "stone-brick"] if k in have and k != item and k not in old["ingredients"] and item not in needs(rules, k)]
+    new = next(v for v in (variation(old, rules, rng, usable, price, price) for _ in range(999)) if set(v["ingredients"]) != set(old["ingredients"]))
+    name = lambda i: rules.items[i]["name"].lower()
+    n = sum(new["products"].values())
+    say = f"The recipe for {name(item)} has changed for good. Making {n} now takes " + " and ".join(f"{k} {name(i)}" for i, k in new["ingredients"].items()) + f", and {new['time_ms'] / 1000:g} seconds of work. Machines set to this recipe follow the new one from now on."
+    what = [("fault", {"do": "turn"}, None), ("dry field", {"do": "exhaust", "item": rng.choice(dug), "leave": 8}, None),
+            ("new recipe", {"do": "rules", "patch": {"recipes": {item: {k: new[k] for k in ("ingredients", "products", "time_ms")}}}}, say), ("gap", {"do": "gap"}, None)]
+    return [dict(name=n, when={"tick": round(minutes * 3600 * (i + 1) / 6)}, change=c, **({"say": s} if s else {})) for i, (n, c, s) in enumerate(what)]
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("out")
@@ -454,8 +474,12 @@ def main():
     a.add_argument("--research", nargs="*", default=[], help="technologies already known; none given means all")
     a.add_argument("--select", help="technology the labs are working on")
     a.add_argument("--warm", type=int, default=60, help="game minutes it has been running")
+    a.add_argument("--shifts", type=int, default=0, metavar="MINUTES", help="add four shifts, spread over a game of this length")
     a = a.parse_args()
-    p = plan(Rules(a.rules), a.packs, a.rate, a.seed, (160, 180), a.warm, a.research, a.select, KIT)
+    rules = Rules(a.rules)
+    p = plan(rules, a.packs, a.rate, a.seed, (160, 180), a.warm, a.research, a.select, KIT)
+    if a.shifts:
+        p["shifts"] = shifts(rules, a.packs, a.seed, a.shifts)
     Path(a.out).write_text(json.dumps(p))
     print(f"{sum(s['do'] == 'place' for s in p['setup'])} things placed")
 
