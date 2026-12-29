@@ -207,6 +207,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             let u = k as f32;
             let l = |cv: &mut Canvas, a0: f32, b0: f32, a1: f32, b1: f32, t: f32| cv.line(x as f32 + a0 * u, y as f32 + b0 * u, x as f32 + a1 * u, y as f32 + b1 * u, t * u, rgb(0xffffff));
             if fuel { l(cv, 0.5, 0.3, 0.5, 0.72, 0.3); l(cv, 0.5, 0.14, 0.5, 0.3, 0.12); }
+            else if e.status == Status::NoAmmo { for a in [0.24, 0.5, 0.76] { l(cv, a, 0.42, a, 0.78, 0.17); l(cv, a, 0.2, a, 0.42, 0.09); } }
             else if e.status == Status::NoResources { l(cv, 0.24, 0.24, 0.76, 0.76, 0.14); l(cv, 0.76, 0.24, 0.24, 0.76, 0.14); }
             else { l(cv, 0.6, 0.12, 0.36, 0.52, 0.12); l(cv, 0.36, 0.52, 0.64, 0.5, 0.12); l(cv, 0.64, 0.5, 0.4, 0.9, 0.12); }
         }
