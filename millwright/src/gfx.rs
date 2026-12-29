@@ -6,16 +6,17 @@ pub const fn rgb(v: u32) -> C { [(v >> 16) as u8, (v >> 8) as u8, v as u8, 255] 
 pub const fn a(c: C, alpha: u8) -> C { [c[0], c[1], c[2], alpha] }
 pub fn mix(x: C, y: C, t: i32) -> C { let f = |i: usize| (x[i] as i32 + (y[i] as i32 - x[i] as i32) * t / 100).clamp(0, 255) as u8; [f(0), f(1), f(2), x[3]] }
 
-pub struct Sprite { pub w: i32, pub h: i32, pub px: Vec<C> }
+/// A picture and how far its corner sits from the point it is drawn at.
+pub struct Sprite { pub w: i32, pub h: i32, pub ox: i32, pub oy: i32, pub px: Vec<C> }
 
 struct Glyph { w: i32, h: i32, dx: i32, dy: i32, adv: f32, cov: Vec<u8> }
 
-pub struct Canvas { pub w: i32, pub h: i32, pub px: Vec<u8>, fonts: [fontdue::Font; 2], glyphs: HashMap<(char, u8, bool), Glyph>, pub clip: (i32, i32, i32, i32) }
+pub struct Canvas { pub w: i32, pub h: i32, pub px: Vec<u8>, fonts: [fontdue::Font; 2], glyphs: HashMap<(char, u8, bool), Glyph>, pub clip: (i32, i32, i32, i32), shade: Vec<u8> }
 
 impl Canvas {
     pub fn new(w: i32, h: i32) -> Canvas {
         let f = |b: &[u8]| fontdue::Font::from_bytes(b, fontdue::FontSettings::default()).expect("font");
-        Canvas { w, h, px: vec![255; (w * h * 4) as usize], fonts: [f(include_bytes!("../assets/DejaVuSans.ttf")), f(include_bytes!("../assets/DejaVuSans-Bold.ttf"))], glyphs: HashMap::new(), clip: (0, 0, w, h) }
+        Canvas { w, h, px: vec![255; (w * h * 4) as usize], fonts: [f(include_bytes!("../assets/DejaVuSans.ttf")), f(include_bytes!("../assets/DejaVuSans-Bold.ttf"))], glyphs: HashMap::new(), clip: (0, 0, w, h), shade: vec![0; (w * h) as usize] }
     }
     #[inline]
     fn blend(&mut self, x: i32, y: i32, c: C) {
@@ -50,15 +51,69 @@ impl Canvas {
             if k > 0.0 { self.blend(x, y, a(c, (c[3] as f32 * k) as u8)); }
         } }
     }
-    pub fn blit(&mut self, s: &Sprite, x: i32, y: i32) { self.blit_a(s, x, y, 255, None); }
+    pub fn blit(&mut self, s: &Sprite, x: i32, y: i32) {
+        let (x, y) = (x + s.ox, y + s.oy);
+        let (x0, x1) = (x.max(self.clip.0), (x + s.w).min(self.clip.2));
+        if x0 >= x1 { return; }
+        for yy in y.max(self.clip.1)..(y + s.h).min(self.clip.3) {
+            let src = &s.px[((yy - y) * s.w + x0 - x) as usize..((yy - y) * s.w + x1 - x) as usize];
+            let dst = &mut self.px[((yy * self.w + x0) * 4) as usize..((yy * self.w + x1) * 4) as usize];
+            for (c, d) in src.iter().zip(dst.chunks_exact_mut(4)) {
+                if c[3] == 0 { continue; }
+                if c[3] == 255 { d.copy_from_slice(c); continue; }
+                let k = c[3] as u32;
+                for i in 0..3 { d[i] = ((d[i] as u32 * (255 - k) + c[i] as u32 * k + 127) / 255) as u8; }
+            }
+        }
+    }
     /// Draw a sprite, faded and optionally tinted.
     pub fn blit_a(&mut self, s: &Sprite, x: i32, y: i32, alpha: u32, tint: Option<C>) {
+        let (x, y) = (x + s.ox, y + s.oy);
         for yy in y.max(self.clip.1)..(y + s.h).min(self.clip.3) { for xx in x.max(self.clip.0)..(x + s.w).min(self.clip.2) {
             let mut c = s.px[((yy - y) * s.w + xx - x) as usize];
             if c[3] == 0 { continue; }
             if let Some(t) = tint { let k = c[3]; c = mix(c, t, 45); c[3] = k; }
             if alpha < 255 { c[3] = (c[3] as u32 * alpha / 255) as u8; }
             self.blend(xx, yy, c);
+        } }
+    }
+    /// Lay a shadow down. Shadows gather in a layer of their own, so two that overlap are no darker than one.
+    pub fn cast(&mut self, s: &crate::pack::Shade, x: i32, y: i32) {
+        let (x, y) = (x + s.ox, y + s.oy);
+        let (x0, x1) = (x.max(0), (x + s.w).min(self.w));
+        if x0 >= x1 { return; }
+        for yy in y.max(0)..(y + s.h).min(self.h) {
+            let src = &s.px[((yy - y) * s.w + x0 - x) as usize..((yy - y) * s.w + x1 - x) as usize];
+            for (c, d) in src.iter().zip(&mut self.shade[(yy * self.w + x0) as usize..(yy * self.w + x1) as usize]) { *d = (*d).max(*c); }
+        }
+    }
+    pub fn cast_line(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, width: f32, k: u8) {
+        let r = width / 2.0 + 1.0; let (dx, dy) = (x1 - x0, y1 - y0); let l2 = (dx * dx + dy * dy).max(0.0001);
+        for y in ((y0.min(y1) - r) as i32).max(0)..((y0.max(y1) + r) as i32 + 1).min(self.h) { for x in ((x0.min(x1) - r) as i32).max(0)..((x0.max(x1) + r) as i32 + 1).min(self.w) {
+            let (px, py) = (x as f32 + 0.5 - x0, y as f32 + 0.5 - y0); let t = ((px * dx + py * dy) / l2).clamp(0.0, 1.0); let (qx, qy) = (px - t * dx, py - t * dy);
+            let v = (width / 2.0 + 0.5 - (qx * qx + qy * qy).sqrt()).clamp(0.0, 1.0) * k as f32; let d = &mut self.shade[(y * self.w + x) as usize]; *d = (*d).max(v as u8);
+        } }
+    }
+    /// Darken the frame by the gathered shadows and start a new layer.
+    pub fn settle(&mut self) {
+        for (s, d) in self.shade.iter_mut().zip(self.px.chunks_exact_mut(4)) { if *s > 0 { let k = 255 - *s as u32; for i in 0..3 { d[i] = (d[i] as u32 * k / 255) as u8; } *s = 0; } }
+    }
+    /// Night: `dark` of 255 is the darkest hour. Each light is (x, y, reach in pixels, strength 0 to 1).
+    pub fn night(&mut self, dark: u32, lights: &[(f32, f32, f32, f32)]) {
+        const S: i32 = 8;
+        let (gw, gh) = ((self.w / S + 2) as usize, (self.h / S + 2) as usize);
+        let mut g = vec![0f32; gw * gh];
+        for &(x, y, r, k) in lights {
+            let at = |v: f32| (v / S as f32).floor() as i32;
+            for j in at(y - r).max(0)..(at(y + r) + 2).min(gh as i32) { for i in at(x - r).max(0)..(at(x + r) + 2).min(gw as i32) {
+                let d = (((i * S) as f32 - x).powi(2) + ((j * S) as f32 - y).powi(2)).sqrt() / r; if d < 1.0 { let q = &mut g[j as usize * gw + i as usize]; *q += (1.0 - d * d).powi(2) * k; }
+            } }
+        }
+        let g: Vec<i32> = g.iter().map(|v| ((1.0 - v.min(1.0)) * dark as f32) as i32).collect();
+        for y in 0..self.h { let (j, fy) = ((y / S) as usize, y % S); for i in 0..(self.w / S) as usize {
+            let e = |k: usize| g[j * gw + i + k] * (S - fy) + g[(j + 1) * gw + i + k] * fy; let (a, b) = (e(0), e(1));
+            if a == 0 && b == 0 { continue; }
+            for fx in 0..S { let d = (a * (S - fx) + b * fx) as u32 / (S * S) as u32; let p = ((y * self.w + i as i32 * S + fx) * 4) as usize; for (c, m) in [(0, 190), (1, 172), (2, 128)] { self.px[p + c] = (self.px[p + c] as u32 * (65025 - d * m) / 65025) as u8; } }
         } }
     }
     fn glyph(&mut self, ch: char, size: u8, bold: bool) -> &Glyph {
@@ -82,51 +137,4 @@ impl Canvas {
     }
     /// Text with a dark edge, for reading over the world or an icon.
     pub fn text_o(&mut self, x: i32, y: i32, s: &str, size: u8, c: C) { for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1), (1, 1)] { self.text(x + dx, y + dy, s, size, true, [0, 0, 0, 200]); } self.text(x, y, s, size, true, c); }
-}
-
-/// Shapes in tile units, turned into a sprite at a given scale.
-pub enum Shape { Poly(Vec<(f32, f32)>), Disc(f32, f32, f32) }
-#[derive(Default)]
-pub struct Art { pub v: Vec<(Shape, C)>, pub dir: u8, pub w: f32, pub h: f32 }
-impl Art {
-    /// `w` by `h` is the size before turning; everything added is turned with `dir`.
-    pub fn new(w: f32, h: f32, dir: u8) -> Art { Art { v: vec![], dir, w, h } }
-    fn r(&self, x: f32, y: f32) -> (f32, f32) { match self.dir { 0 => (x, y), 1 => (self.h - y, x), 2 => (self.w - x, self.h - y), _ => (y, self.w - x) } }
-    pub fn poly(&mut self, pts: &[(f32, f32)], c: C) -> &mut Art { let p = pts.iter().map(|q| self.r(q.0, q.1)).collect(); self.v.push((Shape::Poly(p), c)); self }
-    pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, c: C) -> &mut Art { self.poly(&[(x, y), (x + w, y), (x + w, y + h), (x, y + h)], c) }
-    /// A rectangle with cut corners.
-    pub fn cut(&mut self, x: f32, y: f32, w: f32, h: f32, k: f32, c: C) -> &mut Art { self.poly(&[(x + k, y), (x + w - k, y), (x + w, y + k), (x + w, y + h - k), (x + w - k, y + h), (x + k, y + h), (x, y + h - k), (x, y + k)], c) }
-    pub fn disc(&mut self, x: f32, y: f32, r: f32, c: C) -> &mut Art { let p = self.r(x, y); self.v.push((Shape::Disc(p.0, p.1, r), c)); self }
-    pub fn gear(&mut self, x: f32, y: f32, r: f32, turn: f32, c: C, hole: C) -> &mut Art {
-        let mut pts = vec![];
-        for i in 0..32 { let t = i as f32 / 32.0 * std::f32::consts::TAU + turn; let q = if i % 4 < 2 { r } else { r * 0.76 }; pts.push((x + t.cos() * q, y + t.sin() * q)); }
-        self.poly(&pts, c).disc(x, y, r * 0.32, hole)
-    }
-    pub fn render(&self, px: f32) -> Sprite {
-        let (tw, th) = if self.dir % 2 == 1 { (self.h, self.w) } else { (self.w, self.h) };
-        let (w, h) = ((tw * px).ceil() as i32, (th * px).ceil() as i32);
-        let n = 3;
-        let mut acc = vec![[0f32; 4]; (w * h * n * n) as usize];
-        let sw = w * n;
-        for (s, c) in &self.v {
-            let (x0, y0, x1, y1) = match s { Shape::Disc(x, y, r) => (x - r, y - r, x + r, y + r), Shape::Poly(p) => p.iter().fold((9e9f32, 9e9f32, -9e9f32, -9e9f32), |b, q| (b.0.min(q.0), b.1.min(q.1), b.2.max(q.0), b.3.max(q.1))) };
-            let k = px * n as f32;
-            for y in ((y0 * k) as i32).max(0)..((y1 * k) as i32 + 1).min(h * n) { for x in ((x0 * k) as i32).max(0)..((x1 * k) as i32 + 1).min(sw) {
-                let (fx, fy) = ((x as f32 + 0.5) / k, (y as f32 + 0.5) / k);
-                let inside = match s {
-                    Shape::Disc(cx, cy, r) => (fx - cx).powi(2) + (fy - cy).powi(2) <= r * r,
-                    Shape::Poly(p) => { let mut t = false; let mut j = p.len() - 1; for i in 0..p.len() { if (p[i].1 > fy) != (p[j].1 > fy) && fx < (p[j].0 - p[i].0) * (fy - p[i].1) / (p[j].1 - p[i].1) + p[i].0 { t = !t; } j = i; } t }
-                };
-                if inside { let q = &mut acc[(y * sw + x) as usize]; let al = c[3] as f32 / 255.0; for i in 0..3 { q[i] = q[i] * (1.0 - al) + c[i] as f32 * al; } q[3] = q[3] + (1.0 - q[3]) * al; }
-            } }
-        }
-        let mut out = Vec::with_capacity((w * h) as usize);
-        for y in 0..h { for x in 0..w {
-            let mut s = [0f32; 4];
-            for j in 0..n { for i in 0..n { let q = acc[((y * n + j) * sw + x * n + i) as usize]; s[3] += q[3]; for m in 0..3 { s[m] += q[m] * if q[3] > 0.0 { 1.0 } else { 0.0 }; } } }
-            let cnt = (0..n * n).filter(|i| acc[((y * n + i / n) * sw + x * n + i % n) as usize][3] > 0.0).count().max(1) as f32;
-            out.push([(s[0] / cnt) as u8, (s[1] / cnt) as u8, (s[2] / cnt) as u8, (s[3] / (n * n) as f32 * 255.0) as u8]);
-        } }
-        Sprite { w, h, px: out }
-    }
 }

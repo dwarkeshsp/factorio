@@ -25,7 +25,7 @@ pub struct Player {
 
 impl Player {
     pub fn new(p: &Protos, start: (i32, i32)) -> Player {
-        let mut pl = Player { x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 2, walking: false, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0,
+        let mut pl = Player { x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0,
             quick: vec![None; 20], jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, copied: None };
         for (i, n) in &p.start_items { pl.add(p, *i, *n); }
         pl
@@ -79,7 +79,7 @@ impl Game {
         let sp = self.p.character.walk;
         self.s.player.walking = dx != 0 || dy != 0;
         if self.s.player.walking {
-            self.s.player.face = if dx > 0 { 1 } else if dx < 0 { 3 } else if dy > 0 { 2 } else { 0 };
+            self.s.player.face = [[7, 0, 1], [6, self.s.player.face, 2], [5, 4, 3]][(dy.signum() + 1) as usize][(dx.signum() + 1) as usize];
             let v = if dx != 0 && dy != 0 { sp * 181 / 256 } else { sp };
             dx *= v; dy *= v;
             if dx != 0 && !self.shift(dx, 0) && dy == 0 { let _ = self.shift(0, v / 2) || self.shift(0, -v / 2); }

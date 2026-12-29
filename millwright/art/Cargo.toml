@@ -1,0 +1,12 @@
+[package]
+name = "millwright-art"
+version = "0.1.0"
+edition = "2021"
+description = "Models every machine, item and creature as solid shapes and renders them to assets/art.bin. Nothing here comes from another game's files."
+
+[dependencies]
+miniz_oxide = "0.8"
+
+[profile.release]
+opt-level = 3
+[workspace]

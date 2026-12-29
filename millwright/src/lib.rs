@@ -2,7 +2,10 @@
 pub mod art;
 pub mod belts;
 pub mod gfx;
+pub mod ground;
+pub mod hud;
 pub mod layout;
+pub mod pack;
 pub mod player;
 pub mod proto;
 pub mod session;

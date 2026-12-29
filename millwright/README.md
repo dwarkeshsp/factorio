@@ -55,7 +55,8 @@ python3 -m pytest python/tests                   # free: stand-in models, no pai
 
 - `data/`: the rules as JSON. `base` is the normal game, `parts` starts with a small factory's worth of parts, `changed-numbers` looks the same but has different recipes. Written by `tools/make_rules.py` and `tools/make_variants.py`.
 - `src/world.rs`, `layout.rs`, `belts.rs`, `sim.rs`, `player.rs`: the simulation, 60 steps a second in whole numbers.
-- `src/ui.rs`, `view.rs`, `art.rs`, `gfx.rs`: the interface and drawing.
+- `src/ui.rs` (what windows hold and what clicks and keys do), `hud.rs` (drawing them), `view.rs`, `ground.rs`, `art.rs`, `pack.rs`, `gfx.rs` (drawing the world).
+- `art/`: every machine, item, plant and ground texture, modelled in code and rendered with light and shadow into `assets/art.bin`. To change one: `cd art && cargo run --release icons.tsv ../assets/art.bin` (about three minutes on four cores).
 - `src/session.rs`: input events in, frames out. The command-line program (`main.rs`) and the browser build (`web.rs`) both sit on it.
 - `python/millwright/`: the Python driver, the action set, the prompt, the model players and the run loop.
-- `assets/`: DejaVu fonts, under their own licence.
+- `assets/`: the rendered pictures, and DejaVu fonts, under their own licence.
