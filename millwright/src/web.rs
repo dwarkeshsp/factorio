@@ -17,6 +17,11 @@ pub extern "C" fn buffer(n: u32) -> *mut u8 { BUF.with(|b| { let mut b = b.borro
 #[no_mangle]
 pub extern "C" fn buffer_at() -> *const u8 { BUF.with(|b| b.borrow().as_ptr()) }
 
+/// Takes the packed pictures (`assets/art.bin`) from the buffer. Call once, before anything else.
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn art() { crate::pack::give(BUF.with(|b| std::mem::take(&mut *b.borrow_mut()))); }
+
 /// Starts a game from the rules in the buffer; an empty buffer means the base rules. Returns 1 on success.
 #[no_mangle]
 pub extern "C" fn start(seed: u32) -> u32 {

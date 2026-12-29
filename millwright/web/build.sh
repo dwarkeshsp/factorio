@@ -5,6 +5,6 @@ cd "$(dirname "$0")/.."
 cargo build --release --lib --target wasm32-unknown-unknown
 mkdir -p web/dist/data/plans
 cp web/index.html web/bench.html web/dist/
-cp target/wasm32-unknown-unknown/release/millwright.wasm web/dist/
+cp target/wasm32-unknown-unknown/release/millwright.wasm assets/art.bin web/dist/
 cp data/parts.json data/changed-numbers.json web/dist/data/
 cp data/plans/*.json web/dist/data/plans/ 2>/dev/null || true

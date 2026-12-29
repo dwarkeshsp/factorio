@@ -12,7 +12,7 @@ pub const CHUNKS: i32 = SIZE / CHUNK;
 /// Pollution is counted in millionths of a unit.
 pub const UNIT: i64 = 1_000_000;
 /// Pollution moves, and nests feed on it, once every this many ticks.
-const BEAT: i64 = 64;
+pub const BEAT: i64 = 64;
 /// Evolution is counted in 1e-12 parts before it is squeezed between 0 and 1.
 const EVO: i128 = 1_000_000_000_000;
 
@@ -55,9 +55,16 @@ pub struct NestP { pub id: String, pub name: String, #[serde(deserialize_with = 
 #[derive(Deserialize, Clone, Default)]
 pub struct EvolutionP { pub second_e12: i64, pub pollution_e12: i64, pub nest_e12: i64 }
 #[derive(Deserialize, Clone, Copy)]
-pub struct AmmoP { #[serde(deserialize_with = "milli")] pub damage: i64, pub shots: u32 }
+pub struct AmmoP { #[serde(deserialize_with = "milli")] pub damage: i64, pub shots: u32, #[serde(default = "one")] pub pellets: i64, /** For shotguns, not for guns that take magazines. */ #[serde(default)] pub shell: bool }
+fn one() -> i64 { 1 }
+/// `per_second` is in thousandths of a shot.
 #[derive(Deserialize, Clone, Copy)]
-pub struct GunP { pub range: i32, pub per_second: i64 }
+pub struct GunP { pub range: i32, #[serde(deserialize_with = "milli")] pub per_second: i64, #[serde(default)] pub shell: bool }
+#[derive(Deserialize, Clone, Copy, Default)]
+pub struct LaserP { pub range: i32, #[serde(deserialize_with = "milli")] pub per_second: i64, #[serde(deserialize_with = "milli")] pub damage: i64, pub shot_kj: i64 }
+/// Flamethrower turrets: fluid used a second, damage on touch, of a burning creature a second and of burning ground a second.
+#[derive(Deserialize, Clone, Default)]
+pub struct FlameP { pub range: i32, pub near: i32, #[serde(rename = "use", deserialize_with = "milli")] pub use_: i64, #[serde(deserialize_with = "milli")] pub touch: i64, #[serde(deserialize_with = "milli")] pub burn: i64, pub burn_ticks: u64, #[serde(deserialize_with = "milli")] pub ground: i64, pub ground_ticks: (u64, u64), pub hotter: i64, pub fuels: BTreeMap<String, i64> }
 #[derive(Deserialize, Clone, Copy, Default)]
 pub struct TurretP { pub range: i32, pub per_second: i64, pub magazines: u32 }
 #[derive(Deserialize, Clone, Copy, Default)]
@@ -79,10 +86,10 @@ pub struct MapP { pub clear: i32, pub cell: i32, pub chance_pct: u32, pub nests:
 pub struct Rules {
     pub enemies: bool, health: BTreeMap<String, i64>, resist: BTreeMap<String, Resist>, pollution: BTreeMap<String, f64>,
     pub evolution: EvolutionP, pub units: Vec<UnitP>, pub worms: Vec<UnitP>, pub nests: Vec<NestP>, pub nest_cooldown: (i64, i64),
-    ammo: BTreeMap<String, AmmoP>, guns: BTreeMap<String, GunP>, pub turret: TurretP, pub grenade: GrenadeP, pub repair: RepairP, pub player: PlayerP,
+    ammo: BTreeMap<String, AmmoP>, guns: BTreeMap<String, GunP>, pub turret: TurretP, armors: BTreeMap<String, Resist>, pub laser: LaserP, pub flame: FlameP, pub grenade: GrenadeP, pub repair: RepairP, pub player: PlayerP,
     pub groups: GroupsP, pub expansion: ExpansionP, pub map: MapP,
     // The same by entity and by item number, filled in by `index`.
-    #[serde(skip)] pub hp: Vec<i64>, #[serde(skip)] pub armor: Vec<Resist>, #[serde(skip)] pub smoke: Vec<i64>, #[serde(skip)] pub ammo_of: Vec<Option<AmmoP>>, #[serde(skip)] pub gun_of: Vec<Option<GunP>>,
+    #[serde(skip)] pub hp: Vec<i64>, #[serde(skip)] pub armor: Vec<Resist>, #[serde(skip)] pub smoke: Vec<i64>, #[serde(skip)] pub ammo_of: Vec<Option<AmmoP>>, #[serde(skip)] pub gun_of: Vec<Option<GunP>>, #[serde(skip)] pub armor_of: Vec<Option<Resist>>, /** Percent of full fire damage, for fluids that burn. */ #[serde(skip)] pub fuel_of: Vec<i64>,
     /// Which nest or worm rule an entity follows.
     #[serde(skip)] pub nest_of: Vec<Option<usize>>, #[serde(skip)] pub worm_of: Vec<Option<usize>>, #[serde(skip)] pub makes: Vec<Vec<(usize, Vec<(i64, i64)>)>>, #[serde(skip)] pub grenade_item: Option<Id>, #[serde(skip)] pub repair_item: Option<Id>,
 }
@@ -96,7 +103,7 @@ impl Rules {
             self.smoke.push((self.pollution.get(&e.id).copied().unwrap_or(0.0) * 1000.0).round() as i64 * (UNIT / 1000) * BEAT / 3600);
             self.nest_of.push(n); self.worm_of.push(w);
         }
-        for i in items { self.ammo_of.push(self.ammo.get(&i.id).copied()); self.gun_of.push(self.guns.get(&i.id).copied()); }
+        for i in items { self.ammo_of.push(self.ammo.get(&i.id).copied()); self.gun_of.push(self.guns.get(&i.id).copied()); self.armor_of.push(self.armors.get(&i.id).copied()); self.fuel_of.push(self.flame.fuels.get(&i.id).copied().unwrap_or(0)); }
         for n in &self.nests {
             let mut v = vec![];
             for (k, w) in &n.makes { v.push((self.units.iter().position(|u| u.id == *k).ok_or(format!("unknown creature {k}"))?, w.clone())); }
@@ -119,14 +126,17 @@ pub struct Area { pub smog: i64, pub trees: u32, /** Thirds of a tree's leaves l
 pub struct Group { pub id: u32, pub x: i32, pub y: i32, pub leave: u64, pub marching: bool, pub settle: bool, pub path: Vec<(i16, i16)>, pub rear: u32, pub next_settler: u64 }
 /// Something flying: acid from a creature, or a thrown grenade.
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Shot { pub from: (i32, i32), pub to: (i32, i32), pub start: u64, pub land: u64, /** Creature or worm that spat it; none for a grenade. */ pub by: Option<(bool, u8)> }
+pub struct Shot { pub from: (i32, i32), pub to: (i32, i32), pub start: u64, pub land: u64, /** Creature or worm that spat it; none for a grenade. */ pub by: Option<(bool, u8)>, /** Burning oil: percent of full fire damage. */ #[serde(default)] pub fuel: i64 }
+/// Burning ground, one tile of it: how hot in thousandths, and when it was last fed.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Fire { pub x: i32, pub y: i32, pub heat: i64, pub fed: u64, pub until: u64, pub pct: i64 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Pool { pub x: i32, pub y: i32, pub r: i32, pub until: u64, pub harm: i64, pub slow: i64 }
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Corpse { pub x: i32, pub y: i32, pub items: Vec<Stack>, pub until: u64 }
+pub struct Corpse { pub x: i32, pub y: i32, pub items: Vec<Stack> }
 /// Things only drawn: shots, bursts and bodies.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Show { Tracer { x: i32, y: i32 }, Burst { r: i32 }, Body { unit: u8, face: u8 }, Wreck { w: u8 }, Bite }
+pub enum Show { Tracer { x: i32, y: i32 }, Beam { x: i32, y: i32 }, Burst { r: i32 }, Body { unit: u8, face: u8 }, Wreck { w: u8 }, Bite }
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Alarm { Attacked, Destroyed, NoAmmo }
 
@@ -137,12 +147,12 @@ pub struct Combat {
     /// Evolution from time, from pollution and from nests destroyed, before squeezing.
     pub evo: [i64; 3],
     pub made_total: i64,
-    pub units: Vec<Unit>, pub groups: Vec<Group>, pub nests: Vec<u32>, pub worms: Vec<u32>, pub shots: Vec<Shot>, pub pools: Vec<Pool>, pub corpses: Vec<Corpse>,
+    pub units: Vec<Unit>, pub groups: Vec<Group>, pub nests: Vec<u32>, pub worms: Vec<u32>, pub shots: Vec<Shot>, pub pools: Vec<Pool>, pub fires: Vec<Fire>, pub corpses: Vec<Corpse>,
     pub shows: Vec<(i32, i32, u64, Show)>,
     pub alarms: Vec<(i32, i32, u64, Alarm)>,
     pub last_id: u32, pub rolls: i32, pub expand_at: u64, pub settle_group: u32,
     pub kills: BTreeMap<String, u64>, pub lost: BTreeMap<String, u64>, pub deaths: u32, pub attacks: u32,
-    pub bullet_pct: i64, pub turret_pct: i64, pub rate_pct: i64,
+    pub bullet_pct: i64, pub turret_pct: i64, pub rate_pct: i64, pub laser_pct: i64, pub laser_rate_pct: i64, pub fire_pct: i64, pub grenade_pct: i64,
     /// Nothing attacks, spreads or bites, as in a prepared factory that has no defences.
     #[serde(default)] pub calm: bool,
     /// When smog first reached a nest.
@@ -263,7 +273,7 @@ impl Game {
         }
         self.weapons_tick();
         let c = &mut self.s.combat;
-        c.shows.retain(|s| t < s.2 + match s.3 { Show::Tracer { .. } => 4, Show::Bite => 8, Show::Burst { .. } => 26, Show::Body { .. } => 1500, Show::Wreck { .. } => 1500 });
+        c.shows.retain(|s| t < s.2 + match s.3 { Show::Tracer { .. } => 4, Show::Beam { .. } => 14, Show::Bite => 8, Show::Burst { .. } => 26, Show::Body { .. } => 1500, Show::Wreck { .. } => 1500 });
         c.alarms.retain(|a| t < a.2 + 900);
     }
 
@@ -273,7 +283,9 @@ impl Game {
         let c = &mut self.s.combat;
         let mut made = 0;
         for e in w.iter() {
-            let k = p.combat.smoke[e.p as usize];
+            // More energy, more smoke; productivity modules add their own on top.
+            let fx = self.layout.fx.get(e.id as usize).copied().unwrap_or_default();
+            let k = p.combat.smoke[e.p as usize] * (100 + fx.power) / 100 * (100 + fx.pollution) / 100;
             if k == 0 || !matches!(e.status, Status::Working | Status::LowPower) { continue; }
             made += k;
             c.areas[chunk_of(e.cx2() / 2, e.cy2() / 2)].smog += k;
@@ -373,7 +385,7 @@ impl Game {
     pub fn hatch(&mut self, kind: u8, x: i32, y: i32, nest: u32) -> u32 {
         let c = &mut self.s.combat;
         c.last_id += 1;
-        let u = Unit { id: c.last_id, kind, x: x * T + T / 2, y: y * T + T / 2, health: self.p.combat.units[kind as usize].health, face: (c.last_id % 8) as u8, nest, group: 0, mode: Mode::Rest, target: Target::None, path: vec![], step: 0, cool: 0, stuck: 0, walking: false, patience: 0, look: 0, straight: false };
+        let u = Unit { id: c.last_id, kind, x: x * T + T / 2, y: y * T + T / 2, burning: (0, 0), health: self.p.combat.units[kind as usize].health, face: (c.last_id % 8) as u8, nest, group: 0, mode: Mode::Rest, target: Target::None, path: vec![], step: 0, cool: 0, stuck: 0, walking: false, patience: 0, look: 0, straight: false };
         c.units.push(u);
         c.last_id
     }

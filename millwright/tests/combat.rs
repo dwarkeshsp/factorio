@@ -205,3 +205,147 @@ fn a_factory_put_down_whole_gets_room_and_no_stale_nests() {
     for i in &g.s.combat.nests { let e = g.s.world.get(*i).unwrap(); assert_eq!(p.ents[e.p as usize].kind, Kind::Nest); assert!(((e.x - x) as i64).pow(2) + ((e.y - y) as i64).pow(2) > 130 * 130); }
     assert!(g.s.world.get(chest).is_some());
 }
+
+#[test]
+fn productivity_modules_smoke_more() {
+    // 40 % more energy and 5 % more pollution a module: two of them make 1.8 times 1.1 as much.
+    let made = |module: Option<&str>| {
+        let mut g = flat();
+        let p = g.p.clone();
+        let m = put(&mut g, "assembling-machine-2", C + 20, C + 20);
+        put(&mut g, "substation", C + 24, C + 20);
+        for i in 0..8 { put(&mut g, "accumulator", C + 26 + 2 * i, C + 20); }
+        let ids: Vec<u32> = g.s.world.iter().filter(|e| p.ents[e.p as usize].kind == Kind::Accumulator).map(|e| e.id).collect();
+        for i in ids { g.s.world.get_mut(i).unwrap().energy = 5_000_000; }
+        let r = p.recipes.iter().position(|r| r.id == "engine-unit").unwrap();
+        g.s.research.enabled[r] = true;
+        g.set_recipe(m, Some(r));
+        for i in ["steel-plate", "iron-gear-wheel", "pipe"] { let i = p.item(i); let e = g.s.world.get_mut(m).unwrap(); let k = p.recipes[r].slot_of(i).unwrap(); e.slots[k] = Stack::new(i, 50); }
+        if let Some(k) = module { let e = g.s.world.get_mut(m).unwrap(); for s in e.mods.iter_mut() { *s = Stack::new(p.item(k), 1); } g.s.world.version += 1; }
+        run(&mut g, 1280);
+        g.s.combat.made_total
+    };
+    let (plain, with) = (made(None), made(Some("productivity-module")));
+    assert!(plain > 0);
+    assert!((197..=198).contains(&(with * 100 / plain)));
+}
+
+/// A laser turret with charged accumulators to feed it.
+fn laser(g: &mut Game, cells: i32) -> u32 {
+    let t = put(g, "laser-turret", C + 40, C);
+    if cells > 0 { put(g, "substation", C + 38, C); }
+    for i in 0..cells { let a = put(g, "accumulator", C + 36 - 2 * i, C); g.s.world.get_mut(a).unwrap().energy = 5_000_000; }
+    t
+}
+#[test]
+fn a_laser_turret_kills_on_electricity_alone() {
+    let mut g = flat();
+    let t = laser(&mut g, 4);
+    run(&mut g, 120);
+    assert_eq!(g.s.world.get(t).unwrap().energy, 801_000, "full before anything comes");
+    let left = |g: &Game| g.s.world.iter().filter(|e| g.p.ents[e.p as usize].kind == Kind::Accumulator).map(|e| e.energy).sum::<i64>();
+    let before = left(&g);
+    raid(&mut g, "medium-biter", 2, C + 75, C, t);
+    run(&mut g, 900);
+    assert_eq!(g.s.combat.kills["medium-biter"], 2);
+    // 75 health at 20 a shot: four shots each, or five where one has healed; 800 kJ a shot and 24 kW all the time.
+    let used = (before - left(&g)) / 1000 - 24 * 15;
+    assert!((6400..=8100).contains(&used), "{used} kJ");
+}
+#[test]
+fn a_laser_turret_without_power_does_nothing() {
+    let mut g = flat();
+    let t = laser(&mut g, 0);
+    raid(&mut g, "small-biter", 3, C + 60, C, t);
+    run(&mut g, 60);
+    assert_eq!(g.s.world.get(t).unwrap().status, Status::NoPower);
+    run(&mut g, 3600);
+    assert!(g.s.combat.kills.is_empty());
+}
+
+/// A flamethrower turret facing north with a tank of `oil` on its pipe.
+fn flamer(g: &mut Game, oil: &str) -> u32 {
+    let t = put(g, "flamethrower-turret", C + 40, C);
+    let k = put(g, "storage-tank", C + 43, C + 2);
+    put(g, "pipe", C + 42, C + 2);
+    let f = g.p.item(oil);
+    g.s.world.get_mut(k).unwrap().fl[0] = (f, 20_000_000);
+    g.s.world.version += 1;
+    t
+}
+#[test]
+fn a_flamethrower_turret_burns_what_is_ahead_of_it() {
+    let mut g = flat();
+    let t = flamer(&mut g, "crude-oil");
+    run(&mut g, 5);
+    assert_eq!(g.s.world.get(t).unwrap().status, Status::Idle, "joined to the tank");
+    raid(&mut g, "big-biter", 6, C + 38, C - 45, t);
+    run(&mut g, 1800);
+    assert_eq!(g.s.combat.kills.get("big-biter"), Some(&6), "{:?}", g.combat_report());
+    let oil: i64 = g.layout.segs.iter().map(|s| s.amount).max().unwrap();
+    let used = 20_000_000 - oil;
+    assert!(used > 1000 && used <= 3000 * 30, "three units a second at most: {used}");
+    // Fires go out in the end.
+    run(&mut g, 2000);
+    assert!(g.s.combat.fires.is_empty());
+}
+#[test]
+fn a_flamethrower_turret_reaches_neither_behind_nor_with_water() {
+    let mut g = flat();
+    let t = flamer(&mut g, "crude-oil");
+    raid(&mut g, "small-biter", 3, C + 40, C + 28, t);
+    run(&mut g, 120);
+    assert!(g.s.combat.shots.is_empty() && g.s.combat.kills.is_empty());
+    let mut g = flat();
+    let t = flamer(&mut g, "water");
+    raid(&mut g, "small-biter", 3, C + 40, C - 20, t);
+    run(&mut g, 60);
+    assert_eq!(g.s.world.get(t).unwrap().status, Status::WrongFluid);
+    assert!(g.s.combat.shots.is_empty());
+}
+
+#[test]
+fn armor_takes_its_share_and_stays_with_the_body() {
+    let mut g = flat();
+    let a = g.p.item("heavy-armor");
+    g.hurt_player(Harm::Physical, 15_000);
+    assert_eq!(g.s.player.harm, 15_000);
+    g.s.player.harm = 0;
+    assert_eq!(g.equip(a, 1), 1);
+    g.hurt_player(Harm::Physical, 15_000);
+    assert_eq!(g.s.player.harm, 6300, "6 less, then 30 % less");
+    g.hurt_player(Harm::Acid, 400_000 + 100_000);
+    assert!(g.s.player.down.is_some());
+    // The body is still there after half an hour.
+    run(&mut g, 30 * 3600);
+    assert_eq!(g.s.player.armor.n, 0);
+    assert!(g.s.combat.corpses[0].items.iter().any(|s| s.item == a));
+}
+
+#[test]
+fn a_shotgun_hits_hard_up_close_and_takes_only_shells() {
+    let mut g = flat();
+    g.s.player.guns = Default::default(); g.s.player.ammo = Default::default(); g.s.player.open_mag = Default::default();
+    let (gun, shell, mag) = (g.p.item("shotgun"), g.p.item("shotgun-shell"), g.p.item("firearm-magazine"));
+    assert_eq!(g.equip(gun, 1), 1);
+    assert_eq!(g.equip(mag, 10), 0);
+    assert_eq!(g.equip(shell, 10), 10);
+    let (px, py) = g.s.player.tile();
+    let k = kind(&g, "medium-biter");
+    g.hatch(k, px + 2, py, 0);
+    let u = g.s.combat.units.last().unwrap();
+    g.s.player.aim = (u.x, u.y);
+    g.s.player.trigger = Some(false);
+    run(&mut g, 1);
+    // Twelve pellets of 8 damage against 4 and 10 %: 3.6 each, all of them from two tiles away.
+    let left = g.s.combat.units.first().map_or(0, |u| u.health);
+    assert!((75_000 - 12 * 3600..=75_000 - 9 * 3600).contains(&left), "{left}");
+    run(&mut g, 39);
+    let after = g.s.combat.units.first().map_or(0, |u| u.health);
+    assert!(after >= left, "one and a half shots a second, not more");
+    run(&mut g, 3);
+    assert!(g.s.combat.units.first().map_or(0, |u| u.health) < left - 20_000);
+    // A turret refuses shells.
+    let t = put(&mut g, "gun-turret", C + 40, C);
+    assert_eq!(fill(&mut g, t, "shotgun-shell", 5), 0);
+}
