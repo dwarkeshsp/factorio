@@ -435,7 +435,7 @@ impl Game {
         let (x, y) = (pl.x, pl.y);
         self.s.combat.corpses.push(Corpse { x, y, items });
         self.s.combat.deaths += 1;
-        self.say("You died. Your things stay in your body until you fetch them");
+        self.tell("You died. Your things stay in your body until you fetch them");
     }
     fn rise(&mut self) {
         let p = self.p.clone();

@@ -36,7 +36,7 @@ pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub r
 
 enum SlotAt { Slot(usize), Fuel }
 
-pub struct Game { pub p: Rc<Protos>, pub s: State, pub layout: Layout, pub messages: Vec<(String, u64)>, pub search: crate::creatures::Search, /** Turrets and radars, and the world version the list was made for. */ pub guns: (u64, Vec<u32>) }
+pub struct Game { pub p: Rc<Protos>, pub s: State, pub layout: Layout, pub messages: Vec<(String, u64)>, /** Things worth knowing that stay on the screen for a minute, and what the player has gained in the last seconds. */ pub news: Vec<(String, u64)>, pub gains: Vec<(Id, u32, u64)>, pub search: crate::creatures::Search, /** Turrets and radars, and the world version the list was made for. */ pub guns: (u64, Vec<u32>) }
 
 impl Game {
     pub fn new(p: Protos, seed: u64) -> Game {
@@ -47,11 +47,15 @@ impl Game {
         let stats = Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
         let research = Research { done: vec![false; p.techs.len()], progress: vec![0; p.techs.len()], current: None, enabled: p.recipes.iter().map(|r| r.enabled).collect(), lab_speed_pct: 100, hand: 0, bulk_hand: 0, drill_productivity_pct: 0 };
         let combat = crate::combat::Combat::new(&p, &world);
-        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, dark: (0, 0) }, layout: Layout::default(), messages: vec![], search: Default::default(), guns: Default::default() };
+        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, dark: (0, 0) }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default() };
         g.load_up();
         g
     }
-    pub fn from_state(p: Protos, s: State) -> Game { Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], search: Default::default(), guns: Default::default() } }
+    pub fn from_state(p: Protos, s: State) -> Game { Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default() } }
+    /// Say something that should not be missed.
+    pub fn tell(&mut self, m: impl Into<String>) { let t = self.s.world.tick; let m = m.into(); self.news.retain(|x| x.0 != m && t - x.1 < 3600); self.news.push((m.clone(), t)); self.say(m); }
+    /// Something new in the inventory, made or mined by hand.
+    pub fn gained(&mut self, i: Id, n: u32) { let t = self.s.world.tick; self.gains.retain(|x| t - x.2 < 600); match self.gains.iter_mut().find(|x| x.0 == i) { Some(x) => { x.1 += n; x.2 = t; } None => self.gains.push((i, n, t)) } }
     pub fn say(&mut self, m: impl Into<String>) { let t = self.s.world.tick; let m = m.into(); self.messages.retain(|x| x.0 != m && t - x.1 < 600); self.messages.push((m, t)); }
 
     pub fn refresh(&mut self) { if self.layout.version != self.s.world.version { self.layout = Layout::rebuild(&mut self.s.world, &self.p, &self.layout); } }
@@ -92,7 +96,7 @@ impl Game {
             }
         }
         self.first(format!("tech:{}", tech.id));
-        self.say(format!("Research finished: {}", tech.name));
+        self.tell(format!("Research finished: {}", tech.name));
         // A trigger already met by earlier production counts as soon as its prerequisites are done.
         for (u, x) in p.techs.iter().enumerate() {
             if let Some((it, need)) = x.trigger {
@@ -164,6 +168,23 @@ impl Game {
             return n - left;
         }
         0
+    }
+
+    /// Why nothing of this item could be put in by hand.
+    pub fn why_not(&self, id: u32, item: Id) -> String {
+        let p = &self.p;
+        let Some(e) = self.s.world.get(id) else { return String::new() };
+        let q = &p.ents[e.p as usize];
+        let (what, into) = (&p.items[item as usize].name, q.name.to_lowercase());
+        let no = format!("{what} does not go in the {into}");
+        if matches!(q.kind, Kind::Chest | Kind::Pad) { return format!("{no}: it is full"); }
+        if let Some((at, _)) = self.place_for(e, item) {
+            let (s, slot) = match at { SlotAt::Slot(i) => (&e.slots[i], "it"), SlotAt::Fuel => (&e.fuel, "its fuel slot") };
+            return if s.item != item { format!("{no}: {slot} already holds {}", p.items[s.item as usize].name.to_lowercase()) } else { format!("{no}: {slot} is full, with {} of them", s.n) };
+        }
+        if self.module_fits(id, item) { return format!("{no}: its module slots are full"); }
+        if q.kind == Kind::Assembler { return match e.recipe { None => format!("{no}: it has no recipe yet, click it to choose one"), Some(r) => format!("{no}: it is making {}, which does not use that", p.recipes[r as usize].name.to_lowercase()) }; }
+        no
     }
 
     /// Would an inserter's drop spot take this item now? Used before picking it up.
@@ -291,7 +312,7 @@ impl Game {
         let lost = dark as i32 - was.0 as i32 - (all as i32 - was.1 as i32).max(0);
         if lost > 0 {
             let (_, dx, dy) = near;
-            self.say(format!("{lost} machine{} lost power. The nearest without it: {} {}, {} {}", if lost == 1 { " has" } else { "s have" }, dx.abs(), if dx < 0 { "west" } else { "east" }, dy.abs(), if dy < 0 { "north" } else { "south" }));
+            self.tell(format!("{lost} machine{} lost power. The nearest without it: {} {}, {} {}", if lost == 1 { " has" } else { "s have" }, dx.abs(), if dx < 0 { "west" } else { "east" }, dy.abs(), if dy < 0 { "north" } else { "south" }));
         }
     }
     fn power_tick(&mut self) -> Vec<i64> {
@@ -613,7 +634,7 @@ impl Game {
         let k = self.craft_step(id, s) as i32;
         let e = self.s.world.get_mut(id).unwrap();
         e.phase = (e.phase + k).min(2 * Self::PARTS);
-        if !ready && e.phase >= Self::PARTS { self.say("A rocket is ready to launch"); }
+        if !ready && e.phase >= Self::PARTS { self.tell("A rocket is ready to launch"); }
     }
     /// A rocket is away: count down, and at the end bring what it earned to the landing pad. `back` holds what is on its way.
     fn landing(&mut self, id: u32) {

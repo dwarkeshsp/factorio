@@ -316,21 +316,24 @@ impl World {
         None
     }
 
-    /// Connect a new pole to the poles in reach, nearest first, skipping any already joined through a neighbour it has just been wired to.
-    pub fn wire_up(&mut self, p: &Protos, id: u32) {
-        let (cx, cy, reach) = { let e = self.get(id).unwrap(); (e.cx2(), e.cy2(), p.ents[e.p as usize].wire_x10) };
-        let mut near: Vec<(i64, u32)> = self.iter().filter(|o| o.id != id && p.ents[o.p as usize].kind == Kind::Pole).filter_map(|o| {
+    /// The poles that a pole here is wired to, nearest first, skipping any already joined through a neighbour it has just been wired to. The middle is in half tiles.
+    pub fn wires_from(&self, p: &Protos, proto: Id, cx: i32, cy: i32, not: u32) -> Vec<u32> {
+        let reach = p.ents[proto as usize].wire_x10;
+        let mut near: Vec<(i64, u32)> = self.iter().filter(|o| o.id != not && p.ents[o.p as usize].kind == Kind::Pole).filter_map(|o| {
             let d2 = ((o.cx2() - cx) as i64).pow(2) + ((o.cy2() - cy) as i64).pow(2);
             let r = reach.min(p.ents[o.p as usize].wire_x10) as i64;
             if d2 * 100 <= 4 * r * r { Some((d2, o.id)) } else { None }
         }).collect();
         near.sort();
         let mut linked: Vec<u32> = vec![];
-        for (_, o) in near {
-            if self.get(o).unwrap().wires.iter().any(|k| linked.contains(k)) { continue; }
-            linked.push(o);
-            self.get_mut(o).unwrap().wires.push(id);
-        }
+        for (_, o) in near { if !self.get(o).unwrap().wires.iter().any(|k| linked.contains(k)) { linked.push(o); } }
+        linked
+    }
+    /// Connect a new pole to the poles in reach.
+    pub fn wire_up(&mut self, p: &Protos, id: u32) {
+        let (e, cx, cy) = { let e = self.get(id).unwrap(); (e.p, e.cx2(), e.cy2()) };
+        let linked = self.wires_from(p, e, cx, cy, id);
+        for o in &linked { self.get_mut(*o).unwrap().wires.push(id); }
         self.get_mut(id).unwrap().wires = linked;
     }
 }

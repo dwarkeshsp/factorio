@@ -157,7 +157,7 @@ impl Ui {
         let inv = &g.s.player.inv;
         let rows = (inv.len() as i32 + 9) / 10;
         panel(v, R::new(x, y, 432, 54 + rows * (S + 1)), title);
-        for (i, s) in inv.iter().enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + (i as i32 % 10) * (S + 1), y + 40 + (i as i32 / 10) * (S + 1), S, S), item: s.get(), n: s.n, act: Act::Inv(i), dim: false, mark: false }); }
+        for (i, s) in inv.iter().enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + (i as i32 % 10) * (S + 1), y + 40 + (i as i32 / 10) * (S + 1), S, S), item: s.get().or(g.s.player.hand.get().filter(|_| g.s.player.kept == Some(i))), n: s.n, act: Act::Inv(i), dim: s.n == 0, mark: false }); }
     }
 
     /// Tabs and a search box, then the recipes of the open tab a family to a row. While searching, all tabs together.
@@ -302,9 +302,7 @@ impl Ui {
         let net = g.layout.net.get(e.id as usize).copied().unwrap_or(-1);
         match q.kind {
             Kind::Drill => {
-                let (ax, ay, a) = g.drill_area(e.p, e.x, e.y);
-                let mut sum: Vec<(Id, u64)> = vec![];
-                for y in ay..ay + a { for x in ax..ax + a { if let Some(i) = World::ix(x, y) { let o = g.s.world.ore[i]; if o.n > 0 { match sum.iter_mut().find(|s| s.0 == o.item) { Some(s) => s.1 += o.n as u64, None => sum.push((o.item, o.n as u64)) } } } } }
+                let sum = g.ore_under(e.p, e.x, e.y);
                 for (i, n) in sum { f.push(format!("{}: {} left", g.p.items[i as usize].name, n)); }
                 f.push(format!("Mines {}.{:02} a second", q.speed_pm / 1000, q.speed_pm % 1000 / 10));
             }
@@ -456,9 +454,11 @@ impl Ui {
         let reach = id != 0 && g.in_reach(id);
         let kind = g.s.world.get(id).map(|e| g.p.ents[e.p as usize].kind);
         let building = g.ghost().is_some();
-        if building && !right && (force > 0 || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.last_built = None; g.s.player.planning = Some(force); g.plan_at_aim(force); return; }
+        // A building already there is opened or emptied as with an empty hand, unless the ghost may take its place.
+        let through = force == 0 && kind.map_or(false, openable) && (self.ctrl || g.ghost_problem().is_some());
+        if building && !right && !through && (force > 0 || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.last_built = None; g.s.player.planning = Some(force); g.plan_at_aim(force); return; }
         if self.ctrl && kind.map_or(true, |k| openable(k) && k != Kind::Splitter) {
-            if id == 0 || reach { self.sweep = Some(Sweep::Give { half: right, last: id }); if id != 0 { self.quick_transfer(g, id, right); } } else { g.say("Too far away to reach"); }
+            if id == 0 || reach { self.sweep = Some(Sweep::Give { half: right, last: id }); if id != 0 { self.quick_transfer(g, id, right); } else { g.say("Nothing there to put items in or take them from"); } } else { g.say("Too far away to reach"); }
             return;
         }
         if id != 0 && self.shift {
@@ -467,7 +467,7 @@ impl Ui {
             else if let Some(c) = g.s.player.copied.clone() { self.sweep = Some(Sweep::Paste { last: id }); if reach { g.paste_settings(id, c.0, &c.1); g.say("Settings pasted"); } }
             return;
         }
-        if right { g.s.player.right = true; return; }
+        if right { if !g.minable(ax, ay) { g.say("Nothing to mine there"); } g.s.player.right = true; return; }
         if g.use_hand() { return; }
         if building && (id == 0 || g.ghost_problem().is_none() || !kind.map_or(false, openable)) { g.s.player.left = true; g.s.player.last_built = None; g.build(false); return; }
         if kind == Some(Kind::Pole) { if reach { self.show(Open::Power(id)); } else { g.say("Too far away to open: walk closer"); } return; }
@@ -563,13 +563,13 @@ impl Ui {
                         let n = if right { (n + 1) / 2 } else { n };
                         let k = g.insert(id, s.item, n, true);
                         g.s.player.take(s.item, k);
-                        if k == 0 { g.say(format!("{} does not go in there, or it is full", p.items[s.item as usize].name)); }
+                        if k == 0 { let why = g.why_not(id, s.item); g.say(why); }
                     } else { let k = g.equip(s.item, s.n); g.s.player.take(s.item, k); }
                     return;
                 }
                 let h = g.s.player.hand;
-                if h.n > 0 { if right { if g.s.player.add(&p, h.item, 1) == 1 { g.s.player.hand.n -= 1; } } else { g.put_hand_away(); if s.n > 0 && s.item != h.item && g.s.player.hand.n == 0 { let k = g.s.player.take(s.item, s.n); g.s.player.hand = Stack::new(s.item, k); } } }
-                else if s.n > 0 { let k = if right { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.take(s.item, k); g.s.player.hand = Stack::new(s.item, k); }
+                if h.n > 0 { if right { if g.s.player.add(&p, h.item, 1) == 1 { g.s.player.hand.n -= 1; } } else { g.put_hand_away(); if s.n > 0 && s.item != h.item && g.s.player.hand.n == 0 { let at = g.s.player.inv.iter().position(|x| x.n > 0 && x.item == s.item).unwrap_or(i); g.s.player.pick_up(at, s.item, s.n); } } }
+                else if s.n > 0 { let k = if right { (s.n + 1) / 2 } else { s.n }; g.s.player.pick_up(i, s.item, k); }
             }
             Act::Ent(r) => if let Open::Entity(id) = self.open { self.entity_slot(g, id, r, right); },
         }
@@ -599,7 +599,7 @@ impl Ui {
         let chest = matches!(p.ents[e.p as usize].kind, Kind::Chest | Kind::Pad);
         let done = if chest { if here.n == 0 || here.item == h.item { let k = k.min(p.stack(h.item) - here.n.min(p.stack(h.item))); *s = Stack::new(h.item, here.n + k); k } else { if !right { *s = h; g.s.player.hand = here; } return; } } else { g.insert(id, h.item, k, true) };
         g.s.player.hand.n -= done;
-        if done == 0 { g.say(format!("{} does not go in there, or it is full", p.items[h.item as usize].name)); }
+        if done == 0 { let why = g.why_not(id, h.item); g.say(why); }
     }
 
     /// Ctrl+click on a building: hand over what is held, or take what is ready.
@@ -610,14 +610,22 @@ impl Ui {
             let n = if half { (h.n + 1) / 2 } else { h.n };
             let k = g.insert(id, h.item, n, true);
             g.s.player.hand.n -= k;
-            g.say(if k > 0 { format!("Put in {} {}", k, p.items[h.item as usize].name.to_lowercase()) } else { format!("{} does not go in there, or it is full", p.items[h.item as usize].name) });
+            g.s.player.spent = (g.s.player.hand.n == 0).then_some(g.s.player.aim);
+            let (item, into) = (&p.items[h.item as usize].name, g.s.world.get(id).map_or("", |e| p.ents[e.p as usize].name.as_str()).to_lowercase());
+            let left = g.s.player.hand.n + g.s.player.count(h.item);
+            let line = if k > 0 { format!("Put {k} {} in the {into}, {left} left", item.to_lowercase()) } else { g.why_not(id, h.item) };
+            g.say(line);
             return;
         }
         let e = g.s.world.get_mut(id).unwrap();
-        let mut took: Vec<(u16, u32)> = vec![];
-        for s in if e.out.is_empty() { e.slots.iter_mut() } else { e.out.iter_mut() } { if s.n > 0 { let n = if half { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.add(&p, s.item, n); s.n -= k; if k > 0 { match took.iter_mut().find(|t| t.0 == s.item) { Some(t) => t.1 += k, None => took.push((s.item, k)) } } } }
-        let got: Vec<String> = took.iter().map(|&(i, k)| format!("{} {}", k, p.items[i as usize].name.to_lowercase())).collect();
-        g.say(if got.is_empty() { "Nothing to take".to_string() } else { format!("Took {}", got.join(", ")) });
+        let mut got: Vec<(Id, u32)> = vec![];
+        for s in if e.out.is_empty() { e.slots.iter_mut() } else { e.out.iter_mut() } { if s.n > 0 { let n = if half { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.add(&p, s.item, n); s.n -= k; if k > 0 { match got.iter_mut().find(|t| t.0 == s.item) { Some(t) => t.1 += k, None => got.push((s.item, k)) } } } }
+        // What burns fuel and makes nothing to hold gives up its fuel instead, as a pair of coal drills feeding each other.
+        let q = &p.ents[e.p as usize];
+        if got.is_empty() && e.fuel.n > 0 && matches!(q.kind, Kind::Drill | Kind::Boiler | Kind::Inserter) { let i = e.fuel.item; let n = if half { (e.fuel.n + 1) / 2 } else { e.fuel.n }; let k = g.s.player.add(&p, i, n); e.fuel.n -= k; if k > 0 { got.push((i, k)); } }
+        if got.is_empty() { let n = q.name.to_lowercase(); g.say(format!("Nothing to take from the {n}")); return; }
+        let have = g.stock();
+        g.say(format!("Took {}", got.iter().map(|(i, k)| format!("{k} {} (now {})", p.items[*i as usize].name.to_lowercase(), have[*i as usize])).collect::<Vec<_>>().join(", ")));
     }
 
     /// Queue a technology, with whatever it still needs before it.
@@ -752,11 +760,12 @@ impl Ui {
             if let Some(i) = hit { self.take(g, Link::Item(i), false); }
             return;
         }
+        if g.s.player.spent.take() == Some(g.s.player.aim) { g.say("Your hand is already empty. Q again picks what is under the pointer"); return; }
         let (ax, ay) = g.s.player.aim;
         let (x, y) = (ax.div_euclid(T), ay.div_euclid(T));
         let p = g.p.clone();
         let from = g.s.world.get(g.entity_under(ax, ay)).map(|e| (e.p, e.dir, e.flip)).or(g.s.player.plans.ghost_at(x, y).map(|o| (o.1.p, o.1.dir, o.1.flip)));
-        if let Some((e, d, f)) = from { if let Some(i) = p.ents[e as usize].item { g.s.player.hand_dir = d; g.s.player.hand_flip = f; self.take(g, Link::Item(i), false); } return; }
+        if let Some((e, d, f)) = from { if let Some(i) = p.ents[e as usize].item { if crate::plans::turns(p.ents[e as usize].kind) { g.s.player.hand_dir = d; g.s.player.hand_flip = f; } self.take(g, Link::Item(i), false); } return; }
         // Over ore: the best drill carried.
         if World::ix(x, y).map_or(false, |i| g.s.world.ore[i].n > 0) {
             let best = (0..p.items.len()).filter(|i| p.items[*i].place.map_or(false, |e| p.ents[e as usize].kind == Kind::Drill) && g.s.player.count(*i as Id) > 0).max_by_key(|i| p.ents[p.items[*i].place.unwrap() as usize].speed_pm);
@@ -769,6 +778,16 @@ impl Ui {
         if self.won == 0 && g.s.stats.rockets > 0 { self.won = g.s.world.tick; }
         if self.won > 0 && g.s.world.tick == self.won + 300 { self.show(Open::Victory); }
         if let Open::Entity(id) | Open::Power(id) = self.open { if g.s.world.get(id).is_none() || !g.in_reach(id) { self.show(Open::None); } } }
+}
+
+impl Game {
+    /// What a drill standing here can reach.
+    pub fn ore_under(&self, e: Id, x: i32, y: i32) -> Vec<(Id, u64)> {
+        let (ax, ay, a) = self.drill_area(e, x, y);
+        let mut sum: Vec<(Id, u64)> = vec![];
+        for y in ay..ay + a { for x in ax..ax + a { if let Some(i) = World::ix(x, y) { let o = self.s.world.ore[i]; if o.n > 0 && o.item != self.p.crude { match sum.iter_mut().find(|s| s.0 == o.item) { Some(s) => s.1 += o.n as u64, None => sum.push((o.item, o.n as u64)) } } } } }
+        sum
+    }
 }
 
 /// Families that share a shelf in the item windows.

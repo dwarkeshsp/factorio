@@ -106,11 +106,15 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
         }
     }
     // Messages lie over any window, on a dark strip of their own so that they can be read there.
-    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 300).take(5).enumerate() {
+    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 600).take(6).enumerate() {
         let y = ui.h - 112 - i as i32 * 22;
         if ui.open != Open::None { let tw = cv.text_width(&m.0, 13, true); cv.rect(6, y - 2, tw + 14, 21, [18, 22, 26, 235]); }
         cv.text_o(12, y, &m.0, 13, rgb(0xffe9b0));
     }
+    // News stays for a minute under the top left corner, for whoever was not looking.
+    if ui.open == Open::None { for (i, m) in g.news.iter().rev().filter(|m| g.s.world.tick - m.1 < 3600).take(6).enumerate() { cv.text_o(12, 34 + i as i32 * 22, &m.0, 13, rgb(0x9fe8b8)); } }
+    // What was just mined or made by hand rises beside the character, with how many are carried now.
+    if ui.open == Open::None { let have = g.stock(); for (i, x) in g.gains.iter().rev().filter(|x| g.s.world.tick - x.2 < 600).take(5).enumerate() { let s = sp.icon(p, x.0, 18); let y = ui.h / 2 - 64 - i as i32 * 21; cv.blit(&s, ui.w / 2 + 26, y); cv.text_o(ui.w / 2 + 48, y, &format!("+{} {} ({})", x.1, p.items[x.0 as usize].name.to_lowercase(), have[x.0 as usize]), 12, rgb(0xffffff)); } }
     // Tooltip for the slot under the pointer.
     let tip = scene.iter().rev().find_map(|e| match e { Elem::Slot { r, item: Some(i), act, .. } if r.has(ui.mouse) => Some((*i, *act)), _ => None });
     let word = scene.iter().rev().find_map(|e| match e { Elem::Glyph { r, tip, .. } if r.has(ui.mouse) => Some(tip.to_string()), Elem::Paper { r, name, .. } if r.has(ui.mouse) => Some(name.clone()), _ => None }).filter(|t| !t.is_empty());
@@ -161,7 +165,8 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
         let rec = &p.recipes[r];
         lines.push((None, format!("Takes {}.{} s{}", rec.ticks / 60, rec.ticks % 60 / 6, if rec.count > 1 { format!(", makes {}", rec.count) } else { String::new() }), SOFT));
         let have = g.stock();
-        for (i, n) in &rec.ingr { let h = have[*i as usize]; lines.push((Some(*i), format!("{} x {}   (have {})", n, p.items[*i as usize].name, h), if h >= *n as i64 || p.fluid(*i) { TEXT } else { BAD })); }
+        let can = matches!(act, Act::Recipe(_) | Act::Quick(_)) && g.craftable(r, 1) > 0;
+        for (i, n) in &rec.ingr { let h = have[*i as usize]; let enough = h >= *n as i64 || p.fluid(*i); lines.push((Some(*i), format!("{} x {}   (have {}{})", n, p.items[*i as usize].name, h, if !enough && can { ", the rest is made first" } else { "" }), if enough { TEXT } else if can { rgb(0xffb45a) } else { BAD })); }
         if rec.smelt { lines.push((None, "Smelted in a furnace".into(), SOFT)); }
     }
     if let Some(r) = recipe { let rec = &p.recipes[r]; if rec.products.len() > 1 { for (i, n) in &rec.products { lines.push((Some(*i), format!("makes {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); } } }
@@ -189,7 +194,9 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     let name = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) => &p.recipes[r].name, _ => &it.name };
     let tw = lines.iter().map(|l| cv.text_width(&l.1, 12, false) + if l.0.is_some() { 26 } else { 0 }).max().unwrap_or(0).max(cv.text_width(name, 14, true)) + 24;
     let th = 34 + lines.len() as i32 * 22;
-    let (x, y) = (if ui.mouse.0 + 20 + tw > ui.w { ui.mouse.0 - tw - 12 } else { ui.mouse.0 + 20 }.max(4), (ui.mouse.1 + 14).min(ui.h - th - 4));
+    // Clear of what the hand holds, which is drawn beside the pointer.
+    let off = if g.s.player.hand.n > 0 { 46 } else { 20 };
+    let (x, y) = (if ui.mouse.0 + off + tw > ui.w { ui.mouse.0 - tw - 12 } else { ui.mouse.0 + off }.max(4), (ui.mouse.1 + 14).min(ui.h - th - 4));
     cv.rect(x - 2, y - 2, tw + 4, th + 4, ACCENT); cv.rect(x, y, tw, th, rgb(0x1b2025));
     cv.text(x + 12, y + 6, name, 14, true, TEXT);
     for (k, (ic, t, c)) in lines.iter().enumerate() { let yy = y + 30 + k as i32 * 22; let mut xx = x + 12; if let Some(i) = ic { let s = sp.icon(p, *i, 20); cv.blit(&s, xx, yy); xx += 26; } cv.text(xx, yy + 1, t, 12, false, *c); }
@@ -225,6 +232,11 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if q.burner { lines.push(match e.fuel.get() { Some(i) => (Some(i), format!("{} as fuel", e.fuel.n), TEXT), None => (None, "No fuel in stock".into(), SOFT) }); }
         for f in ui.facts(g, e, true) { lines.push((None, f, SOFT)); }
         for (i, n) in &q.drops { lines.push((Some(*i), format!("Gives {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); }
+    } else if let Some((e, x, y, _)) = g.ghost().filter(|e| p.ents[e.0 as usize].kind == Kind::Drill) {
+        title = format!("{} here", p.ents[e as usize].name);
+        let sum = g.ore_under(e, x, y);
+        if sum.is_empty() { lines.push((None, "No ore in its area".into(), BAD)); }
+        for (i, n) in sum { lines.push((Some(i), format!("{n} {}", p.items[i as usize].name.to_lowercase()), TEXT)); }
     } else {
         let Some(i) = World::ix(tx, ty) else { return };
         let o = g.s.world.ore[i];
