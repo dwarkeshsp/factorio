@@ -30,16 +30,19 @@
   },
   "productivity-module": {
    "productivity": 4,
+   "pollution": 5,
    "speed": -5,
    "power": 40
   },
   "productivity-module-2": {
    "productivity": 6,
+   "pollution": 7,
    "speed": -10,
    "power": 60
   },
   "productivity-module-3": {
    "productivity": 10,
+   "pollution": 10,
    "speed": -15,
    "power": 80
   },
@@ -104,6 +107,8 @@
    "rocket-silo": 5000,
    "cargo-landing-pad": 1000,
    "gun-turret": 400,
+   "laser-turret": 1000,
+   "flamethrower-turret": 1400,
    "stone-wall": 350,
    "radar": 250,
    "tree": 50,
@@ -141,7 +146,7 @@
    "transport-belt": {
     "fire": [
      0,
-     50
+     90
     ]
    },
    "fast-transport-belt": {
@@ -286,6 +291,10 @@
     "fire": [
      0,
      90
+    ],
+    "explosion": [
+     0,
+     30
     ]
    },
    "steam-engine": {
@@ -297,7 +306,11 @@
    "stone-furnace": {
     "fire": [
      0,
-     80
+     90
+    ],
+    "explosion": [
+     0,
+     30
     ]
    },
    "steel-furnace": {
@@ -692,14 +705,6 @@
       ],
       [
        600,
-       300
-      ],
-      [
-       700,
-       100
-      ],
-      [
-       800,
        0
       ]
      ],
@@ -758,7 +763,7 @@
       60
      ]
     },
-    "most": 5,
+    "most": 7,
     "makes": {
      "small-biter": [
       [
@@ -837,6 +842,12 @@
    "uranium-rounds-magazine": {
     "damage": 24,
     "shots": 10
+   },
+   "shotgun-shell": {
+    "damage": 8,
+    "shots": 10,
+    "pellets": 12,
+    "shell": true
    }
   },
   "guns": {
@@ -847,12 +858,80 @@
    "submachine-gun": {
     "range": 18,
     "per_second": 10
+   },
+   "shotgun": {
+    "range": 15,
+    "per_second": 1.5,
+    "shell": true
    }
   },
   "turret": {
    "range": 18,
    "per_second": 10,
    "magazines": 10
+  },
+  "armors": {
+   "light-armor": {
+    "physical": [
+     3,
+     20
+    ],
+    "acid": [
+     0,
+     20
+    ],
+    "explosion": [
+     2,
+     20
+    ],
+    "fire": [
+     0,
+     10
+    ]
+   },
+   "heavy-armor": {
+    "physical": [
+     6,
+     30
+    ],
+    "acid": [
+     0,
+     40
+    ],
+    "explosion": [
+     20,
+     30
+    ],
+    "fire": [
+     0,
+     30
+    ]
+   }
+  },
+  "laser": {
+   "range": 24,
+   "per_second": 1.5,
+   "damage": 20,
+   "shot_kj": 800
+  },
+  "flame": {
+   "range": 30,
+   "near": 6,
+   "use": 3,
+   "touch": 3,
+   "burn": 100,
+   "burn_ticks": 1800,
+   "ground": 13,
+   "ground_ticks": [
+    120,
+    1800
+   ],
+   "hotter": 6,
+   "fuels": {
+    "crude-oil": 100,
+    "heavy-oil": 105,
+    "light-oil": 110
+   }
   },
   "grenade": {
    "range": 15,
@@ -894,7 +973,7 @@
    ],
    "size": [
     5,
-    10
+    20
    ],
    "chunks": [
     3,
@@ -1721,6 +1800,24 @@
    "place": "gun-turret"
   },
   {
+   "id": "laser-turret",
+   "name": "Laser turret",
+   "stack": 50,
+   "icon": "entity",
+   "color": "#ffffff",
+   "tab": "combat",
+   "place": "laser-turret"
+  },
+  {
+   "id": "flamethrower-turret",
+   "name": "Flamethrower turret",
+   "stack": 50,
+   "icon": "entity",
+   "color": "#ffffff",
+   "tab": "combat",
+   "place": "flamethrower-turret"
+  },
+  {
    "id": "radar",
    "name": "Radar",
    "stack": 50,
@@ -1775,6 +1872,38 @@
    "stack": 100,
    "icon": "grenade",
    "color": "#5a6b46",
+   "tab": "combat"
+  },
+  {
+   "id": "shotgun",
+   "name": "Shotgun",
+   "stack": 5,
+   "icon": "shotgun",
+   "color": "#6a4a30",
+   "tab": "combat"
+  },
+  {
+   "id": "shotgun-shell",
+   "name": "Shotgun shells",
+   "stack": 100,
+   "icon": "shells",
+   "color": "#b8402f",
+   "tab": "combat"
+  },
+  {
+   "id": "light-armor",
+   "name": "Light armor",
+   "stack": 1,
+   "icon": "armor",
+   "color": "#8f8266",
+   "tab": "combat"
+  },
+  {
+   "id": "heavy-armor",
+   "name": "Heavy armor",
+   "stack": 1,
+   "icon": "armor",
+   "color": "#a8653a",
    "tab": "combat"
   },
   {
@@ -1919,7 +2048,7 @@
    "id": "iron-chest",
    "time_ms": 500,
    "ingredients": {
-    "iron-plate": 12
+    "stone-brick": 4
    },
    "products": {
     "iron-chest": 1
@@ -1929,7 +2058,7 @@
   },
   {
    "id": "steel-chest",
-   "time_ms": 800,
+   "time_ms": 1000,
    "ingredients": {
     "steel-plate": 8
    },
@@ -1941,10 +2070,10 @@
   },
   {
    "id": "storage-tank",
-   "time_ms": 2000,
+   "time_ms": 6000,
    "ingredients": {
-    "iron-plate": 20,
-    "stone": 57
+    "iron-plate": 40,
+    "steel-plate": 3
    },
    "products": {
     "storage-tank": 1
@@ -2104,11 +2233,11 @@
   },
   {
    "id": "long-handed-inserter",
-   "time_ms": 500,
+   "time_ms": 1000,
    "ingredients": {
-    "iron-gear-wheel": 2,
-    "iron-plate": 1,
-    "stone-furnace": 1
+    "inserter": 1,
+    "iron-gear-wheel": 1,
+    "iron-plate": 1
    },
    "products": {
     "long-handed-inserter": 1
@@ -2150,7 +2279,7 @@
    "time_ms": 500,
    "ingredients": {
     "wood": 1,
-    "copper-cable": 4
+    "copper-ore": 3
    },
    "products": {
     "small-electric-pole": 3
@@ -2162,8 +2291,8 @@
    "id": "medium-electric-pole",
    "time_ms": 1000,
    "ingredients": {
-    "iron-stick": 8,
-    "steel-plate": 1,
+    "iron-stick": 4,
+    "steel-plate": 2,
     "copper-cable": 4
    },
    "products": {
@@ -2188,11 +2317,11 @@
   },
   {
    "id": "substation",
-   "time_ms": 800,
+   "time_ms": 1000,
    "ingredients": {
-    "advanced-circuit": 2,
-    "copper-cable": 12,
-    "steel-plate": 10
+    "advanced-circuit": 5,
+    "copper-cable": 6,
+    "steel-plate": 7
    },
    "products": {
     "substation": 1
@@ -2217,7 +2346,7 @@
    "time_ms": 500,
    "ingredients": {
     "pipe": 7,
-    "iron-plate": 8
+    "iron-plate": 10
    },
    "products": {
     "pipe-to-ground": 2
@@ -2227,11 +2356,11 @@
   },
   {
    "id": "pump",
-   "time_ms": 2000,
+   "time_ms": 1000,
    "ingredients": {
-    "pipe": 2,
-    "steel-plate": 1,
-    "stone-brick": 4
+    "engine-unit": 1,
+    "pipe": 1,
+    "iron-gear-wheel": 3
    },
    "products": {
     "pump": 1
@@ -2243,9 +2372,9 @@
    "id": "small-lamp",
    "time_ms": 500,
    "ingredients": {
-    "copper-cable": 2,
-    "electronic-circuit": 2,
-    "iron-plate": 1
+    "copper-cable": 4,
+    "electronic-circuit": 1,
+    "copper-ore": 3
    },
    "products": {
     "small-lamp": 1
@@ -2269,24 +2398,24 @@
   },
   {
    "id": "refined-concrete",
-   "time_ms": 7500,
+   "time_ms": 10000,
    "ingredients": {
-    "concrete": 13,
-    "iron-stick": 8,
-    "steel-plate": 2,
-    "water": 200
+    "concrete": 20,
+    "iron-stick": 16,
+    "steel-plate": 1,
+    "water": 67
    },
    "products": {
-    "refined-concrete": 10
+    "refined-concrete": 11
    },
    "category": "mix",
    "enabled": false
   },
   {
    "id": "landfill",
-   "time_ms": 800,
+   "time_ms": 1000,
    "ingredients": {
-    "stone": 50
+    "transport-belt": 16
    },
    "products": {
     "landfill": 1
@@ -2298,8 +2427,8 @@
    "id": "offshore-pump",
    "time_ms": 500,
    "ingredients": {
-    "pipe": 6,
-    "iron-gear-wheel": 1
+    "pipe": 2,
+    "iron-gear-wheel": 3
    },
    "products": {
     "offshore-pump": 1
@@ -2322,11 +2451,11 @@
   },
   {
    "id": "steam-engine",
-   "time_ms": 800,
+   "time_ms": 500,
    "ingredients": {
     "iron-gear-wheel": 5,
-    "pipe": 10,
-    "coal": 8
+    "pipe": 5,
+    "stone-brick": 5
    },
    "products": {
     "steam-engine": 1
@@ -2336,11 +2465,11 @@
   },
   {
    "id": "solar-panel",
-   "time_ms": 5000,
+   "time_ms": 10000,
    "ingredients": {
-    "copper-plate": 3,
-    "electronic-circuit": 10,
-    "steel-plate": 8
+    "copper-plate": 8,
+    "electronic-circuit": 15,
+    "steel-plate": 3
    },
    "products": {
     "solar-panel": 1
@@ -2391,12 +2520,12 @@
   },
   {
    "id": "pumpjack",
-   "time_ms": 10000,
+   "time_ms": 5000,
    "ingredients": {
-    "electronic-circuit": 5,
-    "iron-gear-wheel": 10,
-    "steel-plate": 5,
-    "stone": 17
+    "electronic-circuit": 10,
+    "iron-gear-wheel": 20,
+    "pipe": 5,
+    "steel-plate": 2
    },
    "products": {
     "pumpjack": 1
@@ -2418,10 +2547,10 @@
   },
   {
    "id": "steel-furnace",
-   "time_ms": 2000,
+   "time_ms": 4500,
    "ingredients": {
-    "steel-plate": 3,
-    "stone-brick": 20
+    "stone-brick": 15,
+    "copper-plate": 18
    },
    "products": {
     "steel-furnace": 1
@@ -2487,13 +2616,13 @@
   },
   {
    "id": "oil-refinery",
-   "time_ms": 12000,
+   "time_ms": 8000,
    "ingredients": {
-    "electronic-circuit": 7,
-    "iron-gear-wheel": 5,
-    "pipe": 7,
-    "steel-plate": 22,
-    "stone-brick": 5
+    "iron-gear-wheel": 20,
+    "pipe": 20,
+    "steel-plate": 10,
+    "stone-brick": 5,
+    "copper-plate": 33
    },
    "products": {
     "oil-refinery": 1
@@ -2518,11 +2647,11 @@
   },
   {
    "id": "lab",
-   "time_ms": 2000,
+   "time_ms": 1000,
    "ingredients": {
     "electronic-circuit": 5,
-    "iron-gear-wheel": 15,
-    "iron-plate": 16
+    "iron-gear-wheel": 10,
+    "transport-belt": 3
    },
    "products": {
     "lab": 1
@@ -2547,13 +2676,13 @@
   },
   {
    "id": "rocket-silo",
-   "time_ms": 60000,
+   "time_ms": 15000,
    "ingredients": {
-    "electric-engine-unit": 200,
-    "pipe": 50,
-    "processing-unit": 100,
-    "steel-plate": 1500,
-    "radar": 52
+    "concrete": 670,
+    "electric-engine-unit": 134,
+    "pipe": 150,
+    "processing-unit": 200,
+    "steel-plate": 1500
    },
    "products": {
     "rocket-silo": 1
@@ -2576,11 +2705,11 @@
   },
   {
    "id": "speed-module-2",
-   "time_ms": 60000,
+   "time_ms": 30000,
    "ingredients": {
-    "speed-module": 8,
-    "advanced-circuit": 2,
-    "processing-unit": 2
+    "advanced-circuit": 8,
+    "processing-unit": 5,
+    "assembling-machine-2": 4
    },
    "products": {
     "speed-module-2": 1
@@ -2590,10 +2719,10 @@
   },
   {
    "id": "speed-module-3",
-   "time_ms": 60000,
+   "time_ms": 30000,
    "ingredients": {
     "speed-module-2": 4,
-    "advanced-circuit": 10,
+    "advanced-circuit": 3,
     "processing-unit": 3
    },
    "products": {
@@ -2604,10 +2733,10 @@
   },
   {
    "id": "productivity-module",
-   "time_ms": 30000,
+   "time_ms": 15000,
    "ingredients": {
-    "electronic-circuit": 2,
-    "transport-belt": 45
+    "advanced-circuit": 5,
+    "electronic-circuit": 10
    },
    "products": {
     "productivity-module": 1
@@ -2617,11 +2746,11 @@
   },
   {
    "id": "productivity-module-2",
-   "time_ms": 30000,
+   "time_ms": 15000,
    "ingredients": {
-    "productivity-module": 6,
-    "advanced-circuit": 10,
-    "assembling-machine-1": 11
+    "productivity-module": 3,
+    "processing-unit": 5,
+    "engine-unit": 6
    },
    "products": {
     "productivity-module-2": 1
@@ -2631,11 +2760,11 @@
   },
   {
    "id": "productivity-module-3",
-   "time_ms": 90000,
+   "time_ms": 120000,
    "ingredients": {
-    "productivity-module-2": 2,
-    "processing-unit": 10,
-    "splitter": 4
+    "advanced-circuit": 8,
+    "processing-unit": 2,
+    "productivity-module": 32
    },
    "products": {
     "productivity-module-3": 1
@@ -2728,10 +2857,10 @@
   },
   {
    "id": "heavy-oil-cracking",
-   "time_ms": 2000,
+   "time_ms": 4000,
    "ingredients": {
-    "water": 60,
-    "heavy-oil": 40
+    "water": 15,
+    "heavy-oil": 27
    },
    "products": {
     "light-oil": 30
@@ -2747,10 +2876,10 @@
   },
   {
    "id": "light-oil-cracking",
-   "time_ms": 3000,
+   "time_ms": 1300,
    "ingredients": {
-    "water": 45,
-    "light-oil": 45
+    "water": 30,
+    "light-oil": 15
    },
    "products": {
     "petroleum-gas": 20
@@ -2766,7 +2895,7 @@
   },
   {
    "id": "solid-fuel-from-petroleum-gas",
-   "time_ms": 2000,
+   "time_ms": 700,
    "ingredients": {
     "petroleum-gas": 20
    },
@@ -2782,7 +2911,7 @@
    "id": "solid-fuel-from-light-oil",
    "time_ms": 2000,
    "ingredients": {
-    "light-oil": 10
+    "light-oil": 5
    },
    "products": {
     "solid-fuel": 1
@@ -2992,12 +3121,12 @@
   },
   {
    "id": "flying-robot-frame",
-   "time_ms": 40000,
+   "time_ms": 13400,
    "ingredients": {
     "battery": 1,
     "electric-engine-unit": 2,
     "electronic-circuit": 2,
-    "steel-plate": 1
+    "stone-brick": 6
    },
    "products": {
     "flying-robot-frame": 1
@@ -3008,11 +3137,11 @@
   },
   {
    "id": "low-density-structure",
-   "time_ms": 10000,
+   "time_ms": 30000,
    "ingredients": {
-    "copper-plate": 30,
+    "copper-plate": 13,
     "steel-plate": 1,
-    "iron-plate": 12
+    "plastic-bar": 10
    },
    "products": {
     "low-density-structure": 1
@@ -3030,17 +3159,17 @@
     "stone": 1
    },
    "products": {
-    "rail": 3
+    "rail": 2
    },
    "category": "craft",
    "enabled": false
   },
   {
    "id": "rocket-fuel",
-   "time_ms": 22500,
+   "time_ms": 30000,
    "ingredients": {
-    "solid-fuel": 7,
-    "light-oil": 20
+    "light-oil": 7,
+    "plastic-bar": 14
    },
    "products": {
     "rocket-fuel": 1
@@ -3051,11 +3180,11 @@
   },
   {
    "id": "rocket-part",
-   "time_ms": 1500,
+   "time_ms": 2000,
    "ingredients": {
-    "low-density-structure": 10,
-    "processing-unit": 7,
-    "rocket-fuel": 5
+    "low-density-structure": 20,
+    "processing-unit": 5,
+    "rocket-fuel": 10
    },
    "products": {
     "rocket-part": 1
@@ -3080,14 +3209,14 @@
   },
   {
    "id": "satellite",
-   "time_ms": 10000,
+   "time_ms": 5000,
    "ingredients": {
-    "accumulator": 67,
-    "low-density-structure": 67,
+    "accumulator": 50,
+    "low-density-structure": 200,
     "processing-unit": 200,
-    "radar": 3,
-    "rocket-fuel": 50,
-    "productivity-module-2": 4
+    "radar": 8,
+    "rocket-fuel": 25,
+    "solar-panel": 50
    },
    "products": {
     "satellite": 1
@@ -3111,10 +3240,10 @@
   },
   {
    "id": "logistic-science-pack",
-   "time_ms": 4000,
+   "time_ms": 9000,
    "ingredients": {
-    "transport-belt": 2,
-    "stone": 4
+    "inserter": 1,
+    "stone-brick": 1
    },
    "products": {
     "logistic-science-pack": 1
@@ -3127,12 +3256,12 @@
    "id": "military-science-pack",
    "time_ms": 20000,
    "ingredients": {
-    "grenade": 2,
+    "grenade": 1,
     "piercing-rounds-magazine": 1,
     "stone-wall": 1
    },
    "products": {
-    "military-science-pack": 3
+    "military-science-pack": 2
    },
    "category": "craft",
    "enabled": false,
@@ -3157,12 +3286,12 @@
    "id": "production-science-pack",
    "time_ms": 21000,
    "ingredients": {
-    "electric-furnace": 2,
+    "electric-furnace": 1,
     "productivity-module": 1,
-    "rail": 45
+    "rail": 20
    },
    "products": {
-    "production-science-pack": 4
+    "production-science-pack": 3
    },
    "category": "craft",
    "enabled": false,
@@ -3170,10 +3299,10 @@
   },
   {
    "id": "utility-science-pack",
-   "time_ms": 10500,
+   "time_ms": 21000,
    "ingredients": {
-    "flying-robot-frame": 2,
-    "low-density-structure": 2,
+    "flying-robot-frame": 1,
+    "low-density-structure": 6,
     "processing-unit": 2
    },
    "products": {
@@ -3185,9 +3314,9 @@
   },
   {
    "id": "stone-wall",
-   "time_ms": 800,
+   "time_ms": 500,
    "ingredients": {
-    "stone-brick": 5
+    "stone-furnace": 2
    },
    "products": {
     "stone-wall": 1
@@ -3197,11 +3326,11 @@
   },
   {
    "id": "gun-turret",
-   "time_ms": 16000,
+   "time_ms": 12000,
    "ingredients": {
     "copper-plate": 7,
-    "iron-gear-wheel": 7,
-    "iron-plate": 20
+    "iron-gear-wheel": 10,
+    "iron-plate": 40
    },
    "products": {
     "gun-turret": 1
@@ -3211,11 +3340,11 @@
   },
   {
    "id": "radar",
-   "time_ms": 500,
+   "time_ms": 800,
    "ingredients": {
     "electronic-circuit": 5,
-    "iron-gear-wheel": 3,
-    "stone": 16
+    "iron-gear-wheel": 5,
+    "iron-plate": 20
    },
    "products": {
     "radar": 1
@@ -3224,24 +3353,93 @@
    "enabled": false
   },
   {
-   "id": "pistol",
-   "time_ms": 2500,
+   "id": "light-armor",
+   "time_ms": 6000,
    "ingredients": {
-    "iron-plate": 2,
-    "stone": 12
+    "iron-plate": 40
    },
    "products": {
-    "pistol": 1
+    "light-armor": 1
    },
    "category": "craft",
    "enabled": true
   },
   {
-   "id": "repair-pack",
-   "time_ms": 800,
+   "id": "heavy-armor",
+   "time_ms": 12000,
    "ingredients": {
-    "electronic-circuit": 2,
-    "iron-gear-wheel": 2
+    "copper-plate": 200,
+    "steel-plate": 34
+   },
+   "products": {
+    "heavy-armor": 1
+   },
+   "category": "craft",
+   "enabled": false
+  },
+  {
+   "id": "shotgun",
+   "time_ms": 10000,
+   "ingredients": {
+    "copper-plate": 5,
+    "iron-gear-wheel": 5,
+    "iron-plate": 30,
+    "wood": 2
+   },
+   "products": {
+    "shotgun": 1
+   },
+   "category": "craft",
+   "enabled": false
+  },
+  {
+   "id": "shotgun-shell",
+   "time_ms": 2000,
+   "ingredients": {
+    "iron-plate": 1,
+    "stone-furnace": 1
+   },
+   "products": {
+    "shotgun-shell": 1
+   },
+   "category": "craft",
+   "enabled": false
+  },
+  {
+   "id": "laser-turret",
+   "time_ms": 13400,
+   "ingredients": {
+    "battery": 12,
+    "electronic-circuit": 13,
+    "steel-plate": 30
+   },
+   "products": {
+    "laser-turret": 1
+   },
+   "category": "craft",
+   "enabled": false
+  },
+  {
+   "id": "flamethrower-turret",
+   "time_ms": 40000,
+   "ingredients": {
+    "engine-unit": 2,
+    "iron-gear-wheel": 22,
+    "pipe": 7,
+    "steel-plate": 20
+   },
+   "products": {
+    "flamethrower-turret": 1
+   },
+   "category": "craft",
+   "enabled": false
+  },
+  {
+   "id": "repair-pack",
+   "time_ms": 500,
+   "ingredients": {
+    "electronic-circuit": 4,
+    "iron-gear-wheel": 1
    },
    "products": {
     "repair-pack": 1
@@ -3251,11 +3449,11 @@
   },
   {
    "id": "submachine-gun",
-   "time_ms": 5000,
+   "time_ms": 6700,
    "ingredients": {
     "copper-plate": 2,
-    "iron-gear-wheel": 15,
-    "iron-plate": 5
+    "iron-plate": 15,
+    "pipe": 33
    },
    "products": {
     "submachine-gun": 1
@@ -3277,10 +3475,10 @@
   },
   {
    "id": "piercing-rounds-magazine",
-   "time_ms": 12000,
+   "time_ms": 3000,
    "ingredients": {
-    "copper-plate": 3,
-    "firearm-magazine": 1,
+    "copper-plate": 2,
+    "firearm-magazine": 3,
     "steel-plate": 2
    },
    "products": {
@@ -3291,10 +3489,10 @@
   },
   {
    "id": "grenade",
-   "time_ms": 16000,
+   "time_ms": 5400,
    "ingredients": {
-    "coal": 7,
-    "iron-ore": 12
+    "coal": 15,
+    "iron-gear-wheel": 1
    },
    "products": {
     "grenade": 1
@@ -3601,7 +3799,7 @@
    "w": 3,
    "h": 3,
    "mine_ms": 300,
-   "speed_pm": 750,
+   "speed_pm": 600,
    "area": 5,
    "power_w": 90000,
    "modules": 3
@@ -3622,7 +3820,7 @@
    "w": 2,
    "h": 2,
    "mine_ms": 200,
-   "speed_pm": 650,
+   "speed_pm": 800,
    "power_w": 90000,
    "burner": true,
    "crafts": [
@@ -3635,7 +3833,7 @@
    "w": 2,
    "h": 2,
    "mine_ms": 200,
-   "speed_pm": 1600,
+   "speed_pm": 3000,
    "power_w": 90000,
    "burner": true,
    "crafts": [
@@ -3648,7 +3846,7 @@
    "w": 3,
    "h": 3,
    "mine_ms": 200,
-   "speed_pm": 3000,
+   "speed_pm": 2500,
    "power_w": 180000,
    "drain_w": 6000,
    "modules": 2,
@@ -3662,7 +3860,7 @@
    "w": 3,
    "h": 3,
    "mine_ms": 200,
-   "speed_pm": 500,
+   "speed_pm": 400,
    "power_w": 75000,
    "drain_w": 2500,
    "crafts": [
@@ -3676,7 +3874,7 @@
    "w": 3,
    "h": 3,
    "mine_ms": 200,
-   "speed_pm": 950,
+   "speed_pm": 750,
    "power_w": 150000,
    "drain_w": 5000,
    "modules": 2,
@@ -3708,7 +3906,7 @@
    "w": 5,
    "h": 5,
    "mine_ms": 200,
-   "speed_pm": 1500,
+   "speed_pm": 1000,
    "power_w": 420000,
    "drain_w": 14000,
    "modules": 3,
@@ -3722,7 +3920,7 @@
    "w": 3,
    "h": 3,
    "mine_ms": 100,
-   "speed_pm": 1500,
+   "speed_pm": 650,
    "power_w": 210000,
    "drain_w": 7000,
    "modules": 3,
@@ -3736,7 +3934,7 @@
    "w": 3,
    "h": 3,
    "mine_ms": 200,
-   "speed_pm": 1500,
+   "speed_pm": 1000,
    "power_w": 60000,
    "modules": 2
   },
@@ -3786,6 +3984,24 @@
    "w": 2,
    "h": 2,
    "mine_ms": 500
+  },
+  {
+   "id": "laser-turret",
+   "type": "laser",
+   "w": 2,
+   "h": 2,
+   "mine_ms": 500,
+   "power_w": 1200000,
+   "drain_w": 24000,
+   "store_kj": 801
+  },
+  {
+   "id": "flamethrower-turret",
+   "type": "flame",
+   "w": 2,
+   "h": 3,
+   "mine_ms": 500,
+   "fluid": 100
   },
   {
    "id": "radar",
@@ -4081,7 +4297,9 @@
     "automation-science-pack"
    ],
    "unlocks": [
-    "submachine-gun"
+    "submachine-gun",
+    "shotgun",
+    "shotgun-shell"
    ],
    "trigger": null,
    "count": 15,
@@ -4156,7 +4374,7 @@
     "grenade"
    ],
    "trigger": null,
-   "count": 25,
+   "count": 20,
    "unit_ms": 15000,
    "packs": [
     "automation-science-pack",
@@ -4175,7 +4393,7 @@
     "military-science-pack"
    ],
    "trigger": null,
-   "count": 35,
+   "count": 30,
    "unit_ms": 15000,
    "packs": [
     "automation-science-pack",
@@ -4210,7 +4428,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 245,
+   "count": 205,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4230,7 +4448,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 360,
+   "count": 335,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -4250,7 +4468,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 480,
+   "count": 450,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -4288,7 +4506,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 245,
+   "count": 205,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4307,7 +4525,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 360,
+   "count": 335,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -4326,7 +4544,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 480,
+   "count": 450,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -4345,7 +4563,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 120,
+   "count": 100,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4368,7 +4586,7 @@
     "big-electric-pole"
    ],
    "trigger": null,
-   "count": 145,
+   "count": 120,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4388,7 +4606,7 @@
     "assembling-machine-2"
    ],
    "trigger": null,
-   "count": 50,
+   "count": 40,
    "unit_ms": 15000,
    "packs": [
     "automation-science-pack",
@@ -4407,7 +4625,7 @@
     "steel-furnace"
    ],
    "trigger": null,
-   "count": 90,
+   "count": 75,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4428,7 +4646,7 @@
     "fast-splitter"
    ],
    "trigger": null,
-   "count": 245,
+   "count": 205,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4447,7 +4665,7 @@
     "engine-unit"
    ],
    "trigger": null,
-   "count": 120,
+   "count": 100,
    "unit_ms": 15000,
    "packs": [
     "automation-science-pack",
@@ -4467,7 +4685,7 @@
     "pump"
    ],
    "trigger": null,
-   "count": 60,
+   "count": 50,
    "unit_ms": 15000,
    "packs": [
     "automation-science-pack",
@@ -4485,7 +4703,7 @@
     "pumpjack"
    ],
    "trigger": null,
-   "count": 120,
+   "count": 100,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4524,7 +4742,7 @@
     "plastic-bar"
    ],
    "trigger": null,
-   "count": 245,
+   "count": 205,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4543,7 +4761,7 @@
     "sulfuric-acid"
    ],
    "trigger": null,
-   "count": 180,
+   "count": 150,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4561,7 +4779,7 @@
     "advanced-circuit"
    ],
    "trigger": null,
-   "count": 245,
+   "count": 205,
    "unit_ms": 15000,
    "packs": [
     "automation-science-pack",
@@ -4577,7 +4795,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 60,
+   "count": 50,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4595,7 +4813,7 @@
     "battery"
    ],
    "trigger": null,
-   "count": 180,
+   "count": 150,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4614,7 +4832,7 @@
     "solar-panel"
    ],
    "trigger": null,
-   "count": 305,
+   "count": 255,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4633,7 +4851,7 @@
     "accumulator"
    ],
    "trigger": null,
-   "count": 180,
+   "count": 150,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4654,7 +4872,7 @@
     "iron-stick"
    ],
    "trigger": null,
-   "count": 305,
+   "count": 255,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4672,7 +4890,7 @@
     "landfill"
    ],
    "trigger": null,
-   "count": 60,
+   "count": 50,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4692,7 +4910,7 @@
     "rail"
    ],
    "trigger": null,
-   "count": 90,
+   "count": 75,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4708,7 +4926,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 120,
+   "count": 100,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4726,7 +4944,7 @@
     "speed-module"
    ],
    "trigger": null,
-   "count": 60,
+   "count": 50,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4744,7 +4962,7 @@
     "productivity-module"
    ],
    "trigger": null,
-   "count": 60,
+   "count": 50,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4762,7 +4980,7 @@
     "efficiency-module"
    ],
    "trigger": null,
-   "count": 60,
+   "count": 50,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4782,7 +5000,7 @@
     "bulk-inserter"
    ],
    "trigger": null,
-   "count": 180,
+   "count": 150,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4798,7 +5016,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 245,
+   "count": 205,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4816,7 +5034,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 305,
+   "count": 255,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4835,7 +5053,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 305,
+   "count": 255,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -4853,7 +5071,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 120,
+   "count": 100,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4871,7 +5089,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 245,
+   "count": 205,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4892,7 +5110,7 @@
     "chemical-science-pack"
    ],
    "trigger": null,
-   "count": 90,
+   "count": 75,
    "unit_ms": 10000,
    "packs": [
     "automation-science-pack",
@@ -4914,7 +5132,7 @@
     "solid-fuel-from-light-oil"
    ],
    "trigger": null,
-   "count": 75,
+   "count": 70,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4972,7 +5190,7 @@
     "flying-robot-frame"
    ],
    "trigger": null,
-   "count": 75,
+   "count": 70,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4992,7 +5210,7 @@
     "low-density-structure"
    ],
    "trigger": null,
-   "count": 295,
+   "count": 285,
    "unit_ms": 45000,
    "packs": [
     "automation-science-pack",
@@ -5012,7 +5230,7 @@
     "rocket-fuel"
    ],
    "trigger": null,
-   "count": 295,
+   "count": 285,
    "unit_ms": 45000,
    "packs": [
     "automation-science-pack",
@@ -5031,7 +5249,7 @@
     "processing-unit"
    ],
    "trigger": null,
-   "count": 295,
+   "count": 285,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5051,7 +5269,7 @@
     "electric-furnace"
    ],
    "trigger": null,
-   "count": 250,
+   "count": 240,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5071,7 +5289,7 @@
     "substation"
    ],
    "trigger": null,
-   "count": 100,
+   "count": 95,
    "unit_ms": 45000,
    "packs": [
     "automation-science-pack",
@@ -5091,7 +5309,7 @@
     "speed-module-2"
    ],
    "trigger": null,
-   "count": 75,
+   "count": 70,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5111,7 +5329,7 @@
     "productivity-module-2"
    ],
    "trigger": null,
-   "count": 75,
+   "count": 70,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5131,7 +5349,7 @@
     "efficiency-module-2"
    ],
    "trigger": null,
-   "count": 75,
+   "count": 70,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5149,7 +5367,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 250,
+   "count": 240,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5169,7 +5387,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 495,
+   "count": 475,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -5189,7 +5407,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 250,
+   "count": 240,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5208,7 +5426,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 495,
+   "count": 475,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5231,7 +5449,7 @@
     "production-science-pack"
    ],
    "trigger": null,
-   "count": 100,
+   "count": 95,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5252,7 +5470,7 @@
     "utility-science-pack"
    ],
    "trigger": null,
-   "count": 100,
+   "count": 95,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5273,7 +5491,7 @@
     "assembling-machine-3"
    ],
    "trigger": null,
-   "count": 125,
+   "count": 140,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -5296,7 +5514,7 @@
     "express-splitter"
    ],
    "trigger": null,
-   "count": 250,
+   "count": 280,
    "unit_ms": 15000,
    "packs": [
     "automation-science-pack",
@@ -5315,7 +5533,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 415,
+   "count": 470,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5336,7 +5554,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 465,
+   "count": 450,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5360,7 +5578,7 @@
     "beacon"
    ],
    "trigger": null,
-   "count": 60,
+   "count": 70,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5379,7 +5597,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 205,
+   "count": 235,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5399,7 +5617,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 250,
+   "count": 280,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5419,7 +5637,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 330,
+   "count": 375,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5440,7 +5658,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 560,
+   "count": 540,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5465,7 +5683,7 @@
     "speed-module-3"
    ],
    "trigger": null,
-   "count": 250,
+   "count": 280,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -5486,7 +5704,7 @@
     "productivity-module-3"
    ],
    "trigger": null,
-   "count": 250,
+   "count": 280,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -5507,7 +5725,7 @@
     "efficiency-module-3"
    ],
    "trigger": null,
-   "count": 250,
+   "count": 280,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -5537,7 +5755,7 @@
     "cargo-landing-pad"
    ],
    "trigger": null,
-   "count": 930,
+   "count": 905,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -5558,7 +5776,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 930,
+   "count": 905,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -5569,6 +5787,537 @@
    ],
    "bonus": {
     "drill_productivity_pct": 10
+   }
+  },
+  {
+   "id": "heavy-armor",
+   "name": "Heavy armor",
+   "prereqs": [
+    "military",
+    "steel-processing"
+   ],
+   "unlocks": [
+    "heavy-armor"
+   ],
+   "trigger": null,
+   "count": 40,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack"
+   ],
+   "bonus": {}
+  },
+  {
+   "id": "physical-projectile-damage-5",
+   "name": "Physical projectile damage 5",
+   "prereqs": [
+    "chemical-science-pack",
+    "physical-projectile-damage-4"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 505,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "bullet_damage_pct": 20,
+    "turret_damage_pct": 20
+   }
+  },
+  {
+   "id": "physical-projectile-damage-6",
+   "name": "Physical projectile damage 6",
+   "prereqs": [
+    "utility-science-pack",
+    "physical-projectile-damage-5"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 545,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "bullet_damage_pct": 40,
+    "turret_damage_pct": 40
+   }
+  },
+  {
+   "id": "weapon-shooting-speed-5",
+   "name": "Weapon shooting speed 5",
+   "prereqs": [
+    "chemical-science-pack",
+    "weapon-shooting-speed-4"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 505,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "shooting_speed_pct": 30
+   }
+  },
+  {
+   "id": "weapon-shooting-speed-6",
+   "name": "Weapon shooting speed 6",
+   "prereqs": [
+    "utility-science-pack",
+    "weapon-shooting-speed-5"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 545,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "shooting_speed_pct": 40
+   }
+  },
+  {
+   "id": "stronger-explosives-1",
+   "name": "Stronger explosives 1",
+   "prereqs": [
+    "military-2"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 100,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack"
+   ],
+   "bonus": {
+    "grenade_damage_pct": 25
+   }
+  },
+  {
+   "id": "stronger-explosives-2",
+   "name": "Stronger explosives 2",
+   "prereqs": [
+    "military-science-pack",
+    "stronger-explosives-1"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 225,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack"
+   ],
+   "bonus": {
+    "grenade_damage_pct": 20
+   }
+  },
+  {
+   "id": "flamethrower",
+   "name": "Flamethrower",
+   "prereqs": [
+    "flammables",
+    "military-science-pack"
+   ],
+   "unlocks": [
+    "flamethrower-turret"
+   ],
+   "trigger": null,
+   "count": 55,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack"
+   ],
+   "bonus": {}
+  },
+  {
+   "id": "refined-flammables-1",
+   "name": "Refined flammables 1",
+   "prereqs": [
+    "flamethrower"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 110,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack"
+   ],
+   "bonus": {
+    "fire_damage_pct": 20
+   }
+  },
+  {
+   "id": "refined-flammables-2",
+   "name": "Refined flammables 2",
+   "prereqs": [
+    "refined-flammables-1"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 225,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack"
+   ],
+   "bonus": {
+    "fire_damage_pct": 20
+   }
+  },
+  {
+   "id": "refined-flammables-3",
+   "name": "Refined flammables 3",
+   "prereqs": [
+    "chemical-science-pack",
+    "refined-flammables-2"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 305,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "fire_damage_pct": 20
+   }
+  },
+  {
+   "id": "laser",
+   "name": "Laser",
+   "prereqs": [
+    "battery",
+    "chemical-science-pack"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 95,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {}
+  },
+  {
+   "id": "laser-turret",
+   "name": "Laser turret",
+   "prereqs": [
+    "laser",
+    "military-science-pack"
+   ],
+   "unlocks": [
+    "laser-turret"
+   ],
+   "trigger": null,
+   "count": 150,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {}
+  },
+  {
+   "id": "laser-weapons-damage-1",
+   "name": "Laser weapons damage 1",
+   "prereqs": [
+    "laser",
+    "military-science-pack"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 100,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_damage_pct": 20
+   }
+  },
+  {
+   "id": "laser-weapons-damage-2",
+   "name": "Laser weapons damage 2",
+   "prereqs": [
+    "laser-weapons-damage-1"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 205,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_damage_pct": 20
+   }
+  },
+  {
+   "id": "laser-weapons-damage-3",
+   "name": "Laser weapons damage 3",
+   "prereqs": [
+    "laser-weapons-damage-2"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 305,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_damage_pct": 30
+   }
+  },
+  {
+   "id": "laser-weapons-damage-4",
+   "name": "Laser weapons damage 4",
+   "prereqs": [
+    "laser-weapons-damage-3"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 405,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_damage_pct": 40
+   }
+  },
+  {
+   "id": "laser-weapons-damage-5",
+   "name": "Laser weapons damage 5",
+   "prereqs": [
+    "utility-science-pack",
+    "laser-weapons-damage-4"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 455,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "laser_damage_pct": 50
+   }
+  },
+  {
+   "id": "laser-weapons-damage-6",
+   "name": "Laser weapons damage 6",
+   "prereqs": [
+    "laser-weapons-damage-5"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 545,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "laser_damage_pct": 70
+   }
+  },
+  {
+   "id": "laser-shooting-speed-1",
+   "name": "Laser shooting speed 1",
+   "prereqs": [
+    "laser",
+    "military-science-pack"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 50,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 10
+   }
+  },
+  {
+   "id": "laser-shooting-speed-2",
+   "name": "Laser shooting speed 2",
+   "prereqs": [
+    "laser-shooting-speed-1"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 100,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 20
+   }
+  },
+  {
+   "id": "laser-shooting-speed-3",
+   "name": "Laser shooting speed 3",
+   "prereqs": [
+    "laser-shooting-speed-2"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 205,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 30
+   }
+  },
+  {
+   "id": "laser-shooting-speed-4",
+   "name": "Laser shooting speed 4",
+   "prereqs": [
+    "laser-shooting-speed-3"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 205,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 30
+   }
+  },
+  {
+   "id": "laser-shooting-speed-5",
+   "name": "Laser shooting speed 5",
+   "prereqs": [
+    "utility-science-pack",
+    "laser-shooting-speed-4"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 180,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 40
+   }
+  },
+  {
+   "id": "laser-shooting-speed-6",
+   "name": "Laser shooting speed 6",
+   "prereqs": [
+    "laser-shooting-speed-5"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 320,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 40
+   }
+  },
+  {
+   "id": "laser-shooting-speed-7",
+   "name": "Laser shooting speed 7",
+   "prereqs": [
+    "laser-shooting-speed-6"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 410,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 50
    }
   }
  ]
