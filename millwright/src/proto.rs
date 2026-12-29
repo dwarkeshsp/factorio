@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, HashMap};
 pub type Id = u16;
 
 #[derive(Deserialize)]
-struct RawItem { id: String, name: String, stack: u32, icon: String, color: String, #[serde(default)] fuel_kj: i64, #[serde(default)] place: Option<String>, #[serde(default)] fluid: bool, #[serde(default)] tab: String, #[serde(default)] tile: i32, #[serde(default)] fills: bool }
+struct RawItem { id: String, name: String, stack: u32, icon: String, color: String, #[serde(default)] fuel_kj: i64, #[serde(default)] place: Option<String>, #[serde(default)] fluid: bool, #[serde(default)] tab: String, #[serde(default)] tile: i32, #[serde(default)] fills: bool, #[serde(default)] robot: Option<RawRobot> }
+#[derive(Deserialize, Clone, Copy)]
+struct RawRobot { builds: bool, speed: i64, battery_kj: i64, idle_w: i64, tile_j: i64 }
 #[derive(Deserialize)]
 struct RawRecipe { id: String, time_ms: i64, ingredients: BTreeMap<String, u32>, products: BTreeMap<String, u32>, category: String, enabled: bool, #[serde(default)] name: Option<String>, #[serde(default)] boxes: BTreeMap<String, usize>, #[serde(default)] productivity: bool }
 #[derive(Deserialize)]
@@ -18,7 +20,7 @@ struct RawEnt {
     #[serde(default)] speed: i32, #[serde(default)] range: i32, #[serde(default)] cycle: i32, #[serde(default)] power_w: i64,
     #[serde(default)] drain_w: i64, #[serde(default)] burner: bool, #[serde(default)] slots: usize, #[serde(default)] wire_x10: i32,
     #[serde(default)] supply: i32, #[serde(default)] fluid: i64, #[serde(default)] rate: i64, #[serde(default)] speed_pm: i64,
-    #[serde(default)] area: i32, #[serde(default)] hand: u32, #[serde(default)] modules: usize, #[serde(default)] crafts: Vec<String>, #[serde(default)] store_kj: i64, #[serde(default)] drops: BTreeMap<String, u32>,
+    #[serde(default)] area: i32, #[serde(default)] hand: u32, #[serde(default)] modules: usize, #[serde(default)] crafts: Vec<String>, #[serde(default)] store_kj: i64, #[serde(default)] logistic: Option<Role>, #[serde(default)] drops: BTreeMap<String, u32>,
 }
 #[derive(Deserialize, Clone)]
 pub struct Character { pub mining_speed_pm: i64, pub walk: i32, pub reach: i32, pub resource_reach_x10: i32, pub inventory_slots: usize }
@@ -28,9 +30,17 @@ struct Raw { name: String, #[serde(default)] modules: HashMap<String, Effect>, s
 /// What modules do to a machine, in percent.
 #[derive(Deserialize, Clone, Copy, Default, Debug, PartialEq)]
 pub struct Effect { #[serde(default)] pub speed: i64, #[serde(default)] pub power: i64, #[serde(default)] pub productivity: i64, #[serde(default)] pub pollution: i64 }
+/// What the logistic robots do with a chest.
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum Role { Passive, Active, Storage, Buffer, Requester }
+impl Role { /** Has a list of things it asks for. */ pub fn asks(&self) -> bool { matches!(self, Role::Buffer | Role::Requester) } }
+/// A flying robot: whether it builds or carries, its speed in 1/65536 of a tile a tick, and joules held, used each tick and used for each tile.
+#[derive(Clone, Copy, Debug)]
+pub struct RobotP { pub builds: bool, pub speed: i64, pub battery: i64, pub idle: i64, pub tile: i64 }
 pub struct Item { pub id: String, pub name: String, pub stack: u32, pub icon: String, pub color: [u8; 3], pub fuel_j: i64, pub place: Option<Id>, pub fluid: bool, pub tab: String, pub module: Option<Effect>,
     /// Laid as a floor, the walking speed it gives in percent (0: not a floor); and whether it turns water into land.
-    pub floor: i32, pub fills: bool }
+    pub floor: i32, pub fills: bool, pub robot: Option<RobotP> }
 #[derive(Clone)]
 pub struct Recipe {
     pub id: String, pub name: String,
@@ -50,7 +60,7 @@ impl Recipe {
     pub fn has_fluid(&self) -> bool { !self.fluid_in.is_empty() || !self.fluid_out.is_empty() }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Tank, Mover, Pump, Boiler, Engine, Solar, Accumulator, Lamp, Drill, Pumpjack, Furnace, Assembler, Lab, Beacon, Silo, Pad, Wall, Turret, Laser, Flame, Radar, Tree, Rock, Nest, Worm }
+pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Tank, Mover, Pump, Boiler, Engine, Solar, Accumulator, Lamp, Drill, Pumpjack, Furnace, Assembler, Lab, Beacon, Silo, Pad, Wall, Turret, Laser, Flame, Radar, Roboport, Tree, Rock, Nest, Worm }
 impl Kind {
     /// Shoots at enemies by itself.
     pub fn guard(&self) -> bool { matches!(self, Kind::Turret | Kind::Laser | Kind::Flame) }
@@ -61,7 +71,7 @@ pub struct EntP {
     pub power: i64, pub drain: i64, pub burner: bool, pub slots: usize, pub wire_x10: i32, pub supply: i32, pub fluid: i64, pub rate: i64,
     pub speed_pm: i64, pub area: i32, pub drops: Vec<(Id, u32)>, pub item: Option<Id>,
     /// How many items an inserter's hand holds before research, module slots, recipe categories, and joules an accumulator stores.
-    pub hand: u32, pub modules: usize, pub crafts: Vec<String>, pub store: i64,
+    pub hand: u32, pub modules: usize, pub crafts: Vec<String>, pub store: i64, pub role: Option<Role>,
 }
 pub struct Tech { pub id: String, pub name: String, pub prereqs: Vec<usize>, /// Recipes, by index.
     pub unlocks: Vec<usize>, pub trigger: Option<(Id, u32)>, pub count: u32, pub unit_ticks: i64, pub packs: Vec<Id>, pub bonus: BTreeMap<String, i64> }
@@ -86,7 +96,7 @@ impl Protos {
         let mut items = vec![];
         for x in &raw.items {
             let place = match &x.place { Some(p) => Some(*ent_ix.get(p).ok_or(format!("unknown entity {p}"))?), None => None };
-            items.push(Item { id: x.id.clone(), name: x.name.clone(), stack: x.stack, icon: x.icon.clone(), color: hex(&x.color), fuel_j: x.fuel_kj * 1000, place, fluid: x.fluid, tab: x.tab.clone(), floor: x.tile, fills: x.fills, module: raw.modules.get(&x.id).copied() });
+            items.push(Item { id: x.id.clone(), name: x.name.clone(), stack: x.stack, icon: x.icon.clone(), color: hex(&x.color), fuel_j: x.fuel_kj * 1000, place, fluid: x.fluid, tab: x.tab.clone(), floor: x.tile, fills: x.fills, robot: x.robot.map(|r| RobotP { builds: r.builds, speed: r.speed * 65536 / 60_000, battery: r.battery_kj * 1000, idle: r.idle_w / 60, tile: r.tile_j }), module: raw.modules.get(&x.id).copied() });
         }
         let mut recipes = vec![];
         for x in &raw.recipes {
@@ -115,14 +125,14 @@ impl Protos {
                 "belt" => Belt, "underground" => Underground, "splitter" => Splitter, "inserter" => Inserter, "chest" => Chest, "pole" => Pole,
                 "pipe" => Pipe, "pipe_ground" => PipeGround, "pump" => Pump, "boiler" => Boiler, "engine" => Engine, "drill" => Drill,
                 "furnace" => Furnace, "assembler" => Assembler, "lab" => Lab, "tank" => Tank, "mover" => Mover, "solar" => Solar, "accumulator" => Accumulator, "lamp" => Lamp, "pumpjack" => Pumpjack, "beacon" => Beacon, "silo" => Silo, "pad" => Pad,
-                "wall" => Wall, "turret" => Turret, "laser" => Laser, "flame" => Flame, "radar" => Radar, "tree" => Tree, "rock" => Rock, "nest" => Nest, "worm" => Worm, k => return Err(format!("unknown entity type {k}")),
+                "wall" => Wall, "turret" => Turret, "laser" => Laser, "flame" => Flame, "radar" => Radar, "roboport" => Roboport, "tree" => Tree, "rock" => Rock, "nest" => Nest, "worm" => Worm, k => return Err(format!("unknown entity type {k}")),
             };
             let item = items.iter().position(|t| t.place == Some(i as Id)).map(|p| p as Id);
             let name = item.map(|p| items[p as usize].name.clone()).unwrap_or_else(|| raw.combat.name(&x.id).unwrap_or(if kind == Tree { "Tree" } else { "Rock" }).into());
             ents.push(EntP {
                 id: x.id.clone(), name, kind, w: x.w, h: x.h, mine_ticks: x.mine_ms * 60 / 1000, speed: x.speed, range: x.range, cycle: x.cycle,
                 power: x.power_w / 60, drain: x.drain_w / 60, burner: x.burner, slots: x.slots, wire_x10: x.wire_x10, supply: x.supply, fluid: x.fluid,
-                rate: x.rate, speed_pm: x.speed_pm, area: x.area, drops: list(&x.drops)?, item, hand: x.hand.max(1), modules: x.modules, crafts: x.crafts.clone(), store: x.store_kj * 1000,
+                rate: x.rate, speed_pm: x.speed_pm, area: x.area, drops: list(&x.drops)?, item, hand: x.hand.max(1), modules: x.modules, crafts: x.crafts.clone(), store: x.store_kj * 1000, role: x.logistic,
             });
         }
         let mut techs = vec![];

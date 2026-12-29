@@ -50,7 +50,7 @@ pub struct Plans {
 pub enum Fit { Free, Same, Swap, Turn, Wild, Blocked }
 
 /// Does it matter which way this faces?
-pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Pad | Kind::Wall | Kind::Turret | Kind::Laser | Kind::Radar | Kind::Tree | Kind::Rock) }
+pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Pad | Kind::Wall | Kind::Turret | Kind::Laser | Kind::Radar | Kind::Roboport | Kind::Tree | Kind::Rock) }
 /// The same for a planned thing: an ordinary assembling machine has a front only when its recipe needs pipes.
 fn faces(p: &Protos, g: &Ghost) -> bool { let k = p.ents[g.p as usize].kind; turns(k) && !(k == Kind::Assembler && crate::player::layout_free(p, g.p) && !g.set.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid())) }
 fn tile(x: i32, y: i32) -> u32 { (y * SIZE + x) as u32 }
@@ -247,11 +247,14 @@ impl Game {
     fn plan_upgrade(&mut self, id: u32, to: Id) -> bool { let Some(e) = self.s.world.get(id) else { return false }; let m = (e.p, e.x, e.y, to); self.s.player.plans.upgrade.insert(id, m) != Some(m) }
 
     /// After something real is built: it takes over the settings of a ghost of its kind, and any ghosts under it are gone.
-    pub fn fill_ghosts(&mut self, id: u32) {
+    pub fn fill_ghosts(&mut self, id: u32, by_hand: bool) {
         let Some(e) = self.s.world.get(id) else { return };
         let (ep, x, y, w, h) = (e.p, e.x, e.y, e.w, e.h);
-        for g in self.s.player.plans.clear(x, y, w, h) { if (g.x, g.y) == (x, y) && self.p.ents[g.p as usize].kind == self.p.ents[ep as usize].kind { self.apply(id, &g.set); if !g.mods.is_empty() { self.ask_modules(id, g.mods, true); } if g.p == ep && g.dir == self.s.world.get(id).unwrap().dir { self.s.world.get_mut(id).unwrap().entrance = g.entrance; self.s.world.version += 1; } } }
+        for g in self.s.player.plans.clear(x, y, w, h) { if (g.x, g.y) == (x, y) && self.p.ents[g.p as usize].kind == self.p.ents[ep as usize].kind { self.apply(id, &g.set); if !g.mods.is_empty() { self.ask_modules(id, g.mods, by_hand); } if g.p == ep && g.dir == self.s.world.get(id).unwrap().dir { self.s.world.get_mut(id).unwrap().entrance = g.entrance; self.s.world.version += 1; } } }
     }
+
+    /// Leave a plan where something of ours was destroyed.
+    pub fn leave_ghost(&mut self, g: Ghost) { let p = self.p.clone(); self.s.player.plans.add(&p, g); }
 
     // ---- picking an area ----
 

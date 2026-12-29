@@ -134,12 +134,12 @@ def make_up(base, seed):
     for e in raw["entities"]:  # boilers and engines are left alone, so that one still feeds two
         if e["type"] in ("drill", "assembler", "furnace", "lab"):
             e["speed_pm"] = round(e["speed_pm"] * rng.choice(SPEEDS) / 50) * 50
-    # Dearer packs, fewer of them: each technology keeps the work it has in the normal game.
+    # Dearer packs, fewer of them: each technology keeps the work it has in the normal game. Space science, which comes from rockets, has no price.
     rules = Rules(raw)
     new_price = prices(rules)
     for t in raw["technologies"]:
         if t["packs"]:
-            t["count"] = max(5, round(t["count"] * sum(old_price[p] for p in t["packs"]) / sum(new_price[p] for p in t["packs"]) / 5) * 5)
+            t["count"] = max(5, round(t["count"] * sum(old_price.get(p, 0) for p in t["packs"]) / sum(new_price.get(p, 0) for p in t["packs"]) / 5) * 5)
     wrong = sound(rules)
     if wrong:
         raise ValueError(f"world {seed}: {wrong}")

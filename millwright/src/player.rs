@@ -220,9 +220,9 @@ impl Game {
     }
     pub fn mine_need(&self) -> i64 { match self.s.player.mining { Some((0, _, _)) => 60_000, Some((id, _, _)) => self.s.world.get(id).map_or(1, |e| self.p.ents[e.p as usize].mine_ticks * 1000), None => 1 } }
 
-    fn mine_entity(&mut self, id: u32) {
-        let p = self.p.clone();
-        let e = self.s.world.get(id).unwrap().clone();
+    /// What taking something down gives back, the thing itself first.
+    pub fn contents(&self, e: &Ent) -> Vec<(Id, u32)> {
+        let p = &self.p;
         let q = &p.ents[e.p as usize];
         let mut gain: Vec<(Id, u32)> = vec![];
         if let Some(i) = q.item { gain.push((i, 1)); }
@@ -230,6 +230,13 @@ impl Game {
         // A craft cut short gives its ingredients back.
         if e.active && matches!(q.kind, Kind::Furnace | Kind::Assembler | Kind::Silo) { if let Some(r) = e.recipe { gain.extend(p.recipes[r as usize].solid.iter().copied()); } }
         for t in &e.tracks { for l in &t.lanes { for it in l { gain.push((it.0, 1)); } } }
+        gain
+    }
+    fn mine_entity(&mut self, id: u32) {
+        let p = self.p.clone();
+        let e = self.s.world.get(id).unwrap().clone();
+        let q = &p.ents[e.p as usize];
+        let gain = self.contents(&e);
         if !self.s.player.fits(&p, &gain) { self.say("Inventory is full"); return; }
         if !q.drops.is_empty() { let d = q.drops.clone(); for (i, n) in d { self.s.player.add(&p, i, n); self.s.stats.hand_mined[i as usize] += n as u64; self.made(i, n, false); self.gained(i, n); } }
         for (i, n) in gain { self.s.player.add(&p, i, n); self.gained(i, n); }
@@ -258,8 +265,13 @@ impl Game {
         let (w, h) = World::dims(&self.p, e, dir);
         if self.dist_to(x * T + w * T / 2, y * T + h * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
         if self.replaceable(e, x, y, dir) { return None; }
+        self.no_room(e, x, y, dir, self.flip_for(e))
+    }
+    /// Why a building cannot stand here, whoever puts it there.
+    pub fn no_room(&self, e: Id, x: i32, y: i32, dir: u8, flip: bool) -> Option<&'static str> {
+        let (w, h) = World::dims(&self.p, e, dir);
         if let Some(b) = self.s.world.blocked(&self.p, e, x, y, dir) { return Some(b); }
-        let mut e2 = Ent { p: e, x, y, w, h, dir, ..Ent::default() }; e2.fl = vec![(0, 0); 2]; e2.flip = self.flip_for(e);
+        let mut e2 = Ent { p: e, x, y, w, h, dir, ..Ent::default() }; e2.fl = vec![(0, 0); 2]; e2.flip = flip;
         if let Some((a, b)) = would_mix(&self.s.world, &self.p, &self.layout, &e2) { let _ = (a, b); return Some("That would join pipes holding different fluids"); }
         // Not on top of the character, unless it can be walked over.
         if matches!(self.aside(e, x, y, w, h), Aside::Stuck) { return Some("You are standing in the way"); }
@@ -452,38 +464,20 @@ impl Game {
         if self.s.world.at(x, y).is_some() {
             let old = self.s.world.at(x, y).unwrap().clone();
             if old.p == e { let o = self.s.world.get_mut(old.id).unwrap(); o.dir = dir; self.s.world.version += 1; self.s.player.last_built = Some((x, y)); return true; }
-            let wants = self.s.player.plans.wants.remove(&old.id);
-            self.s.world.remove(old.id);
-            let id = self.s.world.place_raw(&p, e, x, y, dir);
-            let n = self.s.world.get_mut(id).unwrap();
-            n.slots = old.slots; n.out = old.out; n.fuel = old.fuel; n.recipe = old.recipe; n.held = old.held; n.setup = old.setup;
-            if n.tracks.len() == old.tracks.len() { n.tracks = old.tracks; }
-            if kind == Kind::Chest { let k = p.ents[e as usize].slots; let extra: Vec<Stack> = n.slots.drain(k.min(n.slots.len())..).collect(); n.slots.resize(k, Stack::default()); for s in extra { if s.n > 0 { self.s.player.add(&p, s.item, s.n); } } }
-            n.fl = old.fl;
-            // Modules move across as far as there are slots; a recipe the new machine cannot make is dropped.
-            let mut spare = old.mods; let k = n.mods.len().min(spare.len()); for (i, m) in spare.drain(..k).enumerate() { n.mods[i] = m; }
-            for m in spare { if m.n > 0 { self.s.player.add(&p, m.item, m.n); } }
-            if kind == Kind::Assembler && old.recipe.map_or(false, |r| !p.makes(e, r as usize)) { for b in self.set_recipe(id, None) { self.s.player.add(&p, b.item, b.n); } }
-            if let Some(w) = wants { self.ask_modules(id, w.3, true); }
-            if let Some(i) = p.ents[old.p as usize].item { self.s.player.add(&p, i, 1); }
+            let (id, spare) = self.swap_in(old.id, e, dir);
+            for s in spare { self.s.player.add(&p, s.item, s.n); }
+            if let Some(w) = self.s.player.plans.wants.get(&id) { let m = w.3.clone(); self.ask_modules(id, m, true); }
         } else {
             let entrance = self.goes_down(e, x, y, dir);
-            let step = { let (w, h) = World::dims(&p, e, dir); self.aside(e, x, y, w, h) };
-            let flip = self.flip_for(e);
-            let id = self.s.world.place_raw(&p, e, x, y, dir);
-            { let n = self.s.world.get_mut(id).unwrap(); n.entrance = entrance; n.flip = flip; }
-            if let Aside::To(px, py) = step { self.s.player.x = px; self.s.player.y = py; }
-            if kind == Kind::Pole { self.s.world.wire_up(&p, id); }
+            let (_, lying) = self.raise(e, x, y, dir, entrance, self.flip_for(e));
+            for s in lying { self.s.player.add(&p, s.item, s.n); }
             if kind == Kind::PipeGround { dir = (dir + 2) % 4; self.s.player.hand_dir = dir; }
-            // Items lying where it stands are picked up.
-            let (w, h) = World::dims(&p, e, self.s.world.get(id).unwrap().dir);
-            for ty in y..y + h { for tx in x..x + w { if let Some(i) = self.s.world.ground.remove(&(tx, ty)) { self.s.player.add(&p, i, 1); } } }
         }
         if kind == Kind::Belt && self.s.player.line.is_none() { self.s.player.line = Some((x, y)); }
         let id = self.s.world.id_at(x, y);
         let g = self.as_ghost(self.s.world.get(id).unwrap());
         self.did(&format!("Built {}", p.ents[e as usize].name), vec![Step::Add(g)]);
-        self.fill_ghosts(id);
+        self.fill_ghosts(id, true);
         if let Some(k) = self.s.player.history.placed.get_mut(e as usize) { *k += 1; }
         self.s.player.hand.n -= 1;
         if self.s.player.hand.n == 0 { let k = self.s.player.take(item, p.stack(item)); self.s.player.hand = Stack::new(item, k); }
@@ -494,6 +488,41 @@ impl Game {
         self.first(format!("built:{name}"));
         self.refresh();
         true
+    }
+
+    /// Set a building down where there is room for it. Returns it, and what was lying there.
+    pub fn raise(&mut self, e: Id, x: i32, y: i32, dir: u8, entrance: bool, flip: bool) -> (u32, Vec<Stack>) {
+        let p = self.p.clone();
+        let (w, h) = World::dims(&p, e, dir);
+        let step = self.aside(e, x, y, w, h);
+        let id = self.s.world.place_raw(&p, e, x, y, dir);
+        { let n = self.s.world.get_mut(id).unwrap(); n.entrance = entrance; n.flip = flip; }
+        if let Aside::To(px, py) = step { self.s.player.x = px; self.s.player.y = py; }
+        if p.ents[e as usize].kind == Kind::Pole { self.s.world.wire_up(&p, id); }
+        (id, (y..y + h).flat_map(|ty| (x..x + w).map(move |tx| (tx, ty))).filter_map(|t| self.s.world.ground.remove(&t).map(|i| Stack::new(i, 1))).collect())
+    }
+    /// Put a building in the place of another of its family, with what that held and was set to. Returns it, and what is left over: the old building and whatever no longer fits.
+    pub fn swap_in(&mut self, old: u32, e: Id, dir: u8) -> (u32, Vec<Stack>) {
+        let p = self.p.clone();
+        let old = self.s.world.get(old).unwrap().clone();
+        let kind = p.ents[e as usize].kind;
+        let mut spare: Vec<Stack> = p.ents[old.p as usize].item.map(|i| Stack::new(i, 1)).into_iter().collect();
+        let wants = self.s.player.plans.wants.remove(&old.id);
+        self.s.world.remove(old.id);
+        let id = self.s.world.place_raw(&p, e, old.x, old.y, dir);
+        let n = self.s.world.get_mut(id).unwrap();
+        n.slots = old.slots; n.out = old.out; n.fuel = old.fuel; n.recipe = old.recipe; n.held = old.held; n.setup = old.setup;
+        if n.tracks.len() == old.tracks.len() { n.tracks = old.tracks; }
+        if p.ents[old.p as usize].kind == kind { n.entrance = old.entrance; }
+        if kind == Kind::Chest { let k = p.ents[e as usize].slots; spare.extend(n.slots.drain(k.min(n.slots.len())..)); n.slots.resize(k, Stack::default()); }
+        n.fl = old.fl; n.flip = old.flip;
+        // Modules move across as far as there are slots; a recipe the new machine cannot make is dropped.
+        let mut mods = old.mods; let k = n.mods.len().min(mods.len()); for (i, m) in mods.drain(..k).enumerate() { n.mods[i] = m; }
+        spare.extend(mods);
+        if kind == Kind::Assembler && old.recipe.map_or(false, |r| !p.makes(e, r as usize)) { spare.extend(self.set_recipe(id, None)); }
+        if let Some(w) = wants { self.s.player.plans.wants.insert(id, (e, old.x, old.y, w.3)); }
+        spare.retain(|s| s.n > 0);
+        (id, spare)
     }
 
     pub fn rotate_entity(&mut self, id: u32, back: bool) {

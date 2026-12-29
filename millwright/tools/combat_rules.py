@@ -60,12 +60,12 @@ HEALTH = {
     "stone-furnace": 200, "steel-furnace": 300, "electric-furnace": 350,
     "assembling-machine-1": 300, "assembling-machine-2": 350, "assembling-machine-3": 400,
     "chemical-plant": 300, "oil-refinery": 350, "lab": 150, "beacon": 200, "rocket-silo": 5000, "cargo-landing-pad": 1000,
-    "gun-turret": 400, "laser-turret": 1000, "flamethrower-turret": 1400, "stone-wall": 350, "radar": 250, "tree": 50, "rock": 500,
+    "gun-turret": 400, "laser-turret": 1000, "flamethrower-turret": 1400, "stone-wall": 350, "radar": 250, "roboport": 500, **{k + "-chest": 350 for k in ("passive-provider", "active-provider", "storage", "buffer", "requester")}, "tree": 50, "rock": 500,
 }
 _fire = lambda p: {"fire": [0, p]}
 RESIST = {
     "stone-wall": {"physical": [3, 20], "explosion": [10, 30], "fire": [0, 100], "acid": [0, 80], "laser": [0, 70]},
-    "radar": _fire(70), "transport-belt": _fire(90), "fast-transport-belt": _fire(50), "express-transport-belt": _fire(50), "underground-belt": _fire(60), "fast-underground-belt": _fire(60), "express-underground-belt": _fire(60),
+    "radar": _fire(70), "roboport": _fire(60), **{k + "-chest": _fire(90) for k in ("passive-provider", "active-provider", "storage", "buffer", "requester")}, "transport-belt": _fire(90), "fast-transport-belt": _fire(50), "express-transport-belt": _fire(50), "underground-belt": _fire(60), "fast-underground-belt": _fire(60), "express-underground-belt": _fire(60),
     "splitter": _fire(60), "fast-splitter": _fire(60), "express-splitter": _fire(60), "burner-inserter": _fire(90), "inserter": _fire(90), "long-handed-inserter": _fire(90), "fast-inserter": _fire(90), "bulk-inserter": _fire(90),
     "offshore-pump": _fire(70), "rocket-silo": _fire(60), "iron-chest": _fire(80), "steel-chest": _fire(90), "medium-electric-pole": _fire(100), "big-electric-pole": _fire(100), "substation": _fire(90),
     "pipe": _fire(80), "pipe-to-ground": _fire(80), "pump": _fire(80), "boiler": {"fire": [0, 90], "explosion": [0, 30]}, "steam-engine": _fire(70), "stone-furnace": {"fire": [0, 90], "explosion": [0, 30]}, "steel-furnace": _fire(100), "electric-furnace": _fire(80),

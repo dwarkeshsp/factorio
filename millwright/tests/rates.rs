@@ -446,6 +446,8 @@ fn every_technology_can_be_reached_and_every_part_made() {
             let maker = r.hand || p.ents.iter().any(|e| e.crafts.contains(&r.cat) && e.item.map_or(false, |x| have[x as usize]));
             if known[i] && maker && r.ingr.iter().all(|x| have[x.0 as usize]) { for x in &r.products { if !have[x.0 as usize] { have[x.0 as usize] = true; more = true; } } }
         }
+        // Space science comes back from a rocket with a satellite.
+        if ["rocket-silo", "rocket-part", "satellite", "cargo-landing-pad"].iter().all(|i| have[p.item(i) as usize]) { let k = p.item("space-science-pack") as usize; more |= !have[k]; have[k] = true; }
         let lab = have[p.item("lab") as usize];
         for (i, t) in p.techs.iter().enumerate() {
             let paid = match t.trigger { Some((k, _)) => have[k as usize], None => lab && t.packs.iter().all(|k| have[*k as usize]) };
@@ -455,7 +457,7 @@ fn every_technology_can_be_reached_and_every_part_made() {
     }
     let left: Vec<&str> = p.techs.iter().enumerate().filter(|(i, _)| !done[*i]).map(|(_, t)| t.id.as_str()).collect();
     assert!(left.is_empty(), "{left:?}");
-    let left: Vec<&str> = p.items.iter().enumerate().filter(|(i, t)| !have[*i] && !["space-science-pack", "pistol"].contains(&t.id.as_str())).map(|(_, t)| t.id.as_str()).collect();
+    let left: Vec<&str> = p.items.iter().enumerate().filter(|(i, t)| !have[*i] && t.id != "pistol").map(|(_, t)| t.id.as_str()).collect();
     assert!(left.is_empty(), "{left:?}");
 }
 

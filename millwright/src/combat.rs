@@ -573,7 +573,10 @@ impl Game {
         if ours { self.alarm(x, y, if dead { Alarm::Destroyed } else { Alarm::Attacked }); }
         if q.kind == Kind::Nest { self.call_help(x / T, y / T); }
         if !dead { return; }
+        // Once builder robots are known, what is lost leaves a plan to build it again.
+        let left = (ours && self.s.robots.leaves && q.item.is_some() && !self.s.player.plans.decon.contains_key(&id)).then(|| self.as_ghost(self.s.world.get(id).unwrap()));
         self.s.world.remove(id);
+        if let Some(g) = left { self.leave_ghost(g); }
         self.s.combat.show(x, y, t, Show::Burst { r: w * T * 2 / 3 });
         if q.kind != Kind::Tree { self.s.combat.show(x, y, t, Show::Wreck { w: w as u8 }); }
         match q.kind {
