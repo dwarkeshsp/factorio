@@ -357,6 +357,9 @@ fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
             while let Some((x, y)) = todo.pop() { if !g.s.world.is_charted(x, y) || !seen.insert((x, y)) { continue; } let q = g.s.world.ore[World::ix(x, y).unwrap()]; if q.n == 0 || q.item != o.item { continue; } sum += q.n as u64; for (a0, b0) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { todo.push((x + a0, y + b0)); } }
             s = format!("{}: {} in this field.  {}", g.p.items[o.item as usize].name, short(sum), s);
         }
+        if g.s.world.is_water(t.0, t.1) { s = format!("Water.  {s}"); }
+        let smog = g.s.combat.smog(t.0, t.1) / crate::combat::UNIT;
+        if smog > 0 { s += &format!(".  Pollution {smog}"); }
         let tw = cv.text_width(&s, 13, true);
         let (x, y) = ((ui.mouse.0 + 16).min(ui.w - tw - 16), (ui.mouse.1 + 16).min(ui.h - 40));
         cv.rect(x - 6, y - 4, tw + 12, 26, a(PANEL, 235)); cv.text(x, y, &s, 13, true, TEXT);

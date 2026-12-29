@@ -560,7 +560,7 @@ impl Game {
             Kind::Nest => { self.s.combat.nests.retain(|k| *k != id); self.s.combat.evo[2] += p.combat.evolution.nest_e12; let n = p.combat.nests[p.combat.nest_of[pid].unwrap()].id.clone(); *self.s.combat.kills.entry(n).or_insert(0) += 1; }
             Kind::Worm => { self.s.combat.worms.retain(|k| *k != id); let n = p.combat.worms[p.combat.worm_of[pid].unwrap()].id.clone(); *self.s.combat.kills.entry(n).or_insert(0) += 1; }
             Kind::Tree | Kind::Rock => {}
-            _ => { *self.s.combat.lost.entry(q.id.clone()).or_insert(0) += 1; self.say(format!("Destroyed: {}", q.name.to_lowercase())); self.first("lost:building".into()); }
+            _ => { *self.s.combat.lost.entry(q.id.clone()).or_insert(0) += 1; self.tell(format!("Destroyed: {}", q.name.to_lowercase())); self.first("lost:building".into()); }
         }
     }
     /// Note trouble for the alarm signs, at most one of a kind for each place.

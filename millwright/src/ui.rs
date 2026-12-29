@@ -157,7 +157,7 @@ impl Ui {
         let inv = &g.s.player.inv;
         let rows = (inv.len() as i32 + 9) / 10;
         panel(v, R::new(x, y, 432, 54 + rows * (S + 1)), title);
-        for (i, s) in inv.iter().enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + (i as i32 % 10) * (S + 1), y + 40 + (i as i32 / 10) * (S + 1), S, S), item: s.get(), n: s.n, act: Act::Inv(i), dim: false, mark: false }); }
+        for (i, s) in inv.iter().enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + (i as i32 % 10) * (S + 1), y + 40 + (i as i32 / 10) * (S + 1), S, S), item: s.get().or(g.s.player.hand.get().filter(|_| g.s.player.kept == Some(i))), n: s.n, act: Act::Inv(i), dim: s.n == 0, mark: false }); }
     }
 
     /// Tabs and a search box, then the recipes of the open tab a family to a row. While searching, all tabs together.
@@ -302,9 +302,7 @@ impl Ui {
         let net = g.layout.net.get(e.id as usize).copied().unwrap_or(-1);
         match q.kind {
             Kind::Drill => {
-                let (ax, ay, a) = g.drill_area(e.p, e.x, e.y);
-                let mut sum: Vec<(Id, u64)> = vec![];
-                for y in ay..ay + a { for x in ax..ax + a { if let Some(i) = World::ix(x, y) { let o = g.s.world.ore[i]; if o.n > 0 { match sum.iter_mut().find(|s| s.0 == o.item) { Some(s) => s.1 += o.n as u64, None => sum.push((o.item, o.n as u64)) } } } } }
+                let sum = g.ore_under(e.p, e.x, e.y);
                 for (i, n) in sum { f.push(format!("{}: {} left", g.p.items[i as usize].name, n)); }
                 f.push(format!("Mines {}.{:02} a second", q.speed_pm / 1000, q.speed_pm % 1000 / 10));
             }
@@ -567,8 +565,8 @@ impl Ui {
                     return;
                 }
                 let h = g.s.player.hand;
-                if h.n > 0 { if right { if g.s.player.add(&p, h.item, 1) == 1 { g.s.player.hand.n -= 1; } } else { g.put_hand_away(); if s.n > 0 && s.item != h.item && g.s.player.hand.n == 0 { let k = g.s.player.take(s.item, s.n); g.s.player.hand = Stack::new(s.item, k); } } }
-                else if s.n > 0 { let k = if right { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.take(s.item, k); g.s.player.hand = Stack::new(s.item, k); }
+                if h.n > 0 { if right { if g.s.player.add(&p, h.item, 1) == 1 { g.s.player.hand.n -= 1; } } else { g.put_hand_away(); if s.n > 0 && s.item != h.item && g.s.player.hand.n == 0 { let at = g.s.player.inv.iter().position(|x| x.n > 0 && x.item == s.item).unwrap_or(i); g.s.player.pick_up(at, s.item, s.n); } } }
+                else if s.n > 0 { let k = if right { (s.n + 1) / 2 } else { s.n }; g.s.player.pick_up(i, s.item, k); }
             }
             Act::Ent(r) => if let Open::Entity(id) = self.open { self.entity_slot(g, id, r, right); },
         }
@@ -609,13 +607,20 @@ impl Ui {
             let n = if half { (h.n + 1) / 2 } else { h.n };
             let k = g.insert(id, h.item, n, true);
             g.s.player.hand.n -= k;
-            g.say(if k > 0 { format!("Put in {} {}", k, p.items[h.item as usize].name.to_lowercase()) } else { format!("{} does not go in there, or it is full", p.items[h.item as usize].name) });
+            let (item, into) = (&p.items[h.item as usize].name, g.s.world.get(id).map_or("", |e| p.ents[e.p as usize].name.as_str()).to_lowercase());
+            let left = g.s.player.hand.n + g.s.player.count(h.item);
+            g.say(if k > 0 { format!("Put {k} {} in the {into}, {left} left", item.to_lowercase()) } else { format!("{item} does not go in the {into}, or it is full") });
             return;
         }
         let e = g.s.world.get_mut(id).unwrap();
         let mut got = vec![];
-        for s in if e.out.is_empty() { e.slots.iter_mut() } else { e.out.iter_mut() } { if s.n > 0 { let n = if half { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.add(&p, s.item, n); s.n -= k; if k > 0 { got.push(format!("{} {}", k, p.items[s.item as usize].name.to_lowercase())); } } }
-        g.say(if got.is_empty() { "Nothing to take".to_string() } else { format!("Took {}", got.join(", ")) });
+        for s in if e.out.is_empty() { e.slots.iter_mut() } else { e.out.iter_mut() } { if s.n > 0 { let n = if half { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.add(&p, s.item, n); s.n -= k; if k > 0 { got.push((s.item, k)); } } }
+        // What burns fuel and makes nothing to hold gives up its fuel instead, as a pair of coal drills feeding each other.
+        let q = &p.ents[e.p as usize];
+        if got.is_empty() && e.fuel.n > 0 && matches!(q.kind, Kind::Drill | Kind::Boiler | Kind::Inserter) { let i = e.fuel.item; let n = if half { (e.fuel.n + 1) / 2 } else { e.fuel.n }; let k = g.s.player.add(&p, i, n); e.fuel.n -= k; if k > 0 { got.push((i, k)); } }
+        if got.is_empty() { let n = q.name.to_lowercase(); g.say(format!("Nothing to take from the {n}")); return; }
+        let have = g.stock();
+        g.say(format!("Took {}", got.iter().map(|(i, k)| format!("{k} {} (now {})", p.items[*i as usize].name.to_lowercase(), have[*i as usize])).collect::<Vec<_>>().join(", ")));
     }
 
     /// Queue a technology, with whatever it still needs before it.
@@ -767,6 +772,16 @@ impl Ui {
         if self.won == 0 && g.s.stats.rockets > 0 { self.won = g.s.world.tick; }
         if self.won > 0 && g.s.world.tick == self.won + 300 { self.show(Open::Victory); }
         if let Open::Entity(id) | Open::Power(id) = self.open { if g.s.world.get(id).is_none() || !g.in_reach(id) { self.show(Open::None); } } }
+}
+
+impl Game {
+    /// What a drill standing here can reach.
+    pub fn ore_under(&self, e: Id, x: i32, y: i32) -> Vec<(Id, u64)> {
+        let (ax, ay, a) = self.drill_area(e, x, y);
+        let mut sum: Vec<(Id, u64)> = vec![];
+        for y in ay..ay + a { for x in ax..ax + a { if let Some(i) = World::ix(x, y) { let o = self.s.world.ore[i]; if o.n > 0 && o.item != self.p.crude { match sum.iter_mut().find(|s| s.0 == o.item) { Some(s) => s.1 += o.n as u64, None => sum.push((o.item, o.n as u64)) } } } } }
+        sum
+    }
 }
 
 /// Families that share a shelf in the item windows.
