@@ -454,9 +454,11 @@ impl Ui {
         let reach = id != 0 && g.in_reach(id);
         let kind = g.s.world.get(id).map(|e| g.p.ents[e.p as usize].kind);
         let building = g.ghost().is_some();
-        if building && !right && (force > 0 || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.last_built = None; g.s.player.planning = Some(force); g.plan_at_aim(force); return; }
+        // A building already there is opened or emptied as with an empty hand, unless the ghost may take its place.
+        let through = force == 0 && kind.map_or(false, openable) && (self.ctrl || g.ghost_problem().is_some());
+        if building && !right && !through && (force > 0 || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.last_built = None; g.s.player.planning = Some(force); g.plan_at_aim(force); return; }
         if self.ctrl && kind.map_or(true, |k| openable(k) && k != Kind::Splitter) {
-            if id == 0 || reach { self.sweep = Some(Sweep::Give { half: right, last: id }); if id != 0 { self.quick_transfer(g, id, right); } } else { g.say("Too far away to reach"); }
+            if id == 0 || reach { self.sweep = Some(Sweep::Give { half: right, last: id }); if id != 0 { self.quick_transfer(g, id, right); } else { g.say("Nothing there to put items in or take them from"); } } else { g.say("Too far away to reach"); }
             return;
         }
         if id != 0 && self.shift {
@@ -465,7 +467,7 @@ impl Ui {
             else if let Some(c) = g.s.player.copied.clone() { self.sweep = Some(Sweep::Paste { last: id }); if reach { g.paste_settings(id, c.0, &c.1); g.say("Settings pasted"); } }
             return;
         }
-        if right { g.s.player.right = true; return; }
+        if right { if !g.minable(ax, ay) { g.say("Nothing to mine there"); } g.s.player.right = true; return; }
         if g.use_hand() { return; }
         if building && (id == 0 || g.ghost_problem().is_none() || !kind.map_or(false, openable)) { g.s.player.left = true; g.s.player.last_built = None; g.build(false); return; }
         if kind == Some(Kind::Pole) { if reach { self.show(Open::Power(id)); } else { g.say("Too far away to open: walk closer"); } return; }
@@ -560,7 +562,7 @@ impl Ui {
                         let n = if right { (n + 1) / 2 } else { n };
                         let k = g.insert(id, s.item, n, true);
                         g.s.player.take(s.item, k);
-                        if k == 0 { g.say(format!("{} does not go in there, or it is full", p.items[s.item as usize].name)); }
+                        if k == 0 { let why = g.why_not(id, s.item); g.say(why); }
                     } else { let k = g.equip(s.item, s.n); g.s.player.take(s.item, k); }
                     return;
                 }
@@ -596,7 +598,7 @@ impl Ui {
         let chest = matches!(p.ents[e.p as usize].kind, Kind::Chest | Kind::Pad);
         let done = if chest { if here.n == 0 || here.item == h.item { let k = k.min(p.stack(h.item) - here.n.min(p.stack(h.item))); *s = Stack::new(h.item, here.n + k); k } else { if !right { *s = h; g.s.player.hand = here; } return; } } else { g.insert(id, h.item, k, true) };
         g.s.player.hand.n -= done;
-        if done == 0 { g.say(format!("{} does not go in there, or it is full", p.items[h.item as usize].name)); }
+        if done == 0 { let why = g.why_not(id, h.item); g.say(why); }
     }
 
     /// Ctrl+click on a building: hand over what is held, or take what is ready.
@@ -609,7 +611,8 @@ impl Ui {
             g.s.player.hand.n -= k;
             let (item, into) = (&p.items[h.item as usize].name, g.s.world.get(id).map_or("", |e| p.ents[e.p as usize].name.as_str()).to_lowercase());
             let left = g.s.player.hand.n + g.s.player.count(h.item);
-            g.say(if k > 0 { format!("Put {k} {} in the {into}, {left} left", item.to_lowercase()) } else { format!("{item} does not go in the {into}, or it is full") });
+            let line = if k > 0 { format!("Put {k} {} in the {into}, {left} left", item.to_lowercase()) } else { g.why_not(id, h.item) };
+            g.say(line);
             return;
         }
         let e = g.s.world.get_mut(id).unwrap();

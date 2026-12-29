@@ -167,6 +167,23 @@ impl Game {
         0
     }
 
+    /// Why nothing of this item could be put in by hand.
+    pub fn why_not(&self, id: u32, item: Id) -> String {
+        let p = &self.p;
+        let Some(e) = self.s.world.get(id) else { return String::new() };
+        let q = &p.ents[e.p as usize];
+        let (what, into) = (&p.items[item as usize].name, q.name.to_lowercase());
+        let no = format!("{what} does not go in the {into}");
+        if matches!(q.kind, Kind::Chest | Kind::Pad) { return format!("{no}: it is full"); }
+        if let Some((at, _)) = self.place_for(e, item) {
+            let (s, slot) = match at { SlotAt::Slot(i) => (&e.slots[i], "it"), SlotAt::Fuel => (&e.fuel, "its fuel slot") };
+            return if s.item != item { format!("{no}: {slot} already holds {}", p.items[s.item as usize].name.to_lowercase()) } else { format!("{no}: {slot} is full, with {} of them", s.n) };
+        }
+        if self.module_fits(id, item) { return format!("{no}: its module slots are full"); }
+        if q.kind == Kind::Assembler { return match e.recipe { None => format!("{no}: it has no recipe yet, click it to choose one"), Some(r) => format!("{no}: it is making {}, which does not use that", p.recipes[r as usize].name.to_lowercase()) }; }
+        no
+    }
+
     /// Would an inserter's drop spot take this item now? Used before picking it up.
     fn wants(&self, x: i32, y: i32, item: Id) -> bool {
         let Some(e) = self.s.world.at(x, y) else { return !self.s.world.is_water(x, y) };

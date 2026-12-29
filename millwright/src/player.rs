@@ -164,6 +164,13 @@ impl Game {
         0
     }
 
+    /// Is there anything under this point that the right button does something with?
+    pub fn minable(&self, wx: i32, wy: i32) -> bool {
+        let t = (wx.div_euclid(T), wy.div_euclid(T));
+        self.entity_under(wx, wy) != 0 || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
+            || World::ix(t.0, t.1).map_or(false, |i| self.s.world.ore[i].n > 0 && self.s.world.ore[i].item != self.p.crude)
+    }
+
     fn mine_tick(&mut self) {
         let pl = &self.s.player;
         if !pl.right || !pl.aim_world {
@@ -180,7 +187,7 @@ impl Game {
         let target = if id != 0 { if !self.in_reach(id) { self.say("Too far away to mine"); None } else { Some((id, 0, 0)) } }
             else if World::ix(tx, ty).map_or(false, |i| self.s.world.ore[i].n > 0 && self.s.world.ore[i].item != self.p.crude) {
                 if self.dist_to(tx * T + T / 2, ty * T + T / 2) * 10 <= self.p.character.resource_reach_x10 * T { Some((0, tx, ty)) } else { self.say("Too far away to mine: walk closer to the ore"); None }
-            } else { if self.s.player.mine_prog == 0 && self.s.player.mining.is_none() && self.s.world.floor.get(&(tx, ty)).is_none() && self.s.player.plans.ghost_at(tx, ty).is_none() { self.say("Nothing to mine there"); } None };
+            } else { None };
         if id == 0 { if let Some((k, _)) = self.s.player.plans.ghost_at(tx, ty) { if let Some(g) = self.s.player.plans.drop_ghost(k) { self.did("Removed plans", vec![Step::Del(g)]); } return; } }
         if target != self.s.player.mining { self.s.player.mining = target; self.s.player.mine_prog = 0; }
         let Some((id, x, y)) = target else { return };
@@ -386,7 +393,12 @@ impl Game {
     /// Build what is in hand at the aim. Returns whether it worked.
     pub fn build(&mut self, quiet: bool) -> bool {
         let Some((e, x, y, mut dir)) = self.ghost() else { return false };
-        if let Some(why) = self.ghost_problem() { if !quiet { self.say(why); } return false; }
+        if let Some(why) = self.ghost_problem() {
+            // A line dragged past a tree or a rock has a gap in it: say so.
+            let left = self.s.world.at(x, y).map(|o| &self.p.ents[o.p as usize]).filter(|q| matches!(q.kind, Kind::Tree | Kind::Rock)).map(|q| q.name.to_lowercase());
+            if !quiet { self.say(why); } else if let Some(n) = left { self.say(format!("Something is in the way: left a gap at the {n}")); }
+            return false;
+        }
         let p = self.p.clone();
         let item = self.s.player.hand.item;
         let kind = p.ents[e as usize].kind;
