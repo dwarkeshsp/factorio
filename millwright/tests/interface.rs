@@ -527,3 +527,15 @@ fn dragging_a_belt_sideways_says_why_nothing_follows() {
     drag(&mut s, &[], "left", &[(-3, 2), (-3, -4)]);
     assert!(said(&s) && at(&s, -3, -2).is_none());
 }
+
+#[test]
+fn what_is_taken_from_a_chest_is_counted_once_an_item() {
+    let mut s = field();
+    hold(&mut s, "iron-chest");
+    click(&mut s, &[], "left", 3, 3);
+    let (id, coal) = (at(&s, 3, 3).unwrap().id, s.g.p.item("coal"));
+    assert_eq!(s.g.insert(id, coal, 120, true), 120);
+    key(&mut s, "q");
+    click(&mut s, &["ctrl"], "left", 3, 3);
+    assert!(s.g.messages.iter().any(|m| m.0 == "Took 120 coal (now 220)"), "{:?}", s.g.messages);
+}

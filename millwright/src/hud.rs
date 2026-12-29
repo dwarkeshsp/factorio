@@ -44,7 +44,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 let (mut a0, mut b0) = (String::new(), String::new());
                 for word in tech.name.split(' ') { if b0.is_empty() && cv.text_width(&format!("{a0} {word}"), 11, true) < r.w - 12 { if !a0.is_empty() { a0.push(' '); } a0 += word; } else { if !b0.is_empty() { b0.push(' '); } b0 += word; } }
                 cv.text(r.x + 6, r.y + 2, &a0, 11, true, TEXT); cv.text(r.x + 6, r.y + 15, &b0, 11, true, TEXT);
-                let st = if g.s.research.done[*t] { "Researched" } else if g.s.research.current == Some(*t) { "In progress" } else if g.s.player.plans.queue.contains(t) { "Queued" } else if tech.trigger.is_some() { "Make items" } else if g.can_research(*t) { "Available" } else { "Locked" };
+                let st = if g.s.research.done[*t] { "Researched" } else if g.s.research.current == Some(*t) { "In progress" } else if g.s.player.plans.queue.contains(t) { "Queued" } else if tech.trigger.is_some() { "Make items" } else if g.can_research(*t) { "Available" } else if g.can_queue(*t) { "After the queue" } else { "Locked" };
                 cv.text(r.x + 48, r.y + 32, st, 11, false, SOFT);
                 let step = (102 / tech.packs.len().max(1) as i32).min(18);
                 for (k, i) in tech.packs.iter().enumerate() { let s = sp.icon(p, *i, 18); cv.blit(&s, r.x + 48 + k as i32 * step, r.y + 50); }

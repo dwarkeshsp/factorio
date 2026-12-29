@@ -25,8 +25,8 @@ pub struct Player {
     pub quick: Vec<Option<Link>>,
     /// The inventory slot that the stack in hand came from: it stays empty, so that the rest keep their places.
     #[serde(default)] pub kept: Option<usize>,
-    /// Where the last of what was in hand went. Q there, meant to empty the hand, does not pick up what stands there.
-    #[serde(default)] pub spent: Option<(i32, i32)>,
+    /// Where and when the last of what was in hand went. Q there or right after, meant to empty the hand, does not pick up what is under the pointer.
+    #[serde(default)] pub spent: Option<((i32, i32), u64)>,
     /// Something has been mined since the right button went down.
     #[serde(default)] pub mined: bool,
     pub jobs: Vec<Job>,
@@ -459,7 +459,7 @@ impl Game {
         if let Some(k) = self.s.player.history.placed.get_mut(e as usize) { *k += 1; }
         self.s.player.hand.n -= 1;
         if self.s.player.hand.n == 0 { let k = self.s.player.take(item, p.stack(item)); self.s.player.hand = Stack::new(item, k); }
-        self.s.player.spent = (self.s.player.hand.n == 0).then_some(self.s.player.aim);
+        self.s.player.spent = (self.s.player.hand.n == 0).then_some((self.s.player.aim, self.s.world.tick));
         self.s.player.last_built = Some((x, y));
         let name = p.ents[e as usize].id.clone();
         *self.s.stats.built.entry(name.clone()).or_insert(0) += 1;
@@ -522,11 +522,11 @@ impl Game {
         let (x, y) = self.s.player.tile();
         let p = self.p.clone();
         for ty in y - 2..=y + 2 { for tx in x - 2..=x + 2 {
-            if let Some(i) = self.s.world.ground.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 1 { self.s.world.ground.remove(&(tx, ty)); } }
+            if let Some(i) = self.s.world.ground.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 1 { self.s.world.ground.remove(&(tx, ty)); self.gained(i, 1); } }
             let id = self.s.world.id_at(tx, ty);
             if id != 0 && is_belt(p.ents[self.s.world.get(id).unwrap().p as usize].kind) {
                 let t = track_at(&p, self.s.world.get(id).unwrap(), tx, ty);
-                for l in 0..2 { if let Some(it) = self.s.world.get_mut(id).unwrap().tracks[t].lanes[l].pop() { if self.s.player.add(&p, it.0, 1) == 0 { self.s.world.get_mut(id).unwrap().tracks[t].lanes[l].push(it); } } }
+                for l in 0..2 { if let Some(it) = self.s.world.get_mut(id).unwrap().tracks[t].lanes[l].pop() { if self.s.player.add(&p, it.0, 1) == 0 { self.s.world.get_mut(id).unwrap().tracks[t].lanes[l].push(it); } else { self.gained(it.0, 1); } } }
             }
         } }
     }

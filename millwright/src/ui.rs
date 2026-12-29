@@ -610,7 +610,7 @@ impl Ui {
             let n = if half { (h.n + 1) / 2 } else { h.n };
             let k = g.insert(id, h.item, n, true);
             g.s.player.hand.n -= k;
-            g.s.player.spent = (g.s.player.hand.n == 0).then_some(g.s.player.aim);
+            g.s.player.spent = (g.s.player.hand.n == 0).then_some((g.s.player.aim, g.s.world.tick));
             let (item, into) = (&p.items[h.item as usize].name, g.s.world.get(id).map_or("", |e| p.ents[e.p as usize].name.as_str()).to_lowercase());
             let left = g.s.player.hand.n + g.s.player.count(h.item);
             let line = if k > 0 { format!("Put {k} {} in the {into}, {left} left", item.to_lowercase()) } else { g.why_not(id, h.item) };
@@ -618,8 +618,9 @@ impl Ui {
             return;
         }
         let e = g.s.world.get_mut(id).unwrap();
-        let mut got = vec![];
-        for s in if e.out.is_empty() { e.slots.iter_mut() } else { e.out.iter_mut() } { if s.n > 0 { let n = if half { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.add(&p, s.item, n); s.n -= k; if k > 0 { got.push((s.item, k)); } } }
+        let mut got: Vec<(Id, u32)> = vec![];
+        let mut note = |i: Id, k: u32| if k > 0 { match got.iter_mut().find(|x| x.0 == i) { Some(x) => x.1 += k, None => got.push((i, k)) } };
+        for s in if e.out.is_empty() { e.slots.iter_mut() } else { e.out.iter_mut() } { if s.n > 0 { let n = if half { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.add(&p, s.item, n); s.n -= k; note(s.item, k); } }
         // What burns fuel and makes nothing to hold gives up its fuel instead, as a pair of coal drills feeding each other.
         let q = &p.ents[e.p as usize];
         if got.is_empty() && e.fuel.n > 0 && matches!(q.kind, Kind::Drill | Kind::Boiler | Kind::Inserter) { let i = e.fuel.item; let n = if half { (e.fuel.n + 1) / 2 } else { e.fuel.n }; let k = g.s.player.add(&p, i, n); e.fuel.n -= k; if k > 0 { got.push((i, k)); } }
@@ -760,7 +761,7 @@ impl Ui {
             if let Some(i) = hit { self.take(g, Link::Item(i), false); }
             return;
         }
-        if g.s.player.spent.take() == Some(g.s.player.aim) { g.say("Your hand is already empty. Q again picks what is under the pointer"); return; }
+        if g.s.player.spent.take().map_or(false, |(a, t)| a == g.s.player.aim || g.s.world.tick < t + 120) { g.say("Your hand is already empty. Q again picks what is under the pointer"); return; }
         let (ax, ay) = g.s.player.aim;
         let (x, y) = (ax.div_euclid(T), ay.div_euclid(T));
         let p = g.p.clone();
