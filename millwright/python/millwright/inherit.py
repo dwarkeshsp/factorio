@@ -388,7 +388,7 @@ def attempt(rules, packs, rate, rng, furnace, assembler, richness, size):
     def add(b, crafts=None):
         blocks.append(b)
         for i, (item, *_) in enumerate(b.ins):
-            wants[item].append((b, i, b.coal if item == "coal" else crafts[item]))
+            wants[item].append((b, i, b.coal if item == "coal" and hasattr(b, "coal") else crafts[item]))
 
     add(row(rules, None, rate, "lab", packs), {p: rate for p in packs})
     links = []  # (maker, its way out, user, its way in)

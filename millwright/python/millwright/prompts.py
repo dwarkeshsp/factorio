@@ -1,6 +1,6 @@
 """Everything a model is told. Any change here changes the test, so it carries a version."""
 
-VERSION = "3"
+VERSION = "4"
 
 SYSTEM = """You are playing a factory-building game on a computer. You see its screen, 1280 by 720 pixels, and you have a mouse and a keyboard, the same as any player. Nobody else is there and nobody will answer questions.
 
