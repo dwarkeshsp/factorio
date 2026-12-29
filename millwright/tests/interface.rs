@@ -539,3 +539,75 @@ fn what_is_taken_from_a_chest_is_counted_once_an_item() {
     click(&mut s, &["ctrl"], "left", 3, 3);
     assert!(s.g.messages.iter().any(|m| m.0 == "Took 120 coal (now 220)"), "{:?}", s.g.messages);
 }
+
+#[test]
+fn floors_can_be_undone_and_landfill_says_it_stays() {
+    let mut s = field();
+    let (tx, ty) = s.g.s.player.tile();
+    let c = s.g.p.item("concrete");
+    give(&mut s.g, "concrete", 20);
+    hold(&mut s, "concrete");
+    drag(&mut s, &[], "left", &[(3, 3), (7, 3)]);
+    let laid = s.g.s.world.floor.len();
+    assert!(laid >= 8, "{laid}");
+    key(&mut s, "ctrl+z");
+    assert_eq!((s.g.s.world.floor.len(), s.g.s.player.count(c) + s.g.s.player.hand.n), (0, 20));
+    key(&mut s, "ctrl+y");
+    assert_eq!((s.g.s.world.floor.len(), s.g.s.player.count(c) + s.g.s.player.hand.n), (laid, 20 - laid as u32));
+    // From far away nothing changes, and the deed can still be undone later.
+    let x = s.g.s.player.x; s.g.s.player.x += 60 * T;
+    key(&mut s, "ctrl+z");
+    assert!(s.g.messages.iter().any(|m| m.0.contains("Too far away to undo")));
+    s.g.s.player.x = x;
+    key(&mut s, "ctrl+z");
+    assert_eq!(s.g.s.world.floor.len(), 0);
+    let i = World::ix(tx + 5, ty + 5).unwrap(); s.g.s.world.water[i] = true;
+    give(&mut s.g, "landfill", 5);
+    key(&mut s, "q");
+    hold(&mut s, "landfill");
+    click(&mut s, &[], "left", 5, 5);
+    assert!(!s.g.s.world.water[i]);
+    key(&mut s, "ctrl+z");
+    assert!(!s.g.s.world.water[i] && s.g.messages.iter().any(|m| m.0.contains("landfill")));
+}
+
+#[test]
+fn a_long_wall_stops_a_walker_and_a_corner_lets_them_round() {
+    let mut s = field();
+    let start = (s.g.s.player.x, s.g.s.player.y);
+    for x in -9..=9 { put(&mut s, "iron-chest", x, 3, 0); }
+    s.event(&Event::KeyDown { key: "s".into() }); s.run(60); s.event(&Event::KeyUp { key: "s".into() });
+    assert_eq!(s.g.s.player.x, start.0);
+    let mut s = field();
+    put(&mut s, "iron-chest", 0, 3, 0);
+    s.g.s.player.x += T / 3;
+    s.event(&Event::KeyDown { key: "s".into() }); s.run(120); s.event(&Event::KeyUp { key: "s".into() });
+    assert!(s.g.s.player.y > start.1 + 5 * T);
+}
+
+#[test]
+fn a_pipe_is_not_turned_to_join_another_fluid() {
+    let mut s = field();
+    let a = put(&mut s, "pipe-to-ground", 3, 3, 1);
+    let b = put(&mut s, "pipe-to-ground", 3, 2, 3);
+    let (w, o) = (s.g.p.water, s.g.p.item("light-oil"));
+    s.g.s.world.get_mut(a).unwrap().fl[0] = (w, 50_000); s.g.s.world.get_mut(b).unwrap().fl[0] = (o, 50_000);
+    s.g.s.world.version += 1; s.run(3);
+    s.g.rotate_entity(b, true); s.run(2);
+    assert_eq!(s.g.s.world.get(b).unwrap().dir, 2, "nothing to join yet");
+    s.g.rotate_entity(a, true); s.run(2);
+    let e = s.g.s.world.get(a).unwrap();
+    let held: Vec<_> = [a, b].iter().map(|i| s.g.s.world.get(*i).unwrap().fl[0]).filter(|f| f.1 > 0).map(|f| f.0).collect();
+    assert!(e.dir == 1 || held.len() < 2, "{} {held:?}", e.dir);
+}
+
+#[test]
+fn a_machine_names_what_it_waits_for() {
+    let mut s = field();
+    let id = put(&mut s, "assembling-machine-2", 3, 3, 0);
+    put(&mut s, "small-electric-pole", 5, 3, 0);
+    let r = s.g.p.recipe("electronic-circuit"); s.g.set_recipe(id, Some(r));
+    s.run(5);
+    let t = s.g.status_text(s.g.s.world.get(id).unwrap());
+    assert!(t.contains("copper cable") && t.contains("iron plate"), "{t}");
+}

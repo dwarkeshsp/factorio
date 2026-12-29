@@ -119,6 +119,13 @@ impl Game {
         let (nx, ny) = (self.s.player.x + dx, self.s.player.y + dy);
         if stuck || !self.solid(nx, ny) { self.s.player.x = nx.clamp(T, (SIZE - 1) * T); self.s.player.y = ny.clamp(T, (SIZE - 1) * T); true } else { false }
     }
+    /// Walking straight into something: the way to step aside, if its corner or a gap is within half a tile. A straight wall just stops you.
+    fn round_corner(&self, dx: i32, dy: i32, v: i32) -> i32 {
+        let (x, y) = (self.s.player.x, self.s.player.y);
+        let v = v.max(1);
+        let past = |way: i32| { let mut k = 0; while k < T / 2 { k = (k + v).min(T / 2); let (sx, sy) = if dx != 0 { (0, way * k) } else { (way * k, 0) }; if self.solid(x + sx, y + sy) { return None; } if !self.solid(x + sx + dx, y + sy + dy) { return Some(k); } } None };
+        match (past(1), past(-1)) { (Some(a), Some(b)) if b < a => -v.min(b), (Some(a), _) => v.min(a), (None, Some(b)) => -v.min(b), _ => 0 }
+    }
     pub fn dist_to(&self, x: i32, y: i32) -> i32 { let (dx, dy) = ((x - self.s.player.x) as i64, (y - self.s.player.y) as i64); isqrt(dx * dx + dy * dy) as i32 }
     pub fn dist_ent(&self, e: &Ent) -> i32 { let x = self.s.player.x.clamp(e.x * T, (e.x + e.w) * T); let y = self.s.player.y.clamp(e.y * T, (e.y + e.h) * T); self.dist_to(x, y) }
     pub fn in_reach(&self, id: u32) -> bool { self.s.world.get(id).map_or(false, |e| self.dist_ent(e) <= self.p.character.reach * T) }
@@ -138,8 +145,8 @@ impl Game {
             self.s.player.face = [[7, 0, 1], [6, self.s.player.face, 2], [5, 4, 3]][(dy.signum() + 1) as usize][(dx.signum() + 1) as usize];
             let v = if dx != 0 && dy != 0 { sp * 181 / 256 } else { sp };
             dx *= v; dy *= v;
-            if dx != 0 && !self.shift(dx, 0) && dy == 0 { let _ = self.shift(0, v / 2) || self.shift(0, -v / 2); }
-            if dy != 0 && !self.shift(0, dy) && dx == 0 { let _ = self.shift(v / 2, 0) || self.shift(-v / 2, 0); }
+            if dx != 0 && !self.shift(dx, 0) && dy == 0 { let k = self.round_corner(dx, 0, v / 2); self.shift(0, k); }
+            if dy != 0 && !self.shift(0, dy) && dx == 0 { let k = self.round_corner(0, dy, v / 2); self.shift(k, 0); }
         }
         self.s.player.speed = (self.s.player.x - was.0, self.s.player.y - was.1);
         let (tx, ty) = self.s.player.tile();
@@ -302,20 +309,24 @@ impl Game {
         if let Some(why) = self.paving_problem() { if !self.s.player.same_press { self.say(why); } return; }
         let p = self.p.clone();
         let (x, y, n) = self.brush();
+        let mut steps = vec![];
         for ty in y..y + n { for tx in x..x + n {
             if self.s.player.hand.n == 0 || !self.can_pave(i, tx, ty) { continue; }
-            if p.items[i as usize].fills { self.s.world.water[World::ix(tx, ty).unwrap()] = false; self.s.world.version += 1; }
-            else if let Some(old) = self.s.world.floor.insert((tx, ty), i) { self.s.player.add(&p, old, 1); }
+            if p.items[i as usize].fills { self.s.world.water[World::ix(tx, ty).unwrap()] = false; self.s.world.version += 1; steps.push(Step::Fill); }
+            else { let old = self.s.world.floor.insert((tx, ty), i); if let Some(old) = old { self.s.player.add(&p, old, 1); } steps.push(Step::Floor { x: tx, y: ty, from: old, to: Some(i) }); }
             self.s.player.hand.n -= 1;
             if self.s.player.hand.n == 0 { let k = self.s.player.take(i, p.stack(i)); self.s.player.hand = Stack::new(i, k); }
         } }
+        if !steps.is_empty() { self.did(&format!("Laid {}", p.items[i as usize].name.to_lowercase()), steps); }
     }
     /// Take up the floor under the brush.
     fn unpave(&mut self) {
         let p = self.p.clone();
         let (x, y, n) = self.brush();
         if self.dist_to(x * T + n * T / 2, y * T + n * T / 2) > p.character.reach * T { return; }
-        for ty in y..y + n { for tx in x..x + n { if let Some(i) = self.s.world.floor.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 0 { self.say("Inventory is full"); return; } self.s.world.floor.remove(&(tx, ty)); } } }
+        let mut steps = vec![];
+        'all: for ty in y..y + n { for tx in x..x + n { if let Some(i) = self.s.world.floor.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 0 { self.say("Inventory is full"); break 'all; } self.s.world.floor.remove(&(tx, ty)); steps.push(Step::Floor { x: tx, y: ty, from: Some(i), to: None }); } } }
+        if !steps.is_empty() { self.did("Took up floor", steps); }
     }
     /// Belts over belts, inserters over inserters and so on are swapped in place.
     fn replaceable(&self, e: Id, x: i32, y: i32, dir: u8) -> bool {
