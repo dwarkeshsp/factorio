@@ -619,8 +619,7 @@ impl Ui {
         }
         let e = g.s.world.get_mut(id).unwrap();
         let mut got: Vec<(Id, u32)> = vec![];
-        let mut note = |i: Id, k: u32| if k > 0 { match got.iter_mut().find(|x| x.0 == i) { Some(x) => x.1 += k, None => got.push((i, k)) } };
-        for s in if e.out.is_empty() { e.slots.iter_mut() } else { e.out.iter_mut() } { if s.n > 0 { let n = if half { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.add(&p, s.item, n); s.n -= k; note(s.item, k); } }
+        for s in if e.out.is_empty() { e.slots.iter_mut() } else { e.out.iter_mut() } { if s.n > 0 { let n = if half { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.add(&p, s.item, n); s.n -= k; if k > 0 { match got.iter_mut().find(|t| t.0 == s.item) { Some(t) => t.1 += k, None => got.push((s.item, k)) } } } }
         // What burns fuel and makes nothing to hold gives up its fuel instead, as a pair of coal drills feeding each other.
         let q = &p.ents[e.p as usize];
         if got.is_empty() && e.fuel.n > 0 && matches!(q.kind, Kind::Drill | Kind::Boiler | Kind::Inserter) { let i = e.fuel.item; let n = if half { (e.fuel.n + 1) / 2 } else { e.fuel.n }; let k = g.s.player.add(&p, i, n); e.fuel.n -= k; if k > 0 { got.push((i, k)); } }
