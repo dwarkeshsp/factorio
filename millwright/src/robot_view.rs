@@ -47,7 +47,8 @@ pub fn ground(cv: &mut Canvas, g: &Game, ui: &Ui) {
 /// Robots in the air, with their shadows and what they carry.
 pub fn flying(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let (p, z, t) = (&*g.p, ui.scale(), g.s.world.tick);
-    let mut list: Vec<_> = g.s.robots.list.iter().filter_map(|r| { let (x, y) = ui.to_screen(g, r.x / (F / T), r.y / (F / T)); (x > -2 * z && y > -3 * z && x < ui.w + 2 * z && y < ui.h + 4 * z).then_some((y, x, r)) }).collect();
+    // Robots on the same errand would hide each other, so each flies a little to one side.
+    let mut list: Vec<_> = g.s.robots.list.iter().filter_map(|r| { let k = if r.charge.map_or(false, |c| c.1.is_some()) { 0 } else { hash(7, r.id as i32, 0) as i32 }; let (x, y) = ui.to_screen(g, r.x / (F / T) + (k & 127) - 63, r.y / (F / T) + (k >> 8 & 127) - 63); (x > -2 * z && y > -3 * z && x < ui.w + 2 * z && y < ui.h + 4 * z).then_some((y, x, r)) }).collect();
     list.sort_by_key(|l| (l.0, l.2.id));
     let u = z as f32;
     for (y, x, _) in &list { cv.disc_shade(*x as f32 + 0.9 * u, *y as f32 + 0.32 * u, 0.26 * u, 85); }

@@ -469,12 +469,15 @@ impl Ui {
         let right: [(&str, &str); 26] = [("T", "Technologies.  Shift+click one: queue it and what it needs"), ("P", "Production graphs"), ("M or Tab", "Map"), ("Space", "Shoot the enemy nearest the pointer.  With Shift: only what is under it"), ("C", "Next gun.  Shift+click a gun or magazine to load it"), ("B", "Blueprint library"), ("Click a pole", "Power of its network"), ("", ""),
             ("Shift+right click", "Copy a building's settings"), ("Shift+left click", "Paste them on another; on a pole, take its wires off"), ("Shift+left click", "With a building in hand: place a ghost of it"), ("Ctrl+Shift+click", "The same, marking what is in the way for removal"), ("", ""),
             ("Ctrl+C, Ctrl+X", "Copy or cut: drag over an area"), ("Ctrl+V", "Paste as ghosts.  Shift: build around obstacles"), ("Shift+wheel", "While pasting: earlier copies"), ("Alt+B", "New blueprint from an area"), ("Alt+D", "Mark an area for removal.  Shift+drag: unmark"), ("Alt+U", "Mark an area for upgrade.  Shift+drag: unmark"), ("Ctrl+Z, Ctrl+Y", "Undo, redo"), ("", ""),
-            ("- and =", "With floor or landfill in hand: size of the patch"), ("", ""), ("Ghosts", "Plans only: build the real thing on them to fill them in."), ("Red crosses", "Marked for removal: mine them yourself."), ("Yellow arrows", "Marked for upgrade: build the better one on top.")];
+            ("- and =", "With floor or landfill in hand: size of the patch"), ("", ""), ("Ghosts", "Plans: robots build them, or build on them yourself."), ("Red crosses", "Marked for removal: robots take them away, or mine them yourself."), ("Yellow arrows", "Marked for upgrade: robots do it, or build the better one on top.")];
         for (cx, kw, rows) in [(x + 16, 150, &left[..]), (x + 660, 140, &right[..])] { let mut yy = y + 42; for (k, t) in rows { if k.is_empty() { yy += 10; continue; } label(v, cx, yy, 12, true, TEXT, *k); label(v, cx + kw, yy, 12, false, SOFT, *t); yy += 23; } }
     }
 }
 /// The item whose picture stands for a technology.
 pub fn art_of(p: &Protos, t: usize) -> Option<Id> {
+    let id = p.techs[t].id.as_str();
+    let robot = if id == "construction-robotics" { "construction-robot" } else if id == "logistic-robotics" || id.starts_with("worker-robots") { "logistic-robot" } else { "" };
+    if let Some(i) = p.find_item(robot) { return Some(i); }
     let made = || p.techs[t].unlocks.iter().map(|r| p.recipes[*r].item);
     let own = |i: &Id| p.items[*i as usize].id == p.techs[t].id;
     made().find(own).or(made().find(|i| p.items[*i as usize].place.is_some())).or(made().next()).or(p.techs[t].packs.last().copied())

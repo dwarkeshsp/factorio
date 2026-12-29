@@ -822,7 +822,7 @@ impl Game {
 fn shelf(p: &Protos, i: Id) -> u32 {
     let it = &p.items[i as usize];
     match it.place.map(|e| p.ents[e as usize].kind) {
-        Some(Kind::Roboport) => 7, Some(Kind::Chest) if p.ents[it.place.unwrap() as usize].role.is_some() => 7, Some(Kind::Chest | Kind::Tank) => 0, Some(Kind::Belt | Kind::Underground | Kind::Splitter) => 1, Some(Kind::Inserter) => 2, Some(Kind::Pole) => 3, Some(Kind::Pipe | Kind::PipeGround | Kind::Mover) => 4, Some(Kind::Lamp) => 5,
+        Some(Kind::Roboport) => 7, Some(Kind::Chest) if p.ents[it.place.unwrap() as usize].role.is_some() => 7, Some(Kind::Chest | Kind::Tank) => 0, Some(Kind::Belt | Kind::Underground | Kind::Splitter) => 1, Some(Kind::Inserter) => 2, Some(Kind::Pole) => 3, Some(Kind::Pipe | Kind::PipeGround | Kind::Mover) => 4, Some(Kind::Lamp) => 3,
         Some(Kind::Pump | Kind::Boiler | Kind::Engine | Kind::Solar | Kind::Accumulator) => 10, Some(Kind::Drill | Kind::Pumpjack) => 11, Some(Kind::Furnace) => 12, Some(Kind::Assembler | Kind::Lab) => 13, Some(Kind::Beacon | Kind::Silo | Kind::Pad) => 14,
         Some(Kind::Wall | Kind::Turret | Kind::Laser | Kind::Flame | Kind::Radar) => 33, Some(_) => 16,
         None => match it.id.as_str() {

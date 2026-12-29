@@ -12,9 +12,11 @@ One deterministic program holds the world, the interface and the drawing. So a g
 
 The path from an empty hand to a rocket launch: mining and hand-crafting; three tiers of belts, undergrounds and splitters; five inserters; drills, furnaces, assemblers and labs; steam, solar and accumulator power; oil, refineries and chemistry with pipes, tanks and pumps; modules and beacons; seven science packs, about 80 technologies and the rocket silo. Belts, inserters, machines, power, yields and working stocks are checked against the published numbers in `tests/rates.rs`.
 
+Construction robots build ghosts, take away what is marked, upgrade and repair, from roboports that charge them; logistic robots carry between five kinds of logistic chest, with requests and filters. With robots known, destroyed buildings leave plans to rebuild them.
+
 Factories pollute. Smog drifts, trees soak some of it up, and nests that breathe it send attacks that grow with time, smoke and nests destroyed. Against them: gun turrets, laser turrets (electricity only), flamethrower turrets (oil by pipe), walls, guns, a shotgun, grenades, two kinds of armor and repair packs. A character who dies comes back after ten seconds; what they carried stays in the body until it is fetched. Modules count: a machine's smoke follows its energy use, and productivity modules add to it. `tests/combat.rs` checks this; `cargo run --release --example siege -- 1 6 80 5` shows how attacks grow over six hours, `--example fresh -- 1 150 120` what an undefended new base meets, `--example speed -- data/plans/blue-1.json 2` what enemies cost in time, and `--example battle -- DIR` draws staged fights. Set `combat.enemies` to false in a rules file for a world without them.
 
-Left out on purpose or for now: trains, circuit networks, robots, nuclear power, and research past the rocket.
+Left out on purpose or for now: trains, circuit networks, personal roboports, nuclear power, and research past the rocket.
 
 ## Run it
 
