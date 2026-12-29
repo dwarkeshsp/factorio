@@ -1727,7 +1727,7 @@
    "id": "submachine-gun",
    "name": "Submachine gun",
    "stack": 5,
-   "icon": "gun",
+   "icon": "smg",
    "color": "#4a4a48",
    "tab": "combat"
   },

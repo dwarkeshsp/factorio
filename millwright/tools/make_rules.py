@@ -63,7 +63,7 @@ for id, n, c in [('automation', 'Automation', '#e23b35'), ('logistic', 'Logistic
 things('combat', ('stone-wall', 'Wall', 100), ('gun-turret', 'Gun turret', 50), ('radar', 'Radar', 50))
 it('pistol', 'Pistol', 5, 'gun', '#5c5a55', 'combat')
 it('repair-pack', 'Repair pack', 100, 'wrench', '#c9a23c', 'combat')
-it('submachine-gun', 'Submachine gun', 5, 'gun', '#4a4a48', 'combat')
+it('submachine-gun', 'Submachine gun', 5, 'smg', '#4a4a48', 'combat')
 it('firearm-magazine', 'Firearm magazine', 100, 'bullets', '#d0a040', 'combat')
 it('piercing-rounds-magazine', 'Piercing rounds magazine', 100, 'bullets', '#c04a3a', 'combat')
 it('grenade', 'Grenade', 100, 'grenade', '#5a6b46', 'combat')

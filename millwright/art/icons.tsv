@@ -93,7 +93,7 @@ gun-turret	entity	#ffffff
 radar	entity	#ffffff
 pistol	gun	#5c5a55
 repair-pack	wrench	#c9a23c
-submachine-gun	gun	#4a4a48
+submachine-gun	smg	#4a4a48
 firearm-magazine	bullets	#d0a040
 piercing-rounds-magazine	bullets	#c04a3a
 grenade	grenade	#5a6b46

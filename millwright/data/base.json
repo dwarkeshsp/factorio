@@ -100,7 +100,7 @@
   {"id": "radar", "name": "Radar", "stack": 50, "icon": "entity", "color": "#ffffff", "tab": "combat", "place": "radar"},
   {"id": "pistol", "name": "Pistol", "stack": 5, "icon": "gun", "color": "#5c5a55", "tab": "combat"},
   {"id": "repair-pack", "name": "Repair pack", "stack": 100, "icon": "wrench", "color": "#c9a23c", "tab": "combat"},
-  {"id": "submachine-gun", "name": "Submachine gun", "stack": 5, "icon": "gun", "color": "#4a4a48", "tab": "combat"},
+  {"id": "submachine-gun", "name": "Submachine gun", "stack": 5, "icon": "smg", "color": "#4a4a48", "tab": "combat"},
   {"id": "firearm-magazine", "name": "Firearm magazine", "stack": 100, "icon": "bullets", "color": "#d0a040", "tab": "combat"},
   {"id": "piercing-rounds-magazine", "name": "Piercing rounds magazine", "stack": 100, "icon": "bullets", "color": "#c04a3a", "tab": "combat"},
   {"id": "grenade", "name": "Grenade", "stack": 100, "icon": "grenade", "color": "#5a6b46", "tab": "combat"},
