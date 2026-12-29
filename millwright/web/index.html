@@ -61,9 +61,10 @@ let wheel=0;cv.addEventListener('wheel',e=>{e.preventDefault();wheel+=e.deltaY;i
 cv.addEventListener('blur',up);addEventListener('blur',up);document.addEventListener('visibilitychange',()=>{if(document.hidden&&ready&&!paused)pause(true)});
 $('new').onclick=()=>fresh();$('pause').onclick=()=>{if(!ready)return;up();pause(!paused);if(!paused)cv.focus({preventScroll:true})};
 (async()=>{try{
- const r=await fetch('millwright.wasm');if(!r.ok)throw Error('The game file did not load.');
- const rd=r.body.getReader(),parts=[];let n=0;for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);n+=value.length;say('Loading, '+(n/1e6).toFixed(1)+' MB')}
- g=(await WebAssembly.instantiate(await new Blob(parts).arrayBuffer(),{})).instance.exports;
+ let n=0;const get=async f=>{const r=await fetch(f);if(!r.ok)throw Error('The game files did not load.');
+ const rd=r.body.getReader(),parts=[];for(;;){const{done,value}=await rd.read();if(done)return new Blob(parts).arrayBuffer();parts.push(value);n+=value.length;say('Loading, '+(n/1e6).toFixed(1)+' MB')}};
+ const[code,art]=await Promise.all([get('millwright.wasm'),get('art.bin')]);
+ g=(await WebAssembly.instantiate(code,{})).instance.exports;put(new Uint8Array(art));g.art();
  const old=await store('readonly',s=>s.get('game')).catch(()=>null);
  if(old){put(old);if(g.load()){ready=true;draw();pause(true);say('Your last game is here. Click to go on, or start a new one.')}}
  if(!ready)await fresh();requestAnimationFrame(loop)
