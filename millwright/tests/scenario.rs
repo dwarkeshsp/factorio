@@ -15,7 +15,7 @@ fn a_prepared_factory_runs_and_its_past_does_not_count() {
 fn shifts_arrive_once_and_survive_a_save() {
     let plan = format!(r#"{{"setup":[{LINE}],"shifts":[
       {{"name":"dry","when":{{"machine_made":{{"item":"iron-ore","n":2}}}},"after":60,"change":{{"do":"exhaust","item":"iron-ore","leave":0}}}},
-      {{"name":"cable","when":{{"tick":300}},"change":{{"do":"rules","patch":{{"recipes":{{"copper-cable":{{"count":3}}}}}}}},"say":"x"}},
+      {{"name":"cable","when":{{"tick":300}},"change":{{"do":"rules","patch":{{"recipes":{{"copper-cable":{{"products":{{"copper-cable":3}}}}}}}}}},"say":"x"}},
       {{"name":"gap","when":{{"tick":900}},"change":{{"do":"gap"}}}}]}}"#);
     let mut a = Session::planned(RULES, 1, &plan).unwrap();
     a.run(200);

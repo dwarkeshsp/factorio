@@ -37,5 +37,5 @@ new = {
 }
 for x in r["recipes"]:
     if x["id"] in new:
-        x["ingredients"], x["count"], x["time_ms"] = new[x["id"]]
+        x["ingredients"], x["products"], x["time_ms"] = new[x["id"]][0], {x["id"]: new[x["id"]][1]}, new[x["id"]][2]
 write("changed-numbers", r)

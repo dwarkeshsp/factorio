@@ -7,12 +7,19 @@ BASE = Path(__file__).resolve().parents[2] / "data" / "base.json"
 
 
 class Rules:
-    def __init__(self, path=None):
-        self.raw = json.loads(Path(path or BASE).read_text())
-        self.recipes = {r["id"]: SimpleNamespace(ingredients=r["ingredients"], count=r["count"], seconds=r["time_ms"] / 1000, smelt=r["category"] == "smelt") for r in self.raw["recipes"]}
+    def __init__(self, source=None):
+        self.raw = source if isinstance(source, dict) else json.loads(Path(source or BASE).read_text())
+        self.recipes = {r["id"]: SimpleNamespace(**r, seconds=r["time_ms"] / 1000) for r in self.raw["recipes"]}
         self.entities = {e["id"]: e for e in self.raw["entities"]}
+        self.items = {i["id"]: i for i in self.raw["items"]}
         self.technologies = {t["id"]: t for t in self.raw["technologies"]}
-        self.lab_packs, self.lab_seconds = [], 30
+        self.fluids = {i for i, x in self.items.items() if x.get("fluid")}
+
+    def recipe(self, item):
+        """The usual way to make an item: the recipe named after it, or the first whose main product it is. None for raw materials."""
+        if item in self.recipes:
+            return self.recipes[item]
+        return next((r for r in self.recipes.values() if item in r.products and len(r.products) == 1), next((r for r in self.recipes.values() if item in r.products), None))
 
     def order(self, goals):
         """Everything the goals need, each item before what it is made from."""
@@ -22,17 +29,14 @@ class Rules:
             if i in seen:
                 return
             seen.add(i)
-            for k in self.recipes[i].ingredients if i in self.recipes else ():
+            r = self.recipe(i)
+            for k in r.ingredients if r else ():
                 visit(k)
             out.append(i)
         for g in goals:
             visit(g)
         return out[::-1]
 
-    def block_limit(self, item):
-        """Items a second one block may be asked for, so that a factory has several smaller blocks of common things."""
-        return {True: 4.0, False: 5.0}[item not in self.recipes] if item not in self.recipes or self.recipes[item].smelt else 3.0
-
     def watts(self, id):
         e = self.entities[id]
-        return 0 if e.get("burner") or e["type"] in ("engine", "boiler") else e.get("power_w", 0) + e.get("drain_w", 0)
+        return 0 if e.get("burner") or e["type"] in ("engine", "boiler", "solar", "accumulator") else e.get("power_w", 0) + e.get("drain_w", 0)

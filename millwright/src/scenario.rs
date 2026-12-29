@@ -5,7 +5,6 @@ use crate::gfx::{a, rgb, Canvas};
 use crate::proto::*;
 use crate::session::Session;
 use crate::sim::Game;
-use crate::ui::set_recipe;
 use crate::world::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -39,7 +38,7 @@ pub enum When { Tick(u64), MachineMade { item: String, n: u64 }, Tech(String) }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Change {
-    /// Change the rules: {"recipes": {"copper-cable": {"count": 3}}}. Each entry replaces those fields of the object with that id.
+    /// Change the rules: {"recipes": {"copper-cable": {"products": {"copper-cable": 3}}}}. Each entry replaces those fields of the object with that id.
     Rules { patch: Value },
     /// The most heavily mined field of this ore is nearly spent: every tile under a drill keeps `leave` pieces.
     Exhaust { item: String, leave: u32 },
@@ -102,7 +101,10 @@ fn prepare(s: &mut Session, step: Step) -> Result<(), String> {
             let n = g.s.world.place_raw(&p, e, x, y, dir);
             g.s.world.get_mut(n).unwrap().entrance = !exit;
             if p.ents[e as usize].kind == Kind::Pole { g.s.world.wire_up(&p, n); }
-            if let Some(r) = recipe { let item = id_of(g, &r)?; let r = p.recipe_for(item).ok_or(format!("no recipe {r}"))?; set_recipe(g, n, r); }
+            if let Some(r) = recipe {
+                let k = p.recipes.iter().position(|x| x.id == r).filter(|k| p.makes(e, *k)).ok_or(format!("{id} cannot make {r}"))?;
+                g.set_recipe(n, Some(k));
+            }
             for (k, c) in fill { let item = id_of(g, &k)?; if g.insert(n, item, c, true) < c { return Err(format!("{c} {k} do not fit in {id} at ({x}, {y})")); } }
         }
         Step::Research { ids } => {
@@ -141,20 +143,27 @@ pub fn patched(rules: &str, patch: &Value) -> Result<String, String> {
     Ok(text)
 }
 
-/// Swap the rules under a running game. Machines keep what the new recipe still uses; what it does not use is scrapped.
+/// Swap the rules under a running game. Machines keep what the changed recipe still uses; the rest, and any craft under way, is scrapped.
 fn swap_rules(s: &mut Session, patch: &Value) -> Result<(), String> {
     let text = patched(&s.rules, patch)?;
     let new = Protos::parse(&text)?;
     let old = s.g.p.clone();
-    for i in 1..s.g.s.world.ents.len() as u32 {
-        let Some(e) = s.g.s.world.get_mut(i) else { continue };
-        if old.ents[e.p as usize].kind != Kind::Assembler { continue; }
-        let Some(r) = e.recipe else { continue };
-        let had: Vec<Stack> = std::mem::take(&mut e.slots);
-        e.slots = new.recipes[r as usize].ingr.iter().map(|(it, _)| had.iter().copied().find(|x| x.n > 0 && x.item == *it).unwrap_or_default()).collect();
-    }
+    let same = |a: &Recipe, b: &Recipe| a.solid == b.solid && a.made == b.made && a.fluid_in == b.fluid_in && a.fluid_out == b.fluid_out;
+    let hit: Vec<(u32, usize)> = s.g.s.world.iter().filter(|e| old.ents[e.p as usize].kind == Kind::Assembler).filter_map(|e| e.recipe.map(|r| (e.id, r as usize))).filter(|(_, r)| !same(&old.recipes[*r], &new.recipes[*r])).collect();
+    let mut had = vec![];
+    for (id, r) in &hit { let e = s.g.s.world.get(*id).unwrap(); had.push((*id, *r, e.slots.clone(), e.out.clone())); s.g.set_recipe(*id, None); }
     s.g.p = std::rc::Rc::new(new);
     s.g.s.world.version += 1;
+    let p = s.g.p.clone();
+    for (id, r, slots, out) in had {
+        s.g.set_recipe(id, Some(r));
+        let e = s.g.s.world.get_mut(id).unwrap();
+        for (new, old, list) in [(&mut e.slots, &slots, &p.recipes[r].solid), (&mut e.out, &out, &p.recipes[r].made)] {
+            for (i, (it, _)) in list.iter().enumerate() { if let Some(x) = old.iter().find(|x| x.n > 0 && x.item == *it) { new[i] = *x; } }
+        }
+    }
+    s.g.s.world.version += 1;
+    s.g.refresh();
     s.rules = text;
     Ok(())
 }
@@ -241,8 +250,8 @@ pub fn notices(cv: &mut Canvas, shifts: &[Shift], now: u64) {
 /// Every machine's state in one line each, for diagnosis after a game. A player never sees it.
 pub fn census(s: &Session) -> Value {
     let (g, p) = (&s.g, &s.g.p);
-    let machine = |k: Kind| matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Engine | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab);
-    let rows: Vec<Value> = g.s.world.iter().filter(|e| machine(p.ents[e.p as usize].kind)).map(|e| serde_json::json!([e.id, p.ents[e.p as usize].id, e.x, e.y, format!("{:?}", e.status), e.recipe.map(|r| p.items[p.recipes[r as usize].item as usize].id.clone())])).collect();
+    let machine = |k: Kind| matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Engine | Kind::Drill | Kind::Pumpjack | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Silo);
+    let rows: Vec<Value> = g.s.world.iter().filter(|e| machine(p.ents[e.p as usize].kind)).map(|e| serde_json::json!([e.id, p.ents[e.p as usize].id, e.x, e.y, format!("{:?}", e.status), e.recipe.map(|r| p.recipes[r as usize].id.clone())])).collect();
     serde_json::json!({ "tick": g.s.world.tick, "machines": rows, "messages": g.messages, "power": g.s.power, "at": g.s.player.tile(), "window": format!("{:?}", s.ui.open),
         "carried": g.stock().iter().sum::<i64>() })
 }

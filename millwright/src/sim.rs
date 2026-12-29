@@ -21,12 +21,18 @@ pub struct Stats {
     /// First time of each thing: "made:x", "built:x", "tech:x".
     pub firsts: BTreeMap<String, u64>,
     pub built: BTreeMap<String, u64>,
+    /// Rockets launched.
+    #[serde(default)] pub rockets: u32,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
-pub struct Research { pub done: Vec<bool>, pub progress: Vec<i64>, pub current: Option<usize>, pub enabled: Vec<bool>, pub lab_speed_pct: i64 }
+pub struct Research { pub done: Vec<bool>, pub progress: Vec<i64>, pub current: Option<usize>, pub enabled: Vec<bool>, pub lab_speed_pct: i64,
+    /// Extra items in an inserter's hand, ordinary and bulk, and free ore from drills and pumpjacks, in percent.
+    pub hand: i64, pub bulk_hand: i64, pub drill_productivity_pct: i64 }
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub research: Research, pub power: Vec<(i64, i64)> }
+
+enum SlotAt { Slot(usize), Fuel }
 
 pub struct Game { pub p: Rc<Protos>, pub s: State, pub layout: Layout, pub messages: Vec<(String, u64)> }
 
@@ -37,7 +43,7 @@ impl Game {
         let n = p.items.len();
         let player = Player::new(&p, world.start);
         let stats = Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
-        let research = Research { done: vec![false; p.techs.len()], progress: vec![0; p.techs.len()], current: None, enabled: p.recipes.iter().map(|r| r.enabled).collect(), lab_speed_pct: 100 };
+        let research = Research { done: vec![false; p.techs.len()], progress: vec![0; p.techs.len()], current: None, enabled: p.recipes.iter().map(|r| r.enabled).collect(), lab_speed_pct: 100, hand: 0, bulk_hand: 0, drill_productivity_pct: 0 };
         Game { p, s: State { world, player, stats, research, power: vec![] }, layout: Layout::default(), messages: vec![] }
     }
     pub fn from_state(p: Protos, s: State) -> Game { Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![] } }
@@ -67,12 +73,14 @@ impl Game {
         let tech = &p.techs[t];
         self.s.research.done[t] = true;
         if self.s.research.current == Some(t) { self.s.research.current = None; }
-        for it in &tech.unlocks { for (i, r) in p.recipes.iter().enumerate() { if r.item == *it { self.s.research.enabled[i] = true; } } }
+        for r in &tech.unlocks { self.s.research.enabled[*r] = true; }
         for (k, v) in &tech.bonus {
             match k.as_str() {
                 "mining_speed_pct" => self.s.player.mining_pct += v,
                 "inventory_slots" => { let n = self.s.player.inv.len() + *v as usize; self.s.player.inv.resize(n, Stack::default()); }
                 "lab_speed_pct" => self.s.research.lab_speed_pct += v,
+                "hand" => self.s.research.hand += v, "bulk_hand" => self.s.research.bulk_hand += v,
+                "drill_productivity_pct" => self.s.research.drill_productivity_pct += v,
                 _ => {}
             }
         }
@@ -87,59 +95,84 @@ impl Game {
     }
     pub fn can_research(&self, t: usize) -> bool { !self.s.research.done[t] && self.p.techs[t].trigger.is_none() && self.p.techs[t].prereqs.iter().all(|q| self.s.research.done[*q]) }
 
-    pub fn smelts(&self, item: Id) -> Option<usize> { self.p.recipes.iter().position(|r| r.smelt && r.ingr[0].0 == item) }
+    pub fn smelts(&self, item: Id) -> Option<usize> { self.p.recipes.iter().position(|r| r.smelt && r.solid[0].0 == item) }
 
-    /// Put items into an entity. By hand a slot fills to a whole stack; machines stop at a small working stock.
-    pub fn insert(&mut self, id: u32, item: Id, n: u32, by_hand: bool) -> u32 {
-        let p = self.p.clone();
-        let smelt = self.smelts(item).filter(|r| self.s.research.enabled[*r]);
-        let Some(e) = self.s.world.get_mut(id) else { return 0 };
+    /// Speed of a machine with its modules, in thousandths of one.
+    fn speed(&self, id: u32) -> i64 { let e = self.s.world.get(id).unwrap(); self.p.ents[e.p as usize].speed_pm * (100 + self.fx(id).speed) / 100 }
+    pub fn fx(&self, id: u32) -> Effect { self.layout.fx.get(id as usize).copied().unwrap_or_default() }
+
+    /// Where an entity keeps an item, and how much of it machines bring there: enough for the craft under way and all that
+    /// could be finished while an inserter swings, at least two and at most a hundred.
+    fn place_for(&self, e: &Ent, item: Id) -> Option<(SlotAt, u32)> {
+        let p = &self.p;
         let q = &p.ents[e.p as usize];
-        let stack = p.stack(item);
-        let put = |s: &mut Stack, cap: u32| -> u32 { if s.n > 0 && s.item != item { return 0; } let k = n.min(cap.saturating_sub(s.n)); if k > 0 { *s = Stack::new(item, s.n + k); } k };
         let fuel = p.items[item as usize].fuel_j > 0;
+        let crafts = |ticks: i64| { let v = self.speed(e.id) * 70; ((v + ticks * 1000 - 1) / (ticks * 1000).max(1) + 1).clamp(2, 100) as u32 };
         match q.kind {
-            Kind::Chest => {
-                let mut left = n;
-                for pass in 0..2 { for s in e.slots.iter_mut() { if left > 0 && ((pass == 0 && s.n > 0 && s.item == item) || (pass == 1 && s.n == 0)) { let k = left.min(stack - s.n.min(stack)); if k > 0 { *s = Stack::new(item, s.n + k); left -= k; } } } }
-                n - left
+            Kind::Furnace => match self.smelts(item).filter(|r| self.s.research.enabled[*r]) { Some(r) => Some((SlotAt::Slot(0), p.recipes[r].solid[0].1 * crafts(p.recipes[r].ticks))), None => (fuel && q.burner).then_some((SlotAt::Fuel, 5)) },
+            Kind::Assembler | Kind::Silo => {
+                let r = &p.recipes[e.recipe? as usize];
+                if let Some(i) = r.slot_of(item) { return Some((SlotAt::Slot(i), r.solid[i].1 * crafts(r.ticks))); }
+                (q.kind == Kind::Silo && p.items[item as usize].id == "satellite").then_some((SlotAt::Slot(r.solid.len()), 1))
             }
-            Kind::Furnace => {
-                if let Some(r) = smelt { return put(&mut e.slots[0], if by_hand { stack } else { p.recipes[r].ingr[0].1 * 2 }); }
-                if fuel { put(&mut e.fuel, if by_hand { stack } else { 5 }) } else { 0 }
-            }
-            Kind::Assembler => { let Some(r) = e.recipe else { return 0 }; match p.recipes[r as usize].ingr.iter().position(|x| x.0 == item) { Some(i) => { let need = p.recipes[r as usize].ingr[i].1; put(&mut e.slots[i], if by_hand { stack.max(need) } else { need * 2 }) } None => 0 } }
-            Kind::Lab => match lab_packs(&p).iter().position(|x| *x == item) { Some(i) => put(&mut e.slots[i], if by_hand { stack } else { 2 }), None => 0 },
-            Kind::Drill | Kind::Boiler | Kind::Inserter if q.burner && fuel => put(&mut e.fuel, if by_hand { stack } else { 5 }),
-            _ => 0,
+            Kind::Lab => { let i = p.packs.iter().position(|x| *x == item)?; let t = self.s.research.current.map_or(600, |t| p.techs[t].unit_ticks); Some((SlotAt::Slot(i), crafts(t * 100 / self.s.research.lab_speed_pct))) }
+            Kind::Drill | Kind::Boiler | Kind::Inserter => (q.burner && fuel).then_some((SlotAt::Fuel, 5)),
+            _ => None,
         }
+    }
+    /// May this module go in this machine? Productivity modules work only where the product is a part of something else, and never in beacons.
+    pub fn module_fits(&self, id: u32, item: Id) -> bool {
+        let Some(m) = self.p.items[item as usize].module else { return false };
+        let e = self.s.world.get(id).unwrap();
+        let q = &self.p.ents[e.p as usize];
+        q.modules > 0 && (m.productivity == 0 || (q.kind != Kind::Beacon && (q.kind != Kind::Assembler || e.recipe.map_or(false, |r| self.p.recipes[r as usize].productivity))))
+    }
+
+    /// Put items into an entity. By hand a slot fills to a whole stack; machines stop bringing once there is a small working stock.
+    pub fn insert(&mut self, id: u32, item: Id, n: u32, by_hand: bool) -> u32 {
+        let stack = self.p.stack(item);
+        let Some(e) = self.s.world.get(id) else { return 0 };
+        if self.p.ents[e.p as usize].kind == Kind::Chest {
+            let e = self.s.world.get_mut(id).unwrap();
+            let mut left = n;
+            for pass in 0..2 { for s in e.slots.iter_mut() { if left > 0 && ((pass == 0 && s.n > 0 && s.item == item) || (pass == 1 && s.n == 0)) { let k = left.min(stack - s.n.min(stack)); if k > 0 { *s = Stack::new(item, s.n + k); left -= k; } } } }
+            return n - left;
+        }
+        if let Some((at, cap)) = self.place_for(e, item) {
+            let e = self.s.world.get_mut(id).unwrap();
+            let s = match at { SlotAt::Slot(i) => &mut e.slots[i], SlotAt::Fuel => &mut e.fuel };
+            if s.n > 0 && s.item != item { return 0; }
+            // A hand that arrives while there is room empties itself.
+            let k = if cap == 1 { n.min(1 - s.n.min(1)) } else if by_hand { n.min(stack.max(cap).saturating_sub(s.n)) } else if s.n < cap { n } else { 0 };
+            if k > 0 { *s = Stack::new(item, s.n + k); }
+            return k;
+        }
+        if by_hand && self.module_fits(id, item) {
+            let mut left = n;
+            for m in self.s.world.get_mut(id).unwrap().mods.iter_mut() { if left > 0 && m.n == 0 { *m = Stack::new(item, 1); left -= 1; } }
+            if left < n { self.s.world.version += 1; }
+            return n - left;
+        }
+        0
     }
 
     /// Would an inserter's drop spot take this item now? Used before picking it up.
     fn wants(&self, x: i32, y: i32, item: Id) -> bool {
         let Some(e) = self.s.world.at(x, y) else { return !self.s.world.is_water(x, y) };
-        let p = &self.p;
-        let q = &p.ents[e.p as usize];
         let room = |s: &Stack, cap: u32| s.n == 0 || (s.item == item && s.n < cap);
-        let fuel = p.items[item as usize].fuel_j > 0;
-        match q.kind {
-            Kind::Belt | Kind::Underground | Kind::Splitter => true,
-            Kind::Chest => e.slots.iter().any(|s| room(s, p.stack(item))),
-            Kind::Furnace => match self.smelts(item).filter(|r| self.s.research.enabled[*r]) { Some(r) => room(&e.slots[0], p.recipes[r].ingr[0].1 * 2), None => fuel && room(&e.fuel, 5) },
-            Kind::Assembler => e.recipe.map_or(false, |r| p.recipes[r as usize].ingr.iter().enumerate().any(|(i, x)| x.0 == item && room(&e.slots[i], x.1 * 2))),
-            Kind::Lab => lab_packs(p).iter().position(|x| *x == item).map_or(false, |i| room(&e.slots[i], 2)),
-            Kind::Drill | Kind::Boiler | Kind::Inserter => q.burner && fuel && room(&e.fuel, 5),
-            _ => false,
-        }
+        let k = self.p.ents[e.p as usize].kind;
+        if is_belt(k) { return true; }
+        if k == Kind::Chest { return e.slots.iter().any(|s| room(s, self.p.stack(item))); }
+        self.place_for(e, item).map_or(false, |(at, cap)| room(match at { SlotAt::Slot(i) => &e.slots[i], SlotAt::Fuel => &e.fuel }, cap))
     }
 
-    /// Put one item down at a tile: into whatever stands there, onto a belt, or on the ground. `dir` is the direction of the throw.
-    fn put_down(&mut self, x: i32, y: i32, item: Id, dir: u8, near: bool) -> bool {
+    /// Put items down at a tile: into whatever stands there, or one of them onto a belt or the ground. `dir` is the direction of the throw. Returns how many went.
+    fn put_down(&mut self, x: i32, y: i32, item: Id, n: u32, dir: u8, near: bool) -> u32 {
         let id = self.s.world.id_at(x, y);
         if id == 0 {
-            if self.s.world.is_water(x, y) || self.s.world.ground.contains_key(&(x, y)) { return false; }
+            if self.s.world.is_water(x, y) || self.s.world.ground.contains_key(&(x, y)) { return 0; }
             self.s.world.ground.insert((x, y), item);
-            return true;
+            return 1;
         }
         let e = self.s.world.get(id).unwrap();
         if is_belt(self.p.ents[e.p as usize].kind) {
@@ -147,9 +180,9 @@ impl Game {
             // The far lane, seen from the hand; the right-hand lane when in line with the belt. Drills use the near lane.
             let lane = if e.dir % 2 == dir % 2 { 1 } else { let left_is_away = (e.dir + 3) % 4 == dir; if left_is_away != near { 0 } else { 1 } };
             let len = self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[*i].len[lane]);
-            return belts::drop_on(&mut self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane], item, len);
+            return belts::drop_on(&mut self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane], item, len) as u32;
         }
-        self.insert(id, item, 1, false) == 1
+        self.insert(id, item, n, false)
     }
 
     /// Take one item an inserter can use from a tile.
@@ -167,7 +200,7 @@ impl Game {
             }
             return None;
         }
-        let from_out = matches!(kind, Kind::Furnace | Kind::Assembler);
+        let from_out = matches!(kind, Kind::Furnace | Kind::Assembler | Kind::Silo);
         if !from_out && !matches!(kind, Kind::Chest | Kind::Lab) { return None; }
         let list = if from_out { &e.out } else { &e.slots };
         let j = list.iter().position(|s| s.n > 0 && ok(self, s.item))?;
@@ -193,7 +226,7 @@ impl Game {
         self.player_tick();
         self.refresh();
         let sat = self.power_tick();
-        let ids: Vec<u32> = self.s.world.iter().filter(|e| matches!(self.p.ents[e.p as usize].kind, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab)).map(|e| e.id).collect();
+        let ids: Vec<u32> = self.s.world.iter().filter(|e| matches!(self.p.ents[e.p as usize].kind, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar)).map(|e| e.id).collect();
         for id in ids {
             let e = self.s.world.get(id).unwrap();
             let q = e.p as usize;
@@ -201,7 +234,8 @@ impl Game {
             let s = if self.p.ents[q].burner { 1000 } else { let n = self.layout.net[id as usize]; if n < 0 { 0 } else { sat[n as usize] } };
             match self.p.ents[q].kind {
                 Kind::Inserter => self.inserter(id, s), Kind::Pump => self.pump(id), Kind::Boiler => self.boiler(id), Kind::Drill => self.drill(id, s),
-                Kind::Furnace => self.furnace(id, s), Kind::Assembler => self.assembler(id, s), Kind::Lab => self.lab(id, s), _ => {}
+                Kind::Furnace => self.furnace(id, s), Kind::Assembler => self.assembler(id, s), Kind::Lab => self.lab(id, s), Kind::Pumpjack => self.pumpjack(id, s), Kind::Mover => self.mover(id, s), Kind::Silo => self.silo(id, s),
+                Kind::Radar => { self.steady(id, s); self.radar(id, s); } Kind::Beacon | Kind::Lamp => self.steady(id, s), _ => {}
             }
         }
         belts::step(&mut self.s.world, &self.layout);
@@ -213,12 +247,28 @@ impl Game {
         }
     }
 
-    /// Add up demand and supply on each network, burn the steam, and return how much of the demand is met (thousandths).
+    /// Joules a tick an entity asks of its network.
+    pub fn draw(&self, e: &Ent) -> i64 {
+        let q = &self.p.ents[e.p as usize];
+        if q.burner { return 0; }
+        match q.kind {
+            Kind::Inserter | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo => q.drain + if e.active { q.power * (100 + self.fx(e.id).power) / 100 } else { 0 },
+            Kind::Beacon => q.drain, Kind::Radar => q.power, Kind::Lamp => if daylight(self.s.world.tick) < 500 { q.power } else { 0 },
+            _ => 0,
+        }
+    }
+
+    /// Share out power on each network and return how much of the demand is met (thousandths). The sun is used first, then
+    /// steam, and accumulators last; what is left over charges them.
     fn power_tick(&mut self) -> Vec<i64> {
         let p = self.p.clone();
         let n = self.layout.nets;
-        let (mut need, mut can) = (vec![0i64; n], vec![0i64; n]);
+        let sun = daylight(self.s.world.tick);
+        let z = || vec![0i64; n];
+        let (mut need, mut solar, mut steam, mut store, mut room) = (z(), z(), z(), z(), z());
         let mut engines: Vec<(u32, usize, i64)> = vec![];
+        let mut cells: Vec<(u32, i64, i64)> = vec![];
+        let mut panels: Vec<u32> = vec![];
         let mut spare: BTreeMap<usize, i64> = BTreeMap::new();
         for e in self.s.world.iter() {
             let q = &p.ents[e.p as usize];
@@ -227,46 +277,155 @@ impl Game {
                 Kind::Engine => {
                     let Some(&s) = self.layout.seg_of.get(&(e.id, 0)) else { continue };
                     let seg = &self.layout.segs[s];
-                    let left = spare.entry(s).or_insert(if seg.steam { seg.amount } else { 0 });
+                    let left = spare.entry(s).or_insert(if seg.fluid == Some(p.steam) { seg.amount } else { 0 });
                     let most = (*left).min(q.power / STEAM_J);
-                    if net >= 0 { *left -= most; can[net as usize] += most * STEAM_J; }
+                    if net >= 0 { *left -= most; steam[net as usize] += most * STEAM_J; }
                     engines.push((e.id, s, most));
                 }
-                Kind::Inserter | Kind::Drill | Kind::Assembler | Kind::Lab if !q.burner && net >= 0 => need[net as usize] += q.drain + if e.active { q.power } else { 0 },
+                Kind::Solar => { if net >= 0 { solar[net as usize] += q.power * sun / 1000; } panels.push(e.id); }
+                Kind::Accumulator => { let (d, c) = (e.energy.min(q.power), (q.store - e.energy).min(q.power)); if net >= 0 { store[net as usize] += d; room[net as usize] += c; } cells.push((e.id, d, c)); }
+                _ if net >= 0 => need[net as usize] += self.draw(e),
                 _ => {}
             }
         }
+        // What the engines must make and what accumulators give (or take, below zero).
+        let burn: Vec<i64> = (0..n).map(|i| (need[i] + room[i] - solar[i]).clamp(0, steam[i])).collect();
+        let give: Vec<i64> = (0..n).map(|i| { let left = need[i] - solar[i] - burn[i]; if left > 0 { left.min(store[i]) } else { left.max(-room[i]) } }).collect();
         for (id, s, most) in engines {
             let net = self.layout.net[id as usize];
             let e = self.s.world.get_mut(id).unwrap();
-            if net < 0 { e.status = Status::NoPower; continue; }
+            if net < 0 { e.status = Status::NoPower; e.prog = 0; continue; }
             let k = net as usize;
-            let use_ = if can[k] > 0 { most * need[k].min(can[k]) / can[k] } else { 0 };
+            let use_ = if steam[k] > 0 { most * burn[k] / steam[k] } else { 0 };
             self.layout.segs[s].amount -= use_.min(self.layout.segs[s].amount);
             e.status = if most == 0 { Status::NoSteam } else if use_ > 0 { Status::Working } else { Status::Idle };
             e.prog = use_ * STEAM_J * 60; // watts now, for the information panel
         }
-        self.s.power = (0..n).map(|i| (need[i] * 60, can[i] * 60)).collect();
-        (0..n).map(|i| if need[i] == 0 { if can[i] > 0 { 1000 } else { 0 } } else { (can[i] * 1000 / need[i]).min(1000) }).collect()
+        for id in panels { let on = self.layout.net[id as usize] >= 0; let e = self.s.world.get_mut(id).unwrap(); e.prog = p.ents[e.p as usize].power * sun / 1000 * 60; e.status = if !on { Status::NoPower } else if sun > 0 { Status::Working } else { Status::Idle }; }
+        for (id, d, c) in cells {
+            let net = self.layout.net[id as usize];
+            let e = self.s.world.get_mut(id).unwrap();
+            if net < 0 { e.status = Status::NoPower; continue; }
+            let k = net as usize;
+            e.prog = if give[k] > 0 { give[k] * d / store[k].max(1) } else { give[k] * c / room[k].max(1) };
+            e.energy -= e.prog;
+            e.prog *= 60;
+            e.status = if e.prog != 0 { Status::Working } else { Status::Idle };
+        }
+        self.s.power = (0..n).map(|i| (need[i] * 60, (solar[i] + steam[i] + store[i]) * 60)).collect();
+        (0..n).map(|i| { let can = solar[i] + steam[i] + store[i]; if need[i] == 0 { if can > 0 { 1000 } else { 0 } } else { (can * 1000 / need[i]).min(1000) } }).collect()
     }
 
-    fn no_power(&mut self, id: u32, s: i64) { let on = self.layout.net[id as usize] >= 0; self.s.world.get_mut(id).unwrap().status = if on { let _ = s; Status::LowPower } else { Status::NoPower }; }
+    fn no_power(&mut self, id: u32) { let on = self.layout.net[id as usize] >= 0; self.s.world.get_mut(id).unwrap().status = if on { Status::LowPower } else { Status::NoPower }; }
+    /// Things that only need to be switched on.
+    fn steady(&mut self, id: u32, s: i64) {
+        if s == 0 { self.no_power(id); return; }
+        let lamp_off = self.p.ents[self.s.world.get(id).unwrap().p as usize].kind == Kind::Lamp && daylight(self.s.world.tick) >= 500;
+        self.s.world.get_mut(id).unwrap().status = if lamp_off { Status::Idle } else if s < 1000 { Status::LowPower } else { Status::Working };
+    }
+    /// A radar keeps the areas around it on the map and looks at one more every half minute or so, nearest first.
+    fn radar(&mut self, id: u32, s: i64) {
+        let e = self.s.world.get_mut(id).unwrap();
+        e.prog += s;
+        if e.prog < 2_000_000 { return; }
+        e.prog = 0;
+        let (cx, cy) = (e.x / 32, e.y / 32);
+        let w = &mut self.s.world;
+        for y in -3..=3 { for x in -3..=3 { w.chart_one(cx + x, cy + y); } }
+        let next = (-14i32..=14).flat_map(|y| (-14i32..=14).map(move |x| (x * x + y * y, x, y))).filter(|q| World::ix((cx + q.1) * 32, (cy + q.2) * 32).is_some() && !w.is_charted((cx + q.1) * 32, (cy + q.2) * 32)).min();
+        if let Some((_, x, y)) = next { w.chart_one(cx + x, cy + y); }
+    }
+
+    // ---- fluids ----
 
     fn pump(&mut self, id: u32) {
         let rate = self.p.ents[self.s.world.get(id).unwrap().p as usize].rate * 1000 / 60;
-        if let Some(&s) = self.layout.seg_of.get(&(id, 0)) { let g = &mut self.layout.segs[s]; g.amount = (g.amount + rate).min(g.cap); }
-        self.s.world.get_mut(id).unwrap().status = Status::Working;
+        let mut st = Status::Working;
+        if let Some(&s) = self.layout.seg_of.get(&(id, 0)) { let g = &mut self.layout.segs[s]; if g.fluid == Some(self.p.water) { g.amount = (g.amount + rate).min(g.cap); } else { st = Status::WrongFluid; } }
+        self.s.world.get_mut(id).unwrap().status = st;
     }
 
     fn boiler(&mut self, id: u32) {
         let (Some(&a), Some(&b)) = (self.layout.seg_of.get(&(id, 0)), self.layout.seg_of.get(&(id, 1))) else { return };
         let power = self.p.ents[self.s.world.get(id).unwrap().p as usize].power;
         let steam = power / STEAM_J; // ten units of steam from each unit of water
-        let status = if self.layout.segs[a].steam || self.layout.segs[a].amount < steam / 10 { Status::NoWater }
-            else if !self.layout.segs[b].steam || self.layout.segs[b].amount + steam > self.layout.segs[b].cap { Status::OutputFull }
+        let (sa, sb) = (&self.layout.segs[a], &self.layout.segs[b]);
+        let status = if (sa.amount > 0 && sa.fluid != Some(self.p.water)) || (sb.amount > 0 && sb.fluid != Some(self.p.steam)) { Status::WrongFluid }
+            else if sa.amount < steam / 10 { Status::NoWater }
+            else if sb.amount + steam > sb.cap { Status::OutputFull }
             else if !self.burn(id, power) { Status::NoFuel }
-            else { self.layout.segs[a].amount -= steam / 10; self.layout.segs[b].amount += steam; Status::Working };
+            else { self.layout.segs[a].amount -= steam / 10; let g = &mut self.layout.segs[b]; g.fluid = Some(self.p.steam); g.amount += steam; Status::Working };
         self.s.world.get_mut(id).unwrap().status = status;
+    }
+
+    /// Fill a machine's fluid box from the pipe it opens onto, up to `cap`. False if that pipe holds something else.
+    fn draw_in(&mut self, id: u32, b: usize, f: Id, cap: i64, most: i64) -> bool {
+        let Some(&s) = self.layout.seg_of.get(&(id, b)) else { return true };
+        let g = &mut self.layout.segs[s];
+        if g.amount == 0 { return true; }
+        if g.fluid != Some(f) { return false; }
+        let q = &mut self.s.world.get_mut(id).unwrap().fl[b];
+        let k = g.amount.min(most).min(cap - q.1).max(0);
+        g.amount -= k; *q = (f, q.1 + k);
+        true
+    }
+    /// Empty a machine's fluid box into the pipe it opens onto. `tap` is the opening, where that differs from the box.
+    fn let_out(&mut self, id: u32, b: usize, tap: usize, most: i64) -> bool {
+        let Some(&s) = self.layout.seg_of.get(&(id, tap)) else { return true };
+        let g = &mut self.layout.segs[s];
+        let q = &mut self.s.world.get_mut(id).unwrap().fl[b];
+        if q.1 == 0 { return true; }
+        if g.amount > 0 && g.fluid != Some(q.0) { return false; }
+        let k = q.1.min(most).min(g.cap - g.amount).max(0);
+        g.fluid = Some(q.0); g.amount += k; q.1 -= k;
+        true
+    }
+
+    fn mover(&mut self, id: u32, s: i64) {
+        let q = &self.p.clone().ents[self.s.world.get(id).unwrap().p as usize];
+        if s == 0 { self.no_power(id); return; }
+        let most = q.rate * 1000 / 60 * s / 1000;
+        let mut ok = true;
+        if let Some(&g) = self.layout.seg_of.get(&(id, 0)) { if let Some(f) = self.layout.segs[g].fluid {
+            let have = self.s.world.get(id).unwrap().fl[0];
+            if have.1 == 0 || have.0 == f { ok &= self.draw_in(id, 0, f, q.fluid * 1000, most); } else { ok = false; }
+        } }
+        let before = self.s.world.get(id).unwrap().fl[0].1;
+        ok &= self.let_out(id, 0, 1, most);
+        let e = self.s.world.get_mut(id).unwrap();
+        e.active = e.fl[0].1 < before;
+        e.status = if !ok { Status::WrongFluid } else if e.active { Status::Working } else if e.fl[0].1 > 0 { Status::OutputFull } else { Status::NoFluid };
+    }
+
+    /// How rich the well under a pumpjack is, in percent of ten units a second.
+    pub fn well(&self, e: &Ent) -> i64 { World::ix(e.x + 1, e.y + 1).map_or(0, |i| (self.s.world.ore[i].n / 300) as i64) }
+    fn pumpjack(&mut self, id: u32, s: i64) {
+        let ok = self.let_out(id, 0, 0, 200_000);
+        let e = self.s.world.get(id).unwrap();
+        let q = &self.p.ents[e.p as usize];
+        let (rate, i) = (q.rate, World::ix(e.x + 1, e.y + 1).unwrap());
+        let fx = self.fx(id);
+        let give = rate * self.s.world.ore[i].n as i64 / 30; // thousandths of a unit in each one-second cycle
+        let full = e.fl[0].1 + give > 1_000_000.max(give);
+        let e = self.s.world.get_mut(id).unwrap();
+        e.active = !full && give > 0;
+        if give == 0 { e.status = Status::NoResources; return; }
+        if !ok { e.status = Status::WrongFluid; return; }
+        if full { e.status = Status::OutputFull; return; }
+        if s == 0 { self.no_power(id); return; }
+        e.status = if s < 1000 { Status::LowPower } else { Status::Working };
+        e.prog += s * (100 + fx.speed) / 100;
+        if e.prog < 60_000 { return; }
+        e.prog -= 60_000;
+        let (item, free) = (self.p.crude, fx.productivity + self.s.research.drill_productivity_pct);
+        let give = give * (100 + free) / 100;
+        // `bonus` holds the part of a unit not yet counted as made.
+        let e = self.s.world.get_mut(id).unwrap();
+        e.fl[0] = (item, e.fl[0].1 + give);
+        let whole = (e.bonus + give) / 1000; e.bonus = (e.bonus + give) % 1000;
+        // Wells run down to a fifth of full yield and stay there.
+        if self.s.world.ore[i].n > 6000 { self.s.world.ore[i].n -= 1; }
+        self.made(item, whole as u32, true);
     }
 
     /// Ore tiles under a drill's reach.
@@ -277,19 +436,19 @@ impl Game {
     }
     fn drill(&mut self, id: u32, s: i64) {
         let (pid, x, y, dir, held) = { let e = self.s.world.get(id).unwrap(); (e.p, e.x, e.y, e.dir, e.held) };
-        let (speed, power, burner) = { let q = &self.p.ents[pid as usize]; (q.speed_pm, q.power, q.burner) };
+        let (speed, power, burner, fx) = { let q = &self.p.ents[pid as usize]; (self.speed(id), q.power, q.burner, self.fx(id)) };
         if held.n > 0 {
             let (ox, oy) = self.drill_out(pid, x, y, dir);
-            if self.put_down(ox, oy, held.item, dir, true) { self.s.world.get_mut(id).unwrap().held.n = 0; }
+            if self.put_down(ox, oy, held.item, 1, dir, true) == 1 { self.s.world.get_mut(id).unwrap().held.n -= 1; if held.n > 1 { return; } }
             else { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::OutputFull; e.active = false; return; }
         }
         let (ax, ay, a) = self.drill_area(pid, x, y);
         let start = self.s.world.get(id).unwrap().cursor as i32;
-        let spot = (0..a * a).map(|k| (start + k) % (a * a)).find(|k| World::ix(ax + k % a, ay + k / a).map_or(false, |i| self.s.world.ore[i].n > 0));
+        let spot = (0..a * a).map(|k| (start + k) % (a * a)).find(|k| World::ix(ax + k % a, ay + k / a).map_or(false, |i| self.s.world.ore[i].n > 0 && self.s.world.ore[i].item != self.p.crude));
         let Some(k) = spot else { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::NoResources; e.active = false; return };
         self.s.world.get_mut(id).unwrap().active = true;
         if burner { if !self.burn(id, power) { self.s.world.get_mut(id).unwrap().status = Status::NoFuel; return; } }
-        else if s == 0 { self.no_power(id, s); return; }
+        else if s == 0 { self.no_power(id); return; }
         let e = self.s.world.get_mut(id).unwrap();
         e.status = if s < 1000 { Status::LowPower } else { Status::Working };
         e.prog += speed * s / 1000;
@@ -299,100 +458,204 @@ impl Game {
             let i = World::ix(ax + k % a, ay + k / a).unwrap();
             let item = self.s.world.ore[i].item;
             self.s.world.ore[i].n -= 1;
-            self.s.world.get_mut(id).unwrap().held = Stack::new(item, 1);
-            self.made(item, 1, true);
+            let free = self.bonus(id, fx.productivity + self.s.research.drill_productivity_pct);
+            self.s.world.get_mut(id).unwrap().held = Stack::new(item, 1 + free);
+            self.made(item, 1 + free, true);
         }
     }
+
+    /// Count a finished craft towards the free ones productivity gives, and return how many are due now.
+    fn bonus(&mut self, id: u32, pct: i64) -> u32 { if pct == 0 { return 0; } let e = self.s.world.get_mut(id).unwrap(); e.bonus += pct * 100; let k = e.bonus / 10_000; e.bonus %= 10_000; k as u32 }
 
     fn furnace(&mut self, id: u32, s: i64) {
         let p = self.p.clone();
         let e = self.s.world.get(id).unwrap();
         let q = &p.ents[e.p as usize];
         if !e.active {
-            let Some(r) = e.slots[0].get().and_then(|i| self.smelts(i)) else { self.s.world.get_mut(id).unwrap().status = Status::NoIngredients; return };
+            let Some(r) = e.slots[0].get().and_then(|i| self.smelts(i)) else { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::NoIngredients; e.prog = 0; return };
             let rec = &p.recipes[r];
-            let status = if e.slots[0].n < rec.ingr[0].1 { Some(Status::NoIngredients) }
+            let status = if e.slots[0].n < rec.solid[0].1 { Some(Status::NoIngredients) }
                 else if e.out[0].n > 0 && (e.out[0].item != rec.item || e.out[0].n + rec.count > p.stack(rec.item)) { Some(Status::OutputFull) }
                 else if q.burner && e.energy < q.power && e.fuel.n == 0 { Some(Status::NoFuel) } else { None };
-            let (item, n) = rec.ingr[0];
+            let (item, n) = rec.solid[0];
+            if status.is_none() && !q.burner && s == 0 { self.no_power(id); return; }
             let e = self.s.world.get_mut(id).unwrap();
-            if let Some(st) = status { e.status = st; return; }
-            e.slots[0].n -= n; e.recipe = Some(r as u16); e.active = true; e.prog = 0;
+            if let Some(st) = status { e.status = st; e.prog = 0; return; }
+            e.slots[0].n -= n; e.recipe = Some(r as u16); e.active = true;
             self.used(item, n);
         }
-        if q.burner && !self.burn(id, q.power) { self.s.world.get_mut(id).unwrap().status = Status::NoFuel; return; }
-        self.craft_step(id, q.speed_pm * s / 1000);
+        if q.burner { if !self.burn(id, q.power) { self.s.world.get_mut(id).unwrap().status = Status::NoFuel; return; } }
+        else if s == 0 { self.no_power(id); return; }
+        self.craft_step(id, s);
     }
-    /// Advance a craft in progress and hand over the product when it is done.
-    fn craft_step(&mut self, id: u32, speed: i64) {
+    /// Advance a craft in progress and hand over the products when it is done. Returns how many crafts were finished, free ones included.
+    fn craft_step(&mut self, id: u32, s: i64) -> u32 {
         let p = self.p.clone();
+        let step = self.speed(id) * s / 1000;
         let e = self.s.world.get_mut(id).unwrap();
-        e.status = Status::Working;
-        e.prog += speed;
+        e.status = if s < 1000 { Status::LowPower } else { Status::Working };
+        e.prog += step;
         let rec = &p.recipes[e.recipe.unwrap() as usize];
-        if e.prog >= rec.ticks * 1000 {
-            e.active = false; e.prog = 0;
-            e.out[0] = Stack::new(rec.item, e.out[0].n + rec.count);
-            self.made(rec.item, rec.count, true);
-        }
+        if e.prog < rec.ticks * 1000 { return 0; }
+        // What is left of the tick counts towards the next craft, if that can start.
+        e.active = false; e.prog -= rec.ticks * 1000;
+        let k = 1 + self.bonus(id, self.fx(id).productivity);
+        let e = self.s.world.get_mut(id).unwrap();
+        if p.ents[e.p as usize].kind == Kind::Silo { for x in &rec.products { self.made(x.0, x.1 * k, true); } return k; }
+        for (i, x) in rec.made.iter().enumerate() { e.out[i] = Stack::new(x.0, e.out[i].n + x.1 * k); }
+        for (i, x) in rec.fluid_out.iter().enumerate() { let b = &mut e.fl[rec.fluid_in.len() + i]; *b = (x.1, b.1 + (x.2 * k) as i64 * 1000); }
+        for x in &rec.products { self.made(x.0, x.1 * k, true); }
+        k
+    }
+    /// Why a machine cannot start its recipe, or None if it can.
+    fn stopped(&self, e: &Ent, rec: &Recipe) -> Option<Status> {
+        if rec.made.iter().enumerate().any(|(i, x)| e.out[i].n > 0 && e.out[i].n + x.1 > self.p.stack(x.0)) { return Some(Status::OutputFull); }
+        if rec.fluid_out.iter().enumerate().any(|(i, x)| e.fl[rec.fluid_in.len() + i].1 > x.2 as i64 * 1000) { return Some(Status::OutputFull); }
+        if rec.solid.iter().enumerate().any(|(i, x)| e.slots[i].n < x.1) { return Some(if self.layout.net[e.id as usize] < 0 { Status::NoPower } else { Status::NoIngredients }); }
+        if rec.fluid_in.iter().enumerate().any(|(i, x)| e.fl[i].1 < x.2 as i64 * 1000) { return Some(Status::NoFluid); }
+        None
+    }
+    fn start(&mut self, id: u32, rec: &Recipe) {
+        let e = self.s.world.get_mut(id).unwrap();
+        for (i, x) in rec.solid.iter().enumerate() { e.slots[i].n -= x.1; }
+        for (i, x) in rec.fluid_in.iter().enumerate() { e.fl[i].1 -= x.2 as i64 * 1000; }
+        e.active = true;
+        for x in &rec.ingr { self.used(x.0, x.1); }
     }
 
     fn assembler(&mut self, id: u32, s: i64) {
         let p = self.p.clone();
-        let e = self.s.world.get(id).unwrap();
-        let q = &p.ents[e.p as usize];
-        let Some(r) = e.recipe else { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::NoRecipe; e.active = false; return };
+        let Some(r) = self.s.world.get(id).unwrap().recipe else { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::NoRecipe; e.active = false; return };
         let rec = &p.recipes[r as usize];
+        let mut ok = true;
+        // Fluids flow whether or not the machine has power.
+        let swift = (self.speed(id) * 70 / (rec.ticks * 1000).max(1) + 2) * 1000;
+        for (i, x) in rec.fluid_in.iter().enumerate() { ok &= self.draw_in(id, i, x.1, x.2 as i64 * swift, 100_000); }
+        for i in 0..rec.fluid_out.len() { let b = rec.fluid_in.len() + i; ok &= self.let_out(id, b, b, 100_000); }
+        let e = self.s.world.get(id).unwrap();
         if !e.active {
-            let status = if e.out[0].n > 0 && e.out[0].n + rec.count > p.stack(rec.item).min(rec.count * 20) { Some(Status::OutputFull) }
-                else if rec.ingr.iter().enumerate().any(|(i, x)| e.slots[i].n < x.1) { Some(if self.layout.net[id as usize] < 0 { Status::NoPower } else { Status::NoIngredients }) } else { None };
-            let e = self.s.world.get_mut(id).unwrap();
-            if let Some(st) = status { e.status = st; return; }
-            if s == 0 { self.no_power(id, s); let e = self.s.world.get_mut(id).unwrap(); if e.status == Status::LowPower { e.active = false; } return; }
-            for (i, x) in rec.ingr.iter().enumerate() { e.slots[i].n -= x.1; }
-            e.active = true; e.prog = 0;
-            for x in &rec.ingr { self.used(x.0, x.1); }
+            if let Some(st) = self.stopped(e, rec) { let e = self.s.world.get_mut(id).unwrap(); e.status = if ok { st } else { Status::WrongFluid }; e.prog = 0; return; }
+            if s == 0 { self.no_power(id); return; }
+            self.start(id, rec);
         }
-        if s == 0 { self.no_power(id, s); return; }
-        self.craft_step(id, q.speed_pm * s / 1000);
-        if s < 1000 { self.s.world.get_mut(id).unwrap().status = Status::LowPower; }
+        if s == 0 { self.no_power(id); return; }
+        self.craft_step(id, s);
+    }
+
+    /// Parts of a rocket a silo needs before it can be launched.
+    pub const PARTS: i32 = 100;
+    /// Ticks a rocket takes to rise out of sight.
+    pub const RISE: u32 = 1200;
+    /// `phase` counts finished parts, `cursor` what is left of a launch.
+    fn silo(&mut self, id: u32, s: i64) {
+        let p = self.p.clone();
+        let e = self.s.world.get_mut(id).unwrap();
+        if e.cursor > 0 { e.cursor -= 1; }
+        let Some(r) = e.recipe else { return };
+        if e.phase >= Self::PARTS { e.status = Status::Ready; e.active = false; e.prog = 0; return; }
+        let rec = &p.recipes[r as usize];
+        let e = self.s.world.get(id).unwrap();
+        if !e.active {
+            if let Some(st) = self.stopped(e, &Recipe { made: vec![], ..rec.clone() }) { let e = self.s.world.get_mut(id).unwrap(); e.status = st; e.prog = 0; return; }
+            if s == 0 { self.no_power(id); return; }
+            self.start(id, rec);
+        }
+        if s == 0 { self.no_power(id); return; }
+        let k = self.craft_step(id, s) as i32;
+        let e = self.s.world.get_mut(id).unwrap();
+        e.phase = (e.phase + k).min(Self::PARTS);
+    }
+    /// Send up a finished rocket. With a satellite aboard, it brings back a thousand space science packs.
+    pub fn launch(&mut self, id: u32) -> bool {
+        let p = self.p.clone();
+        let Some(e) = self.s.world.get_mut(id) else { return false };
+        if p.ents[e.p as usize].kind != Kind::Silo || e.phase < Self::PARTS { return false; }
+        e.phase = 0; e.cursor = Self::RISE; e.status = Status::Working;
+        let i = e.slots.len() - 1;
+        let sat = std::mem::take(&mut e.slots[i]).n > 0;
+        if let (true, Some(sp)) = (sat, p.find_item("space-science-pack")) { e.out[0] = Stack::new(sp, e.out[0].n + 1000); self.made(sp, 1000, true); }
+        self.s.stats.rockets += 1;
+        let first = self.first("rocket".into());
+        self.say(if first { "The rocket is away. You have finished the game, and can play on" } else { "The rocket is away" });
+        true
+    }
+
+    /// Choose what a machine makes. What it held, and modules the new recipe has no use for, are returned.
+    pub fn set_recipe(&mut self, id: u32, r: Option<usize>) -> Vec<Stack> {
+        let p = self.p.clone();
+        let Some(e) = self.s.world.get_mut(id) else { return vec![] };
+        if p.ents[e.p as usize].kind != Kind::Assembler || e.recipe.map(|x| x as usize) == r || r.map_or(false, |r| !p.makes(e.p, r)) { return vec![]; }
+        let mut back: Vec<Stack> = e.slots.drain(..).chain(e.out.drain(..)).collect();
+        if let (true, Some(o)) = (e.active, e.recipe) { back.extend(p.recipes[o as usize].solid.iter().map(|x| Stack::new(x.0, x.1))); }
+        e.active = false; e.prog = 0; e.bonus = 0;
+        // Fluids drain into the pipes first, so none is lost where there is room.
+        let old = e.recipe.map(|o| &p.recipes[o as usize]);
+        if let Some(o) = old { for b in o.fluid_in.len()..o.fluid_in.len() + o.fluid_out.len() { self.let_out(id, b, b, i64::MAX); } }
+        let e = self.s.world.get_mut(id).unwrap();
+        let rec = r.map(|r| &p.recipes[r]);
+        e.recipe = r.map(|r| r as u16);
+        e.slots = vec![Stack::default(); rec.map_or(0, |r| r.solid.len())];
+        e.out = vec![Stack::default(); rec.map_or(0, |r| r.made.len()).max(1)];
+        e.fl = rec.map_or(vec![], |r| r.fluid_in.iter().chain(&r.fluid_out).map(|f| (f.1, 0)).collect());
+        if rec.map_or(false, |r| !r.productivity) { for m in e.mods.iter_mut() { if m.n > 0 && p.items[m.item as usize].module.map_or(false, |q| q.productivity > 0) { back.push(std::mem::take(m)); } } }
+        self.s.world.version += 1;
+        back.retain(|s| s.n > 0);
+        back
     }
 
     fn lab(&mut self, id: u32, s: i64) {
         let p = self.p.clone();
-        let speed = p.ents[self.s.world.get(id).unwrap().p as usize].speed_pm * self.s.research.lab_speed_pct / 100 * s / 1000;
+        let fx = self.fx(id);
+        // Research and modules add up before they multiply the lab's own speed.
+        let speed = p.ents[self.s.world.get(id).unwrap().p as usize].speed_pm * (self.s.research.lab_speed_pct + fx.speed) / 100 * s / 1000;
         let Some(t) = self.s.research.current else { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::NoResearch; e.active = false; return };
         let tech = &p.techs[t];
-        let packs = lab_packs(&p);
+        let packs = &p.packs;
         let e = self.s.world.get_mut(id).unwrap();
         // `prog` is the research left in the packs now being used; `cursor` remembers which technology they were for.
         if e.prog <= 0 || e.cursor != t as u32 {
             let idx: Vec<usize> = tech.packs.iter().map(|k| packs.iter().position(|q| q == k).unwrap()).collect();
             if idx.iter().any(|i| e.slots[*i].n == 0) { e.status = Status::NoScience; e.active = false; return; }
             e.active = true;
-            if s == 0 { self.no_power(id, s); return; }
+            if s == 0 { self.no_power(id); return; }
             for i in &idx { e.slots[*i].n -= 1; }
             e.prog = tech.unit_ticks * 1000; e.cursor = t as u32;
             for k in &tech.packs { self.s.stats.science_used[*k as usize] += 1; }
         }
-        if s == 0 { self.no_power(id, s); return; }
+        if s == 0 { self.no_power(id); return; }
         let e = self.s.world.get_mut(id).unwrap();
         e.active = true;
         e.status = if s < 1000 { Status::LowPower } else { Status::Working };
         let k = speed.min(e.prog);
         e.prog -= k;
-        self.s.research.progress[t] += k;
+        self.s.research.progress[t] += k * (100 + fx.productivity) / 100;
         if self.s.research.progress[t] >= tech.count as i64 * tech.unit_ticks * 1000 { self.finish_tech(t); }
     }
 
+    /// How many items an inserter carries at once.
+    pub fn hand_size(&self, q: &EntP) -> u32 { (q.hand as i64 + if q.hand > 1 { self.s.research.bulk_hand } else { self.s.research.hand }).max(1) as u32 }
+
+    /// `prog` counts the ticks a hand with room left has waited over a belt.
     fn inserter(&mut self, id: u32, s: i64) {
+        const PATIENCE: i64 = 12;
         let p = self.p.clone();
         let (x, y, dir, held, phase, q) = { let e = self.s.world.get(id).unwrap(); (e.x, e.y, e.dir, e.held, e.phase, &p.ents[e.p as usize]) };
         let d = dir as usize;
         let full = q.cycle / 2 * 1000;
         let (tx, ty) = (x + DX[d] * q.range, y + DY[d] * q.range);
         let (fx, fy) = (x - DX[d] * q.range, y - DY[d] * q.range);
-        if !q.burner && s == 0 { self.s.world.get_mut(id).unwrap().active = self.layout.net[id as usize] >= 0 && (held.n > 0 || phase > 0); if held.n > 0 || phase > 0 || self.layout.net[id as usize] < 0 { self.no_power(id, s); return; } }
+        let on = q.burner || self.layout.net[id as usize] >= 0;
+        if !q.burner && s == 0 { self.s.world.get_mut(id).unwrap().active = on && (held.n > 0 || phase > 0); if held.n > 0 || phase > 0 || !on { self.no_power(id); return; } }
+        let most = self.hand_size(q);
+        if held.n > 0 && held.n < most && phase == 0 && self.s.world.get(id).unwrap().prog < PATIENCE {
+            let from_belt = self.s.world.at(fx, fy).map_or(false, |e| is_belt(p.ents[e.p as usize].kind));
+            let got = self.pick_up(fx, fy, dir, &|_, i| i == held.item).is_some();
+            let e = self.s.world.get_mut(id).unwrap();
+            e.prog = if got { 0 } else if from_belt { e.prog + 1 } else { PATIENCE };
+            e.held.n += got as u32;
+            if e.held.n < most { return; }
+        }
+        let held = self.s.world.get(id).unwrap().held;
         let moving = (held.n > 0 && phase < full) || (held.n == 0 && phase > 0);
         if moving {
             if q.burner && !self.burn(id, q.power) {
@@ -401,27 +664,29 @@ impl Game {
                 if held.n > 0 && p.items[held.item as usize].fuel_j > 0 { e.fuel = held; e.held.n = 0; } else { e.status = Status::NoFuel; }
                 return;
             }
-            let step = s as i32;
             let e = self.s.world.get_mut(id).unwrap();
             e.active = true;
             e.status = if s < 1000 { Status::LowPower } else { Status::Working };
-            e.phase = if held.n > 0 { (phase + step).min(full) } else { (phase - step).max(0) };
+            e.phase = if held.n > 0 { (phase + s as i32).min(full) } else { (phase - s as i32).max(0) };
             // Arriving and handing over happen in the same tick.
             if e.phase != 0 && e.phase != full { return; }
         }
         if held.n > 0 {
-            let ok = self.put_down(tx, ty, held.item, dir, false);
+            let k = self.put_down(tx, ty, held.item, held.n, dir, false);
             let e = self.s.world.get_mut(id).unwrap();
-            if ok { e.held.n = 0; e.status = Status::Working; } else { e.status = Status::OutputFull; e.active = false; }
+            e.held.n -= k;
+            if k > 0 { e.status = Status::Working; } else { e.status = Status::OutputFull; e.active = false; }
             return;
         }
         if q.burner && self.s.world.get(id).unwrap().fuel.n == 0 {
             if let Some(f) = self.pick_up(fx, fy, dir, &|g, i| g.p.items[i as usize].fuel_j > 0) { self.s.world.get_mut(id).unwrap().fuel = Stack::new(f, 1); return; }
             if self.s.world.get(id).unwrap().energy < q.power { self.s.world.get_mut(id).unwrap().status = Status::NoFuel; return; }
         }
-        let got = self.pick_up(fx, fy, dir, &|g, i| g.wants(tx, ty, i));
-        let on = q.burner || self.layout.net[id as usize] >= 0;
+        let Some(i) = self.pick_up(fx, fy, dir, &|g, i| g.wants(tx, ty, i)) else { let e = self.s.world.get_mut(id).unwrap(); e.status = if on { Status::Idle } else { Status::NoPower }; e.active = false; return };
+        // From anything but a belt or the ground the hand fills in one go.
+        let mut n = 1;
+        if self.s.world.at(fx, fy).map_or(false, |e| !is_belt(p.ents[e.p as usize].kind)) { while n < most && self.pick_up(fx, fy, dir, &|_, k| k == i).is_some() { n += 1; } }
         let e = self.s.world.get_mut(id).unwrap();
-        match got { Some(i) => { e.held = Stack::new(i, 1); e.status = Status::Working; e.active = true; } None => { e.status = if on { Status::Idle } else { Status::NoPower }; e.active = false; } }
+        e.held = Stack::new(i, n); e.status = Status::Working; e.active = true; e.prog = 0;
     }
 }

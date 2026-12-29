@@ -74,19 +74,25 @@ class Block:
 INSERTER = 0.8  # items a second
 
 
-def row(rules, item, rate, machine):
+def limit(rules, item):
+    """Items a second one block may be asked for, so that common things come from several smaller blocks."""
+    r = rules.recipes.get(item)
+    return 5.0 if not r else 4.0 if r.category == "smelt" else 3.0
+
+
+def row(rules, item, rate, machine, packs=()):
     """Assemblers or labs in a row, with up to three input belts."""
     r = rules.recipes[item] if item else None
-    need = r.ingredients if r else {k: 1 for k in rules.lab_packs}
+    need = r.ingredients if r else {k: 1 for k in packs}
     kinds = list(need)
     if len(kinds) > 5:
         raise Stuck(f"{item} needs {len(kinds)} things; rows take five")
     m = rules.entities[machine]
     speed = m["speed_pm"] / 1000
     if r:
-        each = min(speed / r.seconds, INSERTER / r.count, *(INSERTER / n for n in need.values())) * r.count
+        each = min(speed / r.seconds, INSERTER / r.products[item], *(INSERTER / n for n in need.values())) * r.products[item]
     else:
-        each = speed / rules.lab_seconds
+        each = speed / 30  # most technologies take 30 seconds a pack
     n = max(1, math.ceil(rate / each - 0.05))
     b = Block(item, rate)
     far, low = (kinds[1:3], kinds[3:]) if len(kinds) > 2 else ([], [])
@@ -281,7 +287,6 @@ def lay(path, block):
 
 def attempt(rules, packs, rate, rng, furnace, assembler, richness):
     # What is needed, from the labs back to the ore; each block that wants something is given one maker of it.
-    rules.lab_packs = packs
     blocks, wants = [], defaultdict(list)  # item: [(block, index of its way in, items a second)]
 
     def add(b, crafts=None):
@@ -289,7 +294,7 @@ def attempt(rules, packs, rate, rng, furnace, assembler, richness):
         for i, (item, *_) in enumerate(b.ins):
             wants[item].append((b, i, b.coal if item == "coal" else crafts[item]))
 
-    add(row(rules, None, rate, "lab"), {p: rate for p in packs})
+    add(row(rules, None, rate, "lab", packs), {p: rate for p in packs})
     links = []  # (maker, its way out, user, its way in)
     for item in rules.order(packs):
         if item == "coal":
@@ -298,7 +303,7 @@ def attempt(rules, packs, rate, rng, furnace, assembler, richness):
         rng.shuffle(users)
         while users:
             group, total = [], 0
-            while users and (not group or total + users[-1][2] <= rules.block_limit(item)):
+            while users and (not group or total + users[-1][2] <= limit(rules, item)):
                 group.append(users.pop())
                 total += group[-1][2]
             r = rules.recipes.get(item)
@@ -306,8 +311,8 @@ def attempt(rules, packs, rate, rng, furnace, assembler, richness):
                 b = mine(rules, item, total * 1.1, rng, richness)
                 blocks.append(b)
             else:
-                b = (smelter(rules, item, total, furnace) if r.smelt else row(rules, item, total, assembler))
-                add(b, {k: total * n / r.count for k, n in r.ingredients.items()})
+                b = (smelter(rules, item, total, furnace) if r.category == "smelt" else row(rules, item, total, assembler))
+                add(b, {k: total * n / r.products[item] for k, n in r.ingredients.items()})
             links.append((b, group))
     watts = sum(rules.watts(t["id"]) for b in blocks for t in b.things) * 1.3
     coal = [b for b in blocks if any(i == "coal" for i, *_ in b.ins)]

@@ -27,8 +27,8 @@ impl Sprites {
     fn person(&mut self, face: u8, step: u8, z: i32) -> Pic { self.people.entry((face, step, z)).or_insert_with(|| Rc::new(pack::load(&if step > 7 { format!("person/{face}/idle") } else { format!("person/{face}/{step}") }, z).unwrap())).clone() }
 }
 
-/// How dark it is, 0 to 255: a day is 25,000 ticks and a game begins at noon.
-pub fn darkness(tick: u64) -> u32 { let t = (tick % 25_000) as i64; let up = (t - 6250) * 255 / 5000; let down = (18_750 - t) * 255 / 5000; up.min(down).clamp(0, 255) as u32 }
+/// How dark it is, 0 to 255.
+pub fn darkness(tick: u64) -> u32 { ((1000 - daylight(tick)) * 255 / 1000) as u32 }
 /// How high the wires hang on a pole, in tiles.
 fn pole_top(id: &str) -> f32 { match id { "small-electric-pole" => 2.2, "medium-electric-pole" => 2.75, "big-electric-pole" => 4.5, _ => 2.0 } }
 
@@ -65,8 +65,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let l = (0.12 + ((k >> 20) % 5) as f32 * 0.05) * u; cv.line(fx, fy, fx + l, fy - 0.02 * u, 0.045 * u, [186, 214, 208, (g * 62.0) as u8]);
     } } } }
     let ph = (w.tick / 2 % 16) as u8;
-    let seen = |e: &Ent| e.x <= tx1 + 1 && e.y <= ty1 + 6 && e.x + e.w >= tx0 - 5 && e.y + e.h >= ty0 - 2 && w.is_charted(e.x, e.y);
-    let list: Vec<&Ent> = w.iter().filter(|e| seen(e)).collect();
+    let list: Vec<&Ent> = w.within(tx0 - 5, ty0 - 2, tx1 + 1, ty1 + 6).into_iter().filter(|e| w.is_charted(e.x, e.y)).collect();
     let belts: Vec<&&Ent> = list.iter().filter(|e| is_belt(p.ents[e.p as usize].kind)).collect();
     for e in &belts {
         let q = &p.ents[e.p as usize];
@@ -172,7 +171,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     if dark > 0 {
         let mut lights = vec![(ui.w as f32 / 2.0, ui.h as f32 / 2.0, 9.0 * u, 0.75)];
         for e in &list { let q = &p.ents[e.p as usize]; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); let on = e.status == Status::Working || e.status == Status::LowPower;
-            let l = match q.kind { Kind::Furnace | Kind::Boiler => (3.2, 0.6), Kind::Lab => (3.6, 0.5), Kind::Assembler | Kind::Drill => (2.6, 0.22), _ => continue };
+            let l = match q.kind { Kind::Furnace | Kind::Boiler => (3.2, 0.6), Kind::Lab => (3.6, 0.5), Kind::Lamp => (6.5, 0.95), Kind::Assembler | Kind::Drill | Kind::Pumpjack | Kind::Silo => (2.6, 0.22), _ => continue };
             if on { lights.push((c.0 as f32, c.1 as f32, l.0 * u, l.1)); } }
         cv.night(dark, &lights);
     }
@@ -229,7 +228,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     if g.s.player.mining.is_some() { let k = (g.s.player.mine_prog * 60 / g.mine_need().max(1)) as i32; let (x, y) = (ui.w / 2 - 30, ui.h / 2 + z / 2 + 4); cv.rect(x - 1, y - 1, 62, 8, EDGE); cv.rect(x, y, k, 6, rgb(0xffe27a)); }
 }
 /// A stand-in for something not yet built, to ask where its pipes would join.
-fn probe(p: Id, x: i32, y: i32, dir: u8) -> Ent { Ent { id: 0, p, x, y, w: 0, h: 0, dir, status: Status::Idle, energy: 0, energy_max: 0, fuel: Stack::default(), slots: vec![], out: vec![], recipe: None, prog: 0, active: false, tracks: vec![], toggle: [0; 2], entrance: true, pair: 0, phase: 0, held: Stack::default(), wires: vec![], cursor: 0, fl: [0; 2], steam: false } }
+fn probe(p: Id, x: i32, y: i32, dir: u8) -> Ent { Ent { p, x, y, dir, entrance: true, ..Ent::default() } }
 
 fn map_color(g: &Game, x: i32, y: i32) -> C {
     let w = &g.s.world;
