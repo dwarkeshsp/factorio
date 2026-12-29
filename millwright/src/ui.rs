@@ -614,8 +614,9 @@ impl Ui {
             return;
         }
         let e = g.s.world.get_mut(id).unwrap();
-        let mut got = vec![];
-        for s in if e.out.is_empty() { e.slots.iter_mut() } else { e.out.iter_mut() } { if s.n > 0 { let n = if half { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.add(&p, s.item, n); s.n -= k; if k > 0 { got.push(format!("{} {}", k, p.items[s.item as usize].name.to_lowercase())); } } }
+        let mut took: Vec<(u16, u32)> = vec![];
+        for s in if e.out.is_empty() { e.slots.iter_mut() } else { e.out.iter_mut() } { if s.n > 0 { let n = if half { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.add(&p, s.item, n); s.n -= k; if k > 0 { match took.iter_mut().find(|t| t.0 == s.item) { Some(t) => t.1 += k, None => took.push((s.item, k)) } } } }
+        let got: Vec<String> = took.iter().map(|&(i, k)| format!("{} {}", k, p.items[i as usize].name.to_lowercase())).collect();
         g.say(if got.is_empty() { "Nothing to take".to_string() } else { format!("Took {}", got.join(", ")) });
     }
 

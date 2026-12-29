@@ -157,6 +157,8 @@ pub struct Combat {
     #[serde(default)] pub calm: bool,
     /// When smog first reached a nest.
     pub reached_at: Option<u64>,
+    /// The tile of that nest.
+    #[serde(default)] pub reached: (i32, i32),
 }
 
 fn chunk_of(x: i32, y: i32) -> usize { ((y / CHUNK).clamp(0, CHUNKS - 1) * CHUNKS + (x / CHUNK).clamp(0, CHUNKS - 1)) as usize }
@@ -285,7 +287,12 @@ impl Game {
         for e in w.iter() {
             // More energy, more smoke; productivity modules add their own on top.
             let fx = self.layout.fx.get(e.id as usize).copied().unwrap_or_default();
-            let k = p.combat.smoke[e.p as usize] * (100 + fx.power) / 100 * (100 + fx.pollution) / 100;
+            let mut k = p.combat.smoke[e.p as usize] * (100 + fx.power) / 100 * (100 + fx.pollution) / 100;
+            // A machine short of electricity smokes as little as it works.
+            if e.status == Status::LowPower {
+                let (need, can) = self.layout.net.get(e.id as usize).and_then(|n| self.s.power.get(*n as usize)).copied().unwrap_or((0, 0));
+                k = k * (can * 1000 / need.max(1)).min(1000) / 1000;
+            }
             if k == 0 || !matches!(e.status, Status::Working | Status::LowPower) { continue; }
             made += k;
             c.areas[chunk_of(e.cx2() / 2, e.cy2() / 2)].smog += k;
@@ -327,7 +334,7 @@ impl Game {
                 let eat = (20 * UNIT + smog / 100).min(smog);
                 self.s.combat.areas[i].smog -= eat;
                 self.s.world.get_mut(id).unwrap().energy += eat;
-                if self.s.combat.reached_at.is_none() { self.s.combat.reached_at = Some(self.s.world.tick); }
+                if self.s.combat.reached_at.is_none() { self.s.combat.reached_at = Some(self.s.world.tick); self.s.combat.reached = (self.s.world.get(id).unwrap().cx2() / 2, self.s.world.get(id).unwrap().cy2() / 2); }
             }
             self.mend(id, p.combat.nests[k].regen * BEAT / 60);
         }
@@ -467,7 +474,7 @@ impl Game {
             cx = best.1; cy = best.2;
         }
         let m = (cx * CHUNK + CHUNK / 2, cy * CHUNK + CHUNK / 2);
-        self.s.world.iter().min_by_key(|e| { let d = ((e.x - m.0) as i64).pow(2) + ((e.y - m.1) as i64).pow(2); (self.p.combat.smoke[e.p as usize] == 0, d, e.id) }).map(|e| e.id)
+        self.s.world.iter().filter(|e| self.p.combat.smoke[e.p as usize] > 0).min_by_key(|e| (((e.x - m.0) as i64).pow(2) + ((e.y - m.1) as i64).pow(2), e.id)).map(|e| e.id)
     }
 
     // ---- new nests ----
@@ -528,7 +535,8 @@ impl Game {
         let p = self.p.clone();
         let g = self.s.combat.groups[i].clone();
         let t = self.s.world.tick;
-        let there = members.iter().copied().find(|k| self.s.combat.units[*k].step as usize + 1 >= g.path.len());
+        // Nests put up by the first of them can stand in the way of the rest: held up there is as good as arrived.
+        let there = members.iter().copied().find(|k| { let u = &self.s.combat.units[*k]; u.step as usize + 1 >= g.path.len() || g.next_settler > 0 && u.stuck > 60 });
         let (Some(k), true) = (there, t >= g.next_settler) else { return };
         let (cx, cy) = (g.path.last().unwrap().0 as i32, g.path.last().unwrap().1 as i32);
         let evo = self.s.combat.evolution();
