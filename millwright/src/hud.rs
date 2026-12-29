@@ -234,6 +234,7 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if g.s.player.plans.decon.contains_key(&e.id) { lines.push((None, "Marked for removal".into(), BAD)); if let Some(t) = g.robots_say(e.cx2(), e.cy2(), None, &[Task::Remove(e.id)]) { lines.push((None, t, TEXT)); } }
         if let Some(m) = g.s.player.plans.upgrade.get(&e.id) { lines.push((p.ents[m.3 as usize].item, "Marked for upgrade".into(), rgb(0xffd75a))); if let Some(t) = g.robots_say(e.cx2(), e.cy2(), p.ents[m.3 as usize].item, &[Task::Upgrade(e.id)]) { lines.push((None, t, TEXT)); } }
         if !matches!(q.kind, Kind::Tree | Kind::Rock | Kind::Chest | Kind::Pole | Kind::Pipe | Kind::PipeGround | Kind::Tank | Kind::Wall | Kind::Nest | Kind::Worm) && !is_belt(q.kind) { lines.push((None, g.status_text(e), if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT })); }
+        if q.kind == Kind::Underground && e.pair == 0 { lines.push((None, "Its other end is missing".into(), BAD)); }
         if let Some(r) = e.recipe { if q.kind == Kind::Assembler { let r = &p.recipes[r as usize]; lines.push((Some(r.item), r.name.clone(), TEXT)); } }
         let mut held: Vec<(Id, u32)> = vec![];
         for s in e.slots.iter().chain(&e.out) { if s.n > 0 { match held.iter_mut().find(|h| h.0 == s.item) { Some(h) => h.1 += s.n, None => held.push((s.item, s.n)) } } }

@@ -588,6 +588,19 @@ impl Game {
         k
     }
     /// What a machine is doing, naming what it waits for or what is in its way.
+    /// Why an inserter with an empty hand stands still, as far as its two ends tell.
+    fn idle_text(&self, e: &Ent) -> String {
+        let p = &self.p;
+        let (d, r) = (e.dir as usize, p.ents[e.p as usize].range);
+        let (from, to) = ((e.x - DX[d] * r, e.y - DY[d] * r), (e.x + DX[d] * r, e.y + DY[d] * r));
+        let name = |o: &Ent| p.ents[o.p as usize].name.to_lowercase();
+        let lies = self.s.world.ground.contains_key(&from);
+        let Some(a) = self.s.world.at(from.0, from.1) else { return if lies { "Idle" } else { "Idle: nothing stands where it picks up" }.into() };
+        let belt = is_belt(p.ents[a.p as usize].kind);
+        let some = if belt { a.tracks.iter().any(|t| t.lanes.iter().any(|l| !l.is_empty())) } else if a.out.is_empty() { a.slots.iter().any(|s| s.n > 0) } else { a.out.iter().any(|s| s.n > 0) };
+        if !some { return format!("Idle: the {} has nothing to take", name(a)); }
+        match self.s.world.at(to.0, to.1) { Some(b) if !is_belt(p.ents[b.p as usize].kind) => format!("Idle: the {} needs nothing that is on offer", name(b)), _ => "Idle".into() }
+    }
     pub fn status_text(&self, e: &Ent) -> String {
         let p = &self.p;
         let net = self.layout.net.get(e.id as usize).copied().unwrap_or(-1);
@@ -598,6 +611,7 @@ impl Game {
         let open = |b: usize| !crate::layout::joined(&self.s.world, p, e, b);
         if kind == Kind::Mover && net >= 0 { match (open(0), open(1)) { (true, true) => return "Neither end is connected".into(), (true, _) => return "Its intake is not connected".into(), (_, true) => return "Its outlet is not connected".into(), _ => {} } }
         if kind == Kind::Tank { return if open(0) { "Not connected to anything" } else { "Connected" }.into(); }
+        if kind == Kind::Inserter && e.status == Status::Idle && e.held.n == 0 { return self.idle_text(e); }
         let t = e.status.text();
         let what: Vec<Id> = match (e.status, e.recipe) {
             (Status::NoScience, _) => self.s.research.current.map_or(vec![], |t| p.techs[t].packs.iter().copied().filter(|i| p.packs.iter().position(|x| x == i).map_or(false, |k| e.slots.get(k).map_or(true, |s| s.n == 0))).collect()),

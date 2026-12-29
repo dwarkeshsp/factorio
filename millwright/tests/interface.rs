@@ -704,3 +704,18 @@ fn a_splitter_goes_straight_onto_a_belt() {
     key(&mut s, "ctrl+z");
     assert!(s.g.messages.iter().any(|m| m.0.contains("to be mined")));
 }
+
+#[test]
+fn an_idle_inserter_says_which_end_is_at_fault() {
+    let mut s = field();
+    let i = put(&mut s, "inserter", 2, 0, 1);
+    put(&mut s, "small-electric-pole", 2, 1, 0);
+    let say = |s: &mut Session, id: u32| { s.run(5); s.g.s.world.get_mut(id).unwrap().status = millwright::world::Status::Idle; s.g.status_text(s.g.s.world.get(id).unwrap()) };
+    assert_eq!(say(&mut s, i), "Idle: nothing stands where it picks up");
+    let c = put(&mut s, "wooden-chest", 1, 0, 0);
+    assert_eq!(say(&mut s, i), "Idle: the wooden chest has nothing to take");
+    put(&mut s, "stone-furnace", 3, 0, 0);
+    let w = s.g.p.item("wooden-chest");
+    s.g.s.world.get_mut(c).unwrap().slots[0] = millwright::world::Stack::new(w, 1);
+    assert_eq!(say(&mut s, i), "Idle: the stone furnace needs nothing that is on offer");
+}
