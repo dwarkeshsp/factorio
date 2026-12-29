@@ -19,3 +19,10 @@ def test_a_film_shows_every_turn(tmp_path):
     turns = [json.loads(x) for x in open(tmp_path / "g" / "log.jsonl")]
     assert [t["tick"] for t in r["turns"]] == [x["tick"] for x in turns]
     assert r["end"] == turns[-1]["tick_after"] and (tmp_path / "g" / "film.mp4").stat().st_size > 1000
+
+
+def test_stopped_finds_the_minutes_without_a_point():
+    from millwright.diagnose import stopped
+
+    assert stopped([0, 1, 1, 1, 2, 2]) == [[1, 1], [3, 2], [6, 1]]
+    assert stopped([1, 2, 3]) == []

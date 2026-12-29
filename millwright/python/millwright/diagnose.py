@@ -6,6 +6,8 @@ Writes OUT/diagnosis.json and prints a summary. Nothing here changes the score.
 
 - curve: points by game minute, and by turn and dollar, so that games which stopped at different times can be compared.
 - alone: points by game minute if nobody had built anything and only research had been kept going; missing without a plan.
+- stopped: spells of whole minutes in which not one point was made, as [first minute, number of minutes]. In an inherited
+  factory this means that research stood still.
 - breakages: spells in which a machine that had been working stood still for want of power, fuel, ore or ingredients, or
   because its output was full, and how long each lasted. Only spells of over a minute count; many are normal waiting, so
   compare games with each other, and look at power, fuel and ore first.
@@ -106,6 +108,7 @@ def diagnose(out):
         "score": round(report["score"], 2), "turns": len(curve), "minutes": round(tick / MINUTE, 1), "usd": round(usd, 2),
         "points_by_minute": [round(p, 2) for p in report["score_by_minute"]],
         **({"alone": [round(p, 2) for p in alone["score_by_minute"]]} if alone else {}),
+        "stopped": stopped(report["score_by_minute"]),
         "breakages": {k: {"spells": sum(s[2] == k for s in long), "machine_minutes": round(v / MINUTE, 1)} for k, v in lost.most_common()},
         "shifts": [recovery(x, per_minute, report) for x in report["shifts"] if x["done"]],
         "refusals": {"all": sum(said.values()), "again_after_notes": sum(after_notes.values()), "most": said.most_common(5)},
@@ -115,6 +118,18 @@ def diagnose(out):
     }
     (out / "diagnosis.json").write_text(json.dumps(d, indent=1))
     return d
+
+
+def stopped(points):
+    """Runs of whole minutes without a point, as [first minute counted from 1, how many]."""
+    runs = []
+    for i in range(len(points)):
+        if points[i] - (points[i - 1] if i else 0) < 1e-6:
+            if runs and sum(runs[-1]) == i + 1:
+                runs[-1][1] += 1
+            else:
+                runs.append([i + 1, 1])
+    return runs
 
 
 def recovery(x, per_minute, report):
