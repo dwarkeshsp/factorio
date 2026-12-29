@@ -288,7 +288,7 @@ impl Game {
         self.s.player.last_built = Some((x, y));
         if self.p.ents[e as usize].kind == Kind::Belt && self.s.player.line.is_none() { self.s.player.line = Some((x, y)); }
         let entrance = self.goes_down(e, x, y, dir);
-        self.place_ghost(Ghost { p: e, x, y, dir, entrance, set: Settings::default() }, force)
+        self.place_ghost(Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![] }, force)
     }
     /// The second end of an underground belt comes out if the first is in line behind it.
     fn goes_down(&self, e: Id, x: i32, y: i32, dir: u8) -> bool {
@@ -311,6 +311,7 @@ impl Game {
         if self.s.world.at(x, y).is_some() {
             let old = self.s.world.at(x, y).unwrap().clone();
             if old.p == e { let o = self.s.world.get_mut(old.id).unwrap(); o.dir = dir; self.s.world.version += 1; self.s.player.last_built = Some((x, y)); return true; }
+            let wants = self.s.player.plans.wants.remove(&old.id);
             self.s.world.remove(old.id);
             let id = self.s.world.place_raw(&p, e, x, y, dir);
             let n = self.s.world.get_mut(id).unwrap();
@@ -322,6 +323,7 @@ impl Game {
             let mut spare = old.mods; let k = n.mods.len().min(spare.len()); for (i, m) in spare.drain(..k).enumerate() { n.mods[i] = m; }
             for m in spare { if m.n > 0 { self.s.player.add(&p, m.item, m.n); } }
             if kind == Kind::Assembler && old.recipe.map_or(false, |r| !p.makes(e, r as usize)) { for b in self.set_recipe(id, None) { self.s.player.add(&p, b.item, b.n); } }
+            if let Some(w) = wants { self.ask_modules(id, w.3, true); }
             if let Some(i) = p.ents[old.p as usize].item { self.s.player.add(&p, i, 1); }
         } else {
             let entrance = self.goes_down(e, x, y, dir);
@@ -458,7 +460,7 @@ impl Game {
             self.s.player.jobs.push(Job { recipe: r as u16, steps, used, spare, prog: 0 });
             done += 1;
         }
-        if done == 0 { let name = &p.items[p.recipes[r].item as usize].name; self.say(format!("Not enough ingredients to craft {name}")); }
+        if done == 0 { let name = &p.recipes[r].name; self.say(format!("Not enough ingredients to craft {name}")); }
         done
     }
     pub fn cancel_job(&mut self, i: usize) {

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub const ZOOMS: [i32; 8] = [6, 8, 12, 16, 24, 32, 48, 64];
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool) }
+pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 /// What the item selection window is choosing for.
@@ -95,6 +95,8 @@ pub struct Ui {
     pub limiting: bool,
     /// How far the two lists of a graph window are scrolled, in rows.
     #[serde(default)] pub rows: [i32; 2],
+    /// When the first rocket went up, in ticks; the victory window follows a little later.
+    #[serde(default)] pub won: u64,
     /// Everything in the text box is selected, so the next letter replaces it.
     #[serde(default)] pub all: bool,
     /// The technology window's scroll bar being dragged: down, or across.
@@ -117,7 +119,7 @@ pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Furnace | Kin
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
         Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, alt_down: false, alt_used: false, tech: 0, tech_pan: (0, 0), map_zoom: 3, map_pan: (0, 0), panning: None,
-            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, rows: [0, 0], all: false, bar: None, card: None }
+            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, rows: [0, 0], won: 0, all: false, bar: None, card: None }
     }
     pub fn scale(&self) -> i32 { ZOOMS[self.zoom] }
     pub fn to_world(&self, g: &Game, m: (i32, i32)) -> (i32, i32) { let z = self.scale(); (g.s.player.x + (m.0 - self.w / 2) * T / z, g.s.player.y + (m.1 - self.h / 2) * T / z) }
@@ -141,7 +143,7 @@ impl Ui {
             Open::Tech => self.techs(g, &mut v),
             Open::Map => { v.push(Elem::Area { r: R::new(0, 0, w, h), act: Act::MapArea }); v.push(Elem::Label { x: 14, y: 10, size: 14, bold: true, text: "Map. Drag to move, scroll to zoom, M or E to close".into(), c: TEXT }); }
             Open::Stats => self.stats(g, &mut v), Open::Power(id) => self.power(g, id, &mut v),
-            Open::Help => self.help(&mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v),
+            Open::Help => self.help(&mut v), Open::Victory => self.victory(g, &mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v),
         }
         if self.pick.is_some() { self.picker(g, &mut v); }
         v
@@ -273,7 +275,7 @@ impl Ui {
             _ => {}
         }
         if q.burner || q.modules > 0 { rule(&mut c, &mut ly); }
-        if q.modules > 0 { label(&mut c, lx, ly + 12, "Modules"); for i in 0..e.mods.len() { slot(&mut c, lx + 70 + i as i32 * (S + 2), ly, &e.mods[i], None, SlotRef::Mod(i)); } ly += 50; }
+        if q.modules > 0 { label(&mut c, lx, ly + 12, "Modules"); let mut lacks = g.lacks(id).into_iter(); for i in 0..e.mods.len() { let hint = if e.mods[i].n == 0 { lacks.next() } else { None }; slot(&mut c, lx + 70 + i as i32 * (S + 2), ly, &e.mods[i], hint, SlotRef::Mod(i)); } ly += 50; }
         if q.burner { label(&mut c, lx, ly + 12, "Fuel"); slot(&mut c, lx + 70, ly, &e.fuel, None, SlotRef::Fuel); let k = if e.energy_max > 0 { (e.energy * 100 / e.energy_max) as i32 } else { 0 }; c.push(Elem::Bar { r: R::new(lx + 122, ly + 14, 284, 12), k, c: rgb(0xf2a03d) }); ly += 50; }
         panel(v, R::new(x, y, 432, ly - y + 4), &q.name);
         v.append(&mut c);
@@ -284,7 +286,7 @@ impl Ui {
     pub fn facts(&self, g: &Game, e: &Ent, all: bool) -> Vec<String> {
         let q = &g.p.ents[e.p as usize];
         let mut f = vec![];
-        let kw = |w: i64| if w >= 1_000_000 { format!("{}.{:02} MW", w / 1_000_000, w % 1_000_000 / 10_000) } else { format!("{}.{} kW", w / 1000, w % 1000 / 100) };
+        let kw = crate::windows::watts;
         let net = g.layout.net.get(e.id as usize).copied().unwrap_or(-1);
         match q.kind {
             Kind::Drill => {
@@ -300,7 +302,7 @@ impl Ui {
                 let s = &g.layout.segs[s];
                 // A tank tells its own share, everything else the whole network it is part of.
                 let k = if q.kind == Kind::Tank { q.fluid * 1000 } else { s.cap };
-                f.push(match s.fluid { Some(i) if s.amount > 0 => format!("{} {} of {}", g.p.items[i as usize].name, s.amount * k / s.cap / 1000, k / 1000), _ => "Empty".into() });
+                f.push(match s.fluid { Some(i) if s.amount > 0 => format!("{} {} of {}", g.p.items[i as usize].name, s.amount * k / s.cap / 1000, k / 1000), _ if q.kind == Kind::Boiler => if b == 0 { "Water: none" } else { "Steam: none" }.into(), _ => "Empty".into() });
             } },
             Kind::Pumpjack => f.push(format!("Yield {}%: {}.{} a second", g.well(e), g.well(e) * q.rate / 100, g.well(e) * q.rate / 10 % 10)),
             Kind::Solar => f.push(format!("Output {} of {}", kw(e.prog), kw(q.power * 60))),
@@ -314,6 +316,9 @@ impl Ui {
             Kind::Chest if all => if let Some(k) = e.setup.limit { f.push(format!("Machines fill {k} slots")); },
             _ => {}
         }
+        if q.kind == Kind::Silo && all { f.push(format!("Rocket parts: {} of {}", e.phase, Game::PARTS)); }
+        let lacks = g.lacks(e.id);
+        if !lacks.is_empty() { f.push(format!("Needs {}", g.modules_text(&lacks))); }
         let fx = g.fx(e.id);
         if let (true, Some(r)) = (matches!(q.kind, Kind::Assembler | Kind::Furnace | Kind::Silo) && !all, e.recipe) {
             let r = &g.p.recipes[r as usize]; let speed = (q.speed_pm * (100 + fx.speed) / 100).max(1);
@@ -322,6 +327,15 @@ impl Ui {
         if q.kind == Kind::Inserter { f.push(format!("Moves {}.{:02} a second", 60 * g.hand_size(q) as i32 / q.cycle, 6000 * g.hand_size(q) as i32 / q.cycle % 100)); }
         if matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter) { f.push(format!("Carries {} a second", q.speed * 15 / 8)); }
         for (n, t) in [(fx.speed, "speed"), (fx.power, "energy"), (fx.productivity, "productivity")] { if n != 0 { f.push(format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t)); } }
+        if q.kind == Kind::Beacon {
+            // As the layout works it out: one and a half times its modules, and less for a machine that several beacons reach.
+            let (k, mut sum) = ((q.area - q.w) / 2, (0, 0));
+            for m in e.mods.iter().filter(|m| m.n > 0) { if let Some(m) = g.p.items[m.item as usize].module { sum.0 += m.speed; sum.1 += m.power; } }
+            let n = g.s.world.within(e.x - k, e.y - k, e.x + e.w + k - 1, e.y + e.h + k - 1).iter().filter(|o| { let o = &g.p.ents[o.p as usize]; o.modules > 0 && o.kind != Kind::Beacon }).count();
+            let words: Vec<String> = [(sum.0, "speed"), (sum.1, "energy")].iter().filter(|x| x.0 != 0).map(|(n, t)| format!("{:+}% {t}", n * 3 / 2)).collect();
+            f.push(if words.is_empty() { "Passes on nothing: no modules".into() } else { format!("Passes on {}", words.join(", ")) });
+            f.push(format!("Reaches {n} machine{}", if n == 1 { "" } else { "s" }));
+        }
         if q.kind == Kind::Beacon { f.push(format!("Uses {}", kw(q.drain * 60))); }
         if q.power > 0 && !matches!(q.kind, Kind::Engine | Kind::Solar | Kind::Accumulator) { f.push(format!("Uses {}{}", kw(q.power * (100 + fx.power) / 100 * 60), if q.burner { " of fuel" } else { "" })); }
         crate::combat_view::facts(g, e, &mut f);
@@ -518,7 +532,7 @@ impl Ui {
             Act::Hand(d) => if let Open::Entity(id) = self.open { let most = g.s.world.get(id).map_or(1, |e| g.hand_size(&p.ents[e.p as usize])) as i32; g.adjust(id, |s| { let now = if s.hand == 0 { most } else { s.hand as i32 }; let to = (now + d as i32).clamp(1, most); s.hand = if to == most { 0 } else { to as u8 }; }); },
             Act::Limit => if let Open::Entity(id) = self.open { if self.limiting || right { g.adjust(id, |s| s.limit = None); self.limiting = false; } else { self.limiting = true; } },
             Act::Ent(SlotRef::Slot(i)) if self.limiting => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.limit = Some(i as u16)); self.limiting = false; },
-            Act::Launch => if let Open::Entity(id) = self.open { if !g.launch(id) { g.say("The rocket is not finished"); } },
+            Act::Launch => if let Open::Entity(id) = self.open { if !g.launch(id) { g.say("The rocket is not finished"); } else if g.s.stats.rockets == 1 { self.won = g.s.world.tick; self.show(Open::None); } },
             Act::ClearRecipe => if let Open::Entity(id) = self.open { clear_recipe(g, id); },
             Act::Inv(i) => {
                 let s = g.s.player.inv.get(i).copied().unwrap_or_default();
@@ -730,7 +744,9 @@ impl Ui {
         }
     }
 
-    pub fn tidy(&mut self, g: &Game) { if let Open::Entity(id) | Open::Power(id) = self.open { if g.s.world.get(id).is_none() || !g.in_reach(id) { self.show(Open::None); } } }
+    pub fn tidy(&mut self, g: &Game) {
+        if self.won > 0 && g.s.world.tick == self.won + 300 { self.show(Open::Victory); }
+        if let Open::Entity(id) | Open::Power(id) = self.open { if g.s.world.get(id).is_none() || !g.in_reach(id) { self.show(Open::None); } } }
 }
 
 /// Families that share a shelf in the item windows.

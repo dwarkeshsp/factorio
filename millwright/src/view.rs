@@ -17,13 +17,15 @@ use std::rc::Rc;
 
 pub type Pic = Rc<(Sprite, Shade)>;
 #[derive(Default)]
-pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, creatures: HashMap<(u8, u8, u8, i32), Pic> }
+pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, creatures: HashMap<(u8, u8, u8, i32), Pic> }
 
 impl Sprites {
     pub fn creature(&mut self, q: &crate::combat::UnitP, kind: u8, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((kind, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::creature(q, face, step, z))).clone() }
     pub fn worm(&mut self, q: &crate::combat::UnitP, tier: usize, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((100 + tier as u8, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::worm(q, tier, face, step, z))).clone() }
     pub fn fallen(&mut self, z: i32) -> Pic { self.creatures.entry((200, 0, 0, z)).or_insert_with(|| Rc::new(crate::combat_view::fallen(z))).clone() }
     pub fn icon(&mut self, p: &Protos, i: Id, px: i32) -> Rc<Sprite> { self.icons.entry((i, px)).or_insert_with(|| Rc::new(art::icon(p, i, px))).clone() }
+    /// A recipe's picture: its product, marked so that recipes for the same thing can be told apart.
+    pub fn recipe(&mut self, p: &Protos, r: usize, px: i32) -> Rc<Sprite> { self.recipes.entry((r, px)).or_insert_with(|| Rc::new(crate::windows::recipe_art(p, r, px))).clone() }
     pub fn entity(&mut self, p: &Protos, id: Id, pose: u8, frame: u8, on: bool, z: i32) -> Pic { self.map.entry((id, pose as u16 | (frame as u16) << 5 | (on as u16) << 10, z)).or_insert_with(|| Rc::new(art::entity(p, id, pose, frame, on, z))).clone() }
     pub fn belt(&mut self, dir: u8, bend: Option<u8>, frame: u8, tier: usize, part: u8, z: i32) -> Rc<Sprite> {
         self.belts.entry((dir as u16 | bend.map_or(7, |b| b as u16) << 2 | (frame as u16) << 5 | (tier as u16) << 9 | (part as u16) << 11, z)).or_insert_with(|| Rc::new(art::belt(dir, bend, frame, tier, part, z))).clone()
@@ -196,7 +198,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2);
         if ui.alt && z >= 12 && matches!(q.kind, Kind::Assembler | Kind::Furnace | Kind::Chest) {
             let show = match q.kind { Kind::Assembler => e.recipe.map(|r| p.recipes[r as usize].item), Kind::Furnace => e.out[0].get().or(if e.active { e.recipe.map(|r| p.recipes[r as usize].item) } else { None }), _ => e.slots.iter().filter(|s| s.n > 0).max_by_key(|s| s.n).map(|s| s.item) };
-            if let Some(i) = show { let k = if q.kind == Kind::Assembler { z * 5 / 4 } else { z * 5 / 8 }; cv.rect(c.0 - k / 2 - 1, c.1 - k / 2 - 1, k + 2, k + 2, [20, 24, 28, 170]); let s = sp.icon(p, i, k); cv.blit(&s, c.0 - k / 2, c.1 - k / 2); }
+            if let Some(i) = show { let k = if q.kind == Kind::Assembler { z * 5 / 4 } else { z * 5 / 8 }; let made = e.recipe.filter(|_| q.kind == Kind::Assembler); cv.rect(c.0 - k / 2 - 1, c.1 - k / 2 - 1, k + 2, k + 2, [20, 24, 28, 170]); let s = match made { Some(r) => sp.recipe(p, r as usize, k), None => sp.icon(p, i, k) }; cv.blit(&s, c.0 - k / 2, c.1 - k / 2); }
         }
         if e.status.bad() && z >= 12 {
             let k = (z * 3 / 4).max(12);
@@ -231,7 +233,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if q.kind == Kind::Drill { let (ox, oy) = g.drill_out(e, x, y, dir); let (ix, iy) = at(ox, oy); cv.frame(ix + 3, iy + 3, z - 6, z - 6, 2, rgb(0xffd75a)); }
         // Right after building, the pointer still rests on what was built: that needs no words.
         let just_built = w.at(x, y).map_or(false, |o| o.p == e && (o.x, o.y) == (x, y));
-        if let (Some(why), false) = (g.ghost_problem(), just_built) { let tw = cv.text_width(why, 12, true); cv.text_o((sx + gw * z / 2 - tw / 2).max(4), sy + gh * z + 6, why, 12, rgb(0xff9a8c)); }
+        if let (Some(why), false) = (g.ghost_problem(), just_built) { let tw = cv.text_width(why, 12, true); let up = if q.kind == Kind::Inserter && dir % 2 == 0 { q.range * z } else { 0 }; let (wx, wy) = ((sx + gw * z / 2 - tw / 2).max(8), (sy - up - 24).max(6)); cv.rect(wx - 5, wy - 2, tw + 10, 20, [18, 22, 26, 215]); cv.text(wx, wy, why, 12, true, rgb(0xff9a8c)); }
     } else if over_world {
         // Corners around whatever is under the pointer.
         let (wx, wy) = g.s.player.aim;
