@@ -30,6 +30,13 @@ def test_thinking_is_charged_at_the_chosen_speed(tmp_path):
     assert run.replay(tmp_path / "g")
 
 
+def test_game_ends_with_a_launch(tmp_path, monkeypatch):
+    report = run.Game.report
+    monkeypatch.setattr(run.Game, "report", lambda g: {**(r := report(g)), "rockets": int(r["tick"] >= 600)})
+    s = run.play(tmp_path / "g", Script([WALK] * 9), BASE)
+    assert s["ended"] == "launched" and s["game_time"] == "0:10" and s["whole"]
+
+
 def test_game_ends_on_time_and_is_scored(tmp_path):
     s = run.play(tmp_path / "g", Script([[{"action": "wait", "seconds": 50}]] * 9), BASE)
     assert s["ended"] == "time" and s["report"]["tick"] == 7200 and s["score"] == 0
