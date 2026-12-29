@@ -60,7 +60,7 @@ python3 -m pytest python/tests                   # free: stand-in models, no pai
 ```
 cd python
 python3 -m millwright.inherit OUT.json --stage blue --seed 7                  # a tangled factory to take over; play it with run --plan OUT.json
-python3 -m millwright.inherit OUT.json --stage green --seed 7 --shifts 60     # the same, with four things going wrong or changing within 60 minutes
+python3 -m millwright.inherit OUT.json --stage green --seed 7 --shifts 60     # the same, with things going wrong or changing: four in 60 minutes, twelve in 300
 python3 -m millwright.worlds RULES.json --seed 7                              # other recipes at about the same total cost; play it with run --rules RULES.json
 python3 -m millwright.baseline ../data/plans/green-1.json --minutes 60        # what the factory scores if nobody builds anything
 python3 -m millwright.diagnose OUT                                            # a finished game: breakages, recovery, repeated mistakes, where the time went
