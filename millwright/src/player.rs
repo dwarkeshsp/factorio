@@ -25,6 +25,10 @@ pub struct Player {
     pub quick: Vec<Option<Link>>,
     /// The inventory slot that the stack in hand came from: it stays empty, so that the rest keep their places.
     #[serde(default)] pub kept: Option<usize>,
+    /// Where the last of what was in hand went. Q there, meant to empty the hand, does not pick up what stands there.
+    #[serde(default)] pub spent: Option<(i32, i32)>,
+    /// Something has been mined since the right button went down.
+    #[serde(default)] pub mined: bool,
     pub jobs: Vec<Job>,
     /// What is being mined and how far along, in tick-thousandths.
     pub mining: Option<(u32, i32, i32)>, pub mine_prog: i64, pub mining_pct: i64,
@@ -48,7 +52,7 @@ impl std::ops::DerefMut for Player { fn deref_mut(&mut self) -> &mut crate::weap
 
 impl Player {
     pub fn new(p: &Protos, start: (i32, i32)) -> Player {
-        let mut pl = Player { x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
+        let mut pl = Player { x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, mined: false, spent: None, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
             quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), f: Default::default() };
         for (i, n) in &p.start_items { pl.add(p, *i, *n); }
         pl
@@ -176,7 +180,7 @@ impl Game {
         if !pl.right || !pl.aim_world {
             // Letting go early on something slow: say so, since nothing else shows for it.
             if let Some((id, _, _)) = pl.mining.filter(|m| m.0 != 0) { let k = pl.mine_prog * 100 / self.mine_need().max(1); if k >= 20 { if let Some(e) = self.s.world.get(id) { let n = self.p.ents[e.p as usize].name.to_lowercase(); self.say(format!("Stopped mining the {n} at {k}%: hold until it is gone")); } } }
-            self.s.player.mining = None; self.s.player.mine_prog = 0; return;
+            self.s.player.mining = None; self.s.player.mine_prog = 0; self.s.player.mined = false; return;
         }
         if self.loot() { return; }
         if self.paving().is_some() { self.unpave(); return; }
@@ -186,7 +190,7 @@ impl Game {
         if self.s.world.get(id).map_or(false, |e| matches!(self.p.ents[e.p as usize].kind, Kind::Nest | Kind::Worm)) { return; }
         let target = if id != 0 { if !self.in_reach(id) { self.say("Too far away to mine"); None } else { Some((id, 0, 0)) } }
             else if World::ix(tx, ty).map_or(false, |i| self.s.world.ore[i].n > 0 && self.s.world.ore[i].item != self.p.crude) {
-                if self.dist_to(tx * T + T / 2, ty * T + T / 2) * 10 <= self.p.character.resource_reach_x10 * T { Some((0, tx, ty)) } else { self.say("Too far away to mine: walk closer to the ore"); None }
+                if self.dist_to(tx * T + T / 2, ty * T + T / 2) * 10 <= self.p.character.resource_reach_x10 * T { Some((0, tx, ty)) } else { if !self.s.player.mined { self.say("Too far away to mine: walk closer to the ore"); } None }
             } else { None };
         if id == 0 { if let Some((k, _)) = self.s.player.plans.ghost_at(tx, ty) { if let Some(g) = self.s.player.plans.drop_ghost(k) { self.did("Removed plans", vec![Step::Del(g)]); } return; } }
         if target != self.s.player.mining { self.s.player.mining = target; self.s.player.mine_prog = 0; }
@@ -196,6 +200,7 @@ impl Game {
         let need = self.mine_need();
         if self.s.player.mine_prog < need { return; }
         self.s.player.mine_prog = 0;
+        self.s.player.mined = true;
         if id == 0 {
             let i = World::ix(x, y).unwrap();
             let item = self.s.world.ore[i].item;
@@ -253,6 +258,14 @@ impl Game {
         if matches!(self.aside(e, x, y, w, h), Aside::Stuck) { return Some("You are standing in the way"); }
         if self.s.combat.units.iter().any(|u| u.x + HALF > x * T && u.x - HALF < (x + w) * T && u.y + HALF > y * T && u.y - HALF < (y + h) * T) && inset(self.p.ents[e as usize].kind, w).is_some() { return Some("A creature is in the way"); }
         None
+    }
+    /// The same in words, naming what is in the way.
+    pub fn problem_text(&self) -> Option<String> {
+        let why = self.ghost_problem()?;
+        let (e, x, y, dir) = self.ghost()?;
+        let (w, h) = World::dims(&self.p, e, dir);
+        let by = if why == "Something is in the way" { (y..y + h).flat_map(|b| (x..x + w).map(move |a| (a, b))).find_map(|t| self.s.world.at(t.0, t.1)) } else { None };
+        Some(by.map_or(why.into(), |o| format!("{why}: {}", self.p.ents[o.p as usize].name.to_lowercase())))
     }
     pub fn flip_for(&self, e: Id) -> bool { self.s.player.hand_flip && crate::layout::mirrors(&self.p, e) }
     /// Where the player steps for a building to go here.
@@ -393,7 +406,7 @@ impl Game {
     /// Build what is in hand at the aim. Returns whether it worked.
     pub fn build(&mut self, quiet: bool) -> bool {
         let Some((e, x, y, mut dir)) = self.ghost() else { return false };
-        if let Some(why) = self.ghost_problem() {
+        if let Some(why) = self.problem_text() {
             // A line dragged past a tree or a rock has a gap in it: say so.
             let left = self.s.world.at(x, y).map(|o| &self.p.ents[o.p as usize]).filter(|q| matches!(q.kind, Kind::Tree | Kind::Rock)).map(|q| q.name.to_lowercase());
             if !quiet { self.say(why); } else if let Some(n) = left { self.say(format!("Something is in the way: left a gap at the {n}")); }
@@ -440,6 +453,7 @@ impl Game {
         if let Some(k) = self.s.player.history.placed.get_mut(e as usize) { *k += 1; }
         self.s.player.hand.n -= 1;
         if self.s.player.hand.n == 0 { let k = self.s.player.take(item, p.stack(item)); self.s.player.hand = Stack::new(item, k); }
+        self.s.player.spent = (self.s.player.hand.n == 0).then_some(self.s.player.aim);
         self.s.player.last_built = Some((x, y));
         let name = p.ents[e as usize].id.clone();
         *self.s.stats.built.entry(name.clone()).or_insert(0) += 1;
@@ -540,6 +554,18 @@ impl Game {
         while k < most { let mut t = have.clone(); if !self.plan(r, 1, &mut t, &mut vec![], 0) { break; } have = t; k += 1; }
         k
     }
+    /// What is missing for one craft: ": 3 more iron plate".
+    fn short_of(&self, r: usize) -> String {
+        let p = &self.p;
+        let have = self.stock();
+        let mut out = vec![];
+        for (item, n) in &p.recipes[r].solid {
+            let lack = *n as i64 - have[*item as usize];
+            if lack <= 0 { continue; }
+            out.push(format!("{lack} more {}", p.items[*item as usize].name.to_lowercase()));
+        }
+        if out.is_empty() { String::new() } else { format!(": {}", out.join(", ")) }
+    }
     pub fn craft(&mut self, r: usize, times: u32) -> u32 {
         let p = self.p.clone();
         let mut done = 0;
@@ -557,7 +583,8 @@ impl Game {
             self.s.player.jobs.push(Job { recipe: r as u16, steps, used, spare, prog: 0 });
             done += 1;
         }
-        if done == 0 { let name = &p.recipes[r].name; self.say(format!("Not enough ingredients to craft {name}")); }
+        if done == 0 { let lack = self.short_of(r);
+            self.say(format!("Not enough ingredients to craft {}{lack}", p.recipes[r].name)); }
         done
     }
     pub fn cancel_job(&mut self, i: usize) {

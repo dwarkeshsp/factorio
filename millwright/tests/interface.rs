@@ -469,3 +469,51 @@ fn recipes_for_one_product_look_different() {
     let of: Vec<_> = ["basic-oil-processing", "advanced-oil-processing", "light-oil-cracking"].iter().map(|r| millwright::windows::recipe_art(p, p.recipe(r), 32).px).collect();
     assert!(of[0] != of[1] && of[1] != of[2] && of[0] != of[2]);
 }
+
+#[test]
+fn q_after_the_last_one_is_placed_leaves_the_hand_empty() {
+    let mut s = field();
+    let i = s.g.p.item("steel-furnace");
+    let p = s.g.p.clone();
+    s.g.s.player.hand = Stack::new(i, 1);
+    let _ = p;
+    click(&mut s, &[], "left", 3, 3);
+    assert_eq!((name(&s, 3, 3).as_str(), s.g.s.player.hand.n), ("steel-furnace", 0));
+    s.g.s.player.hand_dir = 1;
+    key(&mut s, "q");
+    assert_eq!((s.g.s.player.tool, s.g.s.player.hand.n), (Tool::None, 0));
+    key(&mut s, "q");
+    assert_ne!(s.g.s.player.tool, Tool::None);
+    assert_eq!(s.g.s.player.hand_dir, 1, "a furnace has no direction to copy");
+}
+
+#[test]
+fn a_stack_taken_in_hand_leaves_its_place_empty_until_it_is_put_back() {
+    let mut s = field();
+    let order: Vec<Id> = s.g.s.player.inv.iter().filter(|x| x.n > 0).map(|x| x.item).collect();
+    s.g.s.player.pick_up(1, order[1], s.g.s.player.inv[1].n);
+    s.run(5);
+    assert_eq!(s.g.s.player.inv[1].n, 0);
+    assert_eq!(s.g.s.player.inv[2].item, order[2]);
+    key(&mut s, "q");
+    s.run(5);
+    assert_eq!(s.g.s.player.inv.iter().filter(|x| x.n > 0).map(|x| x.item).collect::<Vec<_>>(), order);
+}
+
+#[test]
+fn a_refusal_names_what_is_wrong() {
+    let mut s = field();
+    hold(&mut s, "stone-furnace");
+    click(&mut s, &[], "left", 3, 3);
+    key(&mut s, "q");
+    hold(&mut s, "coal");
+    click(&mut s, &["ctrl"], "left", 3, 3);
+    key(&mut s, "q");
+    let id = at(&s, 3, 3).unwrap().id;
+    let wood = s.g.p.item("wood");
+    assert_eq!(s.g.why_not(id, wood), "Wood does not go in the stone furnace: its fuel slot already holds coal");
+    hold(&mut s, "iron-chest");
+    let q = px(&s, 3, 3);
+    s.event(&Event::Move { x: q.0, y: q.1, ticks: 2 });
+    assert_eq!(s.g.problem_text().unwrap(), "Something is in the way: stone furnace");
+}

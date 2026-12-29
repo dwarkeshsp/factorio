@@ -165,7 +165,7 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
         let rec = &p.recipes[r];
         lines.push((None, format!("Takes {}.{} s{}", rec.ticks / 60, rec.ticks % 60 / 6, if rec.count > 1 { format!(", makes {}", rec.count) } else { String::new() }), SOFT));
         let have = g.stock();
-        let can = matches!(act, Act::Recipe(_)) && g.craftable(r, 1) > 0;
+        let can = matches!(act, Act::Recipe(_) | Act::Quick(_)) && g.craftable(r, 1) > 0;
         for (i, n) in &rec.ingr { let h = have[*i as usize]; let enough = h >= *n as i64 || p.fluid(*i); lines.push((Some(*i), format!("{} x {}   (have {}{})", n, p.items[*i as usize].name, h, if !enough && can { ", the rest is made first" } else { "" }), if enough { TEXT } else if can { rgb(0xffb45a) } else { BAD })); }
         if rec.smelt { lines.push((None, "Smelted in a furnace".into(), SOFT)); }
     }
