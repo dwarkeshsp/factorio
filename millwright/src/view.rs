@@ -235,16 +235,28 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let (gw, gh) = World::dims(p, e, dir);
         let (sx, sy) = at(x, y);
         if q.kind == Kind::Drill { let (ax, ay, a0) = g.drill_area(e, x, y); let (qx, qy) = at(ax, ay); cv.rect(qx, qy, a0 * z, a0 * z, [90, 160, 255, 50]); cv.frame(qx, qy, a0 * z, a0 * z, 1, [150, 200, 255, 200]); }
+        // Where power already reaches, for whatever carries or uses it, and the wires a new pole would get.
+        if q.kind == Kind::Pole || (q.power > 0 && !q.burner) {
+            for o in &list { let k = &p.ents[o.p as usize]; if k.kind == Kind::Pole { let n = k.supply * z; let c = ui.to_screen(g, o.cx2() * T / 2, o.cy2() * T / 2); cv.rect(c.0 - n / 2, c.1 - n / 2, n, n, [90, 160, 255, 26]); cv.frame(c.0 - n / 2, c.1 - n / 2, n, n, 1, [150, 200, 255, 110]); } }
+        }
+        if q.kind == Kind::Pole { for id in w.wires_from(p, e, 2 * x + gw, 2 * y + gh, 0) { let o = w.get(id).unwrap(); let c = ui.to_screen(g, o.cx2() * T / 2, o.cy2() * T / 2); cv.line(c.0 as f32, c.1 as f32, (sx + gw * z / 2) as f32, (sy + gh * z / 2) as f32, 2.0, rgb(0xffd75a)); } }
         if q.kind == Kind::Pole { let n = q.supply * z; let (cx, cy) = (sx + gw * z / 2, sy + gh * z / 2); cv.rect(cx - n / 2, cy - n / 2, n, n, [90, 160, 255, 50]); cv.frame(cx - n / 2, cy - n / 2, n, n, 1, [150, 200, 255, 200]); }
         if q.kind == Kind::Belt { let s = sp.belt(dir, None, 0, art::tier(q.speed), 0, z); cv.blit_a(&s, sx, sy, 190, Some(tint)); } else { let s = sp.entity(p, e, if q.kind == Kind::Pipe { 15 } else if g.flip_for(e) { dir + 4 } else { dir }, 0, true, z); cv.blit_a(&s.0, sx, sy, 190, Some(tint)); }
         cv.frame(sx, sy, gw * z, gh * z, 2, tint);
+        // Which way things will run: an arrowhead just past the front, clear of the pointer.
+        if matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter) {
+            let (fx, fy) = (DX[dir as usize] as f32, DY[dir as usize] as f32);
+            let u = z as f32;
+            let (hx, hy) = (sx as f32 + (gw * z) as f32 / 2.0 + fx * u * 0.95, sy as f32 + (gh * z) as f32 / 2.0 + fy * u * 0.95);
+            for (w, c) in [((u * 0.26).max(4.0), art::INK), ((u * 0.14).max(2.0), rgb(0xffd75a))] { for s in [-1.0, 1.0] { cv.line(hx, hy, hx - fx * u * 0.3 + s * fy * u * 0.3, hy - fy * u * 0.3 + s * fx * u * 0.3, w, c); } }
+        }
         if q.kind == Kind::Inserter { let o = |k: i32| at(x + DX[dir as usize] * k, y + DY[dir as usize] * k); throw(cv, o(-q.range), o(q.range), z); }
         if q.kind == Kind::PipeGround { let (ix, iy) = at(x + DX[dir as usize], y + DY[dir as usize]); cv.frame(ix + 4, iy + 4, z - 8, z - 8, 2, rgb(0x6fc7ff)); }
         signs(cv, sp, p, &Ent { flip: g.flip_for(e), ..probe(e, x, y, dir) }, &at, z);
         if q.kind == Kind::Drill { let (ox, oy) = g.drill_out(e, x, y, dir); let (ix, iy) = at(ox, oy); cv.frame(ix + 3, iy + 3, z - 6, z - 6, 2, rgb(0xffd75a)); }
         // Right after building, the pointer still rests on what was built: that needs no words.
         let just_built = w.at(x, y).map_or(false, |o| o.p == e && (o.x, o.y) == (x, y));
-        if let (Some(why), false) = (g.ghost_problem(), just_built) { let tw = cv.text_width(why, 12, true); let up = if q.kind == Kind::Inserter && dir % 2 == 0 { q.range * z } else { 0 }; let (wx, wy) = ((sx + gw * z / 2 - tw / 2).max(8), (sy - up - 24).max(6)); cv.rect(wx - 5, wy - 2, tw + 10, 20, [18, 22, 26, 215]); cv.text(wx, wy, why, 12, true, rgb(0xff9a8c)); }
+        if let (Some(why), false) = (g.problem_text(), just_built) { let tw = cv.text_width(&why, 12, true); let up = if q.kind == Kind::Inserter && dir % 2 == 0 { q.range * z } else { 0 }; let (wx, wy) = ((sx + gw * z / 2 - tw / 2).max(8), (sy - up - 24).max(6)); cv.rect(wx - 5, wy - 2, tw + 10, 20, [18, 22, 26, 215]); cv.text(wx, wy, &why, 12, true, rgb(0xff9a8c)); }
     } else if let (Some(i), true) = (g.paving(), over_world) {
         let (x, y, n) = g.brush();
         let bad = g.paving_problem();
@@ -360,6 +372,9 @@ fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
             while let Some((x, y)) = todo.pop() { if !g.s.world.is_charted(x, y) || !seen.insert((x, y)) { continue; } let q = g.s.world.ore[World::ix(x, y).unwrap()]; if q.n == 0 || q.item != o.item { continue; } sum += q.n as u64; for (a0, b0) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { todo.push((x + a0, y + b0)); } }
             s = format!("{}: {} in this field.  {}", g.p.items[o.item as usize].name, short(sum), s);
         }
+        if g.s.world.is_water(t.0, t.1) { s = format!("Water.  {s}"); }
+        let smog = g.s.combat.smog(t.0, t.1) / crate::combat::UNIT;
+        if smog > 0 { s += &format!(".  Pollution {smog}"); }
         let tw = cv.text_width(&s, 13, true);
         let (x, y) = ((ui.mouse.0 + 16).min(ui.w - tw - 16), (ui.mouse.1 + 16).min(ui.h - 40));
         cv.rect(x - 6, y - 4, tw + 12, 26, a(PANEL, 235)); cv.text(x, y, &s, 13, true, TEXT);

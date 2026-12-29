@@ -241,8 +241,10 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
     let mut row = 0;
     // Said once, for two minutes: from here on there will be attacks.
     if g.s.combat.reached_at.map_or(false, |k| t < k + 7200) && !g.s.combat.calm {
-        v.push(Elem::Area { r: R::new(10, 32, 390, 26), act: Act::Alarm });
-        v.push(Elem::Label { x: 42, y: 36, size: 13, bold: true, text: "Your smog has reached a nest: expect attacks".into(), c: rgb(0xffd75a) });
+        let (nx, ny) = g.s.combat.reached;
+        let side = if (nx, ny) == (0, 0) { "" } else { heading(nx - pl.x / T, ny - pl.y / T) };
+        v.push(Elem::Area { r: R::new(10, 32, if side.len() > 12 { 470 } else { 434 }, 26), act: Act::Alarm });
+        v.push(Elem::Label { x: 42, y: 36, size: 13, bold: true, text: format!("Smog has reached a nest{side}: expect attacks"), c: rgb(0xffd75a) });
         row = 1;
     }
     for (a, one, many) in [(Alarm::Destroyed, "Building destroyed", "Buildings destroyed"), (Alarm::Attacked, "Building under attack", "Buildings under attack"), (Alarm::NoAmmo, "Turret is empty", "Turrets are empty")] {
@@ -251,6 +253,14 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
         v.push(Elem::Area { r: R::new(10, 32 + row * 30, 250, 26), act: Act::Alarm });
         v.push(Elem::Label { x: 42, y: 36 + row * 30, size: 13, bold: true, text: if n == 1 { one.into() } else { format!("{many}, {n} places") }, c: if a == Alarm::NoAmmo { rgb(0xffd75a) } else { rgb(0xffb4a4) } });
         row += 1;
+    }
+}
+/// Which way something lies, in eight directions.
+fn heading(dx: i32, dy: i32) -> &'static str {
+    let (ax, ay) = (dx.abs(), dy.abs());
+    match (if 5 * ax < 2 * ay { 0 } else { dx.signum() }, if 5 * ay < 2 * ax { 0 } else { dy.signum() }) {
+        (0, -1) => " to the north", (1, -1) => " to the northeast", (1, 0) => " to the east", (1, 1) => " to the southeast",
+        (0, 1) => " to the south", (-1, 1) => " to the southwest", (-1, 0) => " to the west", (-1, -1) => " to the northwest", _ => "",
     }
 }
 /// Backs for the areas `scene` adds, drawn before their contents.
@@ -284,7 +294,7 @@ pub fn facts(g: &Game, e: &Ent, f: &mut Vec<String>) {
     if now < most || matches!(q.kind, Kind::Nest | Kind::Worm | Kind::Turret | Kind::Laser | Kind::Flame | Kind::Wall) { f.push(format!("Health {} of {}", (now + 999) / 1000, most / 1000)); }
     let c = &g.s.combat;
     if g.p.combat.smoke[e.p as usize] > 0 {
-        let fx = g.fx(e.id); let k = g.p.combat.smoke[e.p as usize] * 3600 / BEAT / (UNIT / 1000) * (100 + fx.power) / 100 * (100 + fx.pollution) / 100;
+        let fx = g.fx(e.id); let k = (g.p.combat.smoke[e.p as usize] * 3600 / BEAT + UNIT / 2000) / (UNIT / 1000) * (100 + fx.power) / 100 * (100 + fx.pollution) / 100;
         f.push(format!("Smokes {}.{} a minute at work", k / 1000, k % 1000 / 100));
     }
     if q.kind == Kind::Laser {

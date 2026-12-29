@@ -165,11 +165,13 @@ impl Game {
                     let g = &self.s.combat.groups[gi];
                     let Some(&(wx, wy)) = g.path.get(u.step as usize) else {
                         if g.settle { continue; }
-                        // Arrived: on to whatever stands nearest.
+                        // Arrived: on to the nearest thing that smokes.
                         u.target = self.nearest_ours(u.x, u.y).map_or(Target::None, Target::Ent);
                         if u.target == Target::None { u.mode = Mode::Rest; u.nest = 0; u.group = 0; } else { u.mode = Mode::Hunt; u.path.clear(); u.step = 0; }
                         continue;
                     };
+                    // The way has closed since it was found, by a new nest say: give up and go home.
+                    if u.stuck > 600 { u.stuck = 0; u.group = 0; u.mode = Mode::Home; u.path.clear(); u.step = 0; continue; }
                     let ahead = u.step > g.rear + 14;
                     let (gx, gy) = (wx as i32 * T + T / 2, wy as i32 * T + T / 2);
                     if (u.x - gx).abs().max((u.y - gy).abs()) < T * 3 / 4 { u.step += 1; }
@@ -232,10 +234,10 @@ impl Game {
             u.group = 0; u.nest = 0; u.mode = Mode::Rest;
         } else { u.group = 0; u.mode = Mode::Home; }
     }
-    /// The nearest building within 60 tiles, those that pollute before the rest.
+    /// The nearest machine of a kind that pollutes, within 60 tiles. Poles, belts, chests and the like are only broken when they stand in the way.
     fn nearest_ours(&self, x: i32, y: i32) -> Option<u32> {
         let (tx, ty) = (x / T, y / T);
-        self.s.world.iter().filter(|e| (e.x - tx).abs() < 60 && (e.y - ty).abs() < 60).min_by_key(|e| (gap(x, y, (e.x, e.y, e.w, e.h)) + if self.p.combat.smoke[e.p as usize] > 0 { 0 } else { 12 * T }, e.id)).map(|e| e.id)
+        self.s.world.iter().filter(|e| self.p.combat.smoke[e.p as usize] > 0 && (e.x - tx).abs() < 60 && (e.y - ty).abs() < 60).min_by_key(|e| (gap(x, y, (e.x, e.y, e.w, e.h)), e.id)).map(|e| e.id)
     }
 
     /// Head for a box: straight if nothing is in between, otherwise by a way found for the purpose. False when there is none.

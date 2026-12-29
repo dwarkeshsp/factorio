@@ -349,3 +349,50 @@ fn a_shotgun_hits_hard_up_close_and_takes_only_shells() {
     let t = put(&mut g, "gun-turret", C + 40, C);
     assert_eq!(fill(&mut g, t, "shotgun-shell", 5), 0);
 }
+
+#[test]
+fn a_factory_without_power_does_not_smoke() {
+    let made = |charged: bool| {
+        let mut g = flat();
+        let ore = g.p.item("iron-ore");
+        for y in C..C + 5 { for x in C + 20..C + 25 { g.s.world.ore[World::ix(x, y).unwrap()] = Ore { item: ore, n: 5000 }; } }
+        put(&mut g, "electric-mining-drill", C + 21, C + 1);
+        put(&mut g, "wooden-chest", C + 22, C);
+        put(&mut g, "substation", C + 25, C + 1);
+        let a = put(&mut g, "accumulator", C + 28, C + 1);
+        if charged { g.s.world.get_mut(a).unwrap().energy = 5_000_000; }
+        run(&mut g, 640);
+        g.s.combat.made_total
+    };
+    assert_eq!(made(false), 0);
+    assert!(made(true) > 0);
+}
+
+#[test]
+fn a_settler_shut_out_by_the_others_nest_settles_beside_it() {
+    let mut g = flat();
+    g.s.player.x = 20 * T;
+    nest(&mut g, C + 28, C - 2);
+    let path: Vec<(i16, i16)> = (0..=30).map(|k| ((C + k) as i16, C as i16)).collect();
+    g.s.combat.last_id = 900;
+    g.s.combat.groups.push(Group { id: 900, x: C, y: C, leave: 0, marching: true, settle: true, path, rear: 0, next_settler: 1 });
+    let k = kind(&g, "small-biter");
+    g.hatch(k, C, C, 0);
+    let u = g.s.combat.units.last_mut().unwrap(); u.group = 900; u.mode = Mode::March; u.step = 0;
+    run(&mut g, 1200);
+    assert!(g.s.combat.groups.is_empty(), "still on the way");
+}
+
+#[test]
+fn the_warning_names_the_side_the_nest_is_on() {
+    for (x, y, side) in [(60, 0, "to the east:"), (-60, 0, "to the west:"), (40, -40, "to the northeast:"), (0, 60, "to the south:")] {
+        let mut g = flat();
+        nest(&mut g, C + x, C + y);
+        (g.s.player.x, g.s.player.y) = (C * T, C * T);
+        for a in 0..g.s.combat.areas.len() { g.s.combat.areas[a].smog = 200 * UNIT; }
+        run(&mut g, 130);
+        let mut v = vec![];
+        millwright::combat_view::scene(&g, &millwright::ui::Ui::new(1280, 720), &mut v);
+        assert!(v.iter().any(|e| matches!(e, millwright::ui::Elem::Label { text, .. } if text.contains(side))), "{side}");
+    }
+}

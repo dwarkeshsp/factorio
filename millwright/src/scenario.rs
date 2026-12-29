@@ -132,7 +132,7 @@ fn prepare(s: &mut Session, step: Step) -> Result<(), String> {
             let n = p.items.len();
             g.s.stats = crate::sim::Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
             g.s.world.tick = 0;
-            g.messages.clear();
+            g.messages.clear(); g.news.clear(); g.gains.clear();
         }
     }
     Ok(())
