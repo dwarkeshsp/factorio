@@ -2,6 +2,7 @@
 use crate::gfx::Canvas;
 use crate::proto::Protos;
 use crate::scenario::{self, Shift};
+use crate::score::Score;
 use crate::sim::{Game, State};
 use crate::ui::Ui;
 use crate::view::{draw, Sprites};
@@ -22,18 +23,19 @@ pub enum Event {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Save { rules: String, state: State, ui: Ui, #[serde(default)] shifts: Vec<Shift> }
+struct Save { rules: String, state: State, ui: Ui, #[serde(default)] shifts: Vec<Shift>, #[serde(default)] score: Score }
 
-pub struct Session { pub g: Game, pub ui: Ui, pub cv: Canvas, sp: Sprites, pub rules: String, pub shifts: Vec<Shift> }
+pub struct Session { pub g: Game, pub ui: Ui, pub cv: Canvas, sp: Sprites, pub rules: String, pub shifts: Vec<Shift>, pub score: Score }
 
 impl Session {
     pub fn new(rules: &str, seed: u64) -> Result<Session, String> {
         let p = Protos::parse(rules)?;
-        Ok(Session { g: Game::new(p, seed), ui: Ui::new(W, H), cv: Canvas::new(W, H), sp: Sprites::default(), rules: rules.to_string(), shifts: vec![] })
+        let score = Score::new(&p);
+        Ok(Session { g: Game::new(p, seed), ui: Ui::new(W, H), cv: Canvas::new(W, H), sp: Sprites::default(), rules: rules.to_string(), shifts: vec![], score })
     }
     /// A new game with a plan: a prepared world, shifts to come, or both.
-    pub fn planned(rules: &str, seed: u64, plan: &str) -> Result<Session, String> { let mut s = Session::new(rules, seed)?; scenario::begin(&mut s, plan)?; Ok(s) }
-    pub fn tick(&mut self) { self.ui.aim(&mut self.g); self.g.tick(); self.ui.tidy(&self.g); scenario::step(self); }
+    pub fn planned(rules: &str, seed: u64, plan: &str) -> Result<Session, String> { let mut s = Session::new(rules, seed)?; scenario::begin(&mut s, plan)?; s.score.begin(&s.g); Ok(s) }
+    pub fn tick(&mut self) { self.ui.aim(&mut self.g); self.g.tick(); self.ui.tidy(&self.g); scenario::step(self); if self.g.s.world.tick % 3600 == 0 { let k = self.score.now(&self.g); self.score.by_minute.push(k); } }
     pub fn run(&mut self, ticks: u32) { for _ in 0..ticks { self.tick(); } }
     pub fn event(&mut self, e: &Event) {
         let (g, ui) = (&mut self.g, &mut self.ui);
@@ -54,12 +56,12 @@ impl Session {
     pub fn save(&mut self) -> String {
         // Fluid amounts live in the layout between rebuilds; fold them back in first.
         self.g.s.world.version += 1; self.g.refresh();
-        serde_json::to_string(&Save { rules: self.rules.clone(), state: self.g.s.clone(), ui: self.ui.clone(), shifts: self.shifts.clone() }).unwrap()
+        serde_json::to_string(&Save { rules: self.rules.clone(), state: self.g.s.clone(), ui: self.ui.clone(), shifts: self.shifts.clone(), score: self.score.clone() }).unwrap()
     }
     pub fn load(text: &str) -> Result<Session, String> {
         let s: Save = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let p = Protos::parse(&s.rules)?;
-        Ok(Session { g: Game::from_state(p, s.state), ui: s.ui, cv: Canvas::new(W, H), sp: Sprites::default(), rules: s.rules, shifts: s.shifts })
+        Ok(Session { g: Game::from_state(p, s.state), ui: s.ui, cv: Canvas::new(W, H), sp: Sprites::default(), rules: s.rules, shifts: s.shifts, score: s.score })
     }
     /// What a harness records and a player never sees.
     pub fn report(&self) -> serde_json::Value {
@@ -69,6 +71,6 @@ impl Session {
             "machine_made": named(&st.machine_made), "hand_made": named(&st.hand_made), "hand_mined": named(&st.hand_mined), "science_used": named(&st.science_used), "built": st.built, "firsts": st.firsts,
             "technologies": g.p.techs.iter().enumerate().filter(|(i, _)| g.s.research.done[*i]).map(|(_, t)| t.id.clone()).collect::<Vec<_>>(), "power": g.s.power,
             "research": g.p.techs.iter().enumerate().filter(|(i, _)| g.s.research.progress[*i] > 0).map(|(i, t)| (t.id.clone(), g.s.research.progress[i] as f64 / (t.count as i64 * t.unit_ticks * 1000) as f64)).collect::<std::collections::BTreeMap<_, _>>(),
-            "shifts": self.shifts, "rockets": st.rockets })
+            "shifts": self.shifts, "score": self.score.now(g), "score_by_minute": self.score.by_minute, "rockets": st.rockets })
     }
 }

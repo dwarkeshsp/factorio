@@ -9,7 +9,7 @@ import json
 import sys
 from pathlib import Path
 
-from .run import MINUTE, clock, png, score, start
+from .run import MINUTE, clock, score, shoot, start
 
 
 def batches(events, ticks):
@@ -34,19 +34,19 @@ def unpack(file, out, every=10):
         if r.get(k):
             (out / f"{k}.json").write_text(r[k])
     cfg = {"model": r["player"], "effort": None, "seed": r["seed"], "rules": r["rules_name"], "plan": r["plan_name"], "minutes": r["minutes"],
-           "window": r["window"], "speed": 1, "usd": 0, "prompt": "browser", "started": r["started"], "user_agent": r["user_agent"]}
+           "speed": 1, "usd": 0, "prompt": "browser", "started": r["started"], "user_agent": r["user_agent"]}
     (out / "config.json").write_text(json.dumps(cfg, indent=1))
     tick = turn = 0
     with start(out, cfg) as g, open(out / "log.jsonl", "w") as log:
-        (out / "frames" / "0000.png").write_bytes(png(g))
+        shoot(g, out / "frames" / "0000.jpg")
         for turn, e in enumerate(batches(r["events"], every * 60), 1):
             before, tick = tick, g.events(e)
             log.write(json.dumps({"turn": turn, "tick": before, "events": e, "tick_after": tick}) + "\n")
-            (out / "frames" / f"{turn:04d}.png").write_bytes(png(g))
+            shoot(g, out / "frames" / f"{turn:04d}.jpg")
         report = g.report()
     if "report" in r and r["report"] != report:
         raise SystemExit("The replay differs from the recorded game.")
-    s = {"ended": "time" if tick == r["minutes"] * MINUTE else "cut short", "turns": turn, "game_time": clock(tick), "usd": 0, **score(report, r["minutes"], r["window"]), "report": report}
+    s = {"ended": "time" if tick == r["minutes"] * MINUTE else "cut short", "turns": turn, "game_time": clock(tick), "usd": 0, **score(report, r["minutes"]), "report": report}
     (out / "summary.json").write_text(json.dumps(s, indent=1))
     return s
 

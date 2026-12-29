@@ -22,6 +22,10 @@ DX, DY = (0, 1, 0, -1), (-1, 0, 1, 0)
 SIZE = (190, 150)  # tiles the factory may cover
 
 
+KIT = {"transport-belt": 200, "underground-belt": 20, "splitter": 10, "inserter": 50, "long-handed-inserter": 10, "small-electric-pole": 50, "assembling-machine-1": 10,
+       "electric-mining-drill": 10, "stone-furnace": 10, "iron-plate": 200, "copper-plate": 100, "iron-gear-wheel": 100, "electronic-circuit": 100, "coal": 50}
+
+
 class Stuck(Exception):
     """This arrangement cannot be wired up; try another."""
 
@@ -451,7 +455,7 @@ def main():
     a.add_argument("--select", help="technology the labs are working on")
     a.add_argument("--warm", type=int, default=60, help="game minutes it has been running")
     a = a.parse_args()
-    p = plan(Rules(a.rules), a.packs, a.rate, a.seed, (160, 180), a.warm, a.research, a.select)
+    p = plan(Rules(a.rules), a.packs, a.rate, a.seed, (160, 180), a.warm, a.research, a.select, KIT)
     Path(a.out).write_text(json.dumps(p))
     print(f"{sum(s['do'] == 'place' for s in p['setup'])} things placed")
 

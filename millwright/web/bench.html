@@ -21,7 +21,8 @@ canvas{width:100%;max-width:1280px;aspect-ratio:16/9;display:block;cursor:none;t
 .big{font-size:44px;font-weight:800;line-height:1.1;margin:0 0 4px}
 </style></head><body>
 <section id="intro" class="page"><h1>Millwright full-speed test</h1>
-<p>You are playing a factory-building game. Build a factory whose machines make as much as possible. Your score is the value your machines produce per minute over the last <span id="win">10</span> minutes of a <span id="len">30</span>-minute game. Things you craft or mine by hand help you build but do not score.</p>
+<p>You are playing a factory-building game. Your goal is to launch a rocket. That takes every technology on the way to the rocket silo, then the silo, then the parts of a rocket. The game lasts <span id="len">30</span> minutes, so you may not get that far. Your score is how much of the way you covered, from 0 to 10,000 points for a launched rocket. Each step counts for the raw materials and machine time that go into it. Technologies that are not needed for the rocket do not count, and neither does anything you only make or store.</p>
+<p id="inherited" hidden>You are taking over a factory that somebody else built and that is running now. Nobody left notes about it. Only what is achieved from now on counts for your score.</p>
 <p>The clock never stops. The world runs at normal speed from the moment you start until time is up, also while you think and while this tab is in the background. Escape lists every control inside the game when no window is open.</p>
 <form id="f"><label>Player<input id="player" value="person" maxlength="60"></label><label>Map number<input id="seed" type="number" min="1" max="999999" value="1"></label>
 <label>Minutes<input id="minutes" type="number" min="1" max="600" value="30"></label>
@@ -30,7 +31,7 @@ canvas{width:100%;max-width:1280px;aspect-ratio:16/9;display:block;cursor:none;t
 <p id="old" hidden>An earlier game on this browser was cut short. <button id="oldget" type="button">Download its recording</button></p>
 <p class="soft">Everything you press is recorded, so that the game can be played back and scored. An independent homage to Factorio by Wube Software, with its own code and art. Not affiliated with or endorsed by Wube.</p></section>
 <section id="play" hidden><div id="bar"><span id="left"></span><span id="note"></span></div><canvas id="c" width="1280" height="720" tabindex="0" aria-label="Game screen"></canvas></section>
-<section id="done" class="page" hidden><h1>Time is up</h1><p class="big" id="score"></p><p class="soft">value made by machines per minute, over the last <span id="win2"></span> minutes</p>
+<section id="done" class="page" hidden><h1>Time is up</h1><p class="big" id="score"></p><p class="soft">points, of 10,000 for a launched rocket</p>
 <p><button id="get" class="go">Download recording</button> <button id="copy">Copy recording</button></p><p id="said" class="soft"></p></section>
 <script>{
 const $=i=>document.getElementById(i),cv=$('c'),cx=cv.getContext('2d'),W=1280,H=720,MIN=3600;
@@ -58,10 +59,9 @@ function step(show){if(!on)return;
  if(g.tick()>=end)finish()}
 const loop=()=>{if(!on)return;step(true);requestAnimationFrame(loop)};
 setInterval(()=>{if(document.hidden)step(false)},250);
-function score(r){const v=r.machine_value_by_minute.slice(0,cfg.minutes),m=cfg.minutes,w=cfg.window;return(v[m-1]-(m>w?v[m-w-1]:0))/w}
-function finish(){on=false;draw();const report=JSON.parse(text(g.report())),out={...cfg,late_frames:late,most_ticks_behind:worst,events,report,score:score(report)};
+function finish(){on=false;draw();const report=JSON.parse(text(g.report())),out={...cfg,late_frames:late,most_ticks_behind:worst,events,report};
  keep();store('readwrite',s=>s.put({...cfg,finished:true},'head')).catch(()=>{});
- $('play').hidden=true;$('done').hidden=false;$('score').textContent=out.score.toLocaleString(undefined,{maximumFractionDigits:1});$('win2').textContent=cfg.window;
+ $('play').hidden=true;$('done').hidden=false;$('score').textContent=report.score.toLocaleString(undefined,{maximumFractionDigits:2});
  $('get').onclick=()=>{save(out);$('said').textContent='If no file appeared, use Copy recording and paste it into a text file.'};
  $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(out));$('said').textContent='Copied.'}catch{$('said').textContent='This browser did not allow copying.'}}}
 const ev=e=>{if(!on)return;const l=q[q.length-1];if(e.t==='move'&&l&&l.t==='move')q[q.length-1]=e;else q.push(e)};
@@ -79,18 +79,18 @@ let wheel=0;cv.addEventListener('wheel',e=>{e.preventDefault();wheel+=e.deltaY;i
 cv.addEventListener('blur',up);addEventListener('blur',up);
 addEventListener('beforeunload',e=>{if(on){keep();e.preventDefault()}});
 const mins=()=>Math.max(1,Math.min(600,Math.floor(+$('minutes').value||30)));
-const words=()=>{$('len').textContent=mins();$('win').textContent=Math.min(10,mins())};$('minutes').oninput=words;
+const words=()=>{$('len').textContent=mins()};$('minutes').oninput=words;
 async function file(p){const r=await fetch(p);if(!r.ok)throw Error('That world did not load.');return r.text()}
 $('f').onsubmit=async e=>{e.preventDefault();if(!g||on)return;$('go').disabled=true;try{
  const name=$('rules').value,rules=name?await file(`data/${name}.json`):null,seed=(+$('seed').value||1)>>>0,minutes=mins();
  put(enc.encode(JSON.stringify({rules,plan})));if(!g.start_planned(seed))throw Error('That game could not start.');
- cfg={format:1,player:$('player').value||'person',seed,minutes,window:Math.min(10,minutes),rules_name:name||'base',rules,plan_name:planName,plan,started:new Date().toISOString(),user_agent:navigator.userAgent};
+ cfg={format:1,player:$('player').value||'person',seed,minutes,rules_name:name||'base',rules,plan_name:planName,plan,started:new Date().toISOString(),user_agent:navigator.userAgent};
  await store('readwrite',s=>s.clear()).catch(()=>{});await store('readwrite',s=>s.put(cfg,'head')).catch(()=>{});
  events=[];q=[];kept=0;late=worst=0;end=minutes*MIN;$('intro').hidden=true;$('play').hidden=false;draw();cv.focus({preventScroll:true});on=true;t0=performance.now();requestAnimationFrame(loop)
 }catch(x){$('go').disabled=false;$('go').textContent=x.message}};
 (async()=>{try{
  const u=new URLSearchParams(location.search);for(const k of['player','seed','minutes','rules'])if(u.has(k)){const v=u.get(k);if(k==='rules'&&v&&![...$('rules').options].some(o=>o.value===v)&&/^[\w-]+$/.test(v))$('rules').add(new Option(v,v));$(k).value=v}
- words();planName=u.get('plan');if(planName){if(!/^[\w-]+$/.test(planName))throw Error('No such plan.');plan=await file(`data/plans/${planName}.json`)}
+ words();planName=u.get('plan');if(planName){if(!/^[\w-]+$/.test(planName))throw Error('No such plan.');plan=await file(`data/plans/${planName}.json`);$('inherited').hidden=false}
  earlier().then(o=>{if(o&&!o.finished&&o.events.length){$('old').hidden=false;$('oldget').onclick=()=>save(o)}}).catch(()=>{});
  g=(await WebAssembly.instantiate(await(await fetch('millwright.wasm')).arrayBuffer(),{})).instance.exports;$('go').disabled=false;$('go').textContent='Start'
 }catch(x){$('go').textContent=x.message||'The game could not start.'}})();
