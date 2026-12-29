@@ -64,7 +64,7 @@ fn tree(p: &Protos) -> Vec<(i32, i32)> {
     (0..n).map(|i| (depth[i] as i32, row[i])).collect()
 }
 pub fn bonus(k: &str, n: i64) -> String { match k { "mining_speed_pct" => format!("Character mines {n}% faster"), "inventory_slots" => format!("{n} more inventory slots"), "lab_speed_pct" => format!("Labs work {n}% faster"), "hand" => format!("Inserters carry {n} more"), "bulk_hand" => format!("Bulk inserters carry {n} more"), "drill_productivity_pct" => format!("{n}% more from every drill and pumpjack"),
-    "bullet_damage_pct" => format!("Bullets do {n}% more damage"), "turret_damage_pct" => format!("Gun turrets do {n}% more damage"), "shooting_speed_pct" => format!("Guns fire {n}% faster"), k => format!("{}: +{n}", k.replace("_pct", " (%)").replace('_', " ")) } }
+    "bullet_damage_pct" => format!("Bullets do {n}% more damage"), "turret_damage_pct" => format!("Gun turrets do {n}% more damage"), "shooting_speed_pct" => format!("Guns fire {n}% faster"), "laser_damage_pct" => format!("Lasers do {n}% more damage"), "laser_speed_pct" => format!("Laser turrets fire {n}% faster"), "fire_damage_pct" => format!("Fire does {n}% more damage"), "grenade_damage_pct" => format!("Grenades do {n}% more damage"), k => format!("{}: +{n}", k.replace("_pct", " (%)").replace('_', " ")) } }
 
 /// Each point averaged with its neighbours, so that single items leaving a machine read as a rate.
 fn smooth(v: Vec<i64>) -> Vec<i64> { (0..v.len()).map(|i| { let s = &v[i.saturating_sub(4)..(i + 5).min(v.len())]; s.iter().sum::<i64>() / s.len() as i64 }).collect() }

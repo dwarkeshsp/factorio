@@ -27,7 +27,7 @@ struct Raw { name: String, #[serde(default)] modules: HashMap<String, Effect>, s
 
 /// What modules do to a machine, in percent.
 #[derive(Deserialize, Clone, Copy, Default, Debug, PartialEq)]
-pub struct Effect { #[serde(default)] pub speed: i64, #[serde(default)] pub power: i64, #[serde(default)] pub productivity: i64 }
+pub struct Effect { #[serde(default)] pub speed: i64, #[serde(default)] pub power: i64, #[serde(default)] pub productivity: i64, #[serde(default)] pub pollution: i64 }
 pub struct Item { pub id: String, pub name: String, pub stack: u32, pub icon: String, pub color: [u8; 3], pub fuel_j: i64, pub place: Option<Id>, pub fluid: bool, pub tab: String, pub module: Option<Effect>,
     /// Laid as a floor, the walking speed it gives in percent (0: not a floor); and whether it turns water into land.
     pub floor: i32, pub fills: bool }
@@ -50,8 +50,11 @@ impl Recipe {
     pub fn has_fluid(&self) -> bool { !self.fluid_in.is_empty() || !self.fluid_out.is_empty() }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Tank, Mover, Pump, Boiler, Engine, Solar, Accumulator, Lamp, Drill, Pumpjack, Furnace, Assembler, Lab, Beacon, Silo, Pad, Wall, Turret, Radar, Tree, Rock, Nest, Worm }
-impl Kind { pub fn wild(&self) -> bool { matches!(self, Kind::Tree | Kind::Rock | Kind::Nest | Kind::Worm) } }
+pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Tank, Mover, Pump, Boiler, Engine, Solar, Accumulator, Lamp, Drill, Pumpjack, Furnace, Assembler, Lab, Beacon, Silo, Pad, Wall, Turret, Laser, Flame, Radar, Tree, Rock, Nest, Worm }
+impl Kind {
+    /// Shoots at enemies by itself.
+    pub fn guard(&self) -> bool { matches!(self, Kind::Turret | Kind::Laser | Kind::Flame) }
+    pub fn wild(&self) -> bool { matches!(self, Kind::Tree | Kind::Rock | Kind::Nest | Kind::Worm) } }
 pub struct EntP {
     pub id: String, pub name: String, pub kind: Kind, pub w: i32, pub h: i32, pub mine_ticks: i64, pub speed: i32, pub range: i32, pub cycle: i32,
     /// Joules per tick.
@@ -112,7 +115,7 @@ impl Protos {
                 "belt" => Belt, "underground" => Underground, "splitter" => Splitter, "inserter" => Inserter, "chest" => Chest, "pole" => Pole,
                 "pipe" => Pipe, "pipe_ground" => PipeGround, "pump" => Pump, "boiler" => Boiler, "engine" => Engine, "drill" => Drill,
                 "furnace" => Furnace, "assembler" => Assembler, "lab" => Lab, "tank" => Tank, "mover" => Mover, "solar" => Solar, "accumulator" => Accumulator, "lamp" => Lamp, "pumpjack" => Pumpjack, "beacon" => Beacon, "silo" => Silo, "pad" => Pad,
-                "wall" => Wall, "turret" => Turret, "radar" => Radar, "tree" => Tree, "rock" => Rock, "nest" => Nest, "worm" => Worm, k => return Err(format!("unknown entity type {k}")),
+                "wall" => Wall, "turret" => Turret, "laser" => Laser, "flame" => Flame, "radar" => Radar, "tree" => Tree, "rock" => Rock, "nest" => Nest, "worm" => Worm, k => return Err(format!("unknown entity type {k}")),
             };
             let item = items.iter().position(|t| t.place == Some(i as Id)).map(|p| p as Id);
             let name = item.map(|p| items[p as usize].name.clone()).unwrap_or_else(|| raw.combat.name(&x.id).unwrap_or(if kind == Tree { "Tree" } else { "Rock" }).into());

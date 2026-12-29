@@ -474,9 +474,7 @@ fn recipes_for_one_product_look_different() {
 fn q_after_the_last_one_is_placed_leaves_the_hand_empty() {
     let mut s = field();
     let i = s.g.p.item("steel-furnace");
-    let p = s.g.p.clone();
     s.g.s.player.hand = Stack::new(i, 1);
-    let _ = p;
     click(&mut s, &[], "left", 3, 3);
     assert_eq!((name(&s, 3, 3).as_str(), s.g.s.player.hand.n), ("steel-furnace", 0));
     s.g.s.player.hand_dir = 1;
@@ -516,4 +514,16 @@ fn a_refusal_names_what_is_wrong() {
     let q = px(&s, 3, 3);
     s.event(&Event::Move { x: q.0, y: q.1, ticks: 2 });
     assert_eq!(s.g.problem_text().unwrap(), "Something is in the way: stone furnace");
+}
+
+#[test]
+fn dragging_a_belt_sideways_says_why_nothing_follows() {
+    let mut s = field();
+    let said = |s: &Session| s.g.messages.iter().any(|m| m.0.starts_with("Belts are laid only"));
+    s.g.s.player.hand_dir = 1;
+    hold(&mut s, "transport-belt");
+    drag(&mut s, &[], "left", &[(-3, 4), (4, 4)]);
+    assert!(!said(&s) && name(&s, 4, 4) == "transport-belt");
+    drag(&mut s, &[], "left", &[(-3, 2), (-3, -4)]);
+    assert!(said(&s) && at(&s, -3, -2).is_none());
 }

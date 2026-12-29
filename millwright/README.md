@@ -12,7 +12,7 @@ One deterministic program holds the world, the interface and the drawing. So a g
 
 The path from an empty hand to a rocket launch: mining and hand-crafting; three tiers of belts, undergrounds and splitters; five inserters; drills, furnaces, assemblers and labs; steam, solar and accumulator power; oil, refineries and chemistry with pipes, tanks and pumps; modules and beacons; seven science packs, about 80 technologies and the rocket silo. Belts, inserters, machines, power, yields and working stocks are checked against the published numbers in `tests/rates.rs`.
 
-Factories pollute. Smog drifts, trees soak some of it up, and nests that breathe it send attacks that grow with time, smoke and nests destroyed. Against them: gun turrets, walls, guns, grenades and repair packs. A character who dies comes back after ten seconds without what they carried. `tests/combat.rs` checks this; `cargo run --release --example siege -- 1 6 80 5` shows how attacks grow over six hours, `--example fresh -- 1 150 120` what an undefended new base meets, `--example speed -- data/plans/blue-1.json 2` what enemies cost in time, and `--example battle -- DIR` draws staged fights. Set `combat.enemies` to false in a rules file for a world without them.
+Factories pollute. Smog drifts, trees soak some of it up, and nests that breathe it send attacks that grow with time, smoke and nests destroyed. Against them: gun turrets, laser turrets (electricity only), flamethrower turrets (oil by pipe), walls, guns, a shotgun, grenades, two kinds of armor and repair packs. A character who dies comes back after ten seconds; what they carried stays in the body until it is fetched. Modules count: a machine's smoke follows its energy use, and productivity modules add to it. `tests/combat.rs` checks this; `cargo run --release --example siege -- 1 6 80 5` shows how attacks grow over six hours, `--example fresh -- 1 150 120` what an undefended new base meets, `--example speed -- data/plans/blue-1.json 2` what enemies cost in time, and `--example battle -- DIR` draws staged fights. Set `combat.enemies` to false in a rules file for a world without them.
 
 Left out on purpose or for now: trains, circuit networks, robots, nuclear power, and research past the rocket.
 
@@ -62,6 +62,7 @@ python3 -m millwright.inherit OUT.json --stage green --seed 7 --shifts 60     # 
 python3 -m millwright.worlds RULES.json --seed 7                              # other recipes at about the same total cost; play it with run --rules RULES.json
 python3 -m millwright.baseline ../data/plans/green-1.json --minutes 60        # what the factory scores if nobody builds anything
 python3 -m millwright.diagnose OUT                                            # a finished game: breakages, recovery, repeated mistakes, where the time went
+python3 -m millwright.film OUT                                                # a finished game as a video, with what the player was thinking; web/watch.html shows several
 ```
 
 - `data/plans/` holds ready ones. `green` factories make red and green science at about 1,500 parts; `blue` ones add oil, plastic, engines and blue science at about 3,000. Points count from the moment the player takes over.

@@ -92,6 +92,7 @@ $('f').onsubmit=async e=>{e.preventDefault();if(!g||on)return;$('go').disabled=t
  const u=new URLSearchParams(location.search);for(const k of['player','seed','minutes','rules'])if(u.has(k)){const v=u.get(k);if(k==='rules'&&v&&![...$('rules').options].some(o=>o.value===v)&&/^[\w-]+$/.test(v))$('rules').add(new Option(v,v));$(k).value=v}
  words();planName=u.get('plan');if(planName){if(!/^[\w-]+$/.test(planName))throw Error('No such plan.');plan=await file(`data/plans/${planName}.json`);$('inherited').hidden=false}
  earlier().then(o=>{if(o&&!o.finished&&o.events.length){$('old').hidden=false;$('oldget').onclick=()=>save(o)}}).catch(()=>{});
- g=(await WebAssembly.instantiate(await(await fetch('millwright.wasm')).arrayBuffer(),{})).instance.exports;$('go').disabled=false;$('go').textContent='Start'
+ const[code,art]=await Promise.all(['millwright.wasm','art.bin'].map(async f=>{const r=await fetch(f);if(!r.ok)throw Error('The game files did not load.');return r.arrayBuffer()}));
+ g=(await WebAssembly.instantiate(code,{})).instance.exports;put(new Uint8Array(art));g.art();$('go').disabled=false;$('go').textContent='Start'
 }catch(x){$('go').textContent=x.message||'The game could not start.'}})();
 }</script></body></html>

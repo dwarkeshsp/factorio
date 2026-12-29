@@ -13,8 +13,9 @@ from .game import Game
 from .rules import BASE, Rules
 
 
-def way(rules):
-    """The technologies a rocket needs, each after those it builds on, and the cheapest first among those that are open."""
+def way(rules, made, known):
+    """The technologies a rocket needs, each after those it builds on. Among those that are open, first the ones that use the most
+    kinds of the science packs the factory makes, since they are worth the most a minute, and then the cheapest."""
     tech = rules.technologies
     need, todo = set(), [t for t, x in tech.items() if "rocket-part" in x["unlocks"]]
     while todo:
@@ -22,15 +23,16 @@ def way(rules):
         if t not in need:
             need.add(t)
             todo += tech[t]["prereqs"]
-    out = []
+    out = [t for t in known if t in need]
     while len(out) < len(need):
-        out.append(min((t for t in need if t not in out and all(q in out for q in tech[t]["prereqs"])), key=lambda t: (len(tech[t].get("packs", ())), tech[t].get("count", 0))))
+        out.append(min((t for t in sorted(need) if t not in out and all(q in out for q in tech[t]["prereqs"])), key=lambda t: (not set(tech[t].get("packs", ())) <= made, -len(tech[t].get("packs", ())), tech[t].get("count", 0))))
     return out
 
 
 def baseline(plan, minutes, rules=None, seed=1):
     p = json.loads(Path(plan).read_text())
-    p["setup"].append({"do": "queue", "ids": way(Rules(rules or BASE))})
+    p["setup"].append({"do": "queue", "ids": way(Rules(rules or BASE), {s["recipe"] for s in p["setup"] if s.get("recipe", "").endswith("science-pack")},
+                                                        [t for s in p["setup"] if s["do"] == "research" for t in s["ids"]])})
     with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
         json.dump(p, f)
         f.flush()

@@ -30,7 +30,9 @@ pub struct Research { pub done: Vec<bool>, pub progress: Vec<i64>, pub current: 
     pub hand: i64, pub bulk_hand: i64, pub drill_productivity_pct: i64 }
 
 #[derive(Clone, Serialize, Deserialize)]
-pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub research: Research, pub power: Vec<(i64, i64)>, #[serde(default)] pub combat: crate::combat::Combat }
+pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub research: Research, pub power: Vec<(i64, i64)>, #[serde(default)] pub combat: crate::combat::Combat,
+    /// Machines without any power, and all machines that need it, when last counted.
+    #[serde(default)] pub dark: (u32, u32) }
 
 enum SlotAt { Slot(usize), Fuel }
 
@@ -45,7 +47,7 @@ impl Game {
         let stats = Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
         let research = Research { done: vec![false; p.techs.len()], progress: vec![0; p.techs.len()], current: None, enabled: p.recipes.iter().map(|r| r.enabled).collect(), lab_speed_pct: 100, hand: 0, bulk_hand: 0, drill_productivity_pct: 0 };
         let combat = crate::combat::Combat::new(&p, &world);
-        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default() };
+        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, dark: (0, 0) }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default() };
         g.load_up();
         g
     }
@@ -89,6 +91,7 @@ impl Game {
                 "hand" => self.s.research.hand += v, "bulk_hand" => self.s.research.bulk_hand += v,
                 "drill_productivity_pct" => self.s.research.drill_productivity_pct += v,
                 "bullet_damage_pct" => self.s.combat.bullet_pct += v, "turret_damage_pct" => self.s.combat.turret_pct += v, "shooting_speed_pct" => self.s.combat.rate_pct += v,
+                "laser_damage_pct" => self.s.combat.laser_pct += v, "laser_speed_pct" => self.s.combat.laser_rate_pct += v, "fire_damage_pct" => self.s.combat.fire_pct += v, "grenade_damage_pct" => self.s.combat.grenade_pct += v,
                 _ => {}
             }
         }
@@ -124,7 +127,7 @@ impl Game {
                 (q.kind == Kind::Silo && p.items[item as usize].id == "satellite").then_some((SlotAt::Slot(r.solid.len()), 1))
             }
             Kind::Lab => { let i = p.packs.iter().position(|x| *x == item)?; let t = self.s.research.current.map_or(600, |t| p.techs[t].unit_ticks); Some((SlotAt::Slot(i), crafts(t * 100 / self.s.research.lab_speed_pct))) }
-            Kind::Turret => p.combat.ammo_of[item as usize].is_some().then_some((SlotAt::Slot(0), p.combat.turret.magazines)),
+            Kind::Turret => p.combat.ammo_of[item as usize].map_or(false, |a| !a.shell).then_some((SlotAt::Slot(0), p.combat.turret.magazines)),
             Kind::Drill | Kind::Boiler | Kind::Inserter => (q.burner && fuel).then_some((SlotAt::Fuel, 5)),
             _ => None,
         }
@@ -254,6 +257,7 @@ impl Game {
         self.player_tick();
         self.refresh();
         let sat = self.power_tick();
+        if self.s.world.tick % 60 == 0 { self.watch_power(&sat); }
         let ids = self.layout.works.clone();
         for id in ids {
             let e = self.s.world.get(id).unwrap();
@@ -264,7 +268,7 @@ impl Game {
             match self.p.ents[q].kind {
                 Kind::Inserter => self.inserter(id, s), Kind::Pump => self.pump(id), Kind::Boiler => self.boiler(id), Kind::Drill => self.drill(id, s),
                 Kind::Furnace => self.furnace(id, s), Kind::Assembler => self.assembler(id, s), Kind::Lab => self.lab(id, s), Kind::Pumpjack => self.pumpjack(id, s), Kind::Mover => self.mover(id, s), Kind::Silo => self.silo(id, s),
-                Kind::Radar => { self.steady(id, s); self.radar(id, s); } Kind::Pad => self.pad_view(id), Kind::Beacon | Kind::Lamp => self.steady(id, s), _ => {}
+                Kind::Radar => { self.steady(id, s); self.radar(id, s); } Kind::Pad => self.pad_view(id), Kind::Beacon | Kind::Lamp => self.steady(id, s), Kind::Laser => self.charge(id, s), _ => {}
             }
         }
         belts::step(&mut self.s.world, &mut self.layout);
@@ -283,13 +287,34 @@ impl Game {
         if q.burner { return 0; }
         match q.kind {
             Kind::Inserter | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo => q.drain + if e.active { q.power * (100 + self.fx(e.id).power) / 100 } else { 0 },
-            Kind::Beacon => q.drain, Kind::Radar => q.power, Kind::Lamp => if daylight(self.s.world.tick) < 500 { q.power } else { 0 },
+            Kind::Beacon => q.drain, Kind::Radar => q.power, Kind::Laser => q.drain + self.laser_draw(e), Kind::Lamp => if daylight(self.s.world.tick) < 500 { q.power } else { 0 },
             _ => 0,
         }
     }
 
     /// Share out power on each network and return how much of the demand is met (thousandths). The sun is used first, then
     /// steam, and accumulators last; what is left over charges them.
+    /// Say so when machines that had power lose it: they fall silent in the real game, and here nobody can hear that.
+    fn watch_power(&mut self, sat: &[i64]) {
+        let (px, py) = self.s.player.tile();
+        let (mut dark, mut all, mut near) = (0, 0, (i32::MAX, 0, 0));
+        for e in self.layout.electric.iter().filter_map(|i| self.s.world.get(*i)) {
+            let q = &self.p.ents[e.p as usize];
+            if q.burner || matches!(q.kind, Kind::Engine | Kind::Solar | Kind::Accumulator) { continue; }
+            all += 1;
+            let net = self.layout.net[e.id as usize];
+            if net >= 0 && sat[net as usize] > 0 { continue; }
+            dark += 1;
+            let (dx, dy) = (e.x + e.w / 2 - px, e.y + e.h / 2 - py);
+            near = near.min((dx.abs() + dy.abs(), dx, dy));
+        }
+        let was = std::mem::replace(&mut self.s.dark, (dark, all));
+        let lost = dark as i32 - was.0 as i32 - (all as i32 - was.1 as i32).max(0);
+        if lost > 0 {
+            let (_, dx, dy) = near;
+            self.tell(format!("{lost} machine{} lost power. The nearest without it: {} {}, {} {}", if lost == 1 { " has" } else { "s have" }, dx.abs(), if dx < 0 { "west" } else { "east" }, dy.abs(), if dy < 0 { "north" } else { "south" }));
+        }
+    }
     fn power_tick(&mut self) -> Vec<i64> {
         let p = self.p.clone();
         let n = self.layout.nets;

@@ -19,6 +19,8 @@ pub struct Unit {
     /// Ticks before it looks for a way again after finding none.
     pub patience: u16,
     /// Ticks before it checks again whether the way straight ahead is open, and whether it was.
+    /// On fire until this tick, and how hot in percent.
+    #[serde(default)] pub burning: (u64, i64),
     #[serde(default)] pub look: u8, #[serde(default)] pub straight: bool,
 }
 
@@ -307,7 +309,7 @@ impl Game {
         let pl = &self.s.player;
         let mut to = to;
         if (pl.x, pl.y) == to && pl.walking { let v = pl.speed; to = (to.0 + v.0 * fly as i32, to.1 + v.1 * fly as i32); }
-        self.s.combat.shots.push(Shot { from, to, start: t, land: t + fly, by: Some(by) });
+        self.s.combat.shots.push(Shot { from, to, start: t, land: t + fly, by: Some(by), fuel: 0 });
     }
 
     pub fn worms_tick(&mut self) {

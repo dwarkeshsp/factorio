@@ -3,6 +3,8 @@
     python -m millwright.run OUT --model claude-opus-5-6 --minutes 60 --usd 10
     python -m millwright.run OUT --script batches.json --minutes 5        # free, no model
     python -m millwright.run OUT --resume --usd 20                        # goes on with a game that was cut off or ran out of money
+    python -m millwright.run OUT --lessons                                # after a game: the model writes what it learned to lessons.md
+    python -m millwright.run NEXT --after OUT --model ...                 # a new game, begun with those lessons
     python -m millwright.run OUT --replay                                 # plays the log again and compares
 
 OUT holds config.json, log.jsonl (one line a turn), chat.jsonl (what the model was sent and said), frames/, save.json and summary.json.
@@ -47,7 +49,7 @@ def start(out, cfg):
     return Game(cfg["seed"], **have)
 
 
-def play(out, player, cfg, rules=None, plan=None):
+def play(out, player, cfg, rules=None, plan=None, before=None):
     out = Path(out)
     (out / "frames").mkdir(parents=True, exist_ok=False)
     (out / "config.json").write_text(json.dumps(cfg, indent=1))
@@ -55,6 +57,8 @@ def play(out, player, cfg, rules=None, plan=None):
         (out / "rules.json").write_text(Path(rules).read_text())
     if plan:
         (out / "plan.json").write_text(Path(plan).read_text())
+    if before:
+        (out / "before.md").write_text(before)
     with start(out, cfg) as g:
         player.show(f"The game begins. Game time 0:00 of {cfg['minutes']}:00.", shoot(g, out / "frames" / "0000.jpg"))
         player.keep(out / "chat.jsonl", 0)
@@ -136,6 +140,25 @@ def go_on(out, player, cfg, g, tick, turn):
     return s
 
 
+def lessons(out, player, cfg):
+    """After a game, have the player write what it would want to know in the next one."""
+    out = Path(out)
+    s = json.loads((out / "summary.json").read_text())
+    player.recall(out / "chat.jsonl", out / "frames")
+    text, usd, tokens = player.write_notes(prompts.lessons(s["score"], s["report"]["score_by_minute"], bool(cfg["plan"])))
+    if not text:
+        raise SystemExit("the model wrote nothing")
+    (out / "lessons.md").write_text(text)
+    (out / "lessons.json").write_text(json.dumps({"usd": usd, "tokens": tokens}))
+    return text
+
+
+def told(out, cfg):
+    """What the player of this folder's game is told at the start."""
+    before = Path(out) / "before.md"
+    return prompts.system(cfg["minutes"], cfg["speed"], bool(cfg["plan"]), before.read_text() if before.exists() else None)
+
+
 def cut(events, ticks):
     """Keep the events that fit in `ticks` of game time."""
     kept = []
@@ -169,6 +192,8 @@ def main():
     a.add_argument("--think", type=float, default=0, help="with --script, pretend seconds of thought a turn")
     a.add_argument("--replay", action="store_true")
     a.add_argument("--resume", action="store_true")
+    a.add_argument("--lessons", action="store_true")
+    a.add_argument("--after", help="the folder of an earlier game with lessons, which the player is given")
     a.add_argument("--seed", type=int, default=1)
     a.add_argument("--rules", help="a rules file; the normal game without it")
     a.add_argument("--plan", help="a plan file: what already stands in the world, and what changes during the game")
@@ -181,10 +206,14 @@ def main():
         same = replay(a.out)
         print("The replay matches the recorded game." if same else "The replay differs from the recorded game.")
         sys.exit(not same)
+    if a.lessons:
+        cfg = json.loads((Path(a.out) / "config.json").read_text())
+        print(lessons(a.out, make(cfg["model"], told(a.out, cfg), effort=cfg["effort"]), cfg))
+        return
     if a.resume:
         cfg = json.loads((Path(a.out) / "config.json").read_text())
         cfg["usd"] = a.usd or cfg["usd"]
-        s = resume(a.out, make(cfg["model"], prompts.system(cfg["minutes"], cfg["speed"], bool(cfg["plan"])), effort=cfg["effort"]), cfg)
+        s = resume(a.out, make(cfg["model"], told(a.out, cfg), effort=cfg["effort"]), cfg)
         print(json.dumps({k: v for k, v in s.items() if k != "report"}))
         return
     if bool(a.model) == bool(a.script):
@@ -192,12 +221,13 @@ def main():
     if a.model and a.usd <= 0:
         sys.exit("a model costs money: set a limit with --usd")
     cfg = {"model": a.model or "script", "effort": a.effort, "seed": a.seed, "rules": Path(a.rules).stem if a.rules else "base", "plan": Path(a.plan).stem if a.plan else None, "minutes": a.minutes,
-           "speed": a.speed, "usd": a.usd or 1e9, "prompt": prompts.VERSION}
+           "speed": a.speed, "usd": a.usd or 1e9, "prompt": prompts.VERSION, "after": a.after and Path(a.after).name}
+    before = (Path(a.after) / "lessons.md").read_text() if a.after else None
     if a.model:
-        player = make(a.model, prompts.system(a.minutes, a.speed, bool(a.plan)), effort=a.effort)
+        player = make(a.model, prompts.system(a.minutes, a.speed, bool(a.plan), before), effort=a.effort)
     else:
         player = Script(json.loads(Path(a.script).read_text()), a.think)
-    s = play(a.out, player, cfg, a.rules, a.plan)
+    s = play(a.out, player, cfg, a.rules, a.plan, before)
     print(json.dumps({k: v for k, v in s.items() if k != "report"}))
 
 

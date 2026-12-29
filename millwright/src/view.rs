@@ -39,7 +39,7 @@ pub fn darkness(tick: u64) -> u32 { ((1000 - daylight(tick)) * 255 / 1000) as u3
 /// How high the wires hang on a pole, in tiles.
 fn pole_top(id: &str) -> f32 { match id { "small-electric-pole" => 2.2, "medium-electric-pole" => 2.75, "big-electric-pole" => 4.5, _ => 2.0 } }
 
-fn ore_color(p: &Protos, i: Id) -> C { let c = p.items[i as usize].color; [c[0], c[1], c[2], 255] }
+fn ore_color(p: &Protos, i: Id) -> C { if p.items[i as usize].id == "iron-ore" { return rgb(0xa3b2bc); } let c = p.items[i as usize].color; [c[0], c[1], c[2], 255] }
 
 pub fn draw(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     if ui.open == Open::Map { map(cv, g, ui); } else { world(cv, sp, g, ui); }
@@ -116,9 +116,10 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let pose = match q.kind {
             Kind::Pipe => { let mut m = 0; for d in 0..4 { if let Some(o) = w.at(e.x + DX[d], e.y + DY[d]) { if layout::ports(p, o).iter().any(|t| (t.1, t.2) == (e.x + DX[d], e.y + DY[d]) && t.3 as usize == (d + 2) % 4) { m |= 1 << d; } } } m }
             Kind::Wall => (0..4).fold(0, |m, d| if w.at(e.x + DX[d], e.y + DY[d]).map_or(false, |o| o.p == e.p) { m | 1 << d } else { m }),
-            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.phase >= Game::PARTS) as u8, Kind::Turret => e.phase as u8, _ => if e.flip { e.dir + 4 } else { e.dir },
+            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.phase >= Game::PARTS) as u8, Kind::Turret => e.phase as u8, Kind::Laser => ((e.phase + 1) / 2 % 8) as u8, _ => if e.flip { e.dir + 4 } else { e.dir },
         };
-        (e, sp.entity(p, e.p, pose, if on { ph } else { 0 }, on, z))
+        let frame = if q.kind == Kind::Flame { combat_view::sweep(e) } else if on && q.kind != Kind::Laser { ph } else { 0 };
+        (e, sp.entity(p, e.p, pose, frame, on || q.kind.guard(), z))
     }).collect();
     solid.sort_by_key(|(e, _)| (e.y + e.h, e.x));
     for (e, s) in &solid { let (sx, sy) = at(e.x, e.y); cv.cast(&s.1, sx, sy); }
@@ -206,18 +207,20 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             let show = match q.kind { Kind::Assembler => e.recipe.map(|r| p.recipes[r as usize].item), Kind::Furnace => e.out[0].get().or(if e.active { e.recipe.map(|r| p.recipes[r as usize].item) } else { None }), _ => e.slots.iter().filter(|s| s.n > 0).max_by_key(|s| s.n).map(|s| s.item) };
             if let Some(i) = show { let k = if q.kind == Kind::Assembler { z * 5 / 4 } else { z * 5 / 8 }; let made = e.recipe.filter(|_| q.kind == Kind::Assembler); cv.rect(c.0 - k / 2 - 1, c.1 - k / 2 - 1, k + 2, k + 2, [20, 24, 28, 170]); let s = match made { Some(r) => sp.recipe(p, r as usize, k), None => sp.icon(p, i, k) }; cv.blit(&s, c.0 - k / 2, c.1 - k / 2); }
         }
+        // A flamethrower turret without oil is as useless as a gun turret without bullets.
+        let dry = q.kind == Kind::Flame && e.status == Status::NoFluid;
         if ui.alt && z >= 12 && matches!(q.kind, Kind::Assembler | Kind::Pumpjack) { signs(cv, sp, p, e, &at, z); }
-        if e.status.bad() && z >= 12 {
+        if (e.status.bad() || dry) && z >= 12 {
             let k = (z * 3 / 4).max(12);
             let (x, y) = (c.0 - k / 2, c.1 - k / 2);
-            let fuel = e.status == Status::NoFuel;
+            let fuel = e.status == Status::NoFuel || dry;
             cv.rect(x - 2, y - 2, k + 4, k + 4, art::INK);
             cv.rect(x, y, k, k, if e.status == Status::LowPower { rgb(0xd9a52f) } else { rgb(0xd0453c) });
             let u = k as f32;
             let l = |cv: &mut Canvas, a0: f32, b0: f32, a1: f32, b1: f32, t: f32| cv.line(x as f32 + a0 * u, y as f32 + b0 * u, x as f32 + a1 * u, y as f32 + b1 * u, t * u, rgb(0xffffff));
             if fuel { l(cv, 0.5, 0.3, 0.5, 0.72, 0.3); l(cv, 0.5, 0.14, 0.5, 0.3, 0.12); }
             else if e.status == Status::NoAmmo { for a in [0.24, 0.5, 0.76] { l(cv, a, 0.42, a, 0.78, 0.17); l(cv, a, 0.2, a, 0.42, 0.09); } }
-            else if e.status == Status::NoResources { l(cv, 0.24, 0.24, 0.76, 0.76, 0.14); l(cv, 0.76, 0.24, 0.24, 0.76, 0.14); }
+            else if matches!(e.status, Status::NoResources | Status::WrongFluid) { l(cv, 0.24, 0.24, 0.76, 0.76, 0.14); l(cv, 0.76, 0.24, 0.24, 0.76, 0.14); }
             else { l(cv, 0.6, 0.12, 0.36, 0.52, 0.12); l(cv, 0.36, 0.52, 0.64, 0.5, 0.12); l(cv, 0.64, 0.5, 0.4, 0.9, 0.12); }
         }
     }
@@ -328,7 +331,7 @@ fn plain_color(g: &Game, x: i32, y: i32) -> C {
     if well_by(g, x, y).is_some() { return rgb(0xd63fd0); }
     let o = w.ore[World::ix(x, y).unwrap()];
     if o.n > 0 { return ore_color(&g.p, o.item); }
-    if w.is_water(x, y) { rgb(0x2f6f93) } else { rgb(0x77804d) }
+    if w.is_water(x, y) { rgb(0x1f5573) } else { rgb(0x77804d) }
 }
 fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
     let (x, y, n) = (cv.w - 211, 9, 200);

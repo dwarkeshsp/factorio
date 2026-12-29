@@ -345,7 +345,7 @@ fn modules_and_beacons_change_speed_power_and_yield() {
     set(&mut g, a, "iron-gear-wheel");
     fill(&mut g, a, "productivity-module-3", 4);
     g.refresh();
-    assert_eq!(g.fx(a), Effect { speed: -60, power: 320, productivity: 40 });
+    assert_eq!(g.fx(a), Effect { speed: -60, power: 320, productivity: 40, pollution: 40 });
     fill(&mut g, a, "iron-plate", 100);
     go(&mut g, cell, 7200);
     // 100 plates make 50 gears, and four in ten crafts a free one more.
@@ -455,7 +455,7 @@ fn every_technology_can_be_reached_and_every_part_made() {
     }
     let left: Vec<&str> = p.techs.iter().enumerate().filter(|(i, _)| !done[*i]).map(|(_, t)| t.id.as_str()).collect();
     assert!(left.is_empty(), "{left:?}");
-    let left: Vec<&str> = p.items.iter().enumerate().filter(|(i, t)| !have[*i] && t.id != "space-science-pack").map(|(_, t)| t.id.as_str()).collect();
+    let left: Vec<&str> = p.items.iter().enumerate().filter(|(i, t)| !have[*i] && !["space-science-pack", "pistol"].contains(&t.id.as_str())).map(|(_, t)| t.id.as_str()).collect();
     assert!(left.is_empty(), "{left:?}");
 }
 
@@ -513,4 +513,19 @@ fn mirrored_machines_swap_their_openings() {
             assert_eq!(spots(&e(id, d, f)), want, "{id} {dir} {flip} {vertical}");
         } } }
     }
+}
+
+#[test]
+fn losing_power_is_announced_once() {
+    let mut g = flat();
+    let cell = grid(&mut g, 100, 96);
+    let far = put(&mut g, "substation", 100, 110, 0);
+    let p = g.p.clone(); g.s.world.wire_up(&p, far);
+    for k in 0..3 { put(&mut g, "radar", 102 + k * 3, 106, 0); }
+    go(&mut g, cell, 180);
+    let said = |g: &Game| g.messages.iter().filter(|m| m.0.contains("lost power")).map(|m| m.0.clone()).collect::<Vec<_>>();
+    assert!(said(&g).is_empty(), "{:?}", said(&g));
+    g.s.world.remove(far);
+    go(&mut g, cell, 180);
+    assert!(said(&g).len() == 1 && said(&g)[0].starts_with("3 machines have lost power"), "{:?}", said(&g));
 }

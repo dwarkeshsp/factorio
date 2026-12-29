@@ -9,10 +9,20 @@ struct Pack { data: Vec<u8>, ix: HashMap<String, (Raw, Raw)> }
 /// A picture's shadow on the ground: darkness only.
 pub struct Shade { pub w: i32, pub h: i32, pub ox: i32, pub oy: i32, pub px: Vec<u8> }
 
+/// The packed file. The browser version gets it from the page instead, so that neither file grows too big to serve.
+#[cfg(not(target_arch = "wasm32"))]
+fn packed() -> Vec<u8> { include_bytes!("../assets/art.bin").to_vec() }
+#[cfg(target_arch = "wasm32")]
+fn packed() -> Vec<u8> { std::mem::take(&mut *GIVEN.lock().unwrap()) }
+#[cfg(target_arch = "wasm32")]
+static GIVEN: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(vec![]);
+#[cfg(target_arch = "wasm32")]
+pub fn give(d: Vec<u8>) { *GIVEN.lock().unwrap() = d; pack(); }
+
 fn pack() -> &'static Pack {
     static P: OnceLock<Pack> = OnceLock::new();
     P.get_or_init(|| {
-        let d = miniz_oxide::inflate::decompress_to_vec(include_bytes!("../assets/art.bin")).expect("packed art");
+        let d = miniz_oxide::inflate::decompress_to_vec(&packed()).expect("packed art");
         let mut at = 4;
         let n = u32::from_le_bytes([d[0], d[1], d[2], d[3]]) as usize;
         let mut list = vec![];
