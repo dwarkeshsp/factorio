@@ -21,6 +21,8 @@ enum Step {
     Place { id: String, x: i32, y: i32, #[serde(default)] dir: u8, #[serde(default)] recipe: Option<String>, #[serde(default)] fill: BTreeMap<String, u32>, #[serde(default)] exit: bool },
     /// Finish technologies; an empty list means all of them.
     Research { ids: Vec<String> },
+    /// Put these in the research queue, in this order, however many they are; those that must wait for something to be made are left out.
+    Queue { ids: Vec<String> },
     Select { tech: String },
     /// Replace what the character carries.
     Carry { items: BTreeMap<String, u32> },
@@ -111,6 +113,7 @@ fn prepare(s: &mut Session, step: Step) -> Result<(), String> {
             let list = if ids.is_empty() { (0..p.techs.len()).collect() } else { ids.iter().map(|t| tech(g, t)).collect::<Result<Vec<_>, _>>()? };
             for t in list { if !g.s.research.done[t] { g.finish_tech(t); } }
         }
+        Step::Queue { ids } => for id in ids { let t = tech(g, &id)?; let q = &g.s.player.plans.queue; let ready = p.techs[t].prereqs.iter().all(|k| g.s.research.done[*k] || q.contains(k)); if ready && !g.s.research.done[t] && p.techs[t].trigger.is_none() { g.s.player.plans.queue.push(t); } },
         Step::Select { tech: t } => { let t = tech(g, &t)?; if !g.can_research(t) { return Err(format!("{} cannot be researched yet", p.techs[t].id)); } g.s.research.current = Some(t); }
         Step::Carry { items } => {
             for s in g.s.player.inv.iter_mut() { *s = Stack::default(); }
