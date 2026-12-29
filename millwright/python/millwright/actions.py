@@ -17,16 +17,40 @@ scroll {direction: up|down, amount?, x?, y?, modifiers?}
 wait {seconds}"""
 
 
-KEYS = {"shift", "ctrl", "alt", "escape", "enter", "tab", "space", "backspace", *"abcdefghijklmnopqrstuvwxyz0123456789-"}
-_NAMES = {"esc": "escape", "control": "ctrl", "return": "enter", " ": "space", "del": "backspace"}
+MODIFIERS = {"shift", "ctrl", "alt"}
+# Every ordinary key can be pressed. The ones the game has no use for do nothing, as on a real keyboard.
+KEYS = MODIFIERS | {"escape", "enter", "tab", "space", "backspace", "delete", "insert", "home", "end", "pageup", "pagedown", "up", "down", "left", "right", "capslock",
+                    *(f"f{n}" for n in range(1, 13)), *"abcdefghijklmnopqrstuvwxyz0123456789-=[]\\;',./`"}
+_NAMES = {"esc": "escape", "control": "ctrl", "return": "enter", " ": "space", "spacebar": "space", "del": "delete", "ins": "insert", "back": "backspace", "pgup": "pageup", "pgdn": "pagedown", "pgdown": "pagedown", "prior": "pageup", "next": "pagedown",
+          "option": "alt", "cmd": "ctrl", "command": "ctrl", "meta": "ctrl", "super": "ctrl", "win": "ctrl", "minus": "-", "equal": "=", "equals": "=", "plus": "=", "comma": ",", "period": ".", "dot": ".", "slash": "/", "backslash": "\\", "semicolon": ";",
+          "shiftl": "shift", "shiftr": "shift", "controll": "ctrl", "controlr": "ctrl", "ctrll": "ctrl", "ctrlr": "ctrl", "altl": "alt", "altr": "alt", "+": "=",
+          "apostrophe": "'", "quote": "'", "grave": "`", "backquote": "`", "backtick": "`", "bracketleft": "[", "bracketright": "]"}
 
 
 def _key(k):
-    k = str(k).lower()
-    k = _NAMES.get(k, k)
-    if k not in KEYS:
-        raise ValueError(f"the game has no key {k!r}")
-    return k
+    name = str(k).lower()
+    if len(name) > 1:
+        name = name.strip().replace("_", "").replace("-", "").replace(" ", "")
+        for start in ("arrow", "key", "digit", "kp", "numpad", "left", "right"):
+            rest = name[len(start):]
+            if name.startswith(start) and (rest in KEYS or rest in _NAMES) and (start not in ("left", "right") or _NAMES.get(rest, rest) in MODIFIERS):
+                name = rest
+                break
+        for end in ("arrow", "key", "left", "right"):
+            rest = name[:-len(end)]
+            if name.endswith(end) and rest and (_NAMES.get(rest, rest) in (MODIFIERS if end in ("left", "right") else KEYS)):
+                name = rest
+                break
+    name = _NAMES.get(name, name)
+    if name not in KEYS:
+        raise ValueError(f"no keyboard has a key {k!r}")
+    return name
+
+
+def _chord(k, mods):
+    """A key given as "ctrl+c" is the key with the rest held down."""
+    parts = [x for x in str(k).split("+") if x] if len(str(k)) > 1 else [str(k)]
+    return parts[-1], [*(mods or []), *parts[:-1]]
 
 
 def _point(x, y):
@@ -71,14 +95,15 @@ def compile_action(a):
         start = {"t": "move", "x": pts[0][0], "y": pts[0][1], "ticks": MOVE}
         return [start] + _with(a.get("modifiers"), [{"t": "down", "button": b}, wait(1), *legs, wait(1), {"t": "up", "button": b}])
     if kind == "hold":
-        keys = [_key(k) for k in a.get("keys", [])]
+        keys = [_key(x) for k in a.get("keys", []) for x in (str(k).split("+") if len(str(k)) > 1 else [k])]
         mouse = "button" in a
         down = [{"t": "key_down", "key": k} for k in keys] + ([{"t": "down", "button": b}] if mouse else [])
         up = [{"t": "key_up", "key": k} for k in keys] + ([{"t": "up", "button": b}] if mouse else [])
         return move + down + [wait(ticks(a["seconds"]))] + up
     if kind == "press":
-        k = _key(a["key"])
-        return _with(a.get("modifiers"), [{"t": "key_down", "key": k}, wait(PRESS), {"t": "key_up", "key": k}, wait(GAP)])
+        k, mods = _chord(a["key"], a.get("modifiers"))
+        k = _key(k)
+        return _with(mods, [{"t": "key_down", "key": k}, wait(PRESS), {"t": "key_up", "key": k}, wait(GAP)])
     if kind == "type":
         keys = [_key(c) for c in str(a["text"])[:40]]
         return [e for k in keys for e in ({"t": "key_down", "key": k}, wait(PRESS), {"t": "key_up", "key": k}, wait(GAP))]

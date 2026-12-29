@@ -41,7 +41,17 @@ pub fn bonus(k: &str, n: i64) -> String { match k { "mining_speed_pct" => format
 /// Each point averaged with its neighbours, so that single items leaving a machine read as a rate.
 fn smooth(v: Vec<i64>) -> Vec<i64> { (0..v.len()).map(|i| { let s = &v[i.saturating_sub(4)..(i + 5).min(v.len())]; s.iter().sum::<i64>() / s.len() as i64 }).collect() }
 
+/// The size of the whole tree, and the part of it on screen, in pixels.
+pub fn tech_size(p: &Protos) -> (i32, i32) { let t = tree(p); (t.iter().map(|k| k.0).max().unwrap_or(0) * 190 + 200, t.iter().map(|k| k.1).max().unwrap_or(0) * 84 + 90) }
+
 impl Ui {
+    fn tech_view(&self) -> (i32, i32) { (self.w - 40 - 319 - 16, self.h - 112 - 35 - 56) }
+    /// Move the tree, keeping some of it in view.
+    pub fn move_tree(&mut self, p: &Protos, dx: i32, dy: i32) { let (a, v) = (tech_size(p), self.tech_view()); self.tech_pan = ((self.tech_pan.0 + dx).clamp((v.0 - a.0).min(0), 0), (self.tech_pan.1 + dy).clamp((v.1 - a.1).min(0), 0)); }
+    /// Bring the chosen technology's card into view.
+    pub fn show_tech(&mut self, p: &Protos) { let (c, q) = tree(p)[self.tech]; let v = self.tech_view(); self.tech_pan = (0, 0); self.move_tree(p, v.0 / 2 - c * 190 - 90, v.1 / 2 - q * 84 - 40); }
+    /// Drag a scroll bar's handle.
+    pub fn move_bar(&mut self, p: &Protos, down: bool, by: (i32, i32)) { let (a, v) = (tech_size(p), self.tech_view()); if down { self.move_tree(p, 0, -by.1 * a.1 / v.1.max(1)); } else { self.move_tree(p, -by.0 * a.0 / v.0.max(1), 0); } }
     /// Bottom of the screen: crafting queue, two quickbars, and the shortcut bar.
     pub fn bottom(&self, g: &Game, v: &mut Vec<Elem>) {
         let pl = &g.s.player;
@@ -83,7 +93,7 @@ impl Ui {
         let hint = match t {
             Tool::None => "",
             Tool::Copy => "Copy: drag over buildings.  Shift: make it a blueprint.  Q: stop", Tool::Cut => "Cut: drag over buildings to copy them and mark them for removal.  Q: stop",
-            Tool::Paste => "Paste: click to plan it here.  R: turn.  H, V: flip.  Shift: build around obstacles.  Shift+wheel: older copies.  Q: stop",
+            Tool::Paste => "Paste: click to plan it.  R: turn.  H, V: flip.  Shift: build around obstacles.  Shift+wheel: older copies.  Q: stop",
             Tool::NewPrint => "New blueprint: drag over buildings.  Q: stop", Tool::Print(_) => "Blueprint: click to plan it here.  R: turn.  H, V: flip.  Shift: build around obstacles.  Q: stop",
             Tool::Decon => "Mark for removal: drag over things.  Shift or right button: take marks off.  Q: stop", Tool::Upgrade => "Mark for upgrade: drag over things.  Shift or right button: take marks off.  Q: stop",
             Tool::Ghost(_) => "You have none, so this places a ghost to fill in later.  R: turn.  Q: stop",
@@ -145,7 +155,7 @@ impl Ui {
         let done = g.s.research.done[self.tech];
         if done { put(v, 13, true, GOOD, "Researched".into()); }
         match t.trigger {
-            Some((i, n)) => { put(v, 12, false, SOFT, "Found by making things, not in a lab:".into()); let have = (g.s.stats.machine_made[i as usize] + g.s.stats.hand_made[i as usize]).min(n as u64); ly = put(v, 12, true, TEXT, format!("Make {} {} ({} so far)", n, p.items[i as usize].name.to_lowercase(), have)); }
+            Some((i, n)) => { put(v, 12, false, SOFT, "Found by making things, not in a lab:".into()); let have = (g.s.stats.machine_made[i as usize] + g.s.stats.hand_made[i as usize]).min(n as u64); ly = put(v, 12, true, TEXT, if done { format!("Make {} {}", n, p.items[i as usize].name.to_lowercase()) } else { format!("Make {} {} ({} so far)", n, p.items[i as usize].name.to_lowercase(), have) }); }
             None => {
                 ly = put(v, 12, false, SOFT, format!("{} units, {} s each in one lab", t.count, t.unit_ticks / 60));
                 for (k, i) in t.packs.iter().enumerate() { v.push(Elem::Slot { r: R::new(lx + k as i32 * 42, ly, S, S), item: Some(*i), n: t.count, act: Act::Panel, dim: false, mark: false }); }
@@ -158,9 +168,17 @@ impl Ui {
         for (k, n) in &t.bonus { label(v, lx, ly, 12, true, TEXT, bonus(k, *n)); ly += 20; }
         if !done && t.trigger.is_none() {
             let miss: Vec<&str> = t.prereqs.iter().filter(|q| !g.s.research.done[**q] && !l.queue.contains(q)).map(|q| p.techs[*q].name.as_str()).collect();
+            let wait: Vec<usize> = g.needed(self.tech);
+            let made = wait.iter().copied().find(|t| p.techs[*t].trigger.is_some());
             if l.queue.contains(&self.tech) { label(v, lx, ly + 4, 12, true, GOOD, if l.queue[0] == self.tech { "Being researched" } else { "Waiting in the queue" }); label(v, lx, ly + 22, 11, false, SOFT, "Right-click it in the queue to take it out"); }
-            else if miss.is_empty() { let first = l.queue.is_empty(); v.push(Elem::Button { r: R::new(lx, ly + 4, 180, 32), text: if first { "Start research" } else { "Add to queue" }.into(), act: Act::StartResearch(self.tech), on: g.can_queue(self.tech) }); }
-            else { label(v, lx, ly, 12, true, BAD, "Needs first:"); for (k, m) in miss.iter().take(6).enumerate() { label(v, lx, ly + 19 + k as i32 * 18, 12, false, TEXT, *m); } }
+            else {
+                let (n, first) = (wait.len(), l.queue.is_empty());
+                let text = if made.is_some() { "Start research".to_string() } else if n > 1 { format!("Queue it and {} before it", n - 1) } else if first { "Start research".into() } else { "Add to queue".into() };
+                v.push(Elem::Button { r: R::new(lx, ly + 4, 230, 32), text, act: Act::StartResearch(self.tech), on: made.is_none() && l.queue.len() + n <= 7 });
+                ly += 42;
+                if made.is_none() && l.queue.len() + n > 7 { label(v, lx, ly, 11, false, BAD, "The queue has no room for all of them"); ly += 18; }
+                if !miss.is_empty() { label(v, lx, ly, 12, true, BAD, "Needs first:"); for (k, m) in miss.iter().take(5).enumerate() { label(v, lx, ly + 19 + k as i32 * 18, 12, false, TEXT, *m); } }
+            }
         }
         // Right: the tree, or what a search finds.
         let r = R::new(x + 318, y + 34, w - 319, h - 35);
@@ -173,6 +191,7 @@ impl Ui {
             for (k, (i, _)) in hit.take(35).enumerate() { v.push(Elem::TechCard { r: R::new(r.x + 14 + k as i32 % 5 * 178, r.y + 44 + k as i32 / 5 * 84, 158, 72), t: i, sel: i == self.tech }); }
         } else {
             let at: Vec<R> = tree(p).iter().map(|(c, q)| R::new(r.x + 14 + c * 190 + self.tech_pan.0, r.y + 44 + q * 84 + self.tech_pan.1, 158, 72)).collect();
+            let (tw, th) = tech_size(p);
             for (i, t) in p.techs.iter().enumerate() { for q in &t.prereqs {
                 let (a, b) = (at[*q], at[i]); let hot = i == self.tech || *q == self.tech;
                 let c = if hot { ACCENT } else { rgb(0x4a555e) };
@@ -181,11 +200,23 @@ impl Ui {
                 for (p0, p1) in [((a.x + a.w, y0), (mx, y0)), ((mx, y0), (mx, y1)), ((mx, y1), (b.x, y1))] { v.push(Elem::Line { x0: p0.0, y0: p0.1, x1: p1.0, y1: p1.1, c }); }
             } }
             for i in 0..p.techs.len() { let b = at[i]; if b.x < r.x + r.w && b.x + b.w > r.x && b.y < r.y + r.h && b.y + b.h > r.y { v.push(Elem::TechCard { r: b, t: i, sel: i == self.tech }); } }
+            // Scroll bars, for a tree larger than the window.
+            for (down, len, all, pan) in [(false, r.w - 16, tw, self.tech_pan.0), (true, r.h - 56, th, self.tech_pan.1)] {
+                let track = if down { R::new(r.x + r.w - 13, r.y + 40, 11, len) } else { R::new(r.x + 2, r.y + r.h - 13, len, 11) };
+                let view = if down { r.h - 56 } else { r.w - 16 };
+                if all <= view { continue; }
+                let (n, o) = (len * view / all, len * -pan / all);
+                v.push(Elem::Box { r: track, c: rgb(0x15191d) });
+                v.push(Elem::Box { r: if down { R::new(track.x + 1, track.y + o, 9, n) } else { R::new(track.x + o, track.y + 1, n, 9) }, c: rgb(0x6f7f8a) });
+                v.push(Elem::Area { r: track, act: Act::TechBar(down) });
+            }
         }
         v.push(Elem::Clip(None));
+        v.push(Elem::Box { r: R::new(r.x, r.y, r.w, 38), c: rgb(0x1d2228) });
+        v.push(Elem::Area { r: R::new(r.x, r.y, r.w, 38), act: Act::Panel });
         v.push(Elem::Field { r: R::new(r.x + 10, r.y + 8, 220, 24), text: self.search.clone(), hint: "Search (Ctrl+F)", field: Field::Search, on: self.field == Some(Field::Search) });
-        v.push(Elem::Box { r: R::new(r.x + 238, r.y + 8, 520, 24), c: rgb(0x1d2228) });
-        label(v, r.x + 246, r.y + 12, 11, false, SOFT, "Drag to move the tree; wheel up and down, Shift+wheel sideways.  Shift+click: add to queue");
+        
+        label(v, r.x + 246, r.y + 12, 11, false, SOFT, "Drag, wheel (Shift: sideways) or arrow keys move the tree.  Shift+click: add to the queue");
         v.push(close(x + w - 4, y));
     }
 
@@ -298,8 +329,8 @@ impl Ui {
 
     pub fn planner(&self, g: &Game, up: bool, v: &mut Vec<Elem>) {
         let l = &g.s.player.plans;
-        let (x, y) = self.place(460, 330);
-        panel(v, R::new(x, y, 460, 330), if up { "Upgrade planner" } else { "Deconstruction planner" });
+        let (x, y) = self.place(460, 356);
+        panel(v, R::new(x, y, 460, 356), if up { "Upgrade planner" } else { "Deconstruction planner" });
         v.push(close(x + 456, y));
         let slot = |v: &mut Vec<Elem>, r: R, e: Option<Id>, act: Act| v.push(Elem::Slot { r, item: e.and_then(|e| g.p.ents[e as usize].item), n: 0, act, dim: false, mark: false });
         if up {
@@ -310,7 +341,7 @@ impl Ui {
             for k in 0..20 { slot(v, R::new(x + 14 + k as i32 % 10 * 42, y + 90 + k as i32 / 10 * 42, S, S), l.decon_only.get(k).copied(), Act::Filter(k)); }
             v.push(Elem::Tab { r: R::new(x + 14, y + 192, 200, 28), text: "Trees and rocks only".into(), act: Act::Wild, on: l.wild_only });
         }
-        v.push(Elem::Button { r: R::new(x + 300, y + 288, 146, 28), text: "Take in hand".into(), act: Act::Do(if up { Glyph::Upgrade } else { Glyph::Decon }), on: true });
+        v.push(Elem::Button { r: R::new(x + 300, y + 314, 146, 28), text: "Take in hand".into(), act: Act::Do(if up { Glyph::Upgrade } else { Glyph::Decon }), on: true });
     }
 
     /// The item selection window, over whatever is open.

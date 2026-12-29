@@ -27,7 +27,7 @@ pub enum Glyph { Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Libr
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, TechArea,
-    Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch,
+    Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, TechBar(bool),
     /// Settings of the open machine: a filter slot, filter meaning, preferred side, chest limit, and hand size.
     Sieve(usize), Except(bool), Side(usize, i8), Limit, Hand(i8),
 }
@@ -93,6 +93,10 @@ pub struct Ui {
     pub draft: Option<Print>, pub draft_of: Option<usize>,
     /// The next click on a chest's slot says where machines stop filling it.
     pub limiting: bool,
+    /// The technology window's scroll bar being dragged: down, or across.
+    pub bar: Option<bool>,
+    /// The technology card the button went down on, and where: a drag from there moves the tree, a click chooses the card.
+    pub card: Option<(usize, (i32, i32))>,
 }
 
 pub const TEXT: C = rgb(0xe8ecef);
@@ -109,7 +113,7 @@ pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Furnace | Kin
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
         Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, alt_down: false, alt_used: false, tech: 0, tech_pan: (0, 0), map_zoom: 3, map_pan: (0, 0), panning: None,
-            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false }
+            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, bar: None, card: None }
     }
     pub fn scale(&self) -> i32 { ZOOMS[self.zoom] }
     pub fn to_world(&self, g: &Game, m: (i32, i32)) -> (i32, i32) { let z = self.scale(); (g.s.player.x + (m.0 - self.w / 2) * T / z, g.s.player.y + (m.1 - self.h / 2) * T / z) }
@@ -363,7 +367,7 @@ impl Ui {
         if let Some(f) = self.moving { let d = by(f); self.off = (self.off.0 + d.0, self.off.1 + d.1); self.moving = Some(self.mouse); }
         if let Some(f) = self.panning {
             let d = by(f);
-            if self.open == Open::Tech { self.tech_pan = (self.tech_pan.0 + d.0, self.tech_pan.1 + d.1); } else { self.map_pan.0 += d.0 * T / self.map_zoom; self.map_pan.1 += d.1 * T / self.map_zoom; }
+            if let (Open::Tech, Some(down)) = (self.open, self.bar) { self.move_bar(&g.p, down, d); } else if self.open == Open::Tech { self.move_tree(&g.p, d.0, d.1); } else { self.map_pan.0 += d.0 * T / self.map_zoom; self.map_pan.1 += d.1 * T / self.map_zoom; }
             self.panning = Some(self.mouse);
         }
         self.aim(g);
@@ -371,12 +375,14 @@ impl Ui {
     pub fn scroll(&mut self, g: &mut Game, up: bool) {
         let n = if up { 1 } else { -1 };
         if self.open == Open::Map { self.map_zoom = (self.map_zoom + n).clamp(1, 10); }
-        else if self.open == Open::Tech { if self.shift { self.tech_pan.0 += n * 90; } else { self.tech_pan.1 += n * 84; } }
+        else if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
+        else if self.open != Open::None && self.under(g).is_some() && !matches!(self.under(g), Some(Act::Quick(_) | Act::Bar(_) | Act::Do(_) | Act::OpenTech)) {}
         else if self.shift && g.s.player.tool == Tool::Paste { let l = &mut g.s.player.plans; let k = l.clips.len(); if k > 0 { l.clip = (l.clip + if up { 1 } else { k - 1 }) % k; g.say(format!("Copy {} of {k}", g.s.player.plans.clip + 1)); } }
         else if up { self.zoom = (self.zoom + 1).min(ZOOMS.len() - 1); } else { self.zoom = self.zoom.saturating_sub(1); }
     }
     pub fn mouse_up(&mut self, g: &mut Game, b: Mouse) {
-        self.panning = None; self.moving = None; self.sweep = None;
+        self.panning = None; self.bar = None; self.moving = None;
+        if let Some((t, m)) = self.card.take() { if (m.0 - self.mouse.0).abs().max((m.1 - self.mouse.1).abs()) <= 4 { self.tech = t; if self.shift { self.enqueue(g, t); } } } self.sweep = None;
         let pl = &mut g.s.player;
         match b { Mouse::Right => pl.right = false, Mouse::Left => { pl.left = false; pl.last_built = None; pl.line = None; pl.planning = None; } Mouse::Middle => {} }
         pl.same_press = false;
@@ -438,8 +444,9 @@ impl Ui {
             Act::Title => self.moving = Some(self.mouse),
             Act::Close => if self.pick.is_some() { self.pick = None; self.search.clear(); } else { self.show(Open::None); },
             Act::MapArea | Act::TechArea => self.panning = Some(self.mouse),
-            Act::OpenTech => self.toggle(Open::Tech),
-            Act::Tech(t) => { self.tech = t; if self.shift { self.enqueue(g, t); } }
+            Act::TechBar(down) => { self.panning = Some(self.mouse); self.bar = Some(down); }
+            Act::OpenTech => self.toggle(g, Open::Tech),
+            Act::Tech(t) => { self.panning = Some(self.mouse); self.card = Some((t, self.mouse)); }
             Act::StartResearch(t) => self.enqueue(g, t),
             Act::Unqueue(t) => if right { g.dequeue(t); } else { self.tech = t; },
             Act::Recipe(r) => { let n = if self.shift { 1000 } else if right { 5 } else { 1 }; g.craft(r, n); }
@@ -567,10 +574,14 @@ impl Ui {
         g.say(if got.is_empty() { "Nothing to take".to_string() } else { format!("Took {}", got.join(", ")) });
     }
 
+    /// Queue a technology, with whatever it still needs before it.
     fn enqueue(&mut self, g: &mut Game, t: usize) {
-        if g.can_queue(t) { g.s.player.plans.queue.push(t); } else if g.s.player.plans.queue.len() >= 7 { g.say("The research queue is full"); }
+        let list = g.needed(t);
+        if let Some(k) = list.iter().find(|k| g.p.techs[**k].trigger.is_some()) { let x = &g.p.techs[*k]; let (i, n) = x.trigger.unwrap(); g.say(format!("{} comes first: make {} {}", x.name, n, g.p.items[i as usize].name.to_lowercase())); return; }
+        if g.s.player.plans.queue.len() + list.len() > 7 { g.say("The research queue has room for 7"); return; }
+        g.s.player.plans.queue.extend(list);
     }
-    fn toggle(&mut self, o: Open) { let to = if self.open == o { Open::None } else { o }; self.show(to); }
+    fn toggle(&mut self, g: &Game, o: Open) { if o == Open::Tech { if let Some(t) = g.s.research.current { if self.open != o { self.tech = t; self.show_tech(&g.p); } } } let to = if self.open == o { Open::None } else { o }; self.show(to); }
     fn set_bar(&mut self, i: usize, k: usize) { if self.bars[1 - i] == k { self.bars[1 - i] = self.bars[i]; } self.bars[i] = k; }
     /// Take what a quickbar slot stands for: the item, a ghost of it if there is none, or a planning tool.
     fn take(&mut self, g: &mut Game, l: Link, half: bool) {
@@ -597,7 +608,7 @@ impl Ui {
             Glyph::Copy => tool(self, g, Tool::Copy), Glyph::Cut => tool(self, g, Tool::Cut), Glyph::Print => tool(self, g, Tool::NewPrint),
             Glyph::Paste => if g.s.player.plans.clips.is_empty() { g.say("Nothing copied yet") } else { tool(self, g, Tool::Paste) },
             Glyph::Decon => if right { self.show(Open::Planner(false)); } else { tool(self, g, Tool::Decon) }, Glyph::Upgrade => if right { self.show(Open::Planner(true)); } else { tool(self, g, Tool::Upgrade) },
-            Glyph::Library => self.toggle(Open::Library), Glyph::Tech => self.toggle(Open::Tech), Glyph::Stats => self.toggle(Open::Stats), Glyph::Map => { self.toggle(Open::Map); self.map_pan = (0, 0); } Glyph::Help => self.toggle(Open::Help),
+            Glyph::Library => self.toggle(g, Open::Library), Glyph::Tech => self.toggle(g, Open::Tech), Glyph::Stats => self.toggle(g, Open::Stats), Glyph::Map => { self.toggle(g, Open::Map); self.map_pan = (0, 0); } Glyph::Help => self.toggle(g, Open::Help),
             Glyph::Trash => {}
         }
     }
@@ -617,7 +628,7 @@ impl Ui {
         g.s.player.same_press = false;
         if self.field.is_some() && !self.ctrl && !self.alt_down {
             match k {
-                "enter" | "escape" | "tab" => self.field = None, "backspace" => { self.text_mut().pop(); }
+                "enter" | "escape" | "tab" => self.field = None, "backspace" | "delete" => { self.text_mut().pop(); }
                 _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { k.to_uppercase() } else { k.to_string() }, _ => return }; let t = self.text_mut(); if t.len() < 40 { *t += &c; } }
             }
             return;
@@ -640,7 +651,11 @@ impl Ui {
             "e" | "escape" if self.pick.is_some() => { self.pick = None; self.search.clear(); }
             "e" => self.show(if self.open == Open::None { Open::Character } else { Open::None }),
             "escape" => { if self.select.is_some() { self.select = None; } else { self.show(if self.open == Open::None { Open::Help } else { Open::None }); } }
-            "t" => self.toggle(Open::Tech), "p" => self.toggle(Open::Stats), "b" => self.toggle(Open::Library),
+            "t" => self.toggle(g, Open::Tech), "p" => self.toggle(g, Open::Stats), "b" => self.toggle(g, Open::Library),
+            "up" | "down" | "left" | "right" | "pageup" | "pagedown" | "home" | "end" => {
+                let (dx, dy) = match k { "up" => (0, 1), "down" => (0, -1), "left" => (1, 0), "right" => (-1, 0), "pageup" => (0, 6), "pagedown" => (0, -6), "home" => (99, 99), _ => (0, -99) };
+                match self.open { Open::Tech => self.move_tree(&g.p, dx * 95, dy * 84), Open::Map => { self.map_pan.0 += dx * 60 * T / self.map_zoom; self.map_pan.1 += dy * 60 * T / self.map_zoom; } _ => {} }
+            }
             "m" | "tab" => self.shortcut(g, Glyph::Map, false),
             "f" => { g.s.player.picking = true; g.pick_ground(); }
             "z" => g.drop_one(),

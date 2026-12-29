@@ -336,6 +336,11 @@ impl Game {
     }
     /// Could this technology be queued now: everything it needs is done or already waiting?
     pub fn can_queue(&self, t: usize) -> bool { let q = &self.s.player.plans.queue; let x = &self.p.techs[t]; !self.s.research.done[t] && x.trigger.is_none() && !q.contains(&t) && q.len() < 7 && x.prereqs.iter().all(|k| self.s.research.done[*k] || q.contains(k)) }
+    /// A technology and everything still to be done before it that is not queued yet, in an order that works.
+    pub fn needed(&self, t: usize) -> Vec<usize> {
+        fn add(g: &Game, t: usize, out: &mut Vec<usize>) { if g.s.research.done[t] || g.s.player.plans.queue.contains(&t) || out.contains(&t) { return; } for q in &g.p.techs[t].prereqs { add(g, *q, out); } out.push(t); }
+        let mut out = vec![]; add(self, t, &mut out); out
+    }
     pub fn dequeue(&mut self, t: usize) {
         // Whatever waited on it leaves the queue too.
         let mut out = vec![t];

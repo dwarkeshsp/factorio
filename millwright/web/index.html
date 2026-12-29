@@ -47,7 +47,7 @@ function loop(t){requestAnimationFrame(loop);if(!ready)return;const dt=Math.min(
   const v=$('speed').value,sp=v==='act'?(held.size||t<actUntil?1:0):+v;owed+=dt*.06*sp;const n=Math.floor(owed);owed-=n;if(n)g.run(n);draw();
   if(t-lastSave>60000)save()}}
 const ev=e=>{if(paused)return;q.push(e);if(e.t!=='move')actUntil=performance.now()+150};
-const key=e=>{const c=e.code;if(/^Key/.test(c))return c.slice(3).toLowerCase();if(/^Digit/.test(c))return c.slice(5);return{ShiftLeft:'shift',ShiftRight:'shift',ControlLeft:'ctrl',ControlRight:'ctrl',MetaLeft:'ctrl',MetaRight:'ctrl',AltLeft:'alt',AltRight:'alt',Escape:'escape',Space:'space',Tab:'tab',Enter:'enter',NumpadEnter:'enter',Backspace:'backspace',Delete:'backspace',Minus:'-'}[c]};
+const key=e=>{const c=e.code;if(/^Key/.test(c))return c.slice(3).toLowerCase();if(/^Digit/.test(c))return c.slice(5);return{ShiftLeft:'shift',ShiftRight:'shift',ControlLeft:'ctrl',ControlRight:'ctrl',MetaLeft:'ctrl',MetaRight:'ctrl',AltLeft:'alt',AltRight:'alt',Escape:'escape',Space:'space',Tab:'tab',Enter:'enter',NumpadEnter:'enter',Backspace:'backspace',Delete:'delete',Minus:'-',ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',PageUp:'pageup',PageDown:'pagedown',Home:'home',End:'end'}[c]};
 const at=e=>{const r=cv.getBoundingClientRect();return{t:'move',x:Math.max(0,Math.min(W-1,Math.round((e.clientX-r.left)*W/r.width))),y:Math.max(0,Math.min(H-1,Math.round((e.clientY-r.top)*H/r.height))),ticks:0}};
 const up=()=>{for(const k of held)q.push(k[0]==='@'?{t:'up',button:k.slice(1)}:{t:'key_up',key:k});held.clear()};
 cv.addEventListener('keydown',e=>{const k=key(e);if(!k)return;e.preventDefault();if(e.repeat)return;held.add(k);ev({t:'key_down',key:k})});
