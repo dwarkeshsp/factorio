@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 pub const SIZE: i32 = 1024;
 /// A day is this many ticks; a game begins at noon.
-pub const DAY: u64 = 25_000;
+pub const DAY: u64 = 25_200;
 /// How bright the sun is, 0 to 1000: full for half the day, dark for a tenth of it, with a fifth each for dusk and dawn.
-pub fn daylight(tick: u64) -> i64 { let t = (tick % DAY) as i64; let dusk = (11_250 - t) / 5; let dawn = (t - 13_750) / 5; dusk.max(dawn).clamp(0, 1000) }
+pub fn daylight(tick: u64) -> i64 { let t = (tick % DAY) as i64; let dusk = (11_340 - t) * 1000 / 5040; let dawn = (t - 13_860) * 1000 / 5040; dusk.max(dawn).clamp(0, 1000) }
 /// Sub-tile positions are in 1/256 of a tile.
 pub const T: i32 = 256;
 pub const DX: [i32; 4] = [0, 1, 0, -1];
@@ -48,7 +48,11 @@ pub struct Setup {
     pub prio: [i8; 2],
     /// How many of a chest's slots machines may fill, and the most an inserter's hand may hold (0: all it can).
     pub limit: Option<u16>, pub hand: u8,
+    /// A silo that launches as soon as it can.
+    #[serde(default)] pub auto: bool,
 }
+pub fn no(b: &bool) -> bool { !*b }
+fn none(n: &u32) -> bool { *n == 0 }
 impl Setup {
     pub fn plain(&self) -> bool { *self == Setup::default() }
     /// Does an inserter's filter let this through?
@@ -61,6 +65,8 @@ impl Setup {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Ent {
     pub id: u32, pub p: Id, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub dir: u8,
+    /// Built as its mirror image, left for right as seen facing north.
+    #[serde(default, skip_serializing_if = "no")] pub flip: bool,
     pub status: Status,
     /// Joules left from the fuel now burning, and the size of that fuel (for the gauge).
     pub energy: i64, pub energy_max: i64,
@@ -69,6 +75,8 @@ pub struct Ent {
     /// Underground ends: true for the end that goes down. `pair` is the other end, 0 if none.
     pub entrance: bool, pub pair: u32,
     pub phase: i32, pub held: Stack,
+    /// Items a launched rocket is still to send back.
+    #[serde(default, skip_serializing_if = "none")] pub back: u32,
     pub wires: Vec<u32>,
     pub cursor: u32,
     /// What each fluid box holds: the fluid and its amount in thousandths of a unit. A crafting machine has one box for each
@@ -93,6 +101,8 @@ pub struct World {
     pub seed: u64, pub tick: u64,
     pub water: Vec<bool>, pub ore: Vec<Ore>, pub grid: Vec<u32>, pub ents: Vec<Option<Ent>>, pub free: Vec<u32>,
     pub ground: BTreeMap<(i32, i32), Id>,
+    /// Paving, by the item it was laid from; and how rich each oil well was when it was first pumped.
+    pub floor: BTreeMap<(i32, i32), Id>, pub wells: BTreeMap<(i32, i32), u32>,
     pub charted: Vec<bool>,
     pub start: (i32, i32),
     /// Bumped whenever something is built or removed, so cached layouts know to refresh.
@@ -112,6 +122,7 @@ struct Saved {
     ground: Vec<(i32, i32, Id)>, charted: Vec<(u32, bool)>, start: (i32, i32), version: u64,
     /// Nests and worms, which remember more than trees do, and damage.
     #[serde(default)] nests: Vec<Ent>, #[serde(default)] hurt: BTreeMap<u32, i64>,
+    #[serde(default)] floor: Vec<(i32, i32, Id)>, #[serde(default)] wells: Vec<(i32, i32, u32)>,
 }
 fn runs<T: Copy + PartialEq>(v: &[T]) -> Vec<(u32, T)> { let mut o: Vec<(u32, T)> = vec![]; for x in v { match o.last_mut() { Some(l) if l.1 == *x => l.0 += 1, _ => o.push((1, *x)) } } o }
 fn unrun<T: Copy>(v: &[(u32, T)]) -> Vec<T> { v.iter().flat_map(|x| std::iter::repeat(x.1).take(x.0 as usize)).collect() }
@@ -121,13 +132,15 @@ impl From<World> for Saved {
         Saved { seed: w.seed, tick: w.tick, water: runs(&w.water), ore: runs(&w.ore.iter().map(|o| (o.item, o.n)).collect::<Vec<_>>()).into_iter().map(|x| (x.0, x.1 .0, x.1 .1)).collect(), count: w.ents.len() as u32,
             wild: w.ents.iter().flatten().filter(|e| !is_built.contains(&e.id) && e.status == Status::Idle).map(|e| (e.id, e.p, e.x, e.y, e.w)).collect(), ents: w.built.iter().filter_map(|i| w.get(*i).cloned()).collect(), free: w.free,
             ground: w.ground.iter().map(|(k, v)| (k.0, k.1, *v)).collect(), charted: runs(&w.charted), start: w.start, version: w.version,
-            nests: w.ents.iter().flatten().filter(|e| !is_built.contains(&e.id) && e.status != Status::Idle).cloned().collect(), hurt: w.hurt }
+            nests: w.ents.iter().flatten().filter(|e| !is_built.contains(&e.id) && e.status != Status::Idle).cloned().collect(), hurt: w.hurt,
+            floor: w.floor.iter().map(|(k, v)| (k.0, k.1, *v)).collect(), wells: w.wells.iter().map(|(k, v)| (k.0, k.1, *v)).collect() }
     }
 }
 impl From<Saved> for World {
     fn from(s: Saved) -> World {
         let mut w = World { seed: s.seed, tick: s.tick, water: unrun(&s.water), ore: s.ore.iter().flat_map(|x| std::iter::repeat(Ore { item: x.1, n: x.2 }).take(x.0 as usize)).collect(), grid: vec![0; (SIZE * SIZE) as usize], ents: vec![None; s.count as usize], free: s.free,
-            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect(), touched: vec![], hurt: s.hurt };
+            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect(), touched: vec![], hurt: s.hurt,
+            floor: s.floor.iter().map(|x| ((x.0, x.1), x.2)).collect(), wells: s.wells.iter().map(|x| ((x.0, x.1), x.2)).collect() };
         let wild = s.wild.into_iter().map(|(id, p, x, y, n)| Ent { id, p, x, y, w: n, h: n, ..Ent::default() });
         for e in s.ents.into_iter().chain(s.nests).chain(wild) { for y in e.y..e.y + e.h { for x in e.x..e.x + e.w { w.grid[(y * SIZE + x) as usize] = e.id; } } let i = e.id as usize; w.ents[i] = Some(e); }
         w
@@ -178,7 +191,7 @@ impl World {
     pub fn generate(p: &Protos, seed: u64) -> World {
         let n = (SIZE * SIZE) as usize;
         let c = SIZE / 2;
-        let mut w = World { seed, tick: 0, water: vec![false; n], ore: vec![Ore::default(); n], grid: vec![0; n], ents: vec![None], free: vec![], ground: BTreeMap::new(),
+        let mut w = World { seed, tick: 0, water: vec![false; n], ore: vec![Ore::default(); n], grid: vec![0; n], ents: vec![None], free: vec![], ground: BTreeMap::new(), floor: BTreeMap::new(), wells: BTreeMap::new(),
             charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1, built: vec![], touched: vec![], hurt: BTreeMap::new() };
         // Eight compass points, shuffled by the seed, hold the starting lake and the starting ore fields.
         let mut spots: Vec<usize> = (0..8).collect();
@@ -256,7 +269,7 @@ impl World {
         let q = &p.ents[e as usize];
         let id = match self.free.pop() { Some(i) => i, None => { self.ents.push(None); self.ents.len() as u32 - 1 } };
         let (slots, out, tracks) = match q.kind {
-            Kind::Chest => (q.slots, 0, 0), Kind::Furnace => (1, 1, 0), Kind::Turret => (1, 0, 0), Kind::Assembler => (0, 1, 0), Kind::Lab => (p.packs.len(), 0, 0), Kind::Silo => (0, 1, 0),
+            Kind::Chest | Kind::Pad => (q.slots, 0, 0), Kind::Furnace => (1, 1, 0), Kind::Turret => (1, 0, 0), Kind::Assembler => (0, 1, 0), Kind::Lab => (p.packs.len(), 0, 0), Kind::Silo => (0, 1, 0),
             Kind::Belt | Kind::Underground => (0, 0, 1), Kind::Splitter => (0, 0, 2), _ => (0, 0, 0),
         };
         let boxes = match q.kind { Kind::Boiler => 2, Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Engine | Kind::Tank | Kind::Mover | Kind::Pumpjack | Kind::Flame => 1, _ => 0 };
@@ -268,6 +281,9 @@ impl World {
         if !q.kind.wild() { if let Err(i) = self.built.binary_search(&id) { self.built.insert(i, id); } self.version += 1; }
         id
     }
+
+    /// The landing pad, if one stands anywhere.
+    pub fn pad(&self, p: &Protos) -> Option<u32> { self.iter().find(|e| p.ents[e.p as usize].kind == Kind::Pad).map(|e| e.id) }
 
     pub fn remove(&mut self, id: u32) -> Option<Ent> {
         let e = self.ents.get_mut(id as usize)?.take()?;
@@ -294,6 +310,7 @@ impl World {
             return None;
         }
         for ty in y..y + h { for tx in x..x + w { if self.is_water(tx, ty) { return Some("Cannot build on water"); } } }
+        if kind == Kind::Pad && self.pad(p).is_some() { return Some("There can be only one landing pad"); }
         if kind == Kind::Pumpjack { let o = self.ore[World::ix(x + 1, y + 1).unwrap()]; if o.n == 0 || o.item != p.crude { return Some("Must be placed on the middle of an oil well"); } }
         if kind == Kind::Drill { let q = &p.ents[e as usize]; let k = (q.area - q.w) / 2; if !(y - k..y - k + q.area).any(|ty| (x - k..x - k + q.area).any(|tx| World::ix(tx, ty).map_or(false, |i| self.ore[i].n > 0 && self.ore[i].item != p.crude))) { return Some("No ore here to mine"); } }
         None

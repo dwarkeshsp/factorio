@@ -105,8 +105,8 @@ pub fn floor(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     } }
 }
 
-/// Which of the seven ways, 0 to 6, a flamethrower turret's nozzle points; 3 is straight ahead.
-pub fn sweep(e: &Ent) -> u8 { let k = (e.phase - 12 - 4 * e.dir as i32).rem_euclid(16); (if k > 8 { k - 16 } else { k }.clamp(-3, 3) + 3) as u8 }
+/// Which of the five ways, 0 to 4, a flamethrower turret's nozzle points; 2 is straight ahead.
+pub fn sweep(e: &Ent) -> u8 { let k = (e.phase - 12 - 4 * e.dir as i32).rem_euclid(16); let k = if k > 8 { k - 16 } else { k }; (2 + k.signum() * if k.abs() > 2 { 2 } else { k.abs().min(1) }) as u8 }
 /// Tenths of what is counted in thousandths, without a needless ".0".
 pub fn tenths(v: i64) -> String { if v % 1000 < 100 { format!("{}", v / 1000) } else { format!("{}.{}", v / 1000, v % 1000 / 100) } }
 /// A flickering fire standing on a point.
@@ -207,7 +207,7 @@ pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
 
 /// How pollution colours the map.
 pub fn haze(g: &Game, x: i32, y: i32, c: C) -> C { let s = g.s.combat.smog(x, y) / UNIT; if s < 1 { c } else { mix(c, rgb(0xd8301c), (8 + isqrt(s * 4)).min(52) as i32) } }
-pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm => rgb(0xff2a1e), Kind::Turret => rgb(0xd6b02a), Kind::Laser => rgb(0xe05a4a), Kind::Flame => rgb(0xe08a2a), Kind::Wall => rgb(0xd2dcd0), Kind::Radar => rgb(0x2f8fc0), _ => return None }) }
+pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm => rgb(0xff2a1e), Kind::Turret => rgb(0xd6b02a), Kind::Laser => rgb(0xe05a4a), Kind::Flame => rgb(0xe08a2a), Kind::Pad => rgb(0x60b2e8), Kind::Wall => rgb(0xd2dcd0), Kind::Radar => rgb(0x2f8fc0), _ => return None }) }
 /// Creatures in sight of the player or a radar, bodies with things in them, and flashing alarms, as (tile, colour, size).
 pub fn dots(g: &Game) -> Vec<((i32, i32), C, i32)> {
     let (px, py) = g.s.player.tile();

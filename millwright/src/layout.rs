@@ -61,11 +61,18 @@ pub fn track_tile(p: &Protos, e: &Ent, t: usize) -> (i32, i32) {
 /// Does this kind keep its fluids to itself, rather than share them with the pipes it touches?
 pub fn keeps(k: Kind) -> bool { matches!(k, Kind::Assembler | Kind::Pumpjack | Kind::Mover) }
 
+/// Does turning this never give its mirror image? Then it remembers which of the two it is.
+pub fn mirrors(p: &Protos, e: Id) -> bool { let q = &p.ents[e as usize]; q.kind == Kind::Pumpjack || (q.kind == Kind::Assembler && !q.crafts.iter().any(|c| c == "craft" || c == "assemble")) }
+/// The direction and handedness of the mirror image.
+pub fn mirrored(p: &Protos, e: Id, dir: u8, flip: bool, vertical: bool) -> (u8, bool) {
+    if p.ents[e as usize].kind == Kind::Tank { return ((dir + 1) % 4, false); }
+    (if (dir % 2 == 0) == vertical { (dir + 2) % 4 } else { dir }, mirrors(p, e) && !flip)
+}
 /// Fluid openings: (box, tile, direction it faces). An opening the machine's recipe has no use for has box `NONE`.
 pub const NONE: usize = usize::MAX;
 pub fn ports(p: &Protos, e: &Ent) -> Vec<(usize, i32, i32, u8)> {
     let q = &p.ents[e.p as usize];
-    let at = |b: usize, lx: i32, ly: i32, d: u8| { let (rx, ry) = rot(lx, ly, q.w, q.h, e.dir); (b, e.x + rx, e.y + ry, (d + e.dir) % 4) };
+    let at = |b: usize, lx: i32, ly: i32, d: u8| { let (lx, d) = if e.flip { (q.w - 1 - lx, if d % 2 == 1 { (d + 2) % 4 } else { d }) } else { (lx, d) }; let (rx, ry) = rot(lx, ly, q.w, q.h, e.dir); (b, e.x + rx, e.y + ry, (d + e.dir) % 4) };
     match q.kind {
         Kind::Pipe => (0..4).map(|d| (0, e.x, e.y, d)).collect(),
         Kind::PipeGround => vec![(0, e.x, e.y, e.dir)],
@@ -75,7 +82,12 @@ pub fn ports(p: &Protos, e: &Ent) -> Vec<(usize, i32, i32, u8)> {
         Kind::Tank => vec![at(0, 0, 0, 0), at(0, 0, 0, 3), at(0, 2, 2, 2), at(0, 2, 2, 1)],
         Kind::Mover => vec![at(0, 0, 1, 2), at(1, 0, 0, 0)],
         Kind::Flame => vec![at(0, 0, 2, 3), at(0, 1, 2, 1)],
-        Kind::Pumpjack => vec![at(0, 2, 0, 0)],
+        // The outlet does not turn with the machine: it is at the right end of the top or the top of the right side, and so on.
+        Kind::Pumpjack => {
+            let d = if e.flip { (4 - e.dir) % 4 } else { e.dir };
+            let (x, y) = [(2, 0), (2, 0), (0, 2), (0, 2)][d as usize];
+            vec![(0, e.x + if e.flip { 2 - x } else { x }, e.y + y, e.dir)]
+        }
         Kind::Assembler => {
             let rec = e.recipe.map(|r| &p.recipes[r as usize]);
             let (ins, outs): (&[(i32, i32, u8)], &[(i32, i32, u8)]) = if q.w == 5 { (&[(1, 4, 2), (3, 4, 2)], &[(0, 0, 0), (2, 0, 0), (4, 0, 0)]) }
@@ -91,6 +103,31 @@ pub fn ports(p: &Protos, e: &Ent) -> Vec<(usize, i32, i32, u8)> {
         }
         _ => vec![],
     }
+}
+/// The openings of a machine as signs for the player: tile just outside, direction out of the machine, the fluid if it is
+/// known, and whether it goes in or comes out (`None`: both).
+pub fn openings(p: &Protos, e: &Ent) -> Vec<(i32, i32, u8, Option<Id>, Option<bool>)> {
+    let q = &p.ents[e.p as usize];
+    if matches!(q.kind, Kind::Pipe | Kind::PipeGround) { return vec![]; }
+    let ins = if q.w == 5 || q.crafts.iter().any(|c| c == "chem") { 2 } else { 0 };
+    ports(p, e).into_iter().enumerate().filter(|(_, o)| e.recipe.is_none() || o.0 != NONE).map(|(k, (b, x, y, d))| {
+        let (f, out) = if b == NONE { (None, k >= ins) } else { meant(p, e, b) };
+        (x + DX[d as usize], y + DY[d as usize], d, f, if q.kind == Kind::Tank { None } else { Some(!out) })
+    }).collect()
+}
+/// What is wrong at the openings of a machine: the tile, the fluid it needs or gives, and the fluid found there.
+pub fn clash(w: &World, p: &Protos, l: &Layout, e: &Ent) -> Option<(Id, bool, Id)> {
+    for (b, x, y, d) in ports(p, e) {
+        if b == NONE { continue; }
+        let (Some(f), out) = meant(p, e, b) else { continue };
+        let (nx, ny) = (x + DX[d as usize], y + DY[d as usize]);
+        let Some(o) = w.at(nx, ny) else { continue };
+        for (ob, ox, oy, od) in ports(p, o) { if (ox, oy) == (nx, ny) && od == (d + 2) % 4 && ob != NONE {
+            let g = if keeps(p.ents[o.p as usize].kind) { meant(p, o, ob).0 } else { l.seg_of.get(&(o.id, ob)).and_then(|s| l.segs[s].fluid) };
+            if let Some(g) = g { if g != f { return Some((f, out, g)); } }
+        } }
+    }
+    None
 }
 /// The fluid a box can hold, if it is fixed, and whether it gives fluid out.
 fn meant(p: &Protos, e: &Ent, b: usize) -> (Option<Id>, bool) {
@@ -133,7 +170,7 @@ pub fn bend(w: &World, p: &Protos, e: &Ent) -> Option<u8> {
 }
 
 /// Machines that do something each tick, apart from belts and what makes or stores electricity.
-fn works(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar | Kind::Laser) }
+fn works(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar | Kind::Laser | Kind::Pad) }
 
 impl Layout {
     /// Something on this track changed: look at it and at the tracks that feed it.

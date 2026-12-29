@@ -12,18 +12,21 @@ use crate::ui::*;
 use crate::world::*;
 use std::collections::HashMap;
 use crate::ground::Ground;
+use crate::player::layout_free;
 use crate::pack::{self, Shade};
 use std::rc::Rc;
 
 pub type Pic = Rc<(Sprite, Shade)>;
 #[derive(Default)]
-pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, creatures: HashMap<(u8, u8, u8, i32), Pic> }
+pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, creatures: HashMap<(u8, u8, u8, i32), Pic> }
 
 impl Sprites {
     pub fn creature(&mut self, q: &crate::combat::UnitP, kind: u8, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((kind, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::creature(q, face, step, z))).clone() }
     pub fn worm(&mut self, q: &crate::combat::UnitP, tier: usize, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((100 + tier as u8, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::worm(q, tier, face, step, z))).clone() }
     pub fn fallen(&mut self, z: i32) -> Pic { self.creatures.entry((200, 0, 0, z)).or_insert_with(|| Rc::new(crate::combat_view::fallen(z))).clone() }
     pub fn icon(&mut self, p: &Protos, i: Id, px: i32) -> Rc<Sprite> { self.icons.entry((i, px)).or_insert_with(|| Rc::new(art::icon(p, i, px))).clone() }
+    /// A recipe's picture: its product, marked so that recipes for the same thing can be told apart.
+    pub fn recipe(&mut self, p: &Protos, r: usize, px: i32) -> Rc<Sprite> { self.recipes.entry((r, px)).or_insert_with(|| Rc::new(crate::windows::recipe_art(p, r, px))).clone() }
     pub fn entity(&mut self, p: &Protos, id: Id, pose: u8, frame: u8, on: bool, z: i32) -> Pic { self.map.entry((id, pose as u16 | (frame as u16) << 5 | (on as u16) << 10, z)).or_insert_with(|| Rc::new(art::entity(p, id, pose, frame, on, z))).clone() }
     pub fn belt(&mut self, dir: u8, bend: Option<u8>, frame: u8, tier: usize, part: u8, z: i32) -> Rc<Sprite> {
         self.belts.entry((dir as u16 | bend.map_or(7, |b| b as u16) << 2 | (frame as u16) << 5 | (tier as u16) << 9 | (part as u16) << 11, z)).or_insert_with(|| Rc::new(art::belt(dir, bend, frame, tier, part, z))).clone()
@@ -113,13 +116,15 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let pose = match q.kind {
             Kind::Pipe => { let mut m = 0; for d in 0..4 { if let Some(o) = w.at(e.x + DX[d], e.y + DY[d]) { if layout::ports(p, o).iter().any(|t| (t.1, t.2) == (e.x + DX[d], e.y + DY[d]) && t.3 as usize == (d + 2) % 4) { m |= 1 << d; } } } m }
             Kind::Wall => (0..4).fold(0, |m, d| if w.at(e.x + DX[d], e.y + DY[d]).map_or(false, |o| o.p == e.p) { m | 1 << d } else { m }),
-            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.status == Status::Ready) as u8, Kind::Turret | Kind::Laser => e.phase as u8, _ => e.dir,
+            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.phase >= Game::PARTS) as u8, Kind::Turret => e.phase as u8, Kind::Laser => ((e.phase + 1) / 2 % 8) as u8, _ => if e.flip { e.dir + 4 } else { e.dir },
         };
         let frame = if q.kind == Kind::Flame { combat_view::sweep(e) } else if on && q.kind != Kind::Laser { ph } else { 0 };
         (e, sp.entity(p, e.p, pose, frame, on || q.kind.guard(), z))
     }).collect();
     solid.sort_by_key(|(e, _)| (e.y + e.h, e.x));
     for (e, s) in &solid { let (sx, sy) = at(e.x, e.y); cv.cast(&s.1, sx, sy); }
+    // Assembling machines grow a pipe stub at each opening their recipe uses.
+    let stubs = |cv: &mut Canvas, e: &Ent, north: bool| if p.ents[e.p as usize].kind == Kind::Assembler && layout_free(p, e.p) { for (_, x, y, d) in layout::ports(p, e) { if (d == 0) == north { if let Some(s) = pack::load(&format!("nozzle/{d}/0"), z) { let (sx, sy) = at(x, y); cv.blit(&s.0, sx, sy); } } } };
     let u = z as f32;
     // Inserter arms in three dimensions: base, elbow and hand, as (x, y, height) in tiles from the base's middle.
     let arms: Vec<(&&Ent, [(f32, f32, f32); 3])> = list.iter().filter(|e| p.ents[e.p as usize].kind == Kind::Inserter).map(|e| {
@@ -144,7 +149,9 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     for (e, s) in &solid {
         while next < walkers.len() && (e.y + e.h) * T > walkers[next].0 + T / 4 { let k = &walkers[next]; cv.blit(&k.1 .0, k.2, k.3); next += 1; }
         let (sx, sy) = at(e.x, e.y);
+        stubs(cv, e, true);
         match if p.ents[e.p as usize].kind == Kind::Tree { combat_view::withered(g, e) } else { None } { Some(c) => cv.blit_a(&s.0, sx, sy, 255, Some(c)), None => cv.blit(&s.0, sx, sy) }
+        stubs(cv, e, false);
     }
     for k in &walkers[next..] { cv.blit(&k.1 .0, k.2, k.3); }
     for (e, j) in &arms {
@@ -179,7 +186,8 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     }
     // A rocket on its way up, gathering speed.
     for e in list.iter().filter(|e| p.ents[e.p as usize].kind == Kind::Silo && e.cursor > 0) {
-        let t = (Game::RISE - e.cursor) as f32 / 60.0;
+        if Game::BACK - e.cursor > Game::RISE { continue; }
+        let t = (Game::BACK - e.cursor) as f32 / 60.0;
         let (sx, sy) = at(e.x + 3, e.y + 3);
         if let Some(s) = pack::load("rocket", z) { cv.blit(&s.0, sx, sy - (t * t * 0.14 * u) as i32); }
     }
@@ -195,12 +203,13 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     for e in &list {
         let q = &p.ents[e.p as usize];
         let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2);
-        if ui.alt && z >= 12 && matches!(q.kind, Kind::Assembler | Kind::Furnace | Kind::Chest) {
+        if ui.alt && z >= 12 && matches!(q.kind, Kind::Assembler | Kind::Furnace | Kind::Chest | Kind::Pad) {
             let show = match q.kind { Kind::Assembler => e.recipe.map(|r| p.recipes[r as usize].item), Kind::Furnace => e.out[0].get().or(if e.active { e.recipe.map(|r| p.recipes[r as usize].item) } else { None }), _ => e.slots.iter().filter(|s| s.n > 0).max_by_key(|s| s.n).map(|s| s.item) };
-            if let Some(i) = show { let k = if q.kind == Kind::Assembler { z * 5 / 4 } else { z * 5 / 8 }; cv.rect(c.0 - k / 2 - 1, c.1 - k / 2 - 1, k + 2, k + 2, [20, 24, 28, 170]); let s = sp.icon(p, i, k); cv.blit(&s, c.0 - k / 2, c.1 - k / 2); }
+            if let Some(i) = show { let k = if q.kind == Kind::Assembler { z * 5 / 4 } else { z * 5 / 8 }; let made = e.recipe.filter(|_| q.kind == Kind::Assembler); cv.rect(c.0 - k / 2 - 1, c.1 - k / 2 - 1, k + 2, k + 2, [20, 24, 28, 170]); let s = match made { Some(r) => sp.recipe(p, r as usize, k), None => sp.icon(p, i, k) }; cv.blit(&s, c.0 - k / 2, c.1 - k / 2); }
         }
         // A flamethrower turret without oil is as useless as a gun turret without bullets.
         let dry = q.kind == Kind::Flame && e.status == Status::NoFluid;
+        if ui.alt && z >= 12 && matches!(q.kind, Kind::Assembler | Kind::Pumpjack) { signs(cv, sp, p, e, &at, z); }
         if (e.status.bad() || dry) && z >= 12 {
             let k = (z * 3 / 4).max(12);
             let (x, y) = (c.0 - k / 2, c.1 - k / 2);
@@ -227,14 +236,24 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let (sx, sy) = at(x, y);
         if q.kind == Kind::Drill { let (ax, ay, a0) = g.drill_area(e, x, y); let (qx, qy) = at(ax, ay); cv.rect(qx, qy, a0 * z, a0 * z, [90, 160, 255, 50]); cv.frame(qx, qy, a0 * z, a0 * z, 1, [150, 200, 255, 200]); }
         if q.kind == Kind::Pole { let n = q.supply * z; let (cx, cy) = (sx + gw * z / 2, sy + gh * z / 2); cv.rect(cx - n / 2, cy - n / 2, n, n, [90, 160, 255, 50]); cv.frame(cx - n / 2, cy - n / 2, n, n, 1, [150, 200, 255, 200]); }
-        if q.kind == Kind::Belt { let s = sp.belt(dir, None, 0, art::tier(q.speed), 0, z); cv.blit_a(&s, sx, sy, 190, Some(tint)); } else { let s = sp.entity(p, e, if q.kind == Kind::Pipe { 15 } else { dir }, 0, true, z); cv.blit_a(&s.0, sx, sy, 190, Some(tint)); }
+        if q.kind == Kind::Belt { let s = sp.belt(dir, None, 0, art::tier(q.speed), 0, z); cv.blit_a(&s, sx, sy, 190, Some(tint)); } else { let s = sp.entity(p, e, if q.kind == Kind::Pipe { 15 } else if g.flip_for(e) { dir + 4 } else { dir }, 0, true, z); cv.blit_a(&s.0, sx, sy, 190, Some(tint)); }
         cv.frame(sx, sy, gw * z, gh * z, 2, tint);
         if q.kind == Kind::Inserter { let o = |k: i32| at(x + DX[dir as usize] * k, y + DY[dir as usize] * k); throw(cv, o(-q.range), o(q.range), z); }
-        for (_, tx, ty, d) in layout::ports(p, &probe(e, x, y, dir)) { if q.kind != Kind::Pipe { let (ix, iy) = at(tx + DX[d as usize], ty + DY[d as usize]); cv.frame(ix + 4, iy + 4, z - 8, z - 8, 2, rgb(0x6fc7ff)); } }
+        if q.kind == Kind::PipeGround { let (ix, iy) = at(x + DX[dir as usize], y + DY[dir as usize]); cv.frame(ix + 4, iy + 4, z - 8, z - 8, 2, rgb(0x6fc7ff)); }
+        signs(cv, sp, p, &Ent { flip: g.flip_for(e), ..probe(e, x, y, dir) }, &at, z);
         if q.kind == Kind::Drill { let (ox, oy) = g.drill_out(e, x, y, dir); let (ix, iy) = at(ox, oy); cv.frame(ix + 3, iy + 3, z - 6, z - 6, 2, rgb(0xffd75a)); }
         // Right after building, the pointer still rests on what was built: that needs no words.
         let just_built = w.at(x, y).map_or(false, |o| o.p == e && (o.x, o.y) == (x, y));
-        if let (Some(why), false) = (g.ghost_problem(), just_built) { let tw = cv.text_width(why, 12, true); cv.text_o((sx + gw * z / 2 - tw / 2).max(4), sy + gh * z + 6, why, 12, rgb(0xff9a8c)); }
+        if let (Some(why), false) = (g.ghost_problem(), just_built) { let tw = cv.text_width(why, 12, true); let up = if q.kind == Kind::Inserter && dir % 2 == 0 { q.range * z } else { 0 }; let (wx, wy) = ((sx + gw * z / 2 - tw / 2).max(8), (sy - up - 24).max(6)); cv.rect(wx - 5, wy - 2, tw + 10, 20, [18, 22, 26, 215]); cv.text(wx, wy, why, 12, true, rgb(0xff9a8c)); }
+    } else if let (Some(i), true) = (g.paving(), over_world) {
+        let (x, y, n) = g.brush();
+        let bad = g.paving_problem();
+        let (sx, sy) = at(x, y);
+        let c = if bad.is_some() { rgb(0xff3a2a) } else { rgb(0x58f08a) };
+        cv.rect(sx, sy, n * z, n * z, a(c, 70)); cv.frame(sx, sy, n * z, n * z, 2, c);
+        let s = sp.icon(p, i, z.max(16)); cv.blit(&s, sx + n * z / 2 - z.max(16) / 2, sy + n * z / 2 - z.max(16) / 2);
+        let t = bad.map_or(format!("{n} by {n}.  - and = change the size.  Right-click takes floors up"), |t| t.into());
+        let tw = cv.text_width(&t, 12, true); cv.text_o((sx + n * z / 2 - tw / 2).max(4), sy + n * z + 6, &t, 12, if bad.is_some() { rgb(0xff9a8c) } else { TEXT });
     } else if over_world {
         // Corners around whatever is under the pointer.
         let (wx, wy) = g.s.player.aim;
@@ -243,10 +262,33 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if let Some(e) = w.get(id) { mark(cv, e.x, e.y, e.w, e.h, if g.in_reach(id) { rgb(0xffe27a) } else { rgb(0xff7a6a) });
             let q = &p.ents[e.p as usize];
             if q.kind == Kind::Pole { let n = q.supply * z; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); cv.frame(c.0 - n / 2, c.1 - n / 2, n, n, 1, [150, 200, 255, 220]); }
+            signs(cv, sp, p, e, &at, z);
             if q.kind == Kind::Inserter { let o = |k: i32| at(e.x + DX[e.dir as usize] * k, e.y + DY[e.dir as usize] * k); throw(cv, o(-q.range), o(q.range), z); }
         } else { let (x, y) = (wx.div_euclid(T), wy.div_euclid(T)); if World::ix(x, y).map_or(false, |i| w.ore[i].n > 0) { let near = g.dist_to(x * T + T / 2, y * T + T / 2) * 10 <= p.character.resource_reach_x10 * T; mark(cv, x, y, 1, 1, if near { rgb(0xffe27a) } else { rgb(0xff7a6a) }); } }
     }
     if g.s.player.mining.is_some() { let k = (g.s.player.mine_prog * 60 / g.mine_need().max(1)) as i32; let (x, y) = (ui.w / 2 - 30, ui.h / 2 + z / 2 + 4); cv.rect(x - 1, y - 1, 62, 8, EDGE); cv.rect(x, y, k, 6, rgb(0xffe27a)); }
+}
+/// Signs at a machine's pipe openings: an arrow in or out, with the fluid that belongs there.
+fn signs(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, e: &Ent, at: &dyn Fn(i32, i32) -> (i32, i32), z: i32) {
+    if z < 12 { return; }
+    for (x, y, d, f, goes_in) in layout::openings(p, e) {
+        let (sx, sy) = at(x, y);
+        let u = z as f32;
+        let c = match goes_in { Some(true) => rgb(0x6fc7ff), Some(false) => rgb(0xffb04a), None => rgb(0xd8dde2) };
+        cv.rect(sx + 2, sy + 2, z - 4, z - 4, [20, 24, 28, 150]);
+        cv.frame(sx + 2, sy + 2, z - 4, z - 4, 2, c);
+        // The arrow sits by the machine and the picture of the fluid beyond it.
+        let v = (DX[d as usize] as f32, DY[d as usize] as f32);
+        let m = (sx as f32 + u * (0.5 - v.0 * 0.26), sy as f32 + u * (0.5 - v.1 * 0.26));
+        let mut heads = vec![];
+        if goes_in != Some(false) { heads.push(-1.0); }
+        if goes_in != Some(true) { heads.push(1.0); }
+        for (w, c) in [((u * 0.2).max(4.0), art::INK), ((u * 0.1).max(2.0), c)] { for k in &heads {
+            let tip = (m.0 + v.0 * k * u * 0.12, m.1 + v.1 * k * u * 0.12);
+            for s in [-1.0, 1.0] { cv.line(tip.0, tip.1, tip.0 - v.0 * k * u * 0.18 - v.1 * s * u * 0.2, tip.1 - v.1 * k * u * 0.18 + v.0 * s * u * 0.2, w, c); }
+        } }
+        if let Some(f) = f { let k = z * 5 / 8; let s = sp.icon(p, f, k); cv.blit(&s, sx + z / 2 - k / 2 + (v.0 * u * 0.2) as i32, sy + z / 2 - k / 2 + (v.1 * u * 0.2) as i32); }
+    }
 }
 /// Which way an inserter works: the tile it takes from, the tile it puts on, and an arrow from one to the other.
 fn throw(cv: &mut Canvas, from: (i32, i32), to: (i32, i32), z: i32) {

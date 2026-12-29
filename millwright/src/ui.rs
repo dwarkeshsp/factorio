@@ -4,6 +4,7 @@ use crate::gfx::*;
 
 use crate::plans::*;
 use crate::player::Link;
+use crate::layout::mirrored;
 use crate::proto::*;
 use crate::sim::Game;
 use crate::world::*;
@@ -12,7 +13,7 @@ use serde::{Deserialize, Serialize};
 pub const ZOOMS: [i32; 8] = [6, 8, 12, 16, 24, 32, 48, 64];
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool) }
+pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 /// What the item selection window is choosing for.
@@ -27,7 +28,7 @@ pub enum Glyph { Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Libr
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, TechArea,
-    Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Rack, Alarm, Armor, Gun(usize), Ammo(usize), TechBar(bool), ListBar(usize),
+    Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Auto, Rack, Alarm, Armor, Gun(usize), Ammo(usize), TechBar(bool), ListBar(usize),
     /// Settings of the open machine: a filter slot, filter meaning, preferred side, chest limit, and hand size.
     Sieve(usize), Except(bool), Side(usize, i8), Limit, Hand(i8),
 }
@@ -95,6 +96,8 @@ pub struct Ui {
     pub limiting: bool,
     /// How far the two lists of a graph window are scrolled, in rows.
     #[serde(default)] pub rows: [i32; 2],
+    /// When the first rocket went up, in ticks; the victory window follows a little later.
+    #[serde(default)] pub won: u64,
     /// Everything in the text box is selected, so the next letter replaces it.
     #[serde(default)] pub all: bool,
     /// The technology window's scroll bar being dragged: down, or across.
@@ -112,12 +115,12 @@ pub const S: i32 = 40;
 
 /// Tabs of the crafting window, in order.
 pub const TABS: [(&str, &str); 5] = [("logistics", "Logistics"), ("production", "Production"), ("intermediate", "Products"), ("combat", "Combat"), ("fluid", "Fluids")];
-pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter | Kind::Laser | Kind::Flame | Kind::Turret) }
+pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Pad | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter | Kind::Laser | Kind::Flame | Kind::Turret) }
 
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
         Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, alt_down: false, alt_used: false, tech: 0, tech_pan: (0, 0), map_zoom: 3, map_pan: (0, 0), panning: None,
-            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, rows: [0, 0], all: false, bar: None, card: None }
+            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, rows: [0, 0], won: 0, all: false, bar: None, card: None }
     }
     pub fn scale(&self) -> i32 { ZOOMS[self.zoom] }
     pub fn to_world(&self, g: &Game, m: (i32, i32)) -> (i32, i32) { let z = self.scale(); (g.s.player.x + (m.0 - self.w / 2) * T / z, g.s.player.y + (m.1 - self.h / 2) * T / z) }
@@ -141,7 +144,7 @@ impl Ui {
             Open::Tech => self.techs(g, &mut v),
             Open::Map => { v.push(Elem::Area { r: R::new(0, 0, w, h), act: Act::MapArea }); v.push(Elem::Label { x: 14, y: 10, size: 14, bold: true, text: "Map. Drag to move, scroll to zoom, M or E to close".into(), c: TEXT }); }
             Open::Stats => self.stats(g, &mut v), Open::Power(id) => self.power(g, id, &mut v),
-            Open::Help => self.help(&mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v),
+            Open::Help => self.help(&mut v), Open::Victory => self.victory(g, &mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v),
         }
         if self.pick.is_some() { self.picker(g, &mut v); }
         v
@@ -203,12 +206,13 @@ impl Ui {
             label(v, x + 11, y + 416, "Choose what this machine makes");
             return;
         }
-        if q.kind == Kind::Chest {
+        if matches!(q.kind, Kind::Chest | Kind::Pad) {
             let n = e.slots.len();
             let h = 40 + (n as i32 + 9) / 10 * (S + 1);
             panel(v, R::new(x, y, 432, h + 46), &q.name);
             let open = e.setup.open(n);
             for (i, s) in e.slots.iter().enumerate() { let r = R::new(x + 11 + (i as i32 % 10) * (S + 1), y + 40 + (i as i32 / 10) * (S + 1), S, S); slot(v, r.x, r.y, s, None, SlotRef::Slot(i)); if i >= open { v.push(Elem::Box { r: R::new(r.x + 1, r.y + 1, S - 2, S - 2), c: [200, 50, 40, 90] }); } }
+            if q.kind == Kind::Pad { label(v, x + 14, y + h + 14, "What rockets send back lands here.  Inserters can take it out"); return; }
             v.push(Elem::Glyph { r: R::new(x + 11, y + h + 5, 34, 34), g: Glyph::Decon, act: Act::Limit, on: self.limiting, tip: "Limit the slots machines may fill" });
             label(v, x + 54, y + h + 14, &if self.limiting { "Click the first slot to close to machines.  Here again: no limit".to_string() } else if open < n { format!("Machines fill only the first {open} slots.  Right-click: no limit") } else { "Machines may fill every slot".to_string() });
             return;
@@ -248,7 +252,17 @@ impl Ui {
                 for (i, hint) in outs { slot(&mut c, ax, ly, &e.out[i], hint, SlotRef::Out(i)); ax += S + 2; }
                 for b in fl_out { fluid(&mut c, ax, b); ax += S + 2; }
                 ly += 54;
-                if q.kind == Kind::Silo { label(&mut c, lx, ly, &format!("Rocket parts: {} of {}", e.phase, Game::PARTS)); c.push(Elem::Bar { r: R::new(lx, ly + 22, 250, 12), k: e.phase * 100 / Game::PARTS, c: ACCENT }); c.push(Elem::Button { r: R::new(x + 300, ly + 6, 120, 30), text: "Launch".into(), act: Act::Launch, on: e.phase >= Game::PARTS }); ly += 48; }
+                if q.kind == Kind::Silo {
+                    let ready = e.phase >= Game::PARTS;
+                    label(&mut c, lx, ly, &if ready { format!("A rocket is ready.  Parts for the next: {} of {}", e.phase - Game::PARTS, Game::PARTS) } else { format!("Rocket parts: {} of {}", e.phase, Game::PARTS) });
+                    c.push(Elem::Bar { r: R::new(lx, ly + 22, 250, 12), k: if e.phase == 2 * Game::PARTS { 100 } else { e.phase % Game::PARTS * 100 / Game::PARTS }, c: ACCENT });
+                    let why = g.no_launch(id);
+                    c.push(Elem::Button { r: R::new(x + 300, ly + 6, 120, 30), text: "Launch".into(), act: Act::Launch, on: why.is_none() });
+                    ly += 46;
+                    if let (true, Some(why)) = (ready, why) { label(&mut c, lx, ly, why); ly += 20; }
+                    c.push(Elem::Tab { r: R::new(lx, ly, 250, 26), text: if e.setup.auto { "Launches by itself: on" } else { "Launches by itself: off" }.into(), act: Act::Auto, on: e.setup.auto });
+                    ly += 34;
+                }
             }
             Kind::Lab => { rule(&mut c, &mut ly); label(&mut c, lx, ly, "Science packs"); for (i, k) in p.packs.iter().enumerate() { slot(&mut c, lx + i as i32 * (S + 2), ly + 20, &e.slots[i], Some(*k), SlotRef::Slot(i)); } ly += 72; }
             Kind::Inserter => {
@@ -273,7 +287,7 @@ impl Ui {
             _ => {}
         }
         if q.burner || q.modules > 0 { rule(&mut c, &mut ly); }
-        if q.modules > 0 { label(&mut c, lx, ly + 12, "Modules"); for i in 0..e.mods.len() { slot(&mut c, lx + 70 + i as i32 * (S + 2), ly, &e.mods[i], None, SlotRef::Mod(i)); } ly += 50; }
+        if q.modules > 0 { label(&mut c, lx, ly + 12, "Modules"); let mut lacks = g.lacks(id).into_iter(); for i in 0..e.mods.len() { let hint = if e.mods[i].n == 0 { lacks.next() } else { None }; slot(&mut c, lx + 70 + i as i32 * (S + 2), ly, &e.mods[i], hint, SlotRef::Mod(i)); } ly += 50; }
         if q.burner { label(&mut c, lx, ly + 12, "Fuel"); slot(&mut c, lx + 70, ly, &e.fuel, None, SlotRef::Fuel); let k = if e.energy_max > 0 { (e.energy * 100 / e.energy_max) as i32 } else { 0 }; c.push(Elem::Bar { r: R::new(lx + 122, ly + 14, 284, 12), k, c: rgb(0xf2a03d) }); ly += 50; }
         panel(v, R::new(x, y, 432, ly - y + 4), &q.name);
         v.append(&mut c);
@@ -284,7 +298,7 @@ impl Ui {
     pub fn facts(&self, g: &Game, e: &Ent, all: bool) -> Vec<String> {
         let q = &g.p.ents[e.p as usize];
         let mut f = vec![];
-        let kw = |w: i64| if w >= 1_000_000 { format!("{}.{:02} MW", w / 1_000_000, w % 1_000_000 / 10_000) } else { format!("{}.{} kW", w / 1000, w % 1000 / 100) };
+        let kw = crate::windows::watts;
         let net = g.layout.net.get(e.id as usize).copied().unwrap_or(-1);
         match q.kind {
             Kind::Drill => {
@@ -300,7 +314,7 @@ impl Ui {
                 let s = &g.layout.segs[s];
                 // A tank tells its own share, everything else the whole network it is part of.
                 let k = if q.kind == Kind::Tank { q.fluid * 1000 } else { s.cap };
-                f.push(match s.fluid { Some(i) if s.amount > 0 => format!("{} {} of {}", g.p.items[i as usize].name, s.amount * k / s.cap / 1000, k / 1000), _ => "Empty".into() });
+                f.push(match s.fluid { Some(i) if s.amount > 0 => format!("{} {} of {}", g.p.items[i as usize].name, s.amount * k / s.cap / 1000, k / 1000), _ if q.kind == Kind::Boiler => if b == 0 { "Water: none" } else { "Steam: none" }.into(), _ => "Empty".into() });
             } },
             Kind::Pumpjack => f.push(format!("Yield {}%: {}.{} a second", g.well(e), g.well(e) * q.rate / 100, g.well(e) * q.rate / 10 % 10)),
             Kind::Solar => f.push(format!("Output {} of {}", kw(e.prog), kw(q.power * 60))),
@@ -314,6 +328,13 @@ impl Ui {
             Kind::Chest if all => if let Some(k) = e.setup.limit { f.push(format!("Machines fill {k} slots")); },
             _ => {}
         }
+        if e.status == Status::WrongFluid { if let Some((want, out, got)) = crate::layout::clash(&g.s.world, &g.p, &g.layout, e) {
+            let n = |i: Id| g.p.items[i as usize].name.to_lowercase();
+            f.push(format!("{} {}, but the", if out { "Gives" } else { "Needs" }, n(want))); f.push(format!("pipe there holds {}", n(got)));
+        } }
+        if q.kind == Kind::Silo && all { if e.phase >= Game::PARTS { f.push("A rocket is ready".into()); } f.push(format!("Rocket parts: {} of {}", if e.phase >= Game::PARTS { e.phase - Game::PARTS } else { e.phase }, Game::PARTS)); }
+        let lacks = g.lacks(e.id);
+        if !lacks.is_empty() { f.push(format!("Needs {}", g.modules_text(&lacks))); }
         let fx = g.fx(e.id);
         if let (true, Some(r)) = (matches!(q.kind, Kind::Assembler | Kind::Furnace | Kind::Silo) && !all, e.recipe) {
             let r = &g.p.recipes[r as usize]; let speed = (q.speed_pm * (100 + fx.speed) / 100).max(1);
@@ -322,6 +343,15 @@ impl Ui {
         if q.kind == Kind::Inserter { f.push(format!("Moves {}.{:02} a second", 60 * g.hand_size(q) as i32 / q.cycle, 6000 * g.hand_size(q) as i32 / q.cycle % 100)); }
         if matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter) { f.push(format!("Carries {} a second", q.speed * 15 / 8)); }
         for (n, t) in [(fx.speed, "speed"), (fx.power, "energy"), (fx.productivity, "productivity"), (fx.pollution, "pollution")] { if n != 0 { f.push(format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t)); } }
+        if q.kind == Kind::Beacon {
+            // As the layout works it out: one and a half times its modules, and less for a machine that several beacons reach.
+            let (k, mut sum) = ((q.area - q.w) / 2, (0, 0));
+            for m in e.mods.iter().filter(|m| m.n > 0) { if let Some(m) = g.p.items[m.item as usize].module { sum.0 += m.speed; sum.1 += m.power; } }
+            let n = g.s.world.within(e.x - k, e.y - k, e.x + e.w + k - 1, e.y + e.h + k - 1).iter().filter(|o| { let o = &g.p.ents[o.p as usize]; o.modules > 0 && o.kind != Kind::Beacon }).count();
+            let words: Vec<String> = [(sum.0, "speed"), (sum.1, "energy")].iter().filter(|x| x.0 != 0).map(|(n, t)| format!("{:+}% {t}", n * 3 / 2)).collect();
+            f.push(if words.is_empty() { "Passes on nothing: no modules".into() } else { format!("Passes on {}", words.join(", ")) });
+            f.push(format!("Reaches {n} machine{}", if n == 1 { "" } else { "s" }));
+        }
         if q.kind == Kind::Beacon { f.push(format!("Uses {}", kw(q.drain * 60))); }
         if q.power > 0 && !matches!(q.kind, Kind::Engine | Kind::Solar | Kind::Accumulator) { f.push(format!("Uses {}{}", kw(q.power * (100 + fx.power) / 100 * 60), if q.burner { " of fuel" } else { "" })); }
         crate::combat_view::facts(g, e, &mut f);
@@ -519,7 +549,8 @@ impl Ui {
             Act::Hand(d) => if let Open::Entity(id) = self.open { let most = g.s.world.get(id).map_or(1, |e| g.hand_size(&p.ents[e.p as usize])) as i32; g.adjust(id, |s| { let now = if s.hand == 0 { most } else { s.hand as i32 }; let to = (now + d as i32).clamp(1, most); s.hand = if to == most { 0 } else { to as u8 }; }); },
             Act::Limit => if let Open::Entity(id) = self.open { if self.limiting || right { g.adjust(id, |s| s.limit = None); self.limiting = false; } else { self.limiting = true; } },
             Act::Ent(SlotRef::Slot(i)) if self.limiting => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.limit = Some(i as u16)); self.limiting = false; },
-            Act::Launch => if let Open::Entity(id) = self.open { if !g.launch(id) { g.say("The rocket is not finished"); } },
+            Act::Auto => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.auto = !s.auto); },
+            Act::Launch => if let Open::Entity(id) = self.open { if g.launch(id) && g.s.stats.rockets == 1 { self.won = g.s.world.tick; self.show(Open::None); } },
             Act::ClearRecipe => if let Open::Entity(id) = self.open { clear_recipe(g, id); },
             Act::Inv(i) => {
                 let s = g.s.player.inv.get(i).copied().unwrap_or_default();
@@ -565,7 +596,7 @@ impl Ui {
         if h.n == 0 { if here.n > 0 { let k = if right { (here.n + 1) / 2 } else { here.n }; s.n -= k; g.s.player.hand = Stack::new(here.item, k); } return; }
         if matches!(r, SlotRef::Out(_)) { if here.n > 0 && here.item == h.item { let k = here.n.min(p.stack(h.item).saturating_sub(h.n)); s.n -= k; g.s.player.hand.n += k; } return; }
         let k = if right { 1 } else { h.n };
-        let chest = p.ents[e.p as usize].kind == Kind::Chest;
+        let chest = matches!(p.ents[e.p as usize].kind, Kind::Chest | Kind::Pad);
         let done = if chest { if here.n == 0 || here.item == h.item { let k = k.min(p.stack(h.item) - here.n.min(p.stack(h.item))); *s = Stack::new(h.item, here.n + k); k } else { if !right { *s = h; g.s.player.hand = here; } return; } } else { g.insert(id, h.item, k, true) };
         g.s.player.hand.n -= done;
         if done == 0 { g.say(format!("{} does not go in there, or it is full", p.items[h.item as usize].name)); }
@@ -677,7 +708,8 @@ impl Ui {
             "f" => { g.s.player.picking = true; g.pick_ground(); }
             "z" => g.drop_one(),
             "x" => self.bars.swap(0, 1),
-            "h" | "v" => { let v = k == "v"; let p = g.p.clone(); if let Some(pr) = g.held_print_mut() { pr.flip(&p, v); } else if g.ghost().is_some() { g.s.player.hand_dir = flipped(g.s.player.hand_dir, v); g.s.player.last_built = None; } else { self.turn(g, |d| flipped(d, v)); } }
+            "h" | "v" => { let v = k == "v"; let p = g.p.clone(); if let Some(pr) = g.held_print_mut() { pr.flip(&p, v); } else if let Some(o) = g.ghost() { (g.s.player.hand_dir, g.s.player.hand_flip) = mirrored(&p, o.0, g.s.player.hand_dir, g.s.player.hand_flip, v); g.s.player.last_built = None; } else { self.turn(g, |e, d, f| mirrored(&p, e, d, f, v)); } }
+            "-" | "=" if g.paving().is_some() => { let k = if k == "-" { -1 } else { 1 }; g.s.player.brush = (g.s.player.brush + k).clamp(-1, 3); }
             "q" => self.pipette(g),
             "r" => {
                 let by = if self.shift { 3 } else { 1 };
@@ -685,7 +717,7 @@ impl Ui {
                 let back = self.shift;
                 if let Some(pr) = g.held_print_mut() { pr.turn(&p, back); }
                 else if g.ghost().is_some() { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; g.turn_line(); }
-                else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && g.in_reach(id) { g.rotate_entity(id, self.shift); } else { self.turn(g, |d| (d + by) % 4); } }
+                else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && g.in_reach(id) { g.rotate_entity(id, self.shift); } else { self.turn(g, |_, d, f| ((d + by) % 4, f)); } }
             }
             d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => {
                 let i = ((d.as_bytes()[0] - b'0') as usize + 9) % 10;
@@ -701,13 +733,13 @@ impl Ui {
         self.aim(g);
     }
     /// Turn the ghost under the pointer, or flip the building there.
-    fn turn(&mut self, g: &mut Game, f: impl Fn(u8) -> u8) {
+    fn turn(&mut self, g: &mut Game, f: impl Fn(Id, u8, bool) -> (u8, bool)) {
         if !g.s.player.aim_world { return; }
         let (x, y) = (g.s.player.aim.0.div_euclid(T), g.s.player.aim.1.div_euclid(T));
         let p = g.p.clone();
-        if let Some((i, o)) = g.s.player.plans.ghost_at(x, y) { let q = &p.ents[o.p as usize]; if turns(q.kind) && q.w == q.h { let o = g.s.player.plans.ghosts.get_mut(&i).unwrap(); o.dir = f(o.dir); } return; }
+        if let Some((i, o)) = g.s.player.plans.ghost_at(x, y) { let q = &p.ents[o.p as usize]; if turns(q.kind) && q.w == q.h { let o = g.s.player.plans.ghosts.get_mut(&i).unwrap(); (o.dir, o.flip) = f(o.p, o.dir, o.flip); } return; }
         let id = g.s.world.id_at(x, y);
-        if let Some(e) = g.s.world.get(id) { let to = f(e.dir); if to != e.dir && g.in_reach(id) { g.rotate_entity(id, false); if g.s.world.get(id).unwrap().dir != to { g.rotate_entity(id, false); } } }
+        if let Some(e) = g.s.world.get(id) { let to = f(e.p, e.dir, e.flip); if to != (e.dir, e.flip) && g.in_reach(id) { let was = e.dir; for _ in 0..3 { if g.s.world.get(id).unwrap().dir != to.0 { g.rotate_entity(id, false); } } let e = g.s.world.get_mut(id).unwrap(); if e.dir == to.0 && e.flip != to.1 { e.flip = to.1; g.s.world.version += 1; } else if e.dir != to.0 { e.dir = was; } } }
     }
     /// Q: put away what is carried, or take one like whatever is under the pointer.
     fn pipette(&mut self, g: &mut Game) {
@@ -722,8 +754,8 @@ impl Ui {
         let (ax, ay) = g.s.player.aim;
         let (x, y) = (ax.div_euclid(T), ay.div_euclid(T));
         let p = g.p.clone();
-        let from = g.s.world.get(g.entity_under(ax, ay)).map(|e| (e.p, e.dir)).or(g.s.player.plans.ghost_at(x, y).map(|o| (o.1.p, o.1.dir)));
-        if let Some((e, d)) = from { if let Some(i) = p.ents[e as usize].item { g.s.player.hand_dir = d; self.take(g, Link::Item(i), false); } return; }
+        let from = g.s.world.get(g.entity_under(ax, ay)).map(|e| (e.p, e.dir, e.flip)).or(g.s.player.plans.ghost_at(x, y).map(|o| (o.1.p, o.1.dir, o.1.flip)));
+        if let Some((e, d, f)) = from { if let Some(i) = p.ents[e as usize].item { g.s.player.hand_dir = d; g.s.player.hand_flip = f; self.take(g, Link::Item(i), false); } return; }
         // Over ore: the best drill carried.
         if World::ix(x, y).map_or(false, |i| g.s.world.ore[i].n > 0) {
             let best = (0..p.items.len()).filter(|i| p.items[*i].place.map_or(false, |e| p.ents[e as usize].kind == Kind::Drill) && g.s.player.count(*i as Id) > 0).max_by_key(|i| p.ents[p.items[*i].place.unwrap() as usize].speed_pm);
@@ -731,7 +763,11 @@ impl Ui {
         }
     }
 
-    pub fn tidy(&mut self, g: &Game) { if let Open::Entity(id) | Open::Power(id) = self.open { if g.s.world.get(id).is_none() || !g.in_reach(id) { self.show(Open::None); } } }
+    pub fn tidy(&mut self, g: &Game) {
+        // Also when a silo launched by itself.
+        if self.won == 0 && g.s.stats.rockets > 0 { self.won = g.s.world.tick; }
+        if self.won > 0 && g.s.world.tick == self.won + 300 { self.show(Open::Victory); }
+        if let Open::Entity(id) | Open::Power(id) = self.open { if g.s.world.get(id).is_none() || !g.in_reach(id) { self.show(Open::None); } } }
 }
 
 /// Families that share a shelf in the item windows.
@@ -739,13 +775,13 @@ fn shelf(p: &Protos, i: Id) -> u32 {
     let it = &p.items[i as usize];
     match it.place.map(|e| p.ents[e as usize].kind) {
         Some(Kind::Chest | Kind::Tank) => 0, Some(Kind::Belt | Kind::Underground | Kind::Splitter) => 1, Some(Kind::Inserter) => 2, Some(Kind::Pole) => 3, Some(Kind::Pipe | Kind::PipeGround | Kind::Mover) => 4, Some(Kind::Lamp) => 5,
-        Some(Kind::Pump | Kind::Boiler | Kind::Engine | Kind::Solar | Kind::Accumulator) => 10, Some(Kind::Drill | Kind::Pumpjack) => 11, Some(Kind::Furnace) => 12, Some(Kind::Assembler | Kind::Lab) => 13, Some(Kind::Beacon | Kind::Silo) => 14,
+        Some(Kind::Pump | Kind::Boiler | Kind::Engine | Kind::Solar | Kind::Accumulator) => 10, Some(Kind::Drill | Kind::Pumpjack) => 11, Some(Kind::Furnace) => 12, Some(Kind::Assembler | Kind::Lab) => 13, Some(Kind::Beacon | Kind::Silo | Kind::Pad) => 14,
         Some(Kind::Wall | Kind::Turret | Kind::Laser | Kind::Flame | Kind::Radar) => 33, Some(_) => 16,
         None => match it.id.as_str() {
             _ if it.module.is_some() => 15,
             "wood" | "coal" | "stone" | "iron-ore" | "copper-ore" => 20, "solid-fuel" | "iron-plate" | "copper-plate" | "steel-plate" | "stone-brick" | "plastic-bar" | "sulfur" | "battery" => 21,
             "low-density-structure" | "rocket-fuel" | "rocket-part" | "satellite" => 23, s if s.ends_with("science-pack") => 24, s if s.ends_with("gun") || s == "pistol" => 30, s if s.ends_with("magazine") => 31, "grenade" | "repair-pack" => 32,
-            "concrete" | "landfill" => 6, _ => 22,
+            "concrete" | "refined-concrete" | "landfill" => 6, _ => 22,
         },
     }
 }

@@ -138,7 +138,8 @@ impl Game {
     pub fn insert(&mut self, id: u32, item: Id, n: u32, by_hand: bool) -> u32 {
         let stack = self.p.stack(item);
         let Some(e) = self.s.world.get(id) else { return 0 };
-        if self.p.ents[e.p as usize].kind == Kind::Chest {
+        if self.p.ents[e.p as usize].kind == Kind::Pad && !by_hand { return 0; }
+        if matches!(self.p.ents[e.p as usize].kind, Kind::Chest | Kind::Pad) {
             let e = self.s.world.get_mut(id).unwrap();
             let mut left = n;
             let open = if by_hand { e.slots.len() } else { e.setup.open(e.slots.len()) };
@@ -208,7 +209,7 @@ impl Game {
             return None;
         }
         let from_out = matches!(kind, Kind::Furnace | Kind::Assembler | Kind::Silo);
-        if !from_out && !matches!(kind, Kind::Chest | Kind::Lab) { return None; }
+        if !from_out && !matches!(kind, Kind::Chest | Kind::Pad | Kind::Lab) { return None; }
         let list = if from_out { &e.out } else { &e.slots };
         let j = list.iter().position(|s| s.n > 0 && ok(self, s.item))?;
         let e = self.s.world.get_mut(id).unwrap();
@@ -243,7 +244,7 @@ impl Game {
             match self.p.ents[q].kind {
                 Kind::Inserter => self.inserter(id, s), Kind::Pump => self.pump(id), Kind::Boiler => self.boiler(id), Kind::Drill => self.drill(id, s),
                 Kind::Furnace => self.furnace(id, s), Kind::Assembler => self.assembler(id, s), Kind::Lab => self.lab(id, s), Kind::Pumpjack => self.pumpjack(id, s), Kind::Mover => self.mover(id, s), Kind::Silo => self.silo(id, s),
-                Kind::Radar => { self.steady(id, s); self.radar(id, s); } Kind::Beacon | Kind::Lamp => self.steady(id, s), Kind::Laser => self.charge(id, s), _ => {}
+                Kind::Radar => { self.steady(id, s); self.radar(id, s); } Kind::Pad => self.pad_view(id), Kind::Beacon | Kind::Lamp => self.steady(id, s), Kind::Laser => self.charge(id, s), _ => {}
             }
         }
         belts::step(&mut self.s.world, &mut self.layout);
@@ -333,6 +334,14 @@ impl Game {
         self.s.world.get_mut(id).unwrap().status = if lamp_off { Status::Idle } else if s < 1000 { Status::LowPower } else { Status::Working };
     }
     /// A radar keeps the areas around it on the map and looks at one more every half minute or so, nearest first.
+    /// A landing pad keeps the land around it on the map, without power.
+    fn pad_view(&mut self, id: u32) {
+        let e = self.s.world.get_mut(id).unwrap();
+        e.prog += 1;
+        if e.prog % 60 != 1 { return; }
+        let (cx, cy) = ((e.x + 4) / 32, (e.y + 4) / 32);
+        for y in -4..=4 { for x in -4..=4 { self.s.world.chart_one(cx + x, cy + y); } }
+    }
     fn radar(&mut self, id: u32, s: i64) {
         let e = self.s.world.get_mut(id).unwrap();
         e.prog += s;
@@ -432,8 +441,10 @@ impl Game {
         let e = self.s.world.get_mut(id).unwrap();
         e.fl[0] = (item, e.fl[0].1 + give);
         let whole = (e.bonus + give) / 1000; e.bonus = (e.bonus + give) % 1000;
-        // Wells run down to a fifth of full yield and stay there.
-        if self.s.world.ore[i].n > 6000 { self.s.world.ore[i].n -= 1; }
+        // Wells run down to a fifth of what they first gave, but never below a fifth of full yield.
+        let now = self.s.world.ore[i].n;
+        let first = *self.s.world.wells.entry((i as i32 % SIZE, i as i32 / SIZE)).or_insert(now);
+        if now > (first / 5).max(6000) { self.s.world.ore[i].n -= 1; }
         self.made(item, whole as u32, true);
     }
 
@@ -553,36 +564,73 @@ impl Game {
 
     /// Parts of a rocket a silo needs before it can be launched.
     pub const PARTS: i32 = 100;
-    /// Ticks a rocket takes to rise out of sight.
+    /// Ticks a rocket takes to rise out of sight, and to send its load back.
     pub const RISE: u32 = 1200;
-    /// `phase` counts finished parts, `cursor` what is left of a launch.
+    pub const BACK: u32 = 1740;
+    /// `phase` counts finished parts, a hundred for the rocket that stands ready and more for the next one; `cursor` is what is left of a launch.
     fn silo(&mut self, id: u32, s: i64) {
         let p = self.p.clone();
+        let e = self.s.world.get(id).unwrap();
+        if e.cursor > 0 { self.landing(id); }
+        let e = self.s.world.get(id).unwrap();
+        if e.setup.auto && e.phase >= Self::PARTS && e.cursor == 0 && self.no_launch(id).is_none() { self.launch(id); }
         let e = self.s.world.get_mut(id).unwrap();
-        if e.cursor > 0 { e.cursor -= 1; }
         let Some(r) = e.recipe else { return };
-        if e.phase >= Self::PARTS { e.status = Status::Ready; e.active = false; e.prog = 0; return; }
+        if e.phase >= 2 * Self::PARTS { e.status = Status::Ready; e.active = false; e.prog = 0; return; }
         let rec = &p.recipes[r as usize];
         let e = self.s.world.get(id).unwrap();
+        let ready = e.phase >= Self::PARTS;
         if !e.active {
-            if let Some(st) = self.stopped(e, &Recipe { made: vec![], ..rec.clone() }) { let e = self.s.world.get_mut(id).unwrap(); e.status = st; e.prog = 0; return; }
+            if let Some(st) = self.stopped(e, &Recipe { made: vec![], ..rec.clone() }) { let e = self.s.world.get_mut(id).unwrap(); e.status = if ready { Status::Ready } else { st }; e.prog = 0; return; }
             if s == 0 { self.no_power(id); return; }
             self.start(id, rec);
         }
         if s == 0 { self.no_power(id); return; }
         let k = self.craft_step(id, s) as i32;
         let e = self.s.world.get_mut(id).unwrap();
-        e.phase = (e.phase + k).min(Self::PARTS);
+        e.phase = (e.phase + k).min(2 * Self::PARTS);
+        if !ready && e.phase >= Self::PARTS { self.say("A rocket is ready to launch"); }
     }
-    /// Send up a finished rocket. With a satellite aboard, it brings back a thousand space science packs.
-    pub fn launch(&mut self, id: u32) -> bool {
+    /// A rocket is away: count down, and at the end bring what it earned to the landing pad. `back` holds what is on its way.
+    fn landing(&mut self, id: u32) {
         let p = self.p.clone();
-        let Some(e) = self.s.world.get_mut(id) else { return false };
-        if p.ents[e.p as usize].kind != Kind::Silo || e.phase < Self::PARTS { return false; }
-        e.phase = 0; e.cursor = Self::RISE; e.status = Status::Working;
+        let e = self.s.world.get(id).unwrap();
+        if e.cursor > 1 { self.s.world.get_mut(id).unwrap().cursor -= 1; return; }
+        // Without a landing pad it waits for one.
+        let Some(pad) = self.s.world.pad(&p) else { return };
+        let Some(sp) = p.find_item("space-science-pack") else { return };
+        let e = self.s.world.get_mut(id).unwrap();
+        e.cursor = 0;
+        let n = std::mem::take(&mut e.back) as u32;
+        if n == 0 { return; }
+        self.made(sp, n, true);
+        let mut left = n - self.insert(pad, sp, n, true);
+        // What does not fit falls on the ground around it.
+        let e = self.s.world.get(pad).unwrap();
+        let (x, y, w, h) = (e.x, e.y, e.w, e.h);
+        for r in 1..12 { for ty in y - r..y + h + r { for tx in x - r..x + w + r {
+            if left == 0 { return; }
+            let edge = ty == y - r || ty == y + h + r - 1 || tx == x - r || tx == x + w + r - 1;
+            if edge && self.s.world.id_at(tx, ty) == 0 && !self.s.world.is_water(tx, ty) && !self.s.world.ground.contains_key(&(tx, ty)) { self.s.world.ground.insert((tx, ty), sp); left -= 1; }
+        } } }
+    }
+    /// Why a silo's rocket cannot go now, or None.
+    pub fn no_launch(&self, id: u32) -> Option<&'static str> {
+        let e = self.s.world.get(id).filter(|e| self.p.ents[e.p as usize].kind == Kind::Silo)?;
+        if e.phase < Self::PARTS { return Some("The rocket is not finished"); }
+        if e.cursor > 0 { return Some("The last rocket has not come back yet"); }
+        if e.slots.last().map_or(true, |s| s.n == 0) { return Some("The rocket needs a satellite to carry"); }
+        if self.s.world.pad(&self.p).is_none() && self.p.ents.iter().any(|q| q.kind == Kind::Pad) { return Some("Build a cargo landing pad first, for what the rocket sends back"); }
+        None
+    }
+    /// Send up a finished rocket with its satellite, which sends back a thousand space science packs.
+    pub fn launch(&mut self, id: u32) -> bool {
+        if self.s.world.get(id).map_or(true, |e| self.p.ents[e.p as usize].kind != Kind::Silo) { return false; }
+        if let Some(why) = self.no_launch(id) { self.say(why); return false; }
+        let e = self.s.world.get_mut(id).unwrap();
+        e.phase -= Self::PARTS; e.cursor = Self::BACK; e.back = 1000; e.status = Status::Working;
         let i = e.slots.len() - 1;
-        let sat = std::mem::take(&mut e.slots[i]).n > 0;
-        if let (true, Some(sp)) = (sat, p.find_item("space-science-pack")) { e.out[0] = Stack::new(sp, e.out[0].n + 1000); self.made(sp, 1000, true); }
+        e.slots[i] = Stack::default();
         self.s.stats.rockets += 1;
         let first = self.first("rocket".into());
         self.say(if first { "The rocket is away. You have finished the game, and can play on" } else { "The rocket is away" });
@@ -615,8 +663,8 @@ impl Game {
     fn lab(&mut self, id: u32, s: i64) {
         let p = self.p.clone();
         let fx = self.fx(id);
-        // Research and modules add up before they multiply the lab's own speed.
-        let speed = p.ents[self.s.world.get(id).unwrap().p as usize].speed_pm * (self.s.research.lab_speed_pct + fx.speed) / 100 * s / 1000;
+        // Research and modules each multiply the lab's own speed.
+        let speed = p.ents[self.s.world.get(id).unwrap().p as usize].speed_pm * self.s.research.lab_speed_pct * (100 + fx.speed) / 10_000 * s / 1000;
         let Some(t) = self.s.research.current else { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::NoResearch; e.active = false; return };
         let tech = &p.techs[t];
         let packs = &p.packs;
