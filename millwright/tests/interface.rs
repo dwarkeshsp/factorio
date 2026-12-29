@@ -686,3 +686,21 @@ fn requests_are_set_typed_pasted_and_brought() {
     press(&mut s, |a| a == Act::Ask(0), true);
     assert!(s.g.s.world.get(ask).unwrap().setup.asks.is_empty());
 }
+
+#[test]
+fn a_splitter_goes_straight_onto_a_belt() {
+    let mut s = field();
+    for y in -3..4 { put(&mut s, "transport-belt", 2, y, 2); }
+    give(&mut s.g, "splitter", 1);
+    s.g.s.player.hand_dir = 2;
+    hold(&mut s, "splitter");
+    let had = s.g.s.player.count(s.g.p.item("transport-belt"));
+    let m = { let (a, b) = (px(&s, 2, 0), px(&s, 3, 0)); ((a.0 + b.0) / 2, a.1) };
+    s.event(&Event::Move { x: m.0, y: m.1, ticks: 2 });
+    s.event(&Event::Down { button: "left".into() }); s.run(1); s.event(&Event::Up { button: "left".into() });
+    assert_eq!((name(&s, 2, 0), name(&s, 3, 0)), ("splitter".to_string(), "splitter".to_string()));
+    assert_eq!(s.g.s.player.count(s.g.p.item("transport-belt")), had + 1);
+    // Undoing it marks the splitter and says so.
+    key(&mut s, "ctrl+z");
+    assert!(s.g.messages.iter().any(|m| m.0.contains("to be mined")));
+}

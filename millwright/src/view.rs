@@ -377,6 +377,7 @@ fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
         let (px, py) = g.s.player.tile();
         let (dx, dy) = (t.0 - px, t.1 - py);
         let mut s = format!("{} {}, {} {}", dx.abs(), if dx < 0 { "west" } else { "east" }, dy.abs(), if dy < 0 { "north" } else { "south" });
+        s += " of you";
         let o = g.s.world.ore[World::ix(t.0, t.1).unwrap()];
         if let Some(first) = well_by(g, t.0, t.1) {
             // The wells of a field stand a few tiles apart.

@@ -264,7 +264,7 @@ impl Game {
         let (e, x, y, dir) = self.ghost()?;
         let (w, h) = World::dims(&self.p, e, dir);
         if self.dist_to(x * T + w * T / 2, y * T + h * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
-        if self.replaceable(e, x, y, dir) { return None; }
+        if self.replaceable(e, x, y, dir) || self.belts_under(e, x, y, dir).is_some() { return None; }
         self.no_room(e, x, y, dir, self.flip_for(e))
     }
     /// Why a building cannot stand here, whoever puts it there.
@@ -339,6 +339,18 @@ impl Game {
         let mut steps = vec![];
         'all: for ty in y..y + n { for tx in x..x + n { if let Some(i) = self.s.world.floor.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 0 { self.say("Inventory is full"); break 'all; } self.s.world.floor.remove(&(tx, ty)); steps.push(Step::Floor { x: tx, y: ty, from: Some(i), to: None }); } } }
         if !steps.is_empty() { self.did("Took up floor", steps); }
+    }
+    /// A splitter may be set straight on belts that run its way: the belts it takes the place of.
+    fn belts_under(&self, e: Id, x: i32, y: i32, dir: u8) -> Option<Vec<u32>> {
+        if self.p.ents[e as usize].kind != Kind::Splitter { return None; }
+        let (w, h) = World::dims(&self.p, e, dir);
+        let mut out = vec![];
+        for ty in y..y + h { for tx in x..x + w { match self.s.world.at(tx, ty) {
+            Some(o) if self.p.ents[o.p as usize].kind == Kind::Belt && o.dir == dir => out.push(o.id),
+            None if !self.s.world.is_water(tx, ty) => {}
+            _ => return None,
+        } } }
+        (!out.is_empty()).then_some(out)
     }
     /// Belts over belts, inserters over inserters and so on are swapped in place.
     fn replaceable(&self, e: Id, x: i32, y: i32, dir: u8) -> bool {
@@ -461,6 +473,10 @@ impl Game {
         let p = self.p.clone();
         let item = self.s.player.hand.item;
         let kind = p.ents[e as usize].kind;
+        let mut steps = vec![];
+        if let Some(belts) = self.belts_under(e, x, y, dir) {
+            for id in belts { let o = self.s.world.get(id).unwrap().clone(); steps.push(Step::Del(self.as_ghost(&o))); for (i, n) in self.contents(&o) { self.s.player.add(&p, i, n); } self.s.world.remove(id); }
+        }
         if self.s.world.at(x, y).is_some() {
             let old = self.s.world.at(x, y).unwrap().clone();
             if old.p == e { let o = self.s.world.get_mut(old.id).unwrap(); o.dir = dir; self.s.world.version += 1; self.s.player.last_built = Some((x, y)); return true; }
@@ -476,7 +492,7 @@ impl Game {
         if kind == Kind::Belt && self.s.player.line.is_none() { self.s.player.line = Some((x, y)); }
         let id = self.s.world.id_at(x, y);
         let g = self.as_ghost(self.s.world.get(id).unwrap());
-        self.did(&format!("Built {}", p.ents[e as usize].name), vec![Step::Add(g)]);
+        self.did(&format!("Built {}", p.ents[e as usize].name), { steps.push(Step::Add(g)); steps });
         self.fill_ghosts(id, true);
         if let Some(k) = self.s.player.history.placed.get_mut(e as usize) { *k += 1; }
         self.s.player.hand.n -= 1;
@@ -581,7 +597,7 @@ impl Game {
                 let lane = (side > 0) as usize;
                 let len = self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[i].len[lane]);
                 crate::belts::drop_on(&mut self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane], item, len)
-            } else { self.insert(id, item, 1, true) == 1 }
+            } else { let k = self.insert(id, item, 1, true) == 1; if !k { let why = self.why_not(id, item); self.say(why); return; } k }
         };
         if done { self.s.player.hand.n -= 1; if self.s.player.hand.n == 0 { self.grab(item); } } else { self.say("No room for it there"); }
     }

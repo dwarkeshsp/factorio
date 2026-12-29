@@ -377,8 +377,12 @@ impl Game {
         let Some(d) = self.s.player.plans.undo.pop() else { self.say("Nothing to undo"); return };
         if d.steps.iter().all(|s| matches!(s, Step::Fill)) { self.say("Cannot undo landfill: it stays"); return; }
         if self.floors_far(&d) { self.say(format!("Too far away to undo: {}", d.name.to_lowercase())); self.s.player.plans.undo.push(d); return; }
-        self.say(format!("Undone: {}", d.name.to_lowercase()));
         for s in d.steps.iter().rev() { self.step(s, false); }
+        // What was built stays until it is taken away, and what was taken away is only planned again.
+        let there = |s: &Step| match s { Step::Add(g) => self.s.player.plans.decon.contains_key(&self.s.world.id_at(g.x, g.y)), _ => false };
+        let gone = |s: &Step| matches!(s, Step::Del(g) if self.s.player.plans.ghost_at(g.x, g.y).is_some());
+        let next = if d.steps.iter().any(there) { ". Marked in red to be mined" } else if d.steps.iter().any(gone) { ". Planned again, to be built" } else { "" };
+        self.say(format!("Undone: {}{next}", d.name.to_lowercase()));
         self.s.player.plans.redo.push(d); self.s.world.version += 1;
     }
     pub fn redo(&mut self) {
