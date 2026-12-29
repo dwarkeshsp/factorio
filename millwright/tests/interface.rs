@@ -643,3 +643,46 @@ fn pumps_and_tanks_say_what_is_not_connected() {
     let tank = put(&mut s, "storage-tank", -6, 3, 0);
     assert_eq!(say(&mut s, tank), "Not connected to anything");
 }
+
+#[test]
+fn requests_are_set_typed_pasted_and_brought() {
+    let mut s = field();
+    let port = put(&mut s, "roboport", 4, -6, 0);
+    let ask = put(&mut s, "requester-chest", 2, 0, 0);
+    let from = put(&mut s, "passive-provider-chest", -8, 5, 0);
+    let mach = put(&mut s, "assembling-machine-2", -5, -3, 0);
+    s.g.s.world.get_mut(port).unwrap().energy = 100_000_000;
+    // Robots go in with a control click, like anything else.
+    give(&mut s.g, "logistic-robot", 5); hold(&mut s, "logistic-robot");
+    click(&mut s, &["ctrl"], "left", 5, -4);
+    assert_eq!(s.g.s.world.get(port).unwrap().slots[0].n, 5);
+    key(&mut s, "q");
+    let gear = s.g.p.item("iron-gear-wheel"); let plate = s.g.p.item("iron-plate");
+    assert_eq!(s.g.insert(from, gear, 80, true), 80);
+    // Choose an item in the window, then type how many.
+    click(&mut s, &[], "left", 2, 0);
+    press(&mut s, |a| a == Act::Ask(0), false);
+    key(&mut s, "ctrl+f"); for k in "gear".chars() { key(&mut s, &k.to_string()); }
+    press(&mut s, |a| a == Act::Choose(gear), false);
+    assert_eq!(s.g.s.world.get(ask).unwrap().setup.asks, vec![(gear, s.g.p.stack(gear))]);
+    key(&mut s, "3"); key(&mut s, "0");
+    assert_eq!(s.g.s.world.get(ask).unwrap().setup.asks, vec![(gear, 30)]);
+    // E closes the window although a number was being typed.
+    key(&mut s, "e");
+    assert_eq!(s.ui.open, Open::None);
+    s.run(1800);
+    // A robot carries four and always flies full, so there may be up to three too many.
+    assert_eq!(s.g.s.world.get(ask).unwrap().slots.iter().map(|k| k.n).sum::<u32>(), 32);
+    // A machine's settings pasted on it ask for what the machine uses in half a minute: 0.75 gears of 2 plates in 0.5 s.
+    let r = s.g.p.recipe("iron-gear-wheel");
+    s.g.set_recipe(mach, Some(r));
+    click(&mut s, &["shift"], "right", -4, -2);
+    click(&mut s, &["shift"], "left", 2, 0);
+    assert_eq!(s.g.s.world.get(ask).unwrap().setup.asks, vec![(plate, 90)]);
+    key(&mut s, "ctrl+z");
+    assert_eq!(s.g.s.world.get(ask).unwrap().setup.asks, vec![(gear, 30)]);
+    // The right button takes a request off.
+    click(&mut s, &[], "left", 2, 0);
+    press(&mut s, |a| a == Act::Ask(0), true);
+    assert!(s.g.s.world.get(ask).unwrap().setup.asks.is_empty());
+}

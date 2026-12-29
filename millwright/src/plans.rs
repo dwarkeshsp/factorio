@@ -148,9 +148,12 @@ impl Game {
     /// Copy one entity's settings onto another by hand.
     pub fn paste_settings(&mut self, id: u32, of: Id, s: &Settings) {
         let Some(e) = self.s.world.get(id) else { return };
-        if self.p.ents[e.p as usize].kind != self.p.ents[of as usize].kind { return; }
+        let (q, o) = (&self.p.ents[e.p as usize], &self.p.ents[of as usize]);
+        // A machine's settings on a chest that asks: what the machine uses in half a minute.
+        let asks = if let (Some(r), true) = (s.recipe, o.kind == Kind::Assembler && q.role.map_or(false, |r| r.asks())) { Some(self.half_minute(of, r as usize)) } else { None };
+        if q.kind != o.kind && asks.is_none() { return; }
         let (x, y, from) = (e.x, e.y, self.settings(e));
-        self.apply(id, s);
+        if let Some(v) = asks { self.s.world.get_mut(id).unwrap().setup.asks = v; } else { self.apply(id, s); }
         let to = self.settings(self.s.world.get(id).unwrap());
         if from != to { self.did("Pasted settings", vec![Step::Set { x, y, from, to }]); }
     }
