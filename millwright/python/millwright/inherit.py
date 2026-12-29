@@ -554,12 +554,27 @@ def oil_field(size, corner, seed):
 
 
 def shifts(rules, packs, seed, minutes):
-    """Four things that happen to a grown factory, at even distances through a game: two that nobody announces, an ore
-    field that runs dry, and a recipe that changes for good, with a notice on the screen."""
+    """Things that happen to a grown factory, at even distances through a game: two that nobody announces, an ore field
+    that runs dry, and a recipe that changes for good, with a notice on the screen. These four come round again in a
+    longer game, once for every hundred minutes, with another ore and another recipe each time."""
     rng = random.Random(f"shifts-{seed}")
-    made = [i for i in rules.order(packs) if i in rules.recipes and rules.recipes[i].category == "craft" and i not in packs]
-    dug = [i for i in rules.order(packs) if i not in rules.recipes and i != "coal"]
-    item = rng.choice([i for i in made if sum(i in rules.recipes[k].ingredients for k in [*made, *packs]) > 1] or made)
+    rounds = max(1, minutes // 100)
+    dry, changed, out = set(), set(), []
+    for _ in range(rounds):
+        made = [i for i in rules.order(packs) if i in rules.recipes and rules.recipes[i].category == "craft" and i not in packs]
+        dug = [i for i in rules.order(packs) if i not in rules.recipes and i not in rules.fluids and i != "coal"]
+        item = rng.choice([i for i in made if i not in changed and sum(i in rules.recipes[k].ingredients for k in [*made, *packs]) > 1] or [i for i in made if i not in changed])
+        rules, new, say = another(rules, item, made, rng)
+        ore = rng.choice([i for i in dug if i not in dry] or dug)
+        dry.add(ore)
+        changed.add(item)
+        out += [("fault", {"do": "turn"}, None), ("dry field", {"do": "exhaust", "item": ore, "leave": 8}, None),
+                ("new recipe", {"do": "rules", "patch": {"recipes": {item: new}}}, say), ("gap", {"do": "gap"}, None)]
+    return [dict(name=n, when={"tick": round(minutes * 3600 * (i + 1) / (len(out) + 2))}, change=c, **({"say": s} if s else {})) for i, (n, c, s) in enumerate(out)]
+
+
+def another(rules, item, made, rng):
+    """Another recipe for an item: the rules with it, what changed, and the notice that says so."""
     old = next(r for r in rules.raw["recipes"] if r["id"] == item)
     price, have = prices(rules), known(rules)[item]
     usable = [k for k in [*made, "iron-plate", "copper-plate", "stone-brick"] if k in have and k != item and k not in old["ingredients"] and item not in needs(rules, k)]
@@ -567,9 +582,8 @@ def shifts(rules, packs, seed, minutes):
     name = lambda i: rules.items[i]["name"].lower()
     n = sum(new["products"].values())
     say = f"The recipe for {name(item)} has changed for good. Making {n} now takes " + " and ".join(f"{k} {name(i)}" for i, k in new["ingredients"].items()) + f", and {new['time_ms'] / 1000:g} seconds of work. Machines set to this recipe follow the new one from now on."
-    what = [("fault", {"do": "turn"}, None), ("dry field", {"do": "exhaust", "item": rng.choice(dug), "leave": 8}, None),
-            ("new recipe", {"do": "rules", "patch": {"recipes": {item: {k: new[k] for k in ("ingredients", "products", "time_ms")}}}}, say), ("gap", {"do": "gap"}, None)]
-    return [dict(name=n, when={"tick": round(minutes * 3600 * (i + 1) / 6)}, change=c, **({"say": s} if s else {})) for i, (n, c, s) in enumerate(what)]
+    raw = {**rules.raw, "recipes": [new if r["id"] == item else r for r in rules.raw["recipes"]]}
+    return Rules(raw), {k: new[k] for k in ("ingredients", "products", "time_ms")}, say
 
 
 def main():
@@ -580,7 +594,7 @@ def main():
     a.add_argument("--stage", choices=STAGES, default="green", help="green: red and green science. blue: oil, plastics and engines as well")
     a.add_argument("--rate", type=float, help="packs of each kind a minute the factory is laid out for")
     a.add_argument("--warm", type=int, help="game minutes it has been running")
-    a.add_argument("--shifts", type=int, default=0, metavar="MINUTES", help="add four shifts, spread over a game of this length")
+    a.add_argument("--shifts", type=int, default=0, metavar="MINUTES", help="add shifts, spread over a game of this length: four, or four for every hundred minutes")
     a = a.parse_args()
     rules = Rules(a.rules)
     t = STAGES[a.stage]
