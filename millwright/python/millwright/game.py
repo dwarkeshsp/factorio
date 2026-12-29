@@ -1,0 +1,52 @@
+import json
+import subprocess
+from pathlib import Path
+
+from PIL import Image
+
+BINARY = Path(__file__).resolve().parents[2] / "target" / "release" / "millwright"
+
+
+class Game:
+    """One running game. It advances only when told to, so nothing happens while a model thinks."""
+
+    def __init__(self, seed=1, rules=None, load=None, binary=BINARY):
+        self.p = subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        if load:
+            self._send({"cmd": "load", "path": str(load)})
+        else:
+            self._send({"cmd": "new", "seed": seed, **({"rules": str(rules)} if rules else {})})
+
+    def _send(self, cmd):
+        self.p.stdin.write((json.dumps(cmd) + "\n").encode())
+        self.p.stdin.flush()
+        r = json.loads(self.p.stdout.readline())
+        if "error" in r:
+            raise RuntimeError(r["error"])
+        return r
+
+    def events(self, events):
+        """Apply raw input events; returns the game's tick (60 a second)."""
+        return self._send({"cmd": "events", "events": events})["tick"]
+
+    def frame(self):
+        r = self._send({"cmd": "frame"})
+        n = r["width"] * r["height"] * 4
+        return Image.frombytes("RGBA", (r["width"], r["height"]), self.p.stdout.read(n)).convert("RGB")
+
+    def report(self):
+        """Production, research and firsts, for the harness only."""
+        return self._send({"cmd": "report"})
+
+    def save(self, path):
+        self._send({"cmd": "save", "path": str(path)})
+
+    def close(self):
+        self.p.stdin.close()
+        self.p.wait()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.close()

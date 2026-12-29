@@ -1,0 +1,69 @@
+//! One seat at the game: input goes in, time passes, a frame comes out. People and models both use exactly this.
+use crate::gfx::Canvas;
+use crate::proto::Protos;
+use crate::sim::{Game, State};
+use crate::ui::Ui;
+use crate::view::{draw, Sprites};
+use serde::{Deserialize, Serialize};
+
+pub const W: i32 = 1280;
+pub const H: i32 = 720;
+
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum Event {
+    /// Move the pointer, taking `ticks` to get there in a straight line.
+    Move { x: i32, y: i32, #[serde(default)] ticks: u32 },
+    Down { button: String }, Up { button: String },
+    KeyDown { key: String }, KeyUp { key: String },
+    Scroll { up: bool },
+    Wait { ticks: u32 },
+}
+
+#[derive(Serialize, Deserialize)]
+struct Save { rules: String, state: State, ui: Ui }
+
+pub struct Session { pub g: Game, pub ui: Ui, pub cv: Canvas, sp: Sprites, rules: String }
+
+impl Session {
+    pub fn new(rules: &str, seed: u64) -> Result<Session, String> {
+        let p = Protos::parse(rules)?;
+        Ok(Session { g: Game::new(p, seed), ui: Ui::new(W, H), cv: Canvas::new(W, H), sp: Sprites::default(), rules: rules.to_string() })
+    }
+    pub fn tick(&mut self) { self.ui.aim(&mut self.g); self.g.tick(); self.ui.tidy(&self.g); }
+    pub fn run(&mut self, ticks: u32) { for _ in 0..ticks { self.tick(); } }
+    pub fn event(&mut self, e: &Event) {
+        let (g, ui) = (&mut self.g, &mut self.ui);
+        g.refresh();
+        match e {
+            Event::Move { x, y, ticks } => {
+                let from = ui.mouse;
+                for k in 1..=*ticks as i32 { let n = *ticks as i32; self.ui.mouse_move(&mut self.g, from.0 + (x - from.0) * k / n, from.1 + (y - from.1) * k / n); self.tick(); }
+                self.ui.mouse_move(&mut self.g, *x, *y);
+            }
+            Event::Down { button } => ui.mouse_down(g, button == "right"), Event::Up { button } => ui.mouse_up(g, button == "right"),
+            Event::KeyDown { key } => ui.key_down(g, key), Event::KeyUp { key } => ui.key_up(g, key),
+            Event::Scroll { up } => { ui.scroll(*up); ui.aim(g); }
+            Event::Wait { ticks } => self.run(*ticks),
+        }
+    }
+    pub fn frame(&mut self) -> &[u8] { self.g.refresh(); self.ui.aim(&mut self.g); draw(&mut self.cv, &mut self.sp, &self.g, &self.ui); &self.cv.px }
+    pub fn save(&mut self) -> String {
+        // Fluid amounts live in the layout between rebuilds; fold them back in first.
+        self.g.s.world.version += 1; self.g.refresh();
+        serde_json::to_string(&Save { rules: self.rules.clone(), state: self.g.s.clone(), ui: self.ui.clone() }).unwrap()
+    }
+    pub fn load(text: &str) -> Result<Session, String> {
+        let s: Save = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let p = Protos::parse(&s.rules)?;
+        Ok(Session { g: Game::from_state(p, s.state), ui: s.ui, cv: Canvas::new(W, H), sp: Sprites::default(), rules: s.rules })
+    }
+    /// What a harness records and a player never sees.
+    pub fn report(&self) -> serde_json::Value {
+        let (g, st) = (&self.g, &self.g.s.stats);
+        let named = |v: &Vec<u64>| v.iter().enumerate().filter(|x| *x.1 > 0).map(|(i, n)| (g.p.items[i].id.clone(), *n)).collect::<std::collections::BTreeMap<_, _>>();
+        serde_json::json!({ "tick": g.s.world.tick, "minutes": g.s.world.tick as f64 / 3600.0, "machine_value": st.value as f64 / 1000.0, "machine_value_by_minute": st.value_by_minute.iter().map(|v| *v as f64 / 1000.0).collect::<Vec<_>>(),
+            "machine_made": named(&st.machine_made), "hand_made": named(&st.hand_made), "hand_mined": named(&st.hand_mined), "science_used": named(&st.science_used), "built": st.built, "firsts": st.firsts,
+            "technologies": g.p.techs.iter().enumerate().filter(|(i, _)| g.s.research.done[*i]).map(|(_, t)| t.id.clone()).collect::<Vec<_>>(), "power": g.s.power })
+    }
+}
