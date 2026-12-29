@@ -258,7 +258,7 @@ fn blueprints_are_named_kept_and_placed() {
 fn four_turns_or_two_flips_change_nothing() {
     let s = field();
     let p = &s.g.p;
-    let part = |id: &str, x, y, dir| Ghost { p: p.ent(id), x, y, dir, entrance: true, set: Settings::default() };
+    let part = |id: &str, x, y, dir| Ghost { p: p.ent(id), x, y, dir, entrance: true, set: Settings::default(), mods: vec![], flip: false };
     let a = Print { parts: vec![part("splitter", 0, 0, 1), part("boiler", 2, 0, 0), part("steam-engine", 0, 3, 1), part("transport-belt", 5, 1, 2)], w: 6, h: 6, ..Default::default() };
     let mut b = a.clone();
     for _ in 0..4 { b.turn(p, false); } assert_eq!(a.parts, b.parts);
@@ -414,4 +414,58 @@ fn long_production_lists_scroll_to_the_last_item() {
     assert!(seen(&s).contains(&39)); assert!(!seen(&s).contains(&first[0]));
     for _ in 0..12 { s.event(&Event::Scroll { up: true }); }
     assert_eq!(seen(&s), first);
+}
+
+#[test]
+fn modules_travel_with_copies_and_missing_ones_are_named() {
+    let mut s = field();
+    let p = s.g.p.clone();
+    let (tx, ty) = s.g.s.player.tile();
+    let a = s.g.s.world.place_raw(&p, p.ent("assembling-machine-3"), tx - 6, ty - 4, 0);
+    s.g.s.world.version += 1; s.g.refresh();
+    s.g.set_recipe(a, Some(p.recipe("electronic-circuit")));
+    let fast = p.item("speed-module-3");
+    assert_eq!(s.g.insert(a, fast, 3, true), 3);
+    give(&mut s.g, "assembling-machine-3", 1); give(&mut s.g, "speed-module-3", 1);
+    key(&mut s, "ctrl+c");
+    drag(&mut s, &[], "left", &[(-6, -4), (-4, -2)]);
+    click(&mut s, &[], "left", 3, -3);
+    assert_eq!(ghost(&s, 3, -3).unwrap().mods, vec![fast; 3]);
+    key(&mut s, "q"); hold(&mut s, "assembling-machine-3");
+    click(&mut s, &[], "left", 3, -3);
+    let id = at(&s, 3, -3).unwrap().id;
+    assert_eq!(at(&s, 3, -3).unwrap().mods.iter().filter(|m| m.n > 0).count(), 1);
+    assert_eq!(s.g.lacks(id), vec![fast; 2]);
+    assert!(s.g.messages.iter().any(|m| m.0 == "Assembling machine 3 needs 2 x speed module 3"), "{:?}", s.g.messages);
+    // Filled by hand, it asks for nothing more.
+    s.g.insert(id, fast, 2, true); s.run(2);
+    assert!(s.g.lacks(id).is_empty());
+}
+
+#[test]
+fn the_first_rocket_brings_a_victory_window() {
+    let mut s = field();
+    let p = s.g.p.clone();
+    let (tx, ty) = s.g.s.player.tile();
+    let id = s.g.s.world.place_raw(&p, p.ent("rocket-silo"), tx + 2, ty - 4, 0);
+    s.g.s.world.version += 1; s.g.refresh();
+    s.g.s.world.get_mut(id).unwrap().phase = Game::PARTS;
+    s.g.insert(id, p.item("satellite"), 1, true);
+    s.g.s.world.place_raw(&p, p.ent("cargo-landing-pad"), tx - 14, ty - 4, 0);
+    click(&mut s, &[], "left", 5, 0);
+    let r = s.ui.scene(&s.g).into_iter().find_map(|e| match e { Elem::Button { r, act: Act::Launch, .. } => Some(r), _ => None }).unwrap();
+    s.event(&Event::Move { x: r.x + 9, y: r.y + 9, ticks: 2 });
+    s.event(&Event::Down { button: "left".into() }); s.event(&Event::Up { button: "left".into() });
+    assert_eq!(s.g.s.stats.rockets, 1);
+    s.run(200); assert!(s.ui.open == Open::None);
+    s.run(150); assert!(s.ui.open == Open::Victory);
+    key(&mut s, "e"); s.run(400); assert!(s.ui.open == Open::None);
+}
+
+#[test]
+fn recipes_for_one_product_look_different() {
+    let s = field();
+    let p = &s.g.p;
+    let of: Vec<_> = ["basic-oil-processing", "advanced-oil-processing", "light-oil-cracking"].iter().map(|r| millwright::windows::recipe_art(p, p.recipe(r), 32).px).collect();
+    assert!(of[0] != of[1] && of[1] != of[2] && of[0] != of[2]);
 }

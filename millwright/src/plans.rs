@@ -12,7 +12,7 @@ pub struct Settings { pub recipe: Option<u16>, #[serde(default, skip_serializing
 
 /// Something planned: where it goes, or in a blueprint where it stands from the top left corner.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
-pub struct Ghost { pub p: Id, pub x: i32, pub y: i32, pub dir: u8, pub entrance: bool, pub set: Settings, #[serde(default, skip_serializing_if = "no")] pub flip: bool }
+pub struct Ghost { pub p: Id, pub x: i32, pub y: i32, pub dir: u8, pub entrance: bool, pub set: Settings, /** Modules it is to hold. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub mods: Vec<Id>, #[serde(default, skip_serializing_if = "no")] pub flip: bool }
 
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
 pub struct Print { pub name: String, pub icons: Vec<Id>, pub parts: Vec<Ghost>, pub w: i32, pub h: i32 }
@@ -32,6 +32,8 @@ pub struct Plans {
     pub ghosts: BTreeMap<u32, Ghost>, tiles: BTreeMap<u32, u32>, next: u32,
     /// Marked entities, with what and where they were so that a reused number is not mistaken for them.
     pub decon: BTreeMap<u32, (Id, i32, i32)>, pub upgrade: BTreeMap<u32, (Id, i32, i32, Id)>,
+    /// Modules that machines built from a plan still wait for, with what and where the machines are.
+    #[serde(default)] pub wants: BTreeMap<u32, (Id, i32, i32, Vec<Id>)>,
     pub clips: Vec<Print>, pub clip: usize, pub prints: Vec<Print>,
     pub undo: Vec<Deed>, pub redo: Vec<Deed>,
     /// Planner settings: which kinds the deconstruction planner takes (all if empty), whether only trees and rocks, and upgrade pairs.
@@ -80,6 +82,8 @@ impl Print {
             for k in &mut g.set.setup.prio { *k = -*k; }
         }
     }
+    /// Modules by kind.
+    pub fn modules(&self) -> Vec<(Id, u32)> { let mut m: BTreeMap<Id, u32> = BTreeMap::new(); for i in self.parts.iter().flat_map(|g| &g.mods) { *m.entry(*i).or_insert(0) += 1; } m.into_iter().collect() }
     /// Parts by kind, most numerous first.
     pub fn count(&self) -> Vec<(Id, u32)> { let mut m: BTreeMap<Id, u32> = BTreeMap::new(); for g in &self.parts { *m.entry(g.p).or_insert(0) += 1; } let mut v: Vec<_> = m.into_iter().collect(); v.sort_by_key(|x| (std::cmp::Reverse(x.1), x.0)); v }
 }
@@ -103,7 +107,28 @@ pub fn wild(k: Kind) -> bool { k.wild() }
 
 impl Game {
     pub fn settings(&self, e: &Ent) -> Settings { Settings { recipe: if self.p.ents[e.p as usize].kind == Kind::Assembler { e.recipe } else { None }, setup: e.setup.clone() } }
-    pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e), flip: e.flip } }
+    pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e), mods: e.mods.iter().filter(|m| m.n > 0).map(|m| m.item).chain(self.lacks(e.id)).collect(), flip: e.flip } }
+    /// Modules a machine still needs to be as it was planned.
+    pub fn lacks(&self, id: u32) -> Vec<Id> {
+        let (Some(w), Some(e)) = (self.s.player.plans.wants.get(&id), self.s.world.get(id)) else { return vec![] };
+        if (e.p, e.x, e.y) != (w.0, w.1, w.2) { return vec![]; }
+        let mut need = w.3.clone();
+        for m in e.mods.iter().filter(|m| m.n > 0) { if let Some(k) = need.iter().position(|i| *i == m.item) { need.remove(k); } }
+        need.retain(|i| self.module_fits(id, *i));
+        need.truncate(e.mods.iter().filter(|m| m.n == 0).count());
+        need
+    }
+    /// Such a list in words: "2 x speed module 3".
+    pub fn modules_text(&self, l: &[Id]) -> String { let mut m: BTreeMap<Id, u32> = BTreeMap::new(); for i in l { *m.entry(*i).or_insert(0) += 1; } m.iter().map(|(i, n)| format!("{n} x {}", self.p.items[*i as usize].name.to_lowercase())).collect::<Vec<_>>().join(", ") }
+    /// Plan for a machine to hold these modules. With `fill`, those carried go in at once.
+    pub fn ask_modules(&mut self, id: u32, mods: Vec<Id>, fill: bool) {
+        let Some(e) = self.s.world.get(id) else { return };
+        let (k, name) = ((e.p, e.x, e.y, mods), self.p.ents[e.p as usize].name.clone());
+        self.s.player.plans.wants.insert(id, k);
+        if fill { for i in self.lacks(id) { if self.s.player.take(i, 1) == 1 && self.insert(id, i, 1, true) == 0 { let p = self.p.clone(); self.s.player.add(&p, i, 1); } } }
+        let left = self.lacks(id);
+        if left.is_empty() { self.s.player.plans.wants.remove(&id); } else { self.say(format!("{name} needs {}", self.modules_text(&left))); }
+    }
     /// Give an entity settings copied elsewhere, as far as they fit it.
     pub fn apply(&mut self, id: u32, s: &Settings) {
         let Some(e) = self.s.world.get(id) else { return };
@@ -135,6 +160,7 @@ impl Game {
         l.seen = w.version;
         l.decon.retain(|id, m| w.get(*id).map_or(false, |e| (e.p, e.x, e.y) == *m));
         l.upgrade.retain(|id, m| w.get(*id).map_or(false, |e| (e.p, e.x, e.y) == (m.0, m.1, m.2)));
+        l.wants.retain(|id, m| w.get(*id).map_or(false, |e| (e.p, e.x, e.y) == (m.0, m.1, m.2) && e.mods.iter().any(|s| s.n == 0)));
     }
 
     /// How a planned thing fits where it is meant to go. Other ghosts never stand in the way.
@@ -193,13 +219,14 @@ impl Game {
         for (g, f) in parts.into_iter().zip(fits) {
             let (w, h) = World::dims(&p, g.p, g.dir);
             match f {
-                Fit::Same => { let o = self.s.world.at(g.x, g.y).unwrap(); let (id, from) = (o.id, self.settings(o)); if g.set != Settings::default() && from != g.set { self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } }
+                Fit::Same => { let o = self.s.world.at(g.x, g.y).unwrap(); let (id, from) = (o.id, self.settings(o)); if g.set != Settings::default() && from != g.set { self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } if !g.mods.is_empty() { let near = self.in_reach(id); self.ask_modules(id, g.mods, near); } }
                 Fit::Turn | Fit::Blocked if force < 2 => {}
                 Fit::Swap | Fit::Turn => {
                     let o = self.s.world.at(g.x, g.y).unwrap(); let (id, op, od) = (o.id, o.p, (o.dir, o.flip));
                     if od != (g.dir, g.flip) { let mut e = self.as_ghost(self.s.world.get(id).unwrap()); steps.push(Step::Del(e.clone())); { let o = self.s.world.get_mut(id).unwrap(); o.dir = g.dir; o.flip = g.flip; } self.s.world.version += 1; e.dir = g.dir; e.flip = g.flip; steps.push(Step::Add(e)); }
                     if op != g.p { self.plan_upgrade(id, g.p); steps.push(Step::Upgrade { x: g.x, y: g.y, to: g.p }); }
                     if g.set != Settings::default() { self.apply(id, &g.set); }
+                    if !g.mods.is_empty() { self.ask_modules(id, g.mods, false); }
                 }
                 _ => {
                     if f == Fit::Blocked && (g.y..g.y + h).any(|y| (g.x..g.x + w).any(|x| !self.s.world.is_charted(x, y) || (self.s.world.is_water(x, y) && p.ents[g.p as usize].kind != Kind::Pump))) { continue; }
@@ -221,7 +248,7 @@ impl Game {
     pub fn fill_ghosts(&mut self, id: u32) {
         let Some(e) = self.s.world.get(id) else { return };
         let (ep, x, y, w, h) = (e.p, e.x, e.y, e.w, e.h);
-        for g in self.s.player.plans.clear(x, y, w, h) { if (g.x, g.y) == (x, y) && self.p.ents[g.p as usize].kind == self.p.ents[ep as usize].kind { self.apply(id, &g.set); if g.p == ep && g.dir == self.s.world.get(id).unwrap().dir { self.s.world.get_mut(id).unwrap().entrance = g.entrance; self.s.world.version += 1; } } }
+        for g in self.s.player.plans.clear(x, y, w, h) { if (g.x, g.y) == (x, y) && self.p.ents[g.p as usize].kind == self.p.ents[ep as usize].kind { self.apply(id, &g.set); if !g.mods.is_empty() { self.ask_modules(id, g.mods, true); } if g.p == ep && g.dir == self.s.world.get(id).unwrap().dir { self.s.world.get_mut(id).unwrap().entrance = g.entrance; self.s.world.version += 1; } } }
     }
 
     // ---- picking an area ----

@@ -8,7 +8,7 @@ Use the act tool to play. Give it one or more actions; they are done in order, a
 
 {clock}
 
-Your goal is to launch a rocket. That takes every technology on the way to the rocket silo, then the silo, then the parts of a rocket. The game lasts {minutes} minutes of its own time, so you may not get that far. Your score is how much of the way you covered, from 0 to 10,000 points for a launched rocket. Each step counts for the raw materials and machine time that go into it. Technologies that are not needed for the rocket do not count, and neither does anything you only make or store.
+Your goal is to launch a rocket. That takes every technology on the way to the rocket silo, then the silo, the 100 parts of a rocket, a satellite for it to carry, and a cargo landing pad. The game lasts {minutes} minutes of its own time, so you may not get that far. Your score is how much of the way you covered, from 0 to 10,000 points for a launched rocket. Each step counts for the raw materials and machine time that go into it. Technologies that are not needed for the rocket do not count, and neither does anything you only make or store.
 {inherited}
 Your older messages and pictures will be replaced from time to time by notes that you write yourself, so say plainly, as you go, what you will need later: where things are, what you plan, and what you have learned.
 

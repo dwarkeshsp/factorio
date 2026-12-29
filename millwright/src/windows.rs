@@ -17,7 +17,33 @@ fn label(v: &mut Vec<Elem>, x: i32, y: i32, size: u8, bold: bool, c: C, t: impl 
 fn wrap(t: &str, n: usize) -> Vec<String> { let mut out = vec![String::new()]; for w in t.split(' ') { if !out.last().unwrap().is_empty() && out.last().unwrap().len() + 1 + w.len() > n { out.push(String::new()); } let l = out.last_mut().unwrap(); if !l.is_empty() { l.push(' '); } *l += w; } out }
 /// A name short enough for `n` letters, keeping the number at its end that tells it from its kin.
 fn trim(t: &str, n: usize) -> String { if t.len() <= n { return t.into(); } let tail = if t.ends_with(|c: char| c.is_ascii_digit()) { &t[t.len() - 2..] } else { "" }; format!("{}.{tail}", t[..n - 1 - tail.len()].trim_end()) }
-pub fn watts(w: i64) -> String { if w >= 1_000_000 { format!("{}.{:02} MW", w / 1_000_000, w % 1_000_000 / 10_000) } else { format!("{}.{} kW", w / 1000, w % 1000 / 100) } }
+/// Power in words, rounded: what machines draw is kept in whole joules a tick, a hair under the round figure.
+pub fn watts(w: i64) -> String {
+    let (n, unit) = if w >= 999_950 { let k = (w + 5000) / 10_000; (format!("{}.{:02}", k / 100, k % 100), "MW") } else { let k = (w + 50) / 100; (format!("{}.{}", k / 10, k % 10), "kW") };
+    format!("{} {unit}", n.trim_end_matches('0').trim_end_matches('.'))
+}
+/// A recipe's picture. One that makes several things shows them all; one of several ways to make a thing has what it starts from in the corner.
+pub fn recipe_art(p: &Protos, r: usize, px: i32) -> Sprite {
+    let rec = &p.recipes[r];
+    let shared = p.recipes.iter().filter(|q| q.item == rec.item).count() > 1;
+    let from = rec.ingr.iter().map(|i| i.0).find(|i| *i != p.water).filter(|_| shared);
+    let parts: Vec<(Id, i32, i32, i32)> = if rec.products.len() > 2 { let k = px * 58 / 100; let (a, b) = (px - k, (px - k) / 2); vec![(rec.products[2].0, b, 0, k), (rec.products[0].0, 0, a, k), (rec.products[1].0, a, a, k)] }
+        else if let Some(i) = from { let (k, s) = (px * 84 / 100, px / 2); vec![(rec.item, px - k, px - k, k), (i, 0, 0, s)] }
+        else { return crate::art::icon(p, rec.item, px) };
+    let mut out = Sprite { w: px, h: px, ox: 0, oy: 0, px: vec![[0; 4]; (px * px) as usize] };
+    for (i, x, y, k) in parts {
+        let s = crate::art::icon(p, i, k);
+        for b in 0..s.h { for a in 0..s.w {
+            let (tx, ty, c) = (x + s.ox + a, y + s.oy + b, s.px[(b * s.w + a) as usize]);
+            if tx < 0 || ty < 0 || tx >= px || ty >= px || c[3] == 0 { continue; }
+            let d = &mut out.px[(ty * px + tx) as usize];
+            let (n, o) = (c[3] as u32, d[3] as u32 * (255 - c[3] as u32) / 255);
+            for j in 0..3 { d[j] = ((c[j] as u32 * n + d[j] as u32 * o) / (n + o)) as u8; }
+            d[3] = (n + o) as u8;
+        } }
+    }
+    out
+}
 /// A rate a minute, given in thousandths.
 fn rate(m: i64) -> String { if m >= 10_000_000 { format!("{}.{}k/m", m / 1_000_000, m % 1_000_000 / 100_000) } else if m >= 100_000 { format!("{}/m", (m + 500) / 1000) } else { format!("{}.{}/m", m / 1000, m % 1000 / 100) } }
 
@@ -276,9 +302,9 @@ impl Ui {
             let r = R::new(cx, cy, 202, 32);
             let (icon, text) = name(*i);
             v.push(Elem::Slot { r: R::new(cx, cy, 32, 32), item: icon, n: 0, act: Act::Only(*i), dim: !on(i), mark: self.only.contains(i) });
-            v.push(Elem::Bar { r: R::new(cx + 38, cy + 22, 160, 5), k: (n * 100 / most) as i32, c: if on(i) { color(k) } else { rgb(0x555f68) } });
-            label(v, cx + 38, cy + 3, 11, false, TEXT, trim(&text, 16));
-            label(v, cx + 142, cy + 3, 11, true, TEXT, show(n * scale / ticks));
+            v.push(Elem::Bar { r: R::new(cx + 38, cy + 23, 98, 5), k: (n * 100 / most) as i32, c: if on(i) { color(k) } else { rgb(0x555f68) } });
+            label(v, cx + 38, cy + 1, 11, false, TEXT, trim(&text, 27));
+            label(v, cx + 142, cy + 16, 11, true, TEXT, show(n * scale / ticks));
             v.push(Elem::Area { r, act: Act::Only(*i) });
         }
         if all.is_empty() { label(v, x, y + 206, 12, false, SOFT, "Nothing in this time"); }
@@ -361,7 +387,8 @@ impl Ui {
         label(v, x + 14, y + 86, 12, true, SOFT, "Icons");
         for k in 0..4 { let r = R::new(x + 64 + k * 42, y + 76, S, S); v.push(Elem::Slot { r, item: d.icons.get(k as usize).copied(), n: 0, act: Act::DraftIcon(k as usize), dim: false, mark: false }); }
         label(v, x + 14, y + 128, 12, true, SOFT, format!("{} things, {} by {} tiles", d.parts.len(), d.w, d.h));
-        for (k, (e, n)) in d.count().iter().take(21).enumerate() { v.push(Elem::Slot { r: R::new(x + 14 + k as i32 % 7 * 42, y + 150 + k as i32 / 7 * 42, S, S), item: g.p.ents[*e as usize].item, n: *n, act: Act::Panel, dim: false, mark: false }); }
+        let things: Vec<(Option<Id>, u32)> = d.count().iter().map(|(e, n)| (g.p.ents[*e as usize].item, *n)).chain(d.modules().iter().map(|(i, n)| (Some(*i), *n))).collect();
+        for (k, (item, n)) in things.iter().take(42).enumerate() { v.push(Elem::Slot { r: R::new(x + 14 + k as i32 % 7 * 42, y + 150 + k as i32 / 7 * 42, S, S), item: *item, n: *n, act: Act::Panel, dim: false, mark: false }); }
         v.push(Elem::Plan { r: R::new(x + 320, y + 42, 386, 380), print: d.clone() });
         let by = y + 440;
         v.push(Elem::Button { r: R::new(x + 556, by, 150, 28), text: if self.draft_of.is_some() { "Save" } else { "Create blueprint" }.into(), act: Act::SaveDraft, on: true });
@@ -397,6 +424,26 @@ impl Ui {
             Some(Pick::Only(_) | Pick::From(_)) => e.is_some(), Some(Pick::To(k)) => match (e, g.s.player.plans.rules.get(k)) { (Some(e), Some(r)) => e != r.0 && family(p, r.0, e), _ => false }, Some(Pick::Set(_)) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
         self.shelves(g, x + 11, y + 40, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
         v.push(close(x + 428, y));
+    }
+
+    /// Shown once, soon after the first rocket.
+    pub fn victory(&self, g: &Game, v: &mut Vec<Elem>) {
+        let (w, h) = (560, 372);
+        let (x, y) = self.place(w, h);
+        panel(v, R::new(x, y, w, h), "Victory");
+        v.push(close(x + w - 4, y));
+        let (s, sum) = (&g.s.stats, |v: &[u64]| crate::hud::short(v.iter().sum()));
+        if let Some(i) = g.p.find_item("rocket-silo") { v.push(Elem::Icon { r: R::new(x + 24, y + 54, 96, 96), item: i }); }
+        label(v, x + 144, y + 58, 20, true, GOOD, "You have finished the game");
+        label(v, x + 144, y + 92, 13, false, TEXT, "Your factory has launched a rocket into space.");
+        let m = self.won / 3600;
+        label(v, x + 144, y + 120, 14, true, TEXT, format!("Time played: {} h {:02} min", m / 60, m % 60));
+        v.push(Elem::Line { x0: x + 20, y0: y + 166, x1: x + w - 20, y1: y + 166, c: DIVIDE });
+        let done = g.s.research.done.iter().filter(|d| **d).count();
+        let rows = [("Made by machines", sum(&s.machine_made)), ("Made by hand", sum(&s.hand_made)), ("Buildings built", crate::hud::short(s.built.values().map(|n| *n as u64).sum())), ("Science packs used", sum(&s.science_used)), ("Technologies researched", format!("{done} of {}", g.p.techs.len()))];
+        for (k, (t, n)) in rows.into_iter().enumerate() { let yy = y + 180 + k as i32 * 24; label(v, x + 24, yy, 13, false, SOFT, t); label(v, x + 260, yy, 13, true, TEXT, n); }
+        v.push(Elem::Button { r: R::new(x + 24, y + h - 50, 200, 34), text: "Keep playing".into(), act: Act::Close, on: true });
+        v.push(Elem::Button { r: R::new(x + 240, y + h - 50, 200, 34), text: "Production graphs".into(), act: Act::Do(Glyph::Stats), on: true });
     }
 
     pub fn help(&self, v: &mut Vec<Elem>) {

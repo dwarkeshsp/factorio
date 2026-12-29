@@ -32,8 +32,15 @@ pub fn parts(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, list: &[Ghost], x0: 
             cv.blit_a(&s.0, sx, sy, alpha, tint);
         }
         if q.kind == Kind::Inserter { let (dx, dy) = (DX[g.dir as usize] as f32, DY[g.dir as usize] as f32); let u = z as f32; let c = (sx as f32 + u / 2.0, sy as f32 + u / 2.0); cv.line(c.0, c.1 - 0.25 * u, c.0 + dx * 0.7 * u, c.1 + dy * 0.7 * u - 0.2 * u, 0.12 * u, a(tint.unwrap_or(art::inserter_color(&q.id)), alpha as u8)); }
-        if let Some(r) = g.set.recipe { let k = (w * z * 2 / 5).max(8); let s = sp.icon(p, p.recipes[r as usize].item, k); cv.blit_a(&s, sx + (w * z - k) / 2, sy + (h * z - k) / 2, alpha, None); }
+        if let Some(r) = g.set.recipe { let k = (w * z * 2 / 5).max(8); let s = sp.recipe(p, r as usize, k); cv.blit_a(&s, sx + (w * z - k) / 2, sy + (h * z - k) / 2, alpha, None); }
+        if z >= 16 { modules(cv, sp, p, &g.mods, g.mods.len(), 0, (sx, sy, w * z, h * z), z, alpha); }
     }
+}
+
+/// A row of modules along the bottom of a machine that has `slots` of them, from the slot `at` on.
+fn modules(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, list: &[Id], slots: usize, at: usize, r: (i32, i32, i32, i32), z: i32, alpha: u32) {
+    let k = z * 7 / 16;
+    for (i, m) in list.iter().enumerate() { let x = r.0 + r.2 / 2 + ((i + at) as i32 * 2 - slots as i32) * (k + 2) / 2; let y = r.1 + r.3 - k - 2; cv.rect(x - 1, y - 1, k + 2, k + 2, [20, 24, 28, (alpha * 190 / 255) as u8]); let s = sp.icon(p, *m, k); cv.blit_a(&s, x, y, alpha, None); }
 }
 
 /// With details shown: filters on inserters, the preferred sides of splitters, and the modules in machines.
@@ -44,7 +51,11 @@ fn details(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     for e in g.s.world.within(a0.0.div_euclid(T) - 3, a0.1.div_euclid(T) - 3, b0.0.div_euclid(T) + 3, b0.1.div_euclid(T) + 3) {
         let (sx, sy) = ui.to_screen(g, e.x * T, e.y * T);
         let k = z * 7 / 16;
-        for (i, m) in e.mods.iter().enumerate().filter(|m| m.1.n > 0) { let n = e.mods.len() as i32; let x = sx + e.w * z / 2 + (i as i32 * 2 - n) * (k + 2) / 2; let y = sy + e.h * z - k - 2; cv.rect(x - 1, y - 1, k + 2, k + 2, [20, 24, 28, 190]); let s = sp.icon(p, m.item, k); cv.blit(&s, x, y); }
+        let held: Vec<Id> = e.mods.iter().filter(|m| m.n > 0).map(|m| m.item).collect();
+        let r = (sx, sy, e.w * z, e.h * z);
+        modules(cv, sp, p, &held, e.mods.len(), 0, r, z, 255);
+        // Those it still waits for are faint.
+        modules(cv, sp, p, &g.lacks(e.id), e.mods.len(), held.len(), r, z, 110);
         if e.setup.plain() { continue; }
         let c = (sx + e.w * z / 2, sy + e.h * z / 2);
         if let Some(i) = e.setup.filters.first() { cv.rect(c.0 - k / 2 - 1, c.1 - k / 2 - 1, k + 2, k + 2, [20, 24, 28, 190]); let s = sp.icon(p, *i, k); cv.blit(&s, c.0 - k / 2, c.1 - k / 2); if e.setup.except { cv.line((c.0 - k / 2) as f32, (c.1 + k / 2) as f32, (c.0 + k / 2) as f32, (c.1 - k / 2) as f32, 2.0, rgb(0xf0453a)); } }

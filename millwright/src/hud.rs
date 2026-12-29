@@ -21,7 +21,6 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     for e in scene { if let Elem::Area { r, act } = e { if *act == Act::OpenTech || (*act == Act::Panel && r.y > 600) { cv.rect(r.x, r.y, r.w, r.h, a(PANEL, 235)); cv.frame(r.x, r.y, r.w, r.h, 1, EDGE); } } }
     for e in scene { crate::combat_view::backs(cv, g, e); }
     hover_panel(cv, sp, g, ui);
-    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 300).take(5).enumerate() { cv.text_o(12, ui.h - 112 - i as i32 * 20, &m.0, 13, rgb(0xffe9b0)); }
     for e in scene {
         match e {
             Elem::Panel { r, title } => { cv.rect(r.x - 2, r.y - 2, r.w + 4, r.h + 4, EDGE); cv.rect(r.x, r.y, r.w, r.h, PANEL); cv.rect(r.x, r.y, r.w, 32, PANEL_HI); cv.rect(r.x, r.y + 32, r.w, 2, ACCENT); cv.text(r.x + 12, r.y + 7, title, 14, true, TEXT); }
@@ -29,7 +28,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
             Elem::Slot { r, item, n, dim, mark, act } => {
                 let hot = r.has(ui.mouse) && *act != Act::Panel;
                 cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if hot { rgb(0x5a6a76) } else if *mark { rgb(0x2f6f68) } else { SLOT });
-                if let Some(i) = item { let k = r.w - 8; let s = sp.icon(p, *i, k); cv.blit_a(&s, r.x + 4, r.y + 3, if *dim { 90 } else { 255 }, None); }
+                if let Some(i) = item { let k = r.w - 8; let s = match act { Act::Recipe(q) | Act::Pick(q) | Act::Look(q) => sp.recipe(p, *q, k), _ => sp.icon(p, *i, k) }; cv.blit_a(&s, r.x + 4, r.y + 3, if *dim { 90 } else { 255 }, None); }
                 if *n > 0 && item.is_some() { let t = short(*n as u64); let tw = cv.text_width(&t, 11, true); cv.text_o(r.x + r.w - tw - 3, r.y + r.h - 16, &t, 11, TEXT); }
             }
             Elem::Bar { r, k, c } => { cv.rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2, EDGE); cv.rect(r.x, r.y, r.w, r.h, rgb(0x1a1f24)); cv.rect(r.x, r.y, r.w * k.clamp(&0, &100) / 100, r.h, *c); }
@@ -62,7 +61,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 cv.clip = (r.x + 1, r.y + 1, r.x + r.w - 1, r.y + r.h - 1);
                 let q = &p.ents[e.p as usize];
                 if on && !matches!(q.kind, Kind::Splitter | Kind::Inserter) { let s = sp.entity(p, e.p, e.dir, (g.s.world.tick / 2 % 16) as u8, true, z); cv.blit(&s.0, sx, sy); }
-                else { crate::overlay::parts(cv, sp, p, &[crate::plans::Ghost { x: 0, y: 0, set: Default::default(), ..g.as_ghost(e) }], sx, sy, z, &|_| (255, None)); }
+                else { crate::overlay::parts(cv, sp, p, &[crate::plans::Ghost { x: 0, y: 0, set: Default::default(), mods: vec![], ..g.as_ghost(e) }], sx, sy, z, &|_| (255, None)); }
                 cv.clip = (0, 0, cv.w, cv.h);
             }
             Elem::Clip(c) => cv.clip = c.map_or((0, 0, cv.w, cv.h), |c| (c.x, c.y, c.x + c.w, c.y + c.h)),
@@ -105,6 +104,12 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 if *top > 0 { cv.text_o(r.x + 6, r.y + 3, unit, 11, SOFT); }
             }
         }
+    }
+    // Messages lie over any window, on a dark strip of their own so that they can be read there.
+    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 300).take(5).enumerate() {
+        let y = ui.h - 112 - i as i32 * 22;
+        if ui.open != Open::None { let tw = cv.text_width(&m.0, 13, true); cv.rect(6, y - 2, tw + 14, 21, [18, 22, 26, 235]); }
+        cv.text_o(12, y, &m.0, 13, rgb(0xffe9b0));
     }
     // Tooltip for the slot under the pointer.
     let tip = scene.iter().rev().find_map(|e| match e { Elem::Slot { r, item: Some(i), act, .. } if r.has(ui.mouse) => Some((*i, *act)), _ => None });
@@ -177,13 +182,15 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
             Kind::Beacon => format!("Shares its modules with machines in a {} by {} area", q.area, q.area), Kind::Silo => "Builds and launches a rocket".into(), Kind::Pad => "Receives what rockets send back. Only one can stand".into(), Kind::Radar => "Maps the land around it".into(), Kind::Lamp => "Lights up at night".into(), Kind::Wall => "Holds enemies up".into(), Kind::Turret => format!("Shoots enemies within {} tiles, using magazines", p.combat.turret.range), _ => String::new(),
         };
         if !t.is_empty() { lines.push((None, t, SOFT)); }
-        if q.power > 0 && !matches!(q.kind, Kind::Engine | Kind::Solar | Kind::Accumulator) { lines.push((None, format!("Uses {} kW {}", q.power * 60 / 1000, if q.burner { "of fuel" } else { "of electricity" }), SOFT)); }
+        if q.power > 0 && !matches!(q.kind, Kind::Engine | Kind::Solar | Kind::Accumulator) { lines.push((None, format!("Uses {} {}", crate::windows::watts(q.power * 60), if q.burner { "of fuel" } else { "of electricity" }), SOFT)); }
     }
-    let tw = lines.iter().map(|l| cv.text_width(&l.1, 12, false) + if l.0.is_some() { 26 } else { 0 }).max().unwrap_or(0).max(cv.text_width(&it.name, 14, true)) + 24;
+    // A recipe goes by its own name: there may be several for one product.
+    let name = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) => &p.recipes[r].name, _ => &it.name };
+    let tw = lines.iter().map(|l| cv.text_width(&l.1, 12, false) + if l.0.is_some() { 26 } else { 0 }).max().unwrap_or(0).max(cv.text_width(name, 14, true)) + 24;
     let th = 34 + lines.len() as i32 * 22;
     let (x, y) = (if ui.mouse.0 + 20 + tw > ui.w { ui.mouse.0 - tw - 12 } else { ui.mouse.0 + 20 }.max(4), (ui.mouse.1 + 14).min(ui.h - th - 4));
     cv.rect(x - 2, y - 2, tw + 4, th + 4, ACCENT); cv.rect(x, y, tw, th, rgb(0x1b2025));
-    cv.text(x + 12, y + 6, &it.name, 14, true, TEXT);
+    cv.text(x + 12, y + 6, name, 14, true, TEXT);
     for (k, (ic, t, c)) in lines.iter().enumerate() { let yy = y + 30 + k as i32 * 22; let mut xx = x + 12; if let Some(i) = ic { let s = sp.icon(p, *i, 20); cv.blit(&s, xx, yy); xx += 26; } cv.text(xx, yy + 1, t, 12, false, *c); }
 }
 
@@ -200,7 +207,8 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     else if let (0, Some((_, o))) = (g.entity_under(wx, wy), g.s.player.plans.ghost_at(tx, ty)) {
         title = format!("Ghost: {}", p.ents[o.p as usize].name.to_lowercase());
         lines.push((p.ents[o.p as usize].item, "Build it here to fill in".into(), SOFT));
-        if let Some(r) = o.set.recipe { let i = p.recipes[r as usize].item; lines.push((Some(i), format!("Will make {}", p.items[i as usize].name.to_lowercase()), TEXT)); }
+        if let Some(r) = o.set.recipe { let r = &p.recipes[r as usize]; lines.push((Some(r.item), format!("Set to {}", r.name.to_lowercase()), TEXT)); }
+        if !o.mods.is_empty() { lines.push((Some(o.mods[0]), format!("With {}", g.modules_text(&o.mods)), TEXT)); }
     } else if let Some(e) = g.s.world.get(g.entity_under(wx, wy)) {
         let q = &p.ents[e.p as usize];
         title = q.name.clone();
@@ -223,8 +231,22 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         title = p.items[o.item as usize].name.clone();
         lines.push((Some(o.item), if o.item == p.crude { format!("Yield {}%. Needs a pumpjack", o.n / 300) } else { format!("{} in this tile", o.n) }, TEXT));
     }
-    let (x, y, w, h) = (ui.w - 214, 300, 206, 32 + lines.len() as i32 * 21);
+    // Whatever is too long for the panel goes on below.
+    let head = fold(cv, &title, 13, true, 186);
+    let rows: Vec<(Option<Id>, bool, String, C)> = lines.into_iter().flat_map(|(ic, t, c)| fold(cv, &t, 11, false, if ic.is_some() { 168 } else { 190 }).into_iter().enumerate().map(move |(k, t)| (ic.filter(|_| k == 0), ic.is_some(), t, c))).collect();
+    let top = 9 + head.len() as i32 * 19;
+    let (x, y, w, h) = (ui.w - 214, 300, 206, top + 4 + rows.len() as i32 * 21);
     cv.rect(x, y, w, h, a(PANEL, 235)); cv.frame(x, y, w, h, 1, EDGE);
-    cv.text(x + 10, y + 5, &title, 13, true, TEXT);
-    for (k, (ic, t, c)) in lines.iter().enumerate() { let yy = y + 28 + k as i32 * 21; let mut xx = x + 10; if let Some(i) = ic { let s = sp.icon(p, *i, 18); cv.blit(&s, xx, yy); xx += 23; } cv.text(xx, yy, t, 11, false, *c); }
+    for (k, t) in head.iter().enumerate() { cv.text(x + 10, y + 5 + k as i32 * 19, t, 13, true, TEXT); }
+    for (k, (ic, indent, t, c)) in rows.iter().enumerate() { let yy = y + top + k as i32 * 21; if let Some(i) = ic { let s = sp.icon(p, *i, 18); cv.blit(&s, x + 10, yy); } cv.text(x + if *indent { 33 } else { 10 }, yy, t, 11, false, *c); }
+}
+/// Text broken into lines no wider than `w` pixels.
+fn fold(cv: &mut Canvas, t: &str, size: u8, bold: bool, w: i32) -> Vec<String> {
+    let mut out = vec![String::new()];
+    for word in t.split(' ') {
+        let last = out.last_mut().unwrap();
+        let longer = if last.is_empty() { word.to_string() } else { format!("{last} {word}") };
+        if !last.is_empty() && cv.text_width(&longer, size, bold) > w { out.push(word.into()); } else { *last = longer; }
+    }
+    out
 }

@@ -49,7 +49,7 @@ python3 -m pytest python/tests                   # free: stand-in models, no pai
 ```
 
 - The game stands still while the model thinks. With `--speed 1` (or `0.25`) it runs on for as long as the model thought, at that speed, before the model's actions are done. Failed or retried requests are not charged.
-- The score is how much of the way to a rocket the player covered, out of 10,000: every technology the rocket needs, the silo and the rocket's 100 parts, each weighted by the raw materials and machine time in it. Stockpiles and side technologies earn nothing. A game that stops early has no score.
+- The score is how much of the way to a rocket the player covered, out of 10,000: every technology the rocket needs, the silo, the rocket's 100 parts, its satellite and the landing pad, each weighted by the raw materials and machine time in it. Stockpiles and side technologies earn nothing. A game that stops early has no score.
 - Every model has the same prompt and the same single tool, a list of mouse and keyboard actions. When its history grows long it writes notes and goes on from those.
 - `--usd` is required for a model: no turn starts once that much is spent.
 
