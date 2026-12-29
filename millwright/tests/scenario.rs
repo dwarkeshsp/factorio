@@ -1,5 +1,5 @@
 //! Prepared worlds and shifts that arrive during play.
-use millwright::{session::Session, world::*};
+use millwright::session::Session;
 const RULES: &str = include_str!("../data/base.json");
 const LINE: &str = r#"{"do":"clear","x":200,"y":200,"w":60,"h":40},{"do":"ore","item":"iron-ore","x":210,"y":210,"w":4,"h":4,"n":500},
  {"do":"place","id":"burner-mining-drill","x":211,"y":211,"dir":1,"fill":{"coal":20}},{"do":"place","id":"transport-belt","x":213,"y":211,"dir":1},{"do":"place","id":"transport-belt","x":214,"y":211,"dir":1},{"do":"place","id":"wooden-chest","x":215,"y":211}"#;
@@ -8,7 +8,7 @@ const LINE: &str = r#"{"do":"clear","x":200,"y":200,"w":60,"h":40},{"do":"ore","
 fn a_prepared_factory_runs_and_its_past_does_not_count() {
     let s = Session::planned(RULES, 1, &format!(r#"{{"setup":[{LINE},{{"do":"run","ticks":1200}},{{"do":"reset_stats"}}]}}"#)).unwrap();
     assert_eq!((s.g.s.world.tick, s.g.s.stats.value), (0, 0));
-    assert!(s.g.s.world.at(213, 211).unwrap().tracks[0].lanes.iter().any(|l| !l.is_empty()));
+    assert!(s.g.s.world.at(215, 211).unwrap().slots[0].n >= 4);
     assert!(Session::planned(RULES, 1, r#"{"setup":[{"do":"place","id":"lab","x":0,"y":0},{"do":"place","id":"lab","x":1,"y":0}]}"#).is_err());
 }
 #[test]
