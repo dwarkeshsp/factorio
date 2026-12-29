@@ -611,3 +611,35 @@ fn a_machine_names_what_it_waits_for() {
     let t = s.g.status_text(s.g.s.world.get(id).unwrap());
     assert!(t.contains("copper cable") && t.contains("iron plate"), "{t}");
 }
+
+#[test]
+fn everything_that_can_be_built_draws_in_hand_and_as_a_window() {
+    let s = field();
+    let items: Vec<Id> = (0..s.g.p.items.len() as Id).filter(|i| { let q = &s.g.p.items[*i as usize]; q.place.is_some() || q.floor > 0 || q.fills }).collect();
+    for i in items {
+        let mut s2 = field();
+        let id = s2.g.p.items[i as usize].id.clone();
+        give(&mut s2.g, &id, 1);
+        hold(&mut s2, &id);
+        for turn in 0..4 { let at = px(&s2, 3, 3); s2.event(&Event::Move { x: at.0, y: at.1, ticks: 1 }); s2.frame(); if turn < 3 { key(&mut s2, "r"); } }
+        click(&mut s2, &[], "left", 3, 3); key(&mut s2, "q");
+        s2.run(3); s2.frame();
+        click(&mut s2, &[], "left", 3, 3); s2.run(2); s2.frame();
+    }
+}
+
+#[test]
+fn pumps_and_tanks_say_what_is_not_connected() {
+    let mut s = field();
+    let id = put(&mut s, "pump", 3, 3, 1);
+    put(&mut s, "small-electric-pole", 3, 5, 0);
+    put(&mut s, "solar-panel", 4, 6, 0);
+    let say = |s: &mut Session, id: u32| { s.run(2); s.g.status_text(s.g.s.world.get(id).unwrap()) };
+    assert_eq!(say(&mut s, id), "Neither end is connected");
+    put(&mut s, "pipe", 5, 3, 0);
+    assert_eq!(say(&mut s, id), "Its intake is not connected");
+    put(&mut s, "pipe", 2, 3, 0);
+    assert!(!say(&mut s, id).contains("connected"));
+    let tank = put(&mut s, "storage-tank", -6, 3, 0);
+    assert_eq!(say(&mut s, tank), "Not connected to anything");
+}

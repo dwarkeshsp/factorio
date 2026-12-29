@@ -222,7 +222,7 @@ impl Ui {
         let lx = x + 14;
         c.push(Elem::Portrait { r: R::new(lx, y + 44, 104, 104), id });
         let on_belt = q.kind == Kind::Splitter;
-        c.push(Elem::Box { r: R::new(lx + 118, y + 49, 9, 9), c: if e.status.bad() || e.status == Status::Marked { BAD } else if on_belt || e.status == Status::Working { GOOD } else { rgb(0xd9a52f) } });
+        c.push(Elem::Box { r: R::new(lx + 118, y + 49, 9, 9), c: if e.status.bad() || e.status == Status::Marked { BAD } else if on_belt || e.status == Status::Working || (q.kind == Kind::Tank && crate::layout::joined(&g.s.world, p, e, 0)) { GOOD } else { rgb(0xd9a52f) } });
         let said = if on_belt { "Working".into() } else { g.status_text(e) };
         let mut fy = y + 44;
         for t in crate::windows::wrap(&said, 36) { c.push(Elem::Label { x: lx + 134, y: fy, size: 13, bold: true, text: t, c: TEXT }); fy += 17; }
