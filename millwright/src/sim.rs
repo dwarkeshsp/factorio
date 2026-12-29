@@ -572,6 +572,28 @@ impl Game {
         for x in &rec.products { self.made(x.0, x.1 * k, true); }
         k
     }
+    /// What a machine is doing, naming what it waits for or what is in its way.
+    pub fn status_text(&self, e: &Ent) -> String {
+        let p = &self.p;
+        let t = e.status.text();
+        let what: Vec<Id> = match (e.status, e.recipe) {
+            (Status::NoScience, _) => self.s.research.current.map_or(vec![], |t| p.techs[t].packs.iter().copied().filter(|i| p.packs.iter().position(|x| x == i).map_or(false, |k| e.slots.get(k).map_or(true, |s| s.n == 0))).collect()),
+            (st, Some(r)) if matches!(p.ents[e.p as usize].kind, Kind::Assembler | Kind::Silo | Kind::Furnace) => {
+                let rec = &p.recipes[r as usize];
+                match st {
+                    Status::NoIngredients => rec.solid.iter().enumerate().filter(|(i, x)| e.slots[*i].n < x.1).map(|(_, x)| x.0).collect(),
+                    Status::NoFluid => rec.fluid_in.iter().enumerate().filter(|(i, x)| e.fl[*i].1 < x.2 as i64 * 1000).map(|(_, x)| x.1).collect(),
+                    Status::OutputFull => rec.made.iter().enumerate().filter(|(i, x)| e.out[*i].n > 0 && e.out[*i].n + x.1 > p.stack(x.0)).map(|(_, x)| x.0)
+                        .chain(rec.fluid_out.iter().enumerate().filter(|(i, x)| e.fl[rec.fluid_in.len() + i].1 > x.2 as i64 * 1000).map(|(_, x)| x.1)).collect(),
+                    _ => vec![],
+                }
+            }
+            _ => vec![],
+        };
+        if what.is_empty() { return t.into(); }
+        let names = what.iter().map(|i| p.items[*i as usize].name.to_lowercase()).collect::<Vec<_>>().join(", ");
+        match e.status { Status::OutputFull => format!("{t}: {names}"), Status::NoScience => format!("Missing {names}"), _ => format!("Waiting for {names}") }
+    }
     /// Why a machine cannot start its recipe, or None if it can.
     fn stopped(&self, e: &Ent, rec: &Recipe) -> Option<Status> {
         if rec.made.iter().enumerate().any(|(i, x)| e.out[i].n > 0 && e.out[i].n + x.1 > self.p.stack(x.0)) { return Some(Status::OutputFull); }

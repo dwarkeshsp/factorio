@@ -398,8 +398,23 @@ impl Game {
         let entrance = self.goes_down(e, x, y, dir);
         self.place_ghost(Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip: self.flip_for(e) }, force)
     }
+    /// Where an underground belt or pipe here would run: which way below ground, how many tiles at most, and how far on its other end is.
+    pub fn tunnel(&self, e: Id, x: i32, y: i32, dir: u8, down: bool) -> Option<(u8, i32, Option<i32>)> {
+        let q = &self.p.ents[e as usize];
+        let (belt, back) = (q.kind == Kind::Underground, (dir + 2) % 4);
+        if !belt && q.kind != Kind::PipeGround { return None; }
+        let d = if belt && down { dir } else { back };
+        let most = if belt { q.range } else { q.range - 1 };
+        let mine = self.s.world.id_at(x, y);
+        for k in 1..=most {
+            let Some(o) = self.s.world.at(x + DX[d as usize] * k, y + DY[d as usize] * k).filter(|o| o.p == e) else { continue };
+            if if belt { o.dir != dir } else { o.dir != d } { continue; }
+            return Some((d, most, ((o.pair == 0 || o.pair == mine) && (!belt || o.entrance != down)).then_some(k)));
+        }
+        Some((d, most, None))
+    }
     /// The second end of an underground belt comes out if the first is in line behind it.
-    fn goes_down(&self, e: Id, x: i32, y: i32, dir: u8) -> bool {
+    pub fn goes_down(&self, e: Id, x: i32, y: i32, dir: u8) -> bool {
         let (q, d) = (&self.p.ents[e as usize], dir as usize);
         if q.kind != Kind::Underground { return true; }
         for k in 1..=q.range {
@@ -415,7 +430,9 @@ impl Game {
         if let Some(why) = self.problem_text() {
             // A line dragged past a tree or a rock has a gap in it: say so.
             let left = self.s.world.at(x, y).map(|o| &self.p.ents[o.p as usize]).filter(|q| matches!(q.kind, Kind::Tree | Kind::Rock)).map(|q| q.name.to_lowercase());
-            if !quiet { self.say(why); } else if let Some(n) = left { self.say(format!("Something is in the way: left a gap at the {n}")); }
+            // A line begun on the last piece of an older one is no mistake.
+            let same = self.s.world.at(x, y).map_or(false, |o| o.p == e && (o.x, o.y) == (x, y));
+            if !quiet { if !same { self.say(why); } } else if let Some(n) = left { self.say(format!("Something is in the way: left a gap at the {n}")); }
             return false;
         }
         let p = self.p.clone();
@@ -473,7 +490,18 @@ impl Game {
         let Some(e) = self.s.world.get_mut(id) else { return };
         let q = &p.ents[e.p as usize];
         let piped = e.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid());
-        if !matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Drill | Kind::Pumpjack | Kind::Tank | Kind::Mover) && !(q.kind == Kind::Assembler && (piped || !layout_free(&p, e.p))) { return; }
+        if !matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Drill | Kind::Pumpjack | Kind::Tank | Kind::Mover | Kind::PipeGround) && !(q.kind == Kind::Assembler && (piped || !layout_free(&p, e.p))) { return; }
+        if !e.fl.is_empty() {
+            // What a pipe held stays behind in the pipes it leaves.
+            let mut to = e.clone();
+            let by = if q.w != q.h { 2 } else if back { 3 } else { 1 };
+            to.dir = (to.dir + by) % 4; to.pair = 0;
+            if q.kind == Kind::PipeGround { to.fl = vec![(0, 0); to.fl.len()]; }
+            if would_mix(&self.s.world, &p, &self.layout, &to).is_some() { self.say("That would join pipes holding different fluids"); return; }
+            let e = self.s.world.get_mut(id).unwrap();
+            e.fl = to.fl;
+        }
+        let e = self.s.world.get_mut(id).unwrap();
         if q.kind == Kind::Underground { e.entrance = !e.entrance; e.dir = (e.dir + 2) % 4; } else { let by = if q.w != q.h { 2 } else if back { 3 } else { 1 }; e.dir = (e.dir + by) % 4; }
         self.s.world.version += 1;
     }

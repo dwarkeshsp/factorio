@@ -151,6 +151,17 @@ pub fn would_mix(w: &World, p: &Protos, l: &Layout, e: &Ent) -> Option<(Id, Id)>
             if let Some(f) = f { match seen.get(&b) { Some(k) if *k != f => return Some((*k, f)), _ => { seen.insert(b, f); } } }
         } }
     }
+    // The other end of a pipe below ground counts as a neighbour too.
+    let q = &p.ents[e.p as usize];
+    if q.kind == Kind::PipeGround {
+        let d = (e.dir + 2) % 4;
+        for k in 1..q.range {
+            let Some(o) = w.at(e.x + DX[d as usize] * k, e.y + DY[d as usize] * k).filter(|o| o.p == e.p && o.dir == d) else { continue };
+            if o.pair != 0 && o.pair != e.id { break; }
+            if let (Some(f), Some(k)) = (l.seg_of.get(&(o.id, 0)).and_then(|s| l.segs[s].fluid), seen.get(&0)) { if *k != f { return Some((*k, f)); } }
+            break;
+        }
+    }
     None
 }
 

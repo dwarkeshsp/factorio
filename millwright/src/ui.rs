@@ -223,7 +223,7 @@ impl Ui {
         c.push(Elem::Portrait { r: R::new(lx, y + 44, 104, 104), id });
         let on_belt = q.kind == Kind::Splitter;
         c.push(Elem::Box { r: R::new(lx + 118, y + 49, 9, 9), c: if e.status.bad() || e.status == Status::Marked { BAD } else if on_belt || e.status == Status::Working { GOOD } else { rgb(0xd9a52f) } });
-        c.push(Elem::Label { x: lx + 134, y: y + 44, size: 13, bold: true, text: if on_belt { "Working".into() } else { e.status.text().into() }, c: TEXT });
+        c.push(Elem::Label { x: lx + 134, y: y + 44, size: 13, bold: true, text: if on_belt { "Working".into() } else { g.status_text(e) }, c: TEXT });
         let mut fy = y + 68;
         for t in self.facts(g, e, false) { label(&mut c, lx + 118, fy, &t); fy += 18; }
         let mut ly = (y + 160).max(fy + 8);
@@ -632,8 +632,11 @@ impl Ui {
     fn enqueue(&mut self, g: &mut Game, t: usize) {
         let list = g.needed(t);
         if let Some(k) = list.iter().find(|k| g.p.techs[**k].trigger.is_some()) { let x = &g.p.techs[*k]; let (i, n) = x.trigger.unwrap(); g.say(format!("{} comes first: make {} {}", x.name, n, g.p.items[i as usize].name.to_lowercase())); return; }
-        if g.s.player.plans.queue.len() + list.len() > 7 { g.say("The research queue has room for 7"); return; }
-        g.s.player.plans.queue.extend(list);
+        // What does not fit is left for later: the first of what has to come before it is queued.
+        let room = 7usize.saturating_sub(g.s.player.plans.queue.len());
+        if room == 0 { g.say("The research queue is full: it holds 7"); return; }
+        if list.len() > room { let n = &g.p.techs[t].name; let m = format!("Queued the first {room} of {} on the way to {n}: the queue holds 7", list.len()); g.say(m); }
+        g.s.player.plans.queue.extend(list.into_iter().take(room));
     }
     fn toggle(&mut self, g: &Game, o: Open) { if o == Open::Tech { if let Some(t) = g.s.research.current { if self.open != o { self.tech = t; self.show_tech(&g.p); } } } let to = if self.open == o { Open::None } else { o }; self.show(to); }
     fn set_bar(&mut self, i: usize, k: usize) { if self.bars[1 - i] == k { self.bars[1 - i] = self.bars[i]; } self.bars[i] = k; }

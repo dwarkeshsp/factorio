@@ -232,11 +232,22 @@ impl Ui {
             if l.queue.contains(&self.tech) { label(v, lx, ly + 4, 12, true, GOOD, if l.queue[0] == self.tech { "Being researched" } else { "Waiting in the queue" }); label(v, lx, ly + 22, 11, false, SOFT, "Right-click it in the queue to take it out"); }
             else {
                 let (n, first) = (wait.len(), l.queue.is_empty());
-                let text = if made.is_some() { "Start research".to_string() } else if n > 1 { format!("Queue it and {} before it", n - 1) } else if first { "Start research".into() } else { "Add to queue".into() };
-                v.push(Elem::Button { r: R::new(lx, ly + 4, 230, 32), text, act: Act::StartResearch(self.tech), on: made.is_none() && l.queue.len() + n <= 7 });
+                let room = 7usize.saturating_sub(l.queue.len());
+                let text = if made.is_some() { "Start research".to_string() } else if n > room && room > 0 { format!("Queue the first {room} of {n} to it") } else if n > 1 { format!("Queue it and {} before it", n - 1) } else if first { "Start research".into() } else { "Add to queue".into() };
+                v.push(Elem::Button { r: R::new(lx, ly + 4, 230, 32), text, act: Act::StartResearch(self.tech), on: made.is_none() && room > 0 });
                 ly += 42;
-                if made.is_none() && l.queue.len() + n > 7 { label(v, lx, ly, 11, false, BAD, "The queue has no room for all of them"); ly += 18; }
-                if !miss.is_empty() { label(v, lx, ly, 12, true, BAD, "Needs first:"); for (k, m) in miss.iter().take(((y + h - ly - 24) / 18).clamp(0, 5) as usize).enumerate() { label(v, lx, ly + 19 + k as i32 * 18, 12, false, TEXT, *m); } }
+                if made.is_none() && n > room { label(v, lx, ly, 11, false, BAD, if room == 0 { "The queue is full" } else { "The queue has no room for all of them" }); ly += 18; }
+                if !miss.is_empty() {
+                    label(v, lx, ly, 12, true, BAD, "Needs first:");
+                    // Set as running text: with many of them a list would not fit.
+                    let mut lines = vec![String::new()];
+                    for (k, m) in miss.iter().enumerate() {
+                        let m = if k + 1 < miss.len() { format!("{m},") } else { m.to_string() };
+                        let l = lines.last_mut().unwrap();
+                        if l.is_empty() { *l = m; } else if l.len() + m.len() < 40 { l.push(' '); l.push_str(&m); } else { lines.push(m); }
+                    }
+                    for (k, t) in lines.into_iter().enumerate() { label(v, lx, ly + 19 + k as i32 * 18, 12, false, TEXT, t); }
+                }
             }
         }
         // Right: the tree, or what a search finds.
@@ -454,10 +465,10 @@ impl Ui {
             ("R, Shift+R", "Turn what is in your hand or under the pointer"), ("H, V", "Flip it sideways, or top to bottom"), ("F (hold)", "Pick up things on the ground and belts near you"), ("Z", "Drop one from your hand: on the ground, a belt, into a machine"), ("Mouse wheel", "Zoom"),
             ("", ""), ("Click a slot", "Take the stack, or put it down.  Right-click: half, or put one"), ("Shift+click a slot", "Move the stack to the other side.  Right-click: half"), ("Ctrl+click a slot", "Move all of that item; on an empty slot, everything"), ("Ctrl+click a building", "Put in what you hold, or take what it made.  Right-click: half"),
             ("Ctrl+drag", "The same for every building you pass over"), ("", ""), ("1 to 0", "Take the item on the top quickbar"), ("Shift+1 to 0", "Choose which of ten quickbars is on top"), ("X", "Swap the two quickbars"), ("Click empty slot", "Set it to what you hold, or choose an item"), ("Middle click", "Clear a quickbar slot"), ("Alt", "Show or hide what machines make"), ("Ctrl+F", "Search in a window"), ("Esc", "Close a window, or open this list")];
-        let right: [(&str, &str); 24] = [("T", "Technologies"), ("P", "Production graphs"), ("M or Tab", "Map"), ("Space", "Shoot the enemy nearest the pointer.  With Shift: only what is under it"), ("C", "Next gun.  Shift+click a gun or magazine to load it"), ("B", "Blueprint library"), ("Click a pole", "Power of its network"), ("", ""),
+        let right: [(&str, &str); 26] = [("T", "Technologies.  Shift+click one: queue it and what it needs"), ("P", "Production graphs"), ("M or Tab", "Map"), ("Space", "Shoot the enemy nearest the pointer.  With Shift: only what is under it"), ("C", "Next gun.  Shift+click a gun or magazine to load it"), ("B", "Blueprint library"), ("Click a pole", "Power of its network"), ("", ""),
             ("Shift+right click", "Copy a building's settings"), ("Shift+left click", "Paste them on another; on a pole, take its wires off"), ("Shift+left click", "With a building in hand: place a ghost of it"), ("Ctrl+Shift+click", "The same, marking what is in the way for removal"), ("", ""),
             ("Ctrl+C, Ctrl+X", "Copy or cut: drag over an area"), ("Ctrl+V", "Paste as ghosts.  Shift: build around obstacles"), ("Shift+wheel", "While pasting: earlier copies"), ("Alt+B", "New blueprint from an area"), ("Alt+D", "Mark an area for removal.  Shift+drag: unmark"), ("Alt+U", "Mark an area for upgrade.  Shift+drag: unmark"), ("Ctrl+Z, Ctrl+Y", "Undo, redo"), ("", ""),
-            ("Ghosts", "Plans only: build the real thing on them to fill them in."), ("Red crosses", "Marked for removal: mine them yourself."), ("Yellow arrows", "Marked for upgrade: build the better one on top.")];
+            ("- and =", "With floor or landfill in hand: size of the patch"), ("", ""), ("Ghosts", "Plans only: build the real thing on them to fill them in."), ("Red crosses", "Marked for removal: mine them yourself."), ("Yellow arrows", "Marked for upgrade: build the better one on top.")];
         for (cx, kw, rows) in [(x + 16, 150, &left[..]), (x + 660, 140, &right[..])] { let mut yy = y + 42; for (k, t) in rows { if k.is_empty() { yy += 10; continue; } label(v, cx, yy, 12, true, TEXT, *k); label(v, cx + kw, yy, 12, false, SOFT, *t); yy += 23; } }
     }
 }
