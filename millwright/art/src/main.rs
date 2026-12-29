@@ -31,7 +31,7 @@ fn main() {
     std::thread::scope(|s| for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) { s.spawn(|| loop {
         let i = next.fetch_add(1, Ordering::Relaxed);
         let Some(j) = jobs.get(i) else { break };
-        let (mut c, sh) = render(&j.s, j.w, j.h, j.top, PX, 3, j.shadow);
+        let (mut c, sh) = render(&j.s, j.w, j.h, j.top, PX * j.scale, 3, j.shadow);
         for p in c.px.iter_mut() { for k in 0..3 { p[k] = (p[k] & 0xfc) | (p[k] >> 6); } if p[3] > 250 { p[3] = 255; } }
         done.lock().unwrap().push((i, c, sh));
     }); });

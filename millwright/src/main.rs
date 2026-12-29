@@ -6,7 +6,7 @@ use std::io::{BufRead, Write};
 
 #[derive(Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
-enum Cmd { New { seed: u64, #[serde(default)] rules: Option<String> }, Events { events: Vec<Event> }, Frame, Report, Save { path: String }, Load { path: String } }
+enum Cmd { New { seed: u64, #[serde(default)] rules: Option<String>, #[serde(default)] plan: Option<String> }, Events { events: Vec<Event> }, Frame, Report, Census, Save { path: String }, Load { path: String } }
 
 fn main() {
     let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
@@ -18,7 +18,7 @@ fn main() {
         let r: Result<serde_json::Value, String> = (|| {
             let c: Cmd = serde_json::from_str(&line).map_err(|e| e.to_string())?;
             match c {
-                Cmd::New { seed, rules } => { let r = match rules { Some(p) => std::fs::read_to_string(p).map_err(|e| e.to_string())?, None => include_str!("../data/base.json").to_string() }; s = Some(Session::new(&r, seed)?); }
+                Cmd::New { seed, rules, plan } => { let r = match rules { Some(p) => std::fs::read_to_string(p).map_err(|e| e.to_string())?, None => include_str!("../data/base.json").to_string() }; s = Some(match plan { Some(f) => Session::planned(&r, seed, &std::fs::read_to_string(f).map_err(|e| e.to_string())?)?, None => Session::new(&r, seed)? }); }
                 Cmd::Load { path } => s = Some(Session::load(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)?),
                 c => {
                     let s = s.as_mut().ok_or("no game yet")?;
@@ -26,6 +26,7 @@ fn main() {
                         Cmd::Events { events } => for e in &events { s.event(e); },
                         Cmd::Frame => pixels = Some(s.frame().to_vec()),
                         Cmd::Report => return Ok(s.report()),
+                        Cmd::Census => return Ok(millwright::scenario::census(s)),
                         Cmd::Save { path } => std::fs::write(path, s.save()).map_err(|e| e.to_string())?,
                         _ => unreachable!(),
                     }

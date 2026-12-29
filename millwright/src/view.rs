@@ -107,7 +107,8 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let on = if q.kind == Kind::Underground { e.entrance } else { e.status == Status::Working || e.status == Status::LowPower };
         let pose = match q.kind {
             Kind::Pipe => { let mut m = 0; for d in 0..4 { if let Some(o) = w.at(e.x + DX[d], e.y + DY[d]) { if layout::ports(p, o).iter().any(|t| (t.1, t.2) == (e.x + DX[d], e.y + DY[d]) && t.3 as usize == (d + 2) % 4) { m |= 1 << d; } } } m }
-            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, _ => e.dir,
+            Kind::Wall => (0..4).fold(0, |m, d| if w.at(e.x + DX[d], e.y + DY[d]).map_or(false, |o| o.p == e.p) { m | 1 << d } else { m }),
+            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.status == Status::Ready) as u8, _ => e.dir,
         };
         (e, sp.entity(p, e.p, pose, if on { ph } else { 0 }, on, z))
     }).collect();
@@ -166,6 +167,12 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             let mut last = a0;
             for i in 1..=12 { let t = i as f32 / 12.0; let q = (a0.0 + (b0.0 - a0.0) * t, a0.1 + (b0.1 - a0.1) * t + 4.0 * sag * t * (1.0 - t)); cv.line(last.0, last.1, q.0, q.1, (u / 22.0).max(1.0), rgb(0xb06a38)); last = q; }
         } }
+    }
+    // A rocket on its way up, gathering speed.
+    for e in list.iter().filter(|e| p.ents[e.p as usize].kind == Kind::Silo && e.cursor > 0) {
+        let t = (Game::RISE - e.cursor) as f32 / 60.0;
+        let (sx, sy) = at(e.x + 3, e.y + 3);
+        if let Some(s) = pack::load("rocket", z) { cv.blit(&s.0, sx, sy - (t * t * 0.14 * u) as i32); }
     }
     let dark = darkness(w.tick);
     if dark > 0 {

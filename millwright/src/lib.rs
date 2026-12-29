@@ -11,6 +11,8 @@ pub mod pack;
 pub mod plans;
 pub mod player;
 pub mod proto;
+pub mod scenario;
+pub mod score;
 pub mod session;
 pub mod sim;
 pub mod ui;
