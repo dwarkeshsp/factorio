@@ -183,6 +183,10 @@ impl Game {
             return if s.item != item { format!("{no}: {slot} already holds {}", p.items[s.item as usize].name.to_lowercase()) } else { format!("{no}: {slot} is full, with {} of them", s.n) };
         }
         if self.module_fits(id, item) { return format!("{no}: its module slots are full"); }
+        if q.modules > 0 && p.items[item as usize].module.map_or(false, |m| m.productivity > 0) {
+            if q.kind == Kind::Beacon { return format!("{no}: a beacon can't pass on productivity"); }
+            return match e.recipe { Some(r) => format!("{no}: productivity modules only work on intermediate products, and {} is not one", p.recipes[r as usize].name.to_lowercase()), None => format!("{no}: productivity modules only work on intermediate products") };
+        }
         if q.kind == Kind::Assembler { return match e.recipe { None => format!("{no}: it has no recipe yet, click it to choose one"), Some(r) => format!("{no}: it is making {}, which does not use that", p.recipes[r as usize].name.to_lowercase()) }; }
         no
     }
@@ -571,6 +575,43 @@ impl Game {
         for (i, x) in rec.fluid_out.iter().enumerate() { let b = &mut e.fl[rec.fluid_in.len() + i]; *b = (x.1, b.1 + (x.2 * k) as i64 * 1000); }
         for x in &rec.products { self.made(x.0, x.1 * k, true); }
         k
+    }
+    /// What a machine is doing, naming what it waits for or what is in its way.
+    pub fn status_text(&self, e: &Ent) -> String {
+        let p = &self.p;
+        let net = self.layout.net.get(e.id as usize).copied().unwrap_or(-1);
+        if e.status == Status::LowPower && net >= 0 && self.s.power.get(net as usize).map_or(false, |x| x.1 == 0) { return "No power: its poles reach no generator".into(); }
+        if e.status == Status::LowPower { if let Some((need, can)) = self.s.power.get(net.max(0) as usize).filter(|x| net >= 0 && x.0 > x.1) { return format!("Low power: {}% of what is asked for", can * 100 / need); } }
+        if p.ents[e.p as usize].kind == Kind::Pad { return if e.slots.iter().all(|s| s.n == 0) { "Nothing has landed yet" } else { "Holds what landed" }.into(); }
+        let kind = p.ents[e.p as usize].kind;
+        let open = |b: usize| !crate::layout::joined(&self.s.world, p, e, b);
+        if kind == Kind::Mover && net >= 0 { match (open(0), open(1)) { (true, true) => return "Neither end is connected".into(), (true, _) => return "Its intake is not connected".into(), (_, true) => return "Its outlet is not connected".into(), _ => {} } }
+        if kind == Kind::Tank { return if open(0) { "Not connected to anything" } else { "Connected" }.into(); }
+        let t = e.status.text();
+        let what: Vec<Id> = match (e.status, e.recipe) {
+            (Status::NoScience, _) => self.s.research.current.map_or(vec![], |t| p.techs[t].packs.iter().copied().filter(|i| p.packs.iter().position(|x| x == i).map_or(false, |k| e.slots.get(k).map_or(true, |s| s.n == 0))).collect()),
+            (st, Some(r)) if matches!(p.ents[e.p as usize].kind, Kind::Assembler | Kind::Silo | Kind::Furnace) => {
+                let rec = &p.recipes[r as usize];
+                match st {
+                    Status::NoIngredients => rec.solid.iter().enumerate().filter(|(i, x)| e.slots[*i].n < x.1).map(|(_, x)| x.0).collect(),
+                    Status::NoFluid => rec.fluid_in.iter().enumerate().filter(|(i, x)| e.fl[*i].1 < x.2 as i64 * 1000).map(|(_, x)| x.1).collect(),
+                    Status::OutputFull => rec.made.iter().enumerate().filter(|(i, x)| e.out[*i].n > 0 && e.out[*i].n + x.1 > p.stack(x.0)).map(|(_, x)| x.0)
+                        .chain(rec.fluid_out.iter().enumerate().filter(|(i, x)| e.fl[rec.fluid_in.len() + i].1 > x.2 as i64 * 1000).map(|(_, x)| x.1)).collect(),
+                    _ => vec![],
+                }
+            }
+            _ => vec![],
+        };
+        if what.is_empty() { return t.into(); }
+        let names = what.iter().map(|i| p.items[*i as usize].name.to_lowercase()).collect::<Vec<_>>().join(", ");
+        if let (Status::NoFluid | Status::OutputFull, Some(r), Kind::Assembler) = (e.status, e.recipe, kind) {
+            let r = &p.recipes[r as usize];
+            let ins = r.fluid_in.iter().map(|x| x.1).enumerate();
+            let outs = r.fluid_out.iter().map(|x| x.1).enumerate().map(|(i, x)| (i + r.fluid_in.len(), x));
+            let bare = if e.status == Status::NoFluid { ins.filter(|(b, i)| what.contains(i) && open(*b)).next() } else { outs.filter(|(b, i)| what.contains(i) && open(*b)).next() };
+            if let Some((_, i)) = bare { return format!("{}: no pipe at the opening for {}", if e.status == Status::NoFluid { format!("Waiting for {names}") } else { format!("{t}: {names}") }, p.items[i as usize].name.to_lowercase()); }
+        }
+        match e.status { Status::OutputFull => format!("{t}: {names}"), Status::NoScience => format!("Missing {names}"), _ => format!("Waiting for {names}") }
     }
     /// Why a machine cannot start its recipe, or None if it can.
     fn stopped(&self, e: &Ent, rec: &Recipe) -> Option<Status> {

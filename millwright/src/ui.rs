@@ -222,9 +222,11 @@ impl Ui {
         let lx = x + 14;
         c.push(Elem::Portrait { r: R::new(lx, y + 44, 104, 104), id });
         let on_belt = q.kind == Kind::Splitter;
-        c.push(Elem::Box { r: R::new(lx + 118, y + 49, 9, 9), c: if e.status.bad() || e.status == Status::Marked { BAD } else if on_belt || e.status == Status::Working { GOOD } else { rgb(0xd9a52f) } });
-        c.push(Elem::Label { x: lx + 134, y: y + 44, size: 13, bold: true, text: if on_belt { "Working".into() } else { e.status.text().into() }, c: TEXT });
-        let mut fy = y + 68;
+        c.push(Elem::Box { r: R::new(lx + 118, y + 49, 9, 9), c: if e.status.bad() || e.status == Status::Marked { BAD } else if on_belt || e.status == Status::Working || (q.kind == Kind::Tank && crate::layout::joined(&g.s.world, p, e, 0)) { GOOD } else { rgb(0xd9a52f) } });
+        let said = if on_belt { "Working".into() } else { g.status_text(e) };
+        let mut fy = y + 44;
+        for t in crate::windows::wrap(&said, 36) { c.push(Elem::Label { x: lx + 134, y: fy, size: 13, bold: true, text: t, c: TEXT }); fy += 17; }
+        fy += 7;
         for t in self.facts(g, e, false) { label(&mut c, lx + 118, fy, &t); fy += 18; }
         let mut ly = (y + 160).max(fy + 8);
         let rule = |c: &mut Vec<Elem>, ly: &mut i32| { c.push(Elem::Line { x0: x + 12, y0: *ly, x1: x + 420, y1: *ly, c: rgb(0x3a444e) }); *ly += 10; };
@@ -239,7 +241,7 @@ impl Ui {
                 // Things in slots first, then fluids as slots that show what is in the machine.
                 let fluid = |v: &mut Vec<Elem>, x: i32, b: usize| { let (f, n) = e.fl[b]; v.push(Elem::Slot { r: R::new(x, ly, S, S), item: Some(f), n: (n / 1000) as u32, act: Act::Panel, dim: n < 1000, mark: false }); v.push(Elem::Box { r: R::new(x + 2, ly + S - 3, S - 4, 2), c: rgb(0x6fc7ff) }); };
                 let mut ax = lx;
-                for (i, s) in e.slots.iter().enumerate() { let hint = if fixed { rec.and_then(|r| r.solid.get(i).map(|k| k.0)).or(p.find_item("satellite")) } else { None }; slot(&mut c, ax, ly, s, hint, SlotRef::Slot(i)); ax += S + 2; }
+                for (i, s) in e.slots.iter().enumerate().take(e.slots.len() - (q.kind == Kind::Silo) as usize) { let hint = if fixed { rec.and_then(|r| r.solid.get(i).map(|k| k.0)) } else { None }; slot(&mut c, ax, ly, s, hint, SlotRef::Slot(i)); ax += S + 2; }
                 let ins = if q.kind == Kind::Assembler { rec.map_or(0, |r| r.fluid_in.len()) } else { 0 };
                 for b in 0..ins { fluid(&mut c, ax, b); ax += S + 2; }
                 let mut outs: Vec<(usize, Option<Id>)> = vec![];
@@ -254,11 +256,13 @@ impl Ui {
                 ly += 54;
                 if q.kind == Kind::Silo {
                     let ready = e.phase >= Game::PARTS;
-                    label(&mut c, lx, ly, &if ready { format!("A rocket is ready.  Parts for the next: {} of {}", e.phase - Game::PARTS, Game::PARTS) } else { format!("Rocket parts: {} of {}", e.phase, Game::PARTS) });
-                    c.push(Elem::Bar { r: R::new(lx, ly + 22, 250, 12), k: if e.phase == 2 * Game::PARTS { 100 } else { e.phase % Game::PARTS * 100 / Game::PARTS }, c: ACCENT });
+                    label(&mut c, lx, ly, &if ready { format!("Rocket ready.  Next one: {} of {}", e.phase - Game::PARTS, Game::PARTS) } else { format!("Rocket parts: {} of {}", e.phase, Game::PARTS) });
+                    c.push(Elem::Bar { r: R::new(lx, ly + 22, 210, 12), k: if e.phase == 2 * Game::PARTS { 100 } else { e.phase % Game::PARTS * 100 / Game::PARTS }, c: ACCENT });
                     let why = g.no_launch(id);
-                    c.push(Elem::Button { r: R::new(x + 300, ly + 6, 120, 30), text: "Launch".into(), act: Act::Launch, on: why.is_none() });
-                    ly += 46;
+                    let i = e.slots.len() - 1;
+                    label(&mut c, lx + 226, ly - 6, "Carries"); slot(&mut c, lx + 226, ly + 10, &e.slots[i], p.find_item("satellite"), SlotRef::Slot(i));
+                    c.push(Elem::Button { r: R::new(x + 300, ly + 14, 120, 30), text: "Launch".into(), act: Act::Launch, on: why.is_none() });
+                    ly += 60;
                     if let (true, Some(why)) = (ready, why) { label(&mut c, lx, ly, why); ly += 20; }
                     c.push(Elem::Tab { r: R::new(lx, ly, 250, 26), text: if e.setup.auto { "Launches by itself: on" } else { "Launches by itself: off" }.into(), act: Act::Auto, on: e.setup.auto });
                     ly += 34;
@@ -287,7 +291,9 @@ impl Ui {
             _ => {}
         }
         if q.burner || q.modules > 0 { rule(&mut c, &mut ly); }
-        if q.modules > 0 { label(&mut c, lx, ly + 12, "Modules"); let mut lacks = g.lacks(id).into_iter(); for i in 0..e.mods.len() { let hint = if e.mods[i].n == 0 { lacks.next() } else { None }; slot(&mut c, lx + 70 + i as i32 * (S + 2), ly, &e.mods[i], hint, SlotRef::Mod(i)); } ly += 50; }
+        if q.modules > 0 { label(&mut c, lx, ly + 12, "Modules"); let mut lacks = g.lacks(id).into_iter(); for i in 0..e.mods.len() { let hint = if e.mods[i].n == 0 { lacks.next() } else { None }; slot(&mut c, lx + 70 + i as i32 * (S + 2), ly, &e.mods[i], hint, SlotRef::Mod(i)); }
+            if e.mods.iter().all(|m| m.n == 0) { let at = lx + 78 + e.mods.len() as i32 * (S + 2); label(&mut c, at, ly + 4, "Shift+click a module"); label(&mut c, at, ly + 20, "to put it in"); }
+            ly += 50; }
         if q.burner { label(&mut c, lx, ly + 12, "Fuel"); slot(&mut c, lx + 70, ly, &e.fuel, None, SlotRef::Fuel); let k = if e.energy_max > 0 { (e.energy * 100 / e.energy_max) as i32 } else { 0 }; c.push(Elem::Bar { r: R::new(lx + 122, ly + 14, 284, 12), k, c: rgb(0xf2a03d) }); ly += 50; }
         panel(v, R::new(x, y, 432, ly - y + 4), &q.name);
         v.append(&mut c);
@@ -469,6 +475,7 @@ impl Ui {
         }
         if right { if !g.minable(ax, ay) { g.say("Nothing to mine there"); } g.s.player.right = true; return; }
         if g.use_hand() { return; }
+        if g.paving().is_some() { g.s.player.left = true; g.drag_build(); return; }
         if building && (id == 0 || g.ghost_problem().is_none() || !kind.map_or(false, openable)) { g.s.player.left = true; g.s.player.last_built = None; g.build(false); return; }
         if kind == Some(Kind::Pole) { if reach { self.show(Open::Power(id)); } else { g.say("Too far away to open: walk closer"); } return; }
         if id != 0 && kind.map_or(false, openable) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
@@ -610,7 +617,7 @@ impl Ui {
             let n = if half { (h.n + 1) / 2 } else { h.n };
             let k = g.insert(id, h.item, n, true);
             g.s.player.hand.n -= k;
-            g.s.player.spent = (g.s.player.hand.n == 0).then_some(g.s.player.aim);
+            g.s.player.spent = (g.s.player.hand.n == 0).then_some((g.s.player.aim, g.s.world.tick));
             let (item, into) = (&p.items[h.item as usize].name, g.s.world.get(id).map_or("", |e| p.ents[e.p as usize].name.as_str()).to_lowercase());
             let left = g.s.player.hand.n + g.s.player.count(h.item);
             let line = if k > 0 { format!("Put {k} {} in the {into}, {left} left", item.to_lowercase()) } else { g.why_not(id, h.item) };
@@ -632,8 +639,11 @@ impl Ui {
     fn enqueue(&mut self, g: &mut Game, t: usize) {
         let list = g.needed(t);
         if let Some(k) = list.iter().find(|k| g.p.techs[**k].trigger.is_some()) { let x = &g.p.techs[*k]; let (i, n) = x.trigger.unwrap(); g.say(format!("{} comes first: make {} {}", x.name, n, g.p.items[i as usize].name.to_lowercase())); return; }
-        if g.s.player.plans.queue.len() + list.len() > 7 { g.say("The research queue has room for 7"); return; }
-        g.s.player.plans.queue.extend(list);
+        // What does not fit is left for later: the first of what has to come before it is queued.
+        let room = 7usize.saturating_sub(g.s.player.plans.queue.len());
+        if room == 0 { g.say("The research queue is full: it holds 7"); return; }
+        if list.len() > room { let n = &g.p.techs[t].name; let m = format!("Queued the first {room} of {} on the way to {n}: the queue holds 7", list.len()); g.say(m); }
+        g.s.player.plans.queue.extend(list.into_iter().take(room));
     }
     fn toggle(&mut self, g: &Game, o: Open) { if o == Open::Tech { if let Some(t) = g.s.research.current { if self.open != o { self.tech = t; self.show_tech(&g.p); } } } let to = if self.open == o { Open::None } else { o }; self.show(to); }
     fn set_bar(&mut self, i: usize, k: usize) { if self.bars[1 - i] == k { self.bars[1 - i] = self.bars[i]; } self.bars[i] = k; }
@@ -760,7 +770,7 @@ impl Ui {
             if let Some(i) = hit { self.take(g, Link::Item(i), false); }
             return;
         }
-        if g.s.player.spent.take() == Some(g.s.player.aim) { g.say("Your hand is already empty. Q again picks what is under the pointer"); return; }
+        if g.s.player.spent.take().map_or(false, |(a, t)| a == g.s.player.aim || g.s.world.tick < t + 120) { g.say("Your hand is already empty. Q again picks what is under the pointer"); return; }
         let (ax, ay) = g.s.player.aim;
         let (x, y) = (ax.div_euclid(T), ay.div_euclid(T));
         let p = g.p.clone();

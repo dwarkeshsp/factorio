@@ -134,9 +134,16 @@ fn meant(p: &Protos, e: &Ent, b: usize) -> (Option<Id>, bool) {
     match p.ents[e.p as usize].kind {
         Kind::Pump => (Some(p.water), true), Kind::Boiler => if b == 0 { (Some(p.water), false) } else { (Some(p.steam), true) }, Kind::Engine => (Some(p.steam), false), Kind::Pumpjack => (Some(p.crude), true),
         Kind::Assembler => match e.recipe { Some(r) => { let r = &p.recipes[r as usize]; match r.fluid_in.get(b) { Some(f) => (Some(f.1), false), None => (r.fluid_out.get(b.wrapping_sub(r.fluid_in.len())).map(|f| f.1), true) } } None => (None, false) },
-        Kind::Mover => (if e.fl[0].1 > 0 { Some(e.fl[0].0) } else { None }, b == 1),
+        Kind::Mover => (e.fl.first().filter(|f| f.1 > 0).map(|f| f.0), b == 1),
         _ => (None, false),
     }
+}
+/// Does the opening of this box meet a pipe or another machine's opening?
+pub fn joined(w: &World, p: &Protos, e: &Ent, b: usize) -> bool {
+    ports(p, e).into_iter().any(|(k, x, y, d)| {
+        let (nx, ny) = (x + DX[d as usize], y + DY[d as usize]);
+        k == b && w.at(nx, ny).map_or(false, |o| ports(p, o).into_iter().any(|(j, ox, oy, od)| j != NONE && (ox, oy) == (nx, ny) && od == (d + 2) % 4))
+    })
 }
 /// Would putting this down join pipes that hold different fluids?
 pub fn would_mix(w: &World, p: &Protos, l: &Layout, e: &Ent) -> Option<(Id, Id)> {
@@ -150,6 +157,17 @@ pub fn would_mix(w: &World, p: &Protos, l: &Layout, e: &Ent) -> Option<(Id, Id)>
             let f = if keeps(p.ents[o.p as usize].kind) { meant(p, o, ob).0 } else { l.seg_of.get(&(o.id, ob)).and_then(|s| l.segs[s].fluid) };
             if let Some(f) = f { match seen.get(&b) { Some(k) if *k != f => return Some((*k, f)), _ => { seen.insert(b, f); } } }
         } }
+    }
+    // The other end of a pipe below ground counts as a neighbour too.
+    let q = &p.ents[e.p as usize];
+    if q.kind == Kind::PipeGround {
+        let d = (e.dir + 2) % 4;
+        for k in 1..q.range {
+            let Some(o) = w.at(e.x + DX[d as usize] * k, e.y + DY[d as usize] * k).filter(|o| o.p == e.p && o.dir == d) else { continue };
+            if o.pair != 0 && o.pair != e.id { break; }
+            if let (Some(f), Some(k)) = (l.seg_of.get(&(o.id, 0)).and_then(|s| l.segs[s].fluid), seen.get(&0)) { if *k != f { return Some((*k, f)); } }
+            break;
+        }
     }
     None
 }

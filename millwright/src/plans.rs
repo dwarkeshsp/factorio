@@ -18,7 +18,9 @@ pub struct Ghost { pub p: Id, pub x: i32, pub y: i32, pub dir: u8, pub entrance:
 pub struct Print { pub name: String, pub icons: Vec<Id>, pub parts: Vec<Ghost>, pub w: i32, pub h: i32 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub enum Step { Add(Ghost), Del(Ghost), Upgrade { x: i32, y: i32, to: Id }, Cancel { x: i32, y: i32, to: Id }, Set { x: i32, y: i32, from: Settings, to: Settings } }
+pub enum Step { Add(Ghost), Del(Ghost), Upgrade { x: i32, y: i32, to: Id }, Cancel { x: i32, y: i32, to: Id }, Set { x: i32, y: i32, from: Settings, to: Settings },
+    /// A floor tile laid, swapped or taken up; and water filled in, which stays.
+    Floor { x: i32, y: i32, from: Option<Id>, to: Option<Id> }, Fill }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Deed { pub name: String, pub steps: Vec<Step> }
 
@@ -346,11 +348,40 @@ impl Game {
             Step::Del(g) => { if forward { self.unwant(g); } else { self.want(g); } }
             Step::Upgrade { x, y, to } => mark(self, *x, *y, *to, forward),
             Step::Cancel { x, y, to } => mark(self, *x, *y, *to, !forward),
+            Step::Floor { x, y, from, to } => { let (was, now) = if forward { (*from, *to) } else { (*to, *from) }; self.refloor(*x, *y, was, now); }
+            Step::Fill => {}
             Step::Set { x, y, from, to } => { let id = self.s.world.id_at(*x, *y); if id != 0 { let s = if forward { to } else { from }; self.apply(id, s); } }
         }
     }
-    pub fn undo(&mut self) { match self.s.player.plans.undo.pop() { Some(d) => { for s in d.steps.iter().rev() { self.step(s, false); } self.say(format!("Undone: {}", d.name.to_lowercase())); self.s.player.plans.redo.push(d); self.s.world.version += 1; } None => self.say("Nothing to undo") } }
-    pub fn redo(&mut self) { match self.s.player.plans.redo.pop() { Some(d) => { for s in &d.steps { self.step(s, true); } self.say(format!("Redone: {}", d.name.to_lowercase())); self.s.player.plans.undo.push(d); self.s.world.version += 1; } None => self.say("Nothing to redo") } }
+    /// Swap one floor tile for another by hand, if it is still what it was.
+    fn refloor(&mut self, x: i32, y: i32, was: Option<Id>, now: Option<Id>) {
+        if self.s.world.floor.get(&(x, y)).copied() != was || self.s.world.is_water(x, y) { return; }
+        let p = self.p.clone();
+        if let Some(i) = now {
+            if self.s.player.take(i, 1) == 0 {
+                if self.s.player.hand.n > 0 && self.s.player.hand.item == i { self.s.player.hand.n -= 1; } else { self.say(format!("You have no {}", p.items[i as usize].name.to_lowercase())); return; }
+            }
+        }
+        if let Some(i) = was { if self.s.player.add(&p, i, 1) == 0 { if let Some(k) = now { self.s.player.add(&p, k, 1); } self.say("Inventory is full"); return; } }
+        match now { Some(i) => { self.s.world.floor.insert((x, y), i); } None => { self.s.world.floor.remove(&(x, y)); } }
+    }
+    /// Floors are changed by hand, so all of a deed's tiles have to be within reach.
+    fn floors_far(&self, d: &Deed) -> bool { d.steps.iter().any(|s| match s { Step::Floor { x, y, .. } => self.dist_to(x * T + T / 2, y * T + T / 2) > (self.p.character.reach + 3) * T, _ => false }) }
+    pub fn undo(&mut self) {
+        let Some(d) = self.s.player.plans.undo.pop() else { self.say("Nothing to undo"); return };
+        if d.steps.iter().all(|s| matches!(s, Step::Fill)) { self.say("Cannot undo landfill: it stays"); return; }
+        if self.floors_far(&d) { self.say(format!("Too far away to undo: {}", d.name.to_lowercase())); self.s.player.plans.undo.push(d); return; }
+        self.say(format!("Undone: {}", d.name.to_lowercase()));
+        for s in d.steps.iter().rev() { self.step(s, false); }
+        self.s.player.plans.redo.push(d); self.s.world.version += 1;
+    }
+    pub fn redo(&mut self) {
+        let Some(d) = self.s.player.plans.redo.pop() else { self.say("Nothing to redo"); return };
+        if self.floors_far(&d) { self.say(format!("Too far away to redo: {}", d.name.to_lowercase())); self.s.player.plans.redo.push(d); return; }
+        self.say(format!("Redone: {}", d.name.to_lowercase()));
+        for s in &d.steps { self.step(s, true); }
+        self.s.player.plans.undo.push(d); self.s.world.version += 1;
+    }
 
     /// Keep the research queue moving: finished technologies leave it and the first one left is worked on.
     pub fn queue_tick(&mut self) {

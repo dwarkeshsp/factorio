@@ -25,8 +25,8 @@ pub struct Player {
     pub quick: Vec<Option<Link>>,
     /// The inventory slot that the stack in hand came from: it stays empty, so that the rest keep their places.
     #[serde(default)] pub kept: Option<usize>,
-    /// Where the last of what was in hand went. Q there, meant to empty the hand, does not pick up what stands there.
-    #[serde(default)] pub spent: Option<(i32, i32)>,
+    /// Where and when the last of what was in hand went. Q there or right after, meant to empty the hand, does not pick up what is under the pointer.
+    #[serde(default)] pub spent: Option<((i32, i32), u64)>,
     /// Something has been mined since the right button went down.
     #[serde(default)] pub mined: bool,
     pub jobs: Vec<Job>,
@@ -119,6 +119,13 @@ impl Game {
         let (nx, ny) = (self.s.player.x + dx, self.s.player.y + dy);
         if stuck || !self.solid(nx, ny) { self.s.player.x = nx.clamp(T, (SIZE - 1) * T); self.s.player.y = ny.clamp(T, (SIZE - 1) * T); true } else { false }
     }
+    /// Walking straight into something: the way to step aside, if its corner or a gap is within half a tile. A straight wall just stops you.
+    fn round_corner(&self, dx: i32, dy: i32, v: i32) -> i32 {
+        let (x, y) = (self.s.player.x, self.s.player.y);
+        let v = v.max(1);
+        let past = |way: i32| { let mut k = 0; while k < T / 2 { k = (k + v).min(T / 2); let (sx, sy) = if dx != 0 { (0, way * k) } else { (way * k, 0) }; if self.solid(x + sx, y + sy) { return None; } if !self.solid(x + sx + dx, y + sy + dy) { return Some(k); } } None };
+        match (past(1), past(-1)) { (Some(a), Some(b)) if b < a => -v.min(b), (Some(a), _) => v.min(a), (None, Some(b)) => -v.min(b), _ => 0 }
+    }
     pub fn dist_to(&self, x: i32, y: i32) -> i32 { let (dx, dy) = ((x - self.s.player.x) as i64, (y - self.s.player.y) as i64); isqrt(dx * dx + dy * dy) as i32 }
     pub fn dist_ent(&self, e: &Ent) -> i32 { let x = self.s.player.x.clamp(e.x * T, (e.x + e.w) * T); let y = self.s.player.y.clamp(e.y * T, (e.y + e.h) * T); self.dist_to(x, y) }
     pub fn in_reach(&self, id: u32) -> bool { self.s.world.get(id).map_or(false, |e| self.dist_ent(e) <= self.p.character.reach * T) }
@@ -138,8 +145,8 @@ impl Game {
             self.s.player.face = [[7, 0, 1], [6, self.s.player.face, 2], [5, 4, 3]][(dy.signum() + 1) as usize][(dx.signum() + 1) as usize];
             let v = if dx != 0 && dy != 0 { sp * 181 / 256 } else { sp };
             dx *= v; dy *= v;
-            if dx != 0 && !self.shift(dx, 0) && dy == 0 { let _ = self.shift(0, v / 2) || self.shift(0, -v / 2); }
-            if dy != 0 && !self.shift(0, dy) && dx == 0 { let _ = self.shift(v / 2, 0) || self.shift(-v / 2, 0); }
+            if dx != 0 && !self.shift(dx, 0) && dy == 0 { let k = self.round_corner(dx, 0, v / 2); self.shift(0, k); }
+            if dy != 0 && !self.shift(0, dy) && dx == 0 { let k = self.round_corner(0, dy, v / 2); self.shift(k, 0); }
         }
         self.s.player.speed = (self.s.player.x - was.0, self.s.player.y - was.1);
         let (tx, ty) = self.s.player.tile();
@@ -302,20 +309,24 @@ impl Game {
         if let Some(why) = self.paving_problem() { if !self.s.player.same_press { self.say(why); } return; }
         let p = self.p.clone();
         let (x, y, n) = self.brush();
+        let mut steps = vec![];
         for ty in y..y + n { for tx in x..x + n {
             if self.s.player.hand.n == 0 || !self.can_pave(i, tx, ty) { continue; }
-            if p.items[i as usize].fills { self.s.world.water[World::ix(tx, ty).unwrap()] = false; self.s.world.version += 1; }
-            else if let Some(old) = self.s.world.floor.insert((tx, ty), i) { self.s.player.add(&p, old, 1); }
+            if p.items[i as usize].fills { self.s.world.water[World::ix(tx, ty).unwrap()] = false; self.s.world.version += 1; steps.push(Step::Fill); }
+            else { let old = self.s.world.floor.insert((tx, ty), i); if let Some(old) = old { self.s.player.add(&p, old, 1); } steps.push(Step::Floor { x: tx, y: ty, from: old, to: Some(i) }); }
             self.s.player.hand.n -= 1;
             if self.s.player.hand.n == 0 { let k = self.s.player.take(i, p.stack(i)); self.s.player.hand = Stack::new(i, k); }
         } }
+        if !steps.is_empty() { self.did(&format!("Laid {}", p.items[i as usize].name.to_lowercase()), steps); }
     }
     /// Take up the floor under the brush.
     fn unpave(&mut self) {
         let p = self.p.clone();
         let (x, y, n) = self.brush();
         if self.dist_to(x * T + n * T / 2, y * T + n * T / 2) > p.character.reach * T { return; }
-        for ty in y..y + n { for tx in x..x + n { if let Some(i) = self.s.world.floor.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 0 { self.say("Inventory is full"); return; } self.s.world.floor.remove(&(tx, ty)); } } }
+        let mut steps = vec![];
+        'all: for ty in y..y + n { for tx in x..x + n { if let Some(i) = self.s.world.floor.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 0 { self.say("Inventory is full"); break 'all; } self.s.world.floor.remove(&(tx, ty)); steps.push(Step::Floor { x: tx, y: ty, from: Some(i), to: None }); } } }
+        if !steps.is_empty() { self.did("Took up floor", steps); }
     }
     /// Belts over belts, inserters over inserters and so on are swapped in place.
     fn replaceable(&self, e: Id, x: i32, y: i32, dir: u8) -> bool {
@@ -398,8 +409,23 @@ impl Game {
         let entrance = self.goes_down(e, x, y, dir);
         self.place_ghost(Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip: self.flip_for(e) }, force)
     }
+    /// Where an underground belt or pipe here would run: which way below ground, how many tiles at most, and how far on its other end is.
+    pub fn tunnel(&self, e: Id, x: i32, y: i32, dir: u8, down: bool) -> Option<(u8, i32, Option<i32>)> {
+        let q = &self.p.ents[e as usize];
+        let (belt, back) = (q.kind == Kind::Underground, (dir + 2) % 4);
+        if !belt && q.kind != Kind::PipeGround { return None; }
+        let d = if belt && down { dir } else { back };
+        let most = if belt { q.range } else { q.range - 1 };
+        let mine = self.s.world.id_at(x, y);
+        for k in 1..=most {
+            let Some(o) = self.s.world.at(x + DX[d as usize] * k, y + DY[d as usize] * k).filter(|o| o.p == e) else { continue };
+            if if belt { o.dir != dir } else { o.dir != d } { continue; }
+            return Some((d, most, ((o.pair == 0 || o.pair == mine) && (!belt || o.entrance != down)).then_some(k)));
+        }
+        Some((d, most, None))
+    }
     /// The second end of an underground belt comes out if the first is in line behind it.
-    fn goes_down(&self, e: Id, x: i32, y: i32, dir: u8) -> bool {
+    pub fn goes_down(&self, e: Id, x: i32, y: i32, dir: u8) -> bool {
         let (q, d) = (&self.p.ents[e as usize], dir as usize);
         if q.kind != Kind::Underground { return true; }
         for k in 1..=q.range {
@@ -415,7 +441,9 @@ impl Game {
         if let Some(why) = self.problem_text() {
             // A line dragged past a tree or a rock has a gap in it: say so.
             let left = self.s.world.at(x, y).map(|o| &self.p.ents[o.p as usize]).filter(|q| matches!(q.kind, Kind::Tree | Kind::Rock)).map(|q| q.name.to_lowercase());
-            if !quiet { self.say(why); } else if let Some(n) = left { self.say(format!("Something is in the way: left a gap at the {n}")); }
+            // A line begun on the last piece of an older one is no mistake.
+            let same = self.s.world.at(x, y).map_or(false, |o| o.p == e && (o.x, o.y) == (x, y));
+            if !quiet { if !same { self.say(why); } } else if let Some(n) = left { self.say(format!("Something is in the way: left a gap at the {n}")); }
             return false;
         }
         let p = self.p.clone();
@@ -459,7 +487,7 @@ impl Game {
         if let Some(k) = self.s.player.history.placed.get_mut(e as usize) { *k += 1; }
         self.s.player.hand.n -= 1;
         if self.s.player.hand.n == 0 { let k = self.s.player.take(item, p.stack(item)); self.s.player.hand = Stack::new(item, k); }
-        self.s.player.spent = (self.s.player.hand.n == 0).then_some(self.s.player.aim);
+        self.s.player.spent = (self.s.player.hand.n == 0).then_some((self.s.player.aim, self.s.world.tick));
         self.s.player.last_built = Some((x, y));
         let name = p.ents[e as usize].id.clone();
         *self.s.stats.built.entry(name.clone()).or_insert(0) += 1;
@@ -473,7 +501,18 @@ impl Game {
         let Some(e) = self.s.world.get_mut(id) else { return };
         let q = &p.ents[e.p as usize];
         let piped = e.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid());
-        if !matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Drill | Kind::Pumpjack | Kind::Tank | Kind::Mover) && !(q.kind == Kind::Assembler && (piped || !layout_free(&p, e.p))) { return; }
+        if !matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Drill | Kind::Pumpjack | Kind::Tank | Kind::Mover | Kind::PipeGround) && !(q.kind == Kind::Assembler && (piped || !layout_free(&p, e.p))) { return; }
+        if !e.fl.is_empty() {
+            // What a pipe held stays behind in the pipes it leaves.
+            let mut to = e.clone();
+            let by = if q.w != q.h { 2 } else if back { 3 } else { 1 };
+            to.dir = (to.dir + by) % 4; to.pair = 0;
+            if q.kind == Kind::PipeGround { to.fl = vec![(0, 0); to.fl.len()]; }
+            if would_mix(&self.s.world, &p, &self.layout, &to).is_some() { self.say("That would join pipes holding different fluids"); return; }
+            let e = self.s.world.get_mut(id).unwrap();
+            e.fl = to.fl;
+        }
+        let e = self.s.world.get_mut(id).unwrap();
         if q.kind == Kind::Underground { e.entrance = !e.entrance; e.dir = (e.dir + 2) % 4; } else { let by = if q.w != q.h { 2 } else if back { 3 } else { 1 }; e.dir = (e.dir + by) % 4; }
         self.s.world.version += 1;
     }
@@ -522,11 +561,11 @@ impl Game {
         let (x, y) = self.s.player.tile();
         let p = self.p.clone();
         for ty in y - 2..=y + 2 { for tx in x - 2..=x + 2 {
-            if let Some(i) = self.s.world.ground.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 1 { self.s.world.ground.remove(&(tx, ty)); } }
+            if let Some(i) = self.s.world.ground.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 1 { self.s.world.ground.remove(&(tx, ty)); self.gained(i, 1); } }
             let id = self.s.world.id_at(tx, ty);
             if id != 0 && is_belt(p.ents[self.s.world.get(id).unwrap().p as usize].kind) {
                 let t = track_at(&p, self.s.world.get(id).unwrap(), tx, ty);
-                for l in 0..2 { if let Some(it) = self.s.world.get_mut(id).unwrap().tracks[t].lanes[l].pop() { if self.s.player.add(&p, it.0, 1) == 0 { self.s.world.get_mut(id).unwrap().tracks[t].lanes[l].push(it); } } }
+                for l in 0..2 { if let Some(it) = self.s.world.get_mut(id).unwrap().tracks[t].lanes[l].pop() { if self.s.player.add(&p, it.0, 1) == 0 { self.s.world.get_mut(id).unwrap().tracks[t].lanes[l].push(it); } else { self.gained(it.0, 1); } } }
             }
         } }
     }

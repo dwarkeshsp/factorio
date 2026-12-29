@@ -44,7 +44,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 let (mut a0, mut b0) = (String::new(), String::new());
                 for word in tech.name.split(' ') { if b0.is_empty() && cv.text_width(&format!("{a0} {word}"), 11, true) < r.w - 12 { if !a0.is_empty() { a0.push(' '); } a0 += word; } else { if !b0.is_empty() { b0.push(' '); } b0 += word; } }
                 cv.text(r.x + 6, r.y + 2, &a0, 11, true, TEXT); cv.text(r.x + 6, r.y + 15, &b0, 11, true, TEXT);
-                let st = if g.s.research.done[*t] { "Researched" } else if g.s.research.current == Some(*t) { "In progress" } else if g.s.player.plans.queue.contains(t) { "Queued" } else if tech.trigger.is_some() { "Make items" } else if g.can_research(*t) { "Available" } else { "Locked" };
+                let st = if g.s.research.done[*t] { "Researched" } else if g.s.research.current == Some(*t) { "In progress" } else if g.s.player.plans.queue.contains(t) { "Queued" } else if tech.trigger.is_some() { "Make items" } else if g.can_research(*t) { "Available" } else if g.can_queue(*t) { "After the queue" } else { "Locked" };
                 cv.text(r.x + 48, r.y + 32, st, 11, false, SOFT);
                 let step = (102 / tech.packs.len().max(1) as i32).min(18);
                 for (k, i) in tech.packs.iter().enumerate() { let s = sp.icon(p, *i, 18); cv.blit(&s, r.x + 48 + k as i32 * step, r.y + 50); }
@@ -163,14 +163,15 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     let mut lines: Vec<(Option<Id>, String, C)> = vec![];
     if let Some(r) = recipe {
         let rec = &p.recipes[r];
-        lines.push((None, format!("Takes {}.{} s{}", rec.ticks / 60, rec.ticks % 60 / 6, if rec.count > 1 { format!(", makes {}", rec.count) } else { String::new() }), SOFT));
+        lines.push((None, format!("Takes {}.{} s{}", rec.ticks / 60, rec.ticks % 60 / 6, if rec.count > 1 && rec.products.len() < 2 { format!(", makes {}", rec.count) } else { String::new() }), SOFT));
         let have = g.stock();
         let can = matches!(act, Act::Recipe(_) | Act::Quick(_)) && g.craftable(r, 1) > 0;
-        for (i, n) in &rec.ingr { let h = have[*i as usize]; let enough = h >= *n as i64 || p.fluid(*i); lines.push((Some(*i), format!("{} x {}   (have {}{})", n, p.items[*i as usize].name, h, if !enough && can { ", the rest is made first" } else { "" }), if enough { TEXT } else if can { rgb(0xffb45a) } else { BAD })); }
+        for (i, n) in &rec.ingr { let h = have[*i as usize]; let enough = h >= *n as i64 || p.fluid(*i); if p.fluid(*i) { lines.push((Some(*i), format!("{} x {}", n, p.items[*i as usize].name), TEXT)); continue; } lines.push((Some(*i), format!("{} x {}   (have {}{})", n, p.items[*i as usize].name, h, if !enough && can { ", the rest is made first" } else { "" }), if enough { TEXT } else if can { rgb(0xffb45a) } else { BAD })); }
         if rec.smelt { lines.push((None, "Smelted in a furnace".into(), SOFT)); }
     }
     if let Some(r) = recipe { let rec = &p.recipes[r]; if rec.products.len() > 1 { for (i, n) in &rec.products { lines.push((Some(*i), format!("makes {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); } } }
     if let Some(m) = it.module { for (n, t) in [(m.speed, "speed"), (m.power, "energy use"), (m.productivity, "productivity"), (m.pollution, "pollution")] { if n != 0 { lines.push((None, format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t), TEXT)); } } }
+    if it.module.map_or(false, |m| m.productivity > 0) { lines.push((None, "Only for intermediate products, and not in beacons".into(), SOFT)); }
     if let Some(a) = p.combat.ammo_of[item as usize] { lines.push((None, if a.pellets > 1 { format!("{} shots of {} pellets, {} damage each", a.shots, a.pellets, a.damage / 1000) } else { format!("{} shots of {} damage", a.shots, a.damage / 1000) }, SOFT)); }
     if let Some(a) = p.combat.gun_of[item as usize] { lines.push((None, format!("Range {}, {} shots a second", a.range, crate::combat_view::tenths(a.per_second)), SOFT)); }
     if let Some(a) = p.combat.armor_of[item as usize] { for (k, n) in ["physical", "explosion", "acid", "fire", "laser"].iter().enumerate() { let (flat, pct) = a.0[k]; if flat + pct > 0 { lines.push((None, if flat > 0 { format!("{n}: {} less, then {pct}% less", flat / 1000) } else { format!("{n}: {pct}% less") }, SOFT)); } } }
@@ -223,7 +224,7 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if q.kind.wild() && !matches!(q.kind, Kind::Nest | Kind::Worm) { let t = q.mine_ticks * 100_000 / (p.character.mining_speed_pm * g.s.player.mining_pct / 100).max(1) / 6; lines.push((None, format!("Takes {}.{} s to mine by hand", t / 100 / 10, t / 100 % 10), SOFT)); if !g.in_reach(e.id) { lines.push((None, "Too far away to reach".into(), BAD)); } }
         if g.s.player.plans.decon.contains_key(&e.id) { lines.push((None, "Marked for removal".into(), BAD)); }
         if let Some(m) = g.s.player.plans.upgrade.get(&e.id) { lines.push((p.ents[m.3 as usize].item, "Marked for upgrade".into(), rgb(0xffd75a))); }
-        if !matches!(q.kind, Kind::Tree | Kind::Rock | Kind::Chest | Kind::Pole | Kind::Pipe | Kind::PipeGround | Kind::Tank | Kind::Wall | Kind::Nest | Kind::Worm) && !is_belt(q.kind) { lines.push((None, e.status.text().into(), if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT })); }
+        if !matches!(q.kind, Kind::Tree | Kind::Rock | Kind::Chest | Kind::Pole | Kind::Pipe | Kind::PipeGround | Kind::Tank | Kind::Wall | Kind::Nest | Kind::Worm) && !is_belt(q.kind) { lines.push((None, g.status_text(e), if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT })); }
         if let Some(r) = e.recipe { if q.kind == Kind::Assembler { let r = &p.recipes[r as usize]; lines.push((Some(r.item), r.name.clone(), TEXT)); } }
         let mut held: Vec<(Id, u32)> = vec![];
         for s in e.slots.iter().chain(&e.out) { if s.n > 0 { match held.iter_mut().find(|h| h.0 == s.item) { Some(h) => h.1 += s.n, None => held.push((s.item, s.n)) } } }

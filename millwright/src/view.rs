@@ -251,6 +251,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             for (w, c) in [((u * 0.26).max(4.0), art::INK), ((u * 0.14).max(2.0), rgb(0xffd75a))] { for s in [-1.0, 1.0] { cv.line(hx, hy, hx - fx * u * 0.3 + s * fy * u * 0.3, hy - fy * u * 0.3 + s * fx * u * 0.3, w, c); } }
         }
         if q.kind == Kind::Inserter { let o = |k: i32| at(x + DX[dir as usize] * k, y + DY[dir as usize] * k); throw(cv, o(-q.range), o(q.range), z); }
+        if let Some(t) = g.tunnel(e, x, y, dir, g.goes_down(e, x, y, dir)) { tunnel(cv, (sx, sy), t, z); }
         if q.kind == Kind::PipeGround { let (ix, iy) = at(x + DX[dir as usize], y + DY[dir as usize]); cv.frame(ix + 4, iy + 4, z - 8, z - 8, 2, rgb(0x6fc7ff)); }
         signs(cv, sp, p, &Ent { flip: g.flip_for(e), ..probe(e, x, y, dir) }, &at, z);
         if q.kind == Kind::Drill { let (ox, oy) = g.drill_out(e, x, y, dir); let (ix, iy) = at(ox, oy); cv.frame(ix + 3, iy + 3, z - 6, z - 6, 2, rgb(0xffd75a)); }
@@ -275,6 +276,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             let q = &p.ents[e.p as usize];
             if q.kind == Kind::Pole { let n = q.supply * z; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); cv.frame(c.0 - n / 2, c.1 - n / 2, n, n, 1, [150, 200, 255, 220]); }
             signs(cv, sp, p, e, &at, z);
+            if let Some(t) = g.tunnel(e.p, e.x, e.y, e.dir, e.entrance) { tunnel(cv, at(e.x, e.y), t, z); }
             if q.kind == Kind::Inserter { let o = |k: i32| at(e.x + DX[e.dir as usize] * k, e.y + DY[e.dir as usize] * k); throw(cv, o(-q.range), o(q.range), z); }
         } else { let (x, y) = (wx.div_euclid(T), wy.div_euclid(T)); if World::ix(x, y).map_or(false, |i| w.ore[i].n > 0) { let near = g.dist_to(x * T + T / 2, y * T + T / 2) * 10 <= p.character.resource_reach_x10 * T; mark(cv, x, y, 1, 1, if near { rgb(0xffe27a) } else { rgb(0xff7a6a) }); } }
     }
@@ -301,6 +303,17 @@ fn signs(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, e: &Ent, at: &dyn Fn(i32
         } }
         if let Some(f) = f { let k = z * 5 / 8; let s = sp.icon(p, f, k); cv.blit(&s, sx + z / 2 - k / 2 + (v.0 * u * 0.2) as i32, sy + z / 2 - k / 2 + (v.1 * u * 0.2) as i32); }
     }
+}
+/// The way something runs below ground: up to its other end, or in dashes as far as it can reach if that is still missing.
+fn tunnel(cv: &mut Canvas, from: (i32, i32), (d, most, end): (u8, i32, Option<i32>), z: i32) {
+    let (dx, dy) = (DX[d as usize], DY[d as usize]);
+    let c = if end.is_some() { rgb(0xffd75a) } else { rgb(0xd8dde2) };
+    let m = |h: i32| ((from.0 + z / 2 + dx * h * z / 4) as f32, (from.1 + z / 2 + dy * h * z / 4) as f32);
+    for k in 1..=end.map_or(most, |k| k - 1) {
+        let (a, b) = (m(k * 4 - if end.is_some() { 2 } else { 1 }), m(k * 4 + if end.is_some() { 2 } else { 1 }));
+        for (w, c) in [(5.0, art::INK), (2.5, c)] { cv.line(a.0, a.1, b.0, b.1, w, c); }
+    }
+    if let Some(k) = end { cv.frame(from.0 + dx * k * z, from.1 + dy * k * z, z, z, 2, c); }
 }
 /// Which way an inserter works: the tile it takes from, the tile it puts on, and an arrow from one to the other.
 fn throw(cv: &mut Canvas, from: (i32, i32), to: (i32, i32), z: i32) {
