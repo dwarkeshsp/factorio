@@ -26,3 +26,22 @@ fn shifts_arrive_once_and_survive_a_save() {
     assert_eq!(a.g.s.stats.machine_made[a.g.p.item("iron-ore") as usize], 2);
     assert_eq!(a.g.p.recipes[a.g.p.recipe_for(a.g.p.item("copper-cable")).unwrap()].count, 3);
 }
+#[test]
+fn belts_at_rest_change_nothing() {
+    // The same factory with every belt looked at each tick, and with belts at rest left alone, through a stop and a restart.
+    for plan in [include_str!("../data/plans/green-1.json")] {
+        let mut a = Session::planned(RULES, 1, plan).unwrap();
+        let mut b = Session::planned(RULES, 1, plan).unwrap();
+        for t in 0..1300 {
+            for s in [&mut a, &mut b] {
+                let chests: Vec<u32> = if t % 500 == 0 { s.g.s.world.iter().filter(|e| !e.out.is_empty()).map(|e| e.id).step_by(7).collect() } else { vec![] };
+                for id in chests { s.g.s.world.remove(id); }
+            }
+            b.g.refresh(); b.g.layout.awake.fill(true);
+            a.run(1); b.run(1);
+            if t % 300 == 0 { assert!(a.save() == b.save(), "tick {t}"); }
+        }
+        assert!(a.g.layout.awake.contains(&false), "some belts rest");
+        assert!(a.save() == b.save());
+    }
+}

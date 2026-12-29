@@ -12,20 +12,34 @@ pub struct Link { pub id: u32, pub track: usize, pub next: u32, pub next_track: 
 /// Joined pipes and tanks, sharing what they hold.
 pub struct Segment { pub fluid: Option<Id>, pub amount: i64, pub cap: i64, pub members: Vec<(u32, usize, i64)> }
 
+/// Looks things up by entity and by its track or fluid box, without hashing: this is read many times a tick.
+#[derive(Default)]
+pub struct Index(Vec<[u32; 8]>);
+impl Index {
+    fn sized(n: usize) -> Index { Index(vec![[u32::MAX; 8]; n]) }
+    pub fn insert(&mut self, k: (u32, usize), v: usize) { self.0[k.0 as usize][k.1] = v as u32; }
+    pub fn get(&self, k: &(u32, usize)) -> Option<usize> { match self.0.get(k.0 as usize).map(|r| r[k.1]) { None | Some(u32::MAX) => None, Some(v) => Some(v as usize) } }
+}
+
 #[derive(Default)]
 pub struct Layout {
     pub version: u64,
     /// Belt tracks, downstream first.
     pub links: Vec<Link>,
-    pub link_ix: BTreeMap<(u32, usize), usize>,
+    pub link_ix: Index,
+    /// The tracks that feed each track, and whether it needs looking at: a track where nothing moved stays put until it, or
+    /// the one it feeds, changes.
+    pub feeds: Vec<[u32; 3]>, pub awake: Vec<bool>,
     pub segs: Vec<Segment>,
     /// The segment each fluid box is part of or, for machines that keep their own fluids, opens onto.
-    pub seg_of: BTreeMap<(u32, usize), usize>,
+    pub seg_of: Index,
     /// Electric network of each entity, or -1.
     pub net: Vec<i32>,
     pub nets: usize,
     /// What modules and beacons do to each entity, in percent added.
     pub fx: Vec<Effect>,
+    /// Machines with something to do each tick, and whatever makes, stores or takes electricity, in order of id.
+    pub works: Vec<u32>, pub electric: Vec<u32>,
 }
 
 pub fn is_belt(k: Kind) -> bool { matches!(k, Kind::Belt | Kind::Underground | Kind::Splitter) }
@@ -95,7 +109,7 @@ pub fn would_mix(w: &World, p: &Protos, l: &Layout, e: &Ent) -> Option<(Id, Id)>
         let (nx, ny) = (x + DX[d as usize], y + DY[d as usize]);
         let Some(o) = w.at(nx, ny) else { continue };
         for (ob, ox, oy, od) in ports(p, o) { if (ox, oy) == (nx, ny) && od == (d + 2) % 4 && ob != NONE {
-            let f = if keeps(p.ents[o.p as usize].kind) { meant(p, o, ob).0 } else { l.seg_of.get(&(o.id, ob)).and_then(|s| l.segs[*s].fluid) };
+            let f = if keeps(p.ents[o.p as usize].kind) { meant(p, o, ob).0 } else { l.seg_of.get(&(o.id, ob)).and_then(|s| l.segs[s].fluid) };
             if let Some(f) = f { match seen.get(&b) { Some(k) if *k != f => return Some((*k, f)), _ => { seen.insert(b, f); } } }
         } }
     }
@@ -117,14 +131,25 @@ pub fn bend(w: &World, p: &Protos, e: &Ent) -> Option<u8> {
     match (fl, fr) { (true, false) => Some(l as u8), (false, true) => Some(r as u8), _ => None }
 }
 
+/// Machines that do something each tick, apart from belts and what makes or stores electricity.
+fn works(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar) }
+
 impl Layout {
+    /// Something on this track changed: look at it and at the tracks that feed it.
+    pub fn wake(&mut self, link: usize) { self.awake[link] = true; for f in self.feeds[link] { if f != u32::MAX { self.awake[f as usize] = true; } } }
+
     pub fn rebuild(w: &mut World, p: &Protos, old: &Layout) -> Layout {
         // Put segment contents back into the entities before regrouping them.
         for s in &old.segs { for (id, b, cap) in &s.members {
             let share = if s.cap > 0 { s.amount * cap / s.cap } else { 0 };
             if let Some(e) = w.get_mut(*id) { if let Some(q) = e.fl.get_mut(*b) { if keeps(p.ents[e.p as usize].kind) { q.1 += share; } else { *q = (s.fluid.unwrap_or(0), share); } } }
         } }
-        let mut l = Layout { version: w.version, ..Default::default() };
+        let mut l = Layout { version: w.version, link_ix: Index::sized(w.ents.len()), seg_of: Index::sized(w.ents.len()), ..Default::default() };
+        for e in w.iter() {
+            let q = &p.ents[e.p as usize];
+            if works(q.kind) { l.works.push(e.id); }
+            if matches!(q.kind, Kind::Engine | Kind::Solar | Kind::Accumulator) || (works(q.kind) && !q.burner) { l.electric.push(e.id); }
+        }
         l.pair_undergrounds(w, p);
         l.belts(w, p);
         l.fluids(w, p);
@@ -196,6 +221,9 @@ impl Layout {
             while state[c] == 0 { state[c] = 1; path.push(c); match raw[c].join { Join::End => break, _ => c = ix[&(raw[c].next, raw[c].next_track)] } }
             while let Some(c) = path.pop() { state[c] = 2; self.link_ix.insert((raw[c].id, raw[c].track), self.links.len()); self.links.push(raw[c]); }
         }
+        self.awake = vec![true; self.links.len()];
+        self.feeds = vec![[u32::MAX; 3]; self.links.len()];
+        for (i, k) in self.links.iter().enumerate() { if k.join != Join::End { let n = self.link_ix.get(&(k.next, k.next_track)).unwrap(); *self.feeds[n].iter_mut().find(|f| **f == u32::MAX).expect("a belt is fed from three sides at most") = i as u32; } }
     }
 
     fn fluids(&mut self, w: &mut World, p: &Protos) {

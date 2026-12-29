@@ -30,11 +30,11 @@ pub struct Research { pub done: Vec<bool>, pub progress: Vec<i64>, pub current: 
     pub hand: i64, pub bulk_hand: i64, pub drill_productivity_pct: i64 }
 
 #[derive(Clone, Serialize, Deserialize)]
-pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub research: Research, pub power: Vec<(i64, i64)> }
+pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub research: Research, pub power: Vec<(i64, i64)>, #[serde(default)] pub combat: crate::combat::Combat }
 
 enum SlotAt { Slot(usize), Fuel }
 
-pub struct Game { pub p: Rc<Protos>, pub s: State, pub layout: Layout, pub messages: Vec<(String, u64)> }
+pub struct Game { pub p: Rc<Protos>, pub s: State, pub layout: Layout, pub messages: Vec<(String, u64)>, pub search: crate::creatures::Search, /** Turrets and radars, and the world version the list was made for. */ pub guns: (u64, Vec<u32>) }
 
 impl Game {
     pub fn new(p: Protos, seed: u64) -> Game {
@@ -44,9 +44,12 @@ impl Game {
         let player = Player::new(&p, world.start);
         let stats = Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
         let research = Research { done: vec![false; p.techs.len()], progress: vec![0; p.techs.len()], current: None, enabled: p.recipes.iter().map(|r| r.enabled).collect(), lab_speed_pct: 100, hand: 0, bulk_hand: 0, drill_productivity_pct: 0 };
-        Game { p, s: State { world, player, stats, research, power: vec![] }, layout: Layout::default(), messages: vec![] }
+        let combat = crate::combat::Combat::new(&p, &world);
+        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat }, layout: Layout::default(), messages: vec![], search: Default::default(), guns: Default::default() };
+        g.load_up();
+        g
     }
-    pub fn from_state(p: Protos, s: State) -> Game { Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![] } }
+    pub fn from_state(p: Protos, s: State) -> Game { Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], search: Default::default(), guns: Default::default() } }
     pub fn say(&mut self, m: impl Into<String>) { let t = self.s.world.tick; let m = m.into(); self.messages.retain(|x| x.0 != m && t - x.1 < 600); self.messages.push((m, t)); }
 
     pub fn refresh(&mut self) { if self.layout.version != self.s.world.version { self.layout = Layout::rebuild(&mut self.s.world, &self.p, &self.layout); } }
@@ -81,6 +84,7 @@ impl Game {
                 "lab_speed_pct" => self.s.research.lab_speed_pct += v,
                 "hand" => self.s.research.hand += v, "bulk_hand" => self.s.research.bulk_hand += v,
                 "drill_productivity_pct" => self.s.research.drill_productivity_pct += v,
+                "bullet_damage_pct" => self.s.combat.bullet_pct += v, "turret_damage_pct" => self.s.combat.turret_pct += v, "shooting_speed_pct" => self.s.combat.rate_pct += v,
                 _ => {}
             }
         }
@@ -116,6 +120,7 @@ impl Game {
                 (q.kind == Kind::Silo && p.items[item as usize].id == "satellite").then_some((SlotAt::Slot(r.solid.len()), 1))
             }
             Kind::Lab => { let i = p.packs.iter().position(|x| *x == item)?; let t = self.s.research.current.map_or(600, |t| p.techs[t].unit_ticks); Some((SlotAt::Slot(i), crafts(t * 100 / self.s.research.lab_speed_pct))) }
+            Kind::Turret => p.combat.ammo_of[item as usize].is_some().then_some((SlotAt::Slot(0), p.combat.turret.magazines)),
             Kind::Drill | Kind::Boiler | Kind::Inserter => (q.burner && fuel).then_some((SlotAt::Fuel, 5)),
             _ => None,
         }
@@ -180,7 +185,7 @@ impl Game {
             let t = track_at(&self.p, e, x, y);
             // The far lane, seen from the hand; the right-hand lane when in line with the belt. Drills use the near lane.
             let lane = if e.dir % 2 == dir % 2 { 1 } else { let left_is_away = (e.dir + 3) % 4 == dir; if left_is_away != near { 0 } else { 1 } };
-            let len = self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[*i].len[lane]);
+            let len = self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[i].len[lane]);
             return belts::drop_on(&mut self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane], item, len) as u32;
         }
         self.insert(id, item, n, false)
@@ -227,7 +232,7 @@ impl Game {
         self.player_tick();
         self.refresh();
         let sat = self.power_tick();
-        let ids: Vec<u32> = self.s.world.iter().filter(|e| matches!(self.p.ents[e.p as usize].kind, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar)).map(|e| e.id).collect();
+        let ids = self.layout.works.clone();
         for id in ids {
             let e = self.s.world.get(id).unwrap();
             let q = e.p as usize;
@@ -240,7 +245,8 @@ impl Game {
                 Kind::Radar => { self.steady(id, s); self.radar(id, s); } Kind::Beacon | Kind::Lamp => self.steady(id, s), _ => {}
             }
         }
-        belts::step(&mut self.s.world, &self.layout);
+        belts::step(&mut self.s.world, &mut self.layout);
+        self.combat_tick();
         if self.s.world.tick % 3600 == 0 {
             let st = &mut self.s.stats;
             st.value_by_minute.push(st.value);
@@ -272,12 +278,12 @@ impl Game {
         let mut cells: Vec<(u32, i64, i64)> = vec![];
         let mut panels: Vec<u32> = vec![];
         let mut spare: BTreeMap<usize, i64> = BTreeMap::new();
-        for e in self.s.world.iter() {
+        for e in self.layout.electric.iter().filter_map(|i| self.s.world.get(*i)) {
             let q = &p.ents[e.p as usize];
             let net = self.layout.net[e.id as usize];
             match q.kind {
                 Kind::Engine => {
-                    let Some(&s) = self.layout.seg_of.get(&(e.id, 0)) else { continue };
+                    let Some(s) = self.layout.seg_of.get(&(e.id, 0)) else { continue };
                     let seg = &self.layout.segs[s];
                     let left = spare.entry(s).or_insert(if seg.fluid == Some(p.steam) { seg.amount } else { 0 });
                     let most = (*left).min(q.power / STEAM_J);
@@ -343,12 +349,12 @@ impl Game {
     fn pump(&mut self, id: u32) {
         let rate = self.p.ents[self.s.world.get(id).unwrap().p as usize].rate * 1000 / 60;
         let mut st = Status::Working;
-        if let Some(&s) = self.layout.seg_of.get(&(id, 0)) { let g = &mut self.layout.segs[s]; if g.fluid == Some(self.p.water) { g.amount = (g.amount + rate).min(g.cap); } else { st = Status::WrongFluid; } }
+        if let Some(s) = self.layout.seg_of.get(&(id, 0)) { let g = &mut self.layout.segs[s]; if g.fluid == Some(self.p.water) { g.amount = (g.amount + rate).min(g.cap); } else { st = Status::WrongFluid; } }
         self.s.world.get_mut(id).unwrap().status = st;
     }
 
     fn boiler(&mut self, id: u32) {
-        let (Some(&a), Some(&b)) = (self.layout.seg_of.get(&(id, 0)), self.layout.seg_of.get(&(id, 1))) else { return };
+        let (Some(a), Some(b)) = (self.layout.seg_of.get(&(id, 0)), self.layout.seg_of.get(&(id, 1))) else { return };
         let power = self.p.ents[self.s.world.get(id).unwrap().p as usize].power;
         let steam = power / STEAM_J; // ten units of steam from each unit of water
         let (sa, sb) = (&self.layout.segs[a], &self.layout.segs[b]);
@@ -362,7 +368,7 @@ impl Game {
 
     /// Fill a machine's fluid box from the pipe it opens onto, up to `cap`. False if that pipe holds something else.
     fn draw_in(&mut self, id: u32, b: usize, f: Id, cap: i64, most: i64) -> bool {
-        let Some(&s) = self.layout.seg_of.get(&(id, b)) else { return true };
+        let Some(s) = self.layout.seg_of.get(&(id, b)) else { return true };
         let g = &mut self.layout.segs[s];
         if g.amount == 0 { return true; }
         if g.fluid != Some(f) { return false; }
@@ -373,7 +379,7 @@ impl Game {
     }
     /// Empty a machine's fluid box into the pipe it opens onto. `tap` is the opening, where that differs from the box.
     fn let_out(&mut self, id: u32, b: usize, tap: usize, most: i64) -> bool {
-        let Some(&s) = self.layout.seg_of.get(&(id, tap)) else { return true };
+        let Some(s) = self.layout.seg_of.get(&(id, tap)) else { return true };
         let g = &mut self.layout.segs[s];
         let q = &mut self.s.world.get_mut(id).unwrap().fl[b];
         if q.1 == 0 { return true; }
@@ -388,7 +394,7 @@ impl Game {
         if s == 0 { self.no_power(id); return; }
         let most = q.rate * 1000 / 60 * s / 1000;
         let mut ok = true;
-        if let Some(&g) = self.layout.seg_of.get(&(id, 0)) { if let Some(f) = self.layout.segs[g].fluid {
+        if let Some(g) = self.layout.seg_of.get(&(id, 0)) { if let Some(f) = self.layout.segs[g].fluid {
             let have = self.s.world.get(id).unwrap().fl[0];
             if have.1 == 0 || have.0 == f { ok &= self.draw_in(id, 0, f, q.fluid * 1000, most); } else { ok = false; }
         } }

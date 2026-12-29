@@ -37,12 +37,15 @@ pub struct Player {
     /// Held: pick up things nearby; hand things over to every building passed; has this press of the button done something yet.
     pub picking: bool, pub same_press: bool,
     pub plans: Plans, pub history: History,
+    #[serde(flatten)] pub f: crate::weapons::Fighter,
 }
+impl std::ops::Deref for Player { type Target = crate::weapons::Fighter; fn deref(&self) -> &crate::weapons::Fighter { &self.f } }
+impl std::ops::DerefMut for Player { fn deref_mut(&mut self) -> &mut crate::weapons::Fighter { &mut self.f } }
 
 impl Player {
     pub fn new(p: &Protos, start: (i32, i32)) -> Player {
         let mut pl = Player { x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0,
-            quick: vec![None; 100], jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default() };
+            quick: vec![None; 100], jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), f: Default::default() };
         for (i, n) in &p.start_items { pl.add(p, *i, *n); }
         pl
     }
@@ -99,10 +102,12 @@ impl Game {
     pub fn in_reach(&self, id: u32) -> bool { self.s.world.get(id).map_or(false, |e| self.dist_ent(e) <= self.p.character.reach * T) }
 
     pub fn player_tick(&mut self) {
+        if self.s.player.down.is_some() { return; }
+        let was = (self.s.player.x, self.s.player.y);
         // Walking.
         let k = self.s.player.keys;
         let (mut dx, mut dy) = (k[1] as i32 - k[3] as i32, k[2] as i32 - k[0] as i32);
-        let sp = self.p.character.walk;
+        let sp = self.p.character.walk * self.s.player.slow.0 as i32 / 100;
         self.s.player.walking = dx != 0 || dy != 0;
         if self.s.player.walking {
             self.s.player.face = [[7, 0, 1], [6, self.s.player.face, 2], [5, 4, 3]][(dy.signum() + 1) as usize][(dx.signum() + 1) as usize];
@@ -111,6 +116,7 @@ impl Game {
             if dx != 0 && !self.shift(dx, 0) && dy == 0 { let _ = self.shift(0, v / 2) || self.shift(0, -v / 2); }
             if dy != 0 && !self.shift(0, dy) && dx == 0 { let _ = self.shift(v / 2, 0) || self.shift(-v / 2, 0); }
         }
+        self.s.player.speed = (self.s.player.x - was.0, self.s.player.y - was.1);
         let (tx, ty) = self.s.player.tile();
         if let Some(e) = self.s.world.at(tx, ty) { let q = &self.p.ents[e.p as usize]; if q.kind == Kind::Belt { let (d, v) = (e.dir as usize, q.speed); self.shift(DX[d] * v, DY[d] * v); } }
         if self.s.world.tick % 15 == 0 { self.s.world.chart(tx, ty); }
@@ -133,8 +139,11 @@ impl Game {
             if let Some((id, _, _)) = pl.mining.filter(|m| m.0 != 0) { let k = pl.mine_prog * 100 / self.mine_need().max(1); if k >= 20 { if let Some(e) = self.s.world.get(id) { let n = self.p.ents[e.p as usize].name.to_lowercase(); self.say(format!("Stopped mining the {n} at {k}%: hold until it is gone")); } } }
             self.s.player.mining = None; self.s.player.mine_prog = 0; return;
         }
+        if self.loot() { return; }
+        let pl = &self.s.player;
         let (tx, ty) = (pl.aim.0.div_euclid(T), pl.aim.1.div_euclid(T));
         let id = self.entity_under(pl.aim.0, pl.aim.1);
+        if self.s.world.get(id).map_or(false, |e| matches!(self.p.ents[e.p as usize].kind, Kind::Nest | Kind::Worm)) { return; }
         let target = if id != 0 { if !self.in_reach(id) { self.say("Too far away to mine"); None } else { Some((id, 0, 0)) } }
             else if World::ix(tx, ty).map_or(false, |i| self.s.world.ore[i].n > 0 && self.s.world.ore[i].item != self.p.crude) {
                 if self.dist_to(tx * T + T / 2, ty * T + T / 2) * 10 <= self.p.character.resource_reach_x10 * T { Some((0, tx, ty)) } else { self.say("Too far away to mine: walk closer to the ore"); None }
@@ -164,7 +173,7 @@ impl Game {
         let q = &p.ents[e.p as usize];
         let mut gain: Vec<(Id, u32)> = vec![];
         if let Some(i) = q.item { gain.push((i, 1)); }
-        for s in e.slots.iter().chain(&e.out).chain(&e.mods).chain([&e.fuel, &e.held]) { if s.n > 0 { gain.push((s.item, s.n)); } }
+        for s in e.slots.iter().chain(&e.out).chain(&e.mods).chain([&e.fuel, &e.held]) { if s.n > 0 && !(q.kind == Kind::Turret && std::ptr::eq(s, &e.held)) { gain.push((s.item, s.n)); } }
         // A craft cut short gives its ingredients back.
         if e.active && matches!(q.kind, Kind::Furnace | Kind::Assembler | Kind::Silo) { if let Some(r) = e.recipe { gain.extend(p.recipes[r as usize].solid.iter().copied()); } }
         for t in &e.tracks { for l in &t.lanes { for it in l { gain.push((it.0, 1)); } } }
@@ -204,6 +213,7 @@ impl Game {
             let (px, py) = (self.s.player.x, self.s.player.y);
             if px + HALF > x * T + i && px - HALF < (x + w) * T - i && py + HALF > y * T + i && py - HALF < (y + h) * T - i { return Some("You are standing in the way"); }
         }
+        if self.s.combat.units.iter().any(|u| u.x + HALF > x * T && u.x - HALF < (x + w) * T && u.y + HALF > y * T && u.y - HALF < (y + h) * T) && inset(self.p.ents[e as usize].kind, w).is_some() { return Some("A creature is in the way"); }
         None
     }
     /// Belts over belts, inserters over inserters and so on are swapped in place.
@@ -382,7 +392,7 @@ impl Game {
                 let (fx, fy) = (ax.rem_euclid(T) - T / 2, ay.rem_euclid(T) - T / 2);
                 let side = [fx, fy, -fx, -fy][e.dir as usize];
                 let lane = (side > 0) as usize;
-                let len = self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[*i].len[lane]);
+                let len = self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[i].len[lane]);
                 crate::belts::drop_on(&mut self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane], item, len)
             } else { self.insert(id, item, 1, true) == 1 }
         };

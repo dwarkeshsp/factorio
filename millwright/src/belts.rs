@@ -22,44 +22,54 @@ pub fn drop_on(lane: &mut Vec<(Id, i32)>, item: Id, len: i32) -> bool {
     false
 }
 
-pub fn step(w: &mut World, l: &Layout) {
+/// The entity itself, without noting that it was changed.
+fn raw(w: &mut World, id: u32) -> Option<&mut Ent> { w.ents.get_mut(id as usize).and_then(|e| e.as_mut()) }
+
+pub fn step(w: &mut World, l: &mut Layout) {
+    for id in std::mem::take(&mut w.touched) { for t in 0..2 { if let Some(i) = l.link_ix.get(&(id, t)) { l.wake(i); } } }
     for i in 0..l.links.len() {
+        if !l.awake[i] { continue; }
         let k = l.links[i];
-        let e = w.get_mut(k.id).unwrap();
+        let e = raw(w, k.id).unwrap();
         if e.tracks.len() == 2 {
-            // Both halves of a splitter move together, when its first track comes up.
+            // Both halves of a splitter move together, when its first track comes up. Splitters never rest.
             if k.track == 0 { splitter(w, l, k.id); }
             continue;
         }
-        if e.tracks[0].lanes[0].is_empty() && e.tracks[0].lanes[1].is_empty() { continue; }
         let mut tr = std::mem::take(&mut e.tracks[0]);
-        for lane in 0..2 { advance(w, &k, lane, &mut tr.lanes[lane], 0); }
-        w.get_mut(k.id).unwrap().tracks[0] = tr;
+        let mut moved = false;
+        for lane in 0..2 { let (m, sent) = advance(w, &k, lane, &mut tr.lanes[lane], 0); moved |= m; if sent { wake_next(l, &k); } }
+        raw(w, k.id).unwrap().tracks[0] = tr;
+        if moved { l.wake(i); } else { l.awake[i] = false; }
     }
 }
+fn wake_next(l: &mut Layout, k: &Link) { if let Some(n) = l.link_ix.get(&(k.next, k.next_track)) { l.wake(n); } }
 
-/// Move one lane forward. Only items at or past `from` move; returns nothing, items leaving the tile go to the next one.
-fn advance(w: &mut World, k: &Link, lane: usize, items: &mut Vec<(Id, i32)>, from: i32) {
+/// Move one lane forward. Only items at or past `from` move, and those leaving the tile go to the next one. Returns whether
+/// anything moved, and whether an item left.
+fn advance(w: &mut World, k: &Link, lane: usize, items: &mut Vec<(Id, i32)>, from: i32) -> (bool, bool) {
     let len = k.len[lane];
     let mut limit = len - 1;
     if k.join == Join::Straight { if let Some(n) = w.get(k.next) { if let Some(last) = n.tracks[k.next_track].lanes[lane].last() { limit = limit.min(last.1 + len - GAP); } } }
-    let mut j = 0;
+    let (mut j, mut moved) = (0, false);
     while j < items.len() && items[j].1 >= from {
         let (item, pos) = items[j];
         let np = pos + k.speed;
         if j == 0 && np >= len {
-            let sent = match (k.join, w.get_mut(k.next)) {
+            let sent = match (k.join, raw(w, k.next)) {
                 (Join::Straight, Some(n)) => { let nl = &mut n.tracks[k.next_track].lanes[lane]; if nl.last().map_or(true, |x| x.1 - (np - len) >= GAP) { nl.push((item, np - len)); true } else { false } }
                 (Join::Side { lane: to }, Some(n)) => insert(&mut n.tracks[k.next_track].lanes[to], item, if (to == 0) == (lane == 0) { 188 } else { 68 }),
                 _ => false,
             };
-            if sent { items.remove(0); limit = limit.min(np - GAP).min(len - 1); continue_first(items, k.speed, limit, from); return; }
+            if sent { items.remove(0); limit = limit.min(np - GAP).min(len - 1); continue_first(items, k.speed, limit, from); return (true, true); }
         }
         let to = np.min(limit).max(pos);
+        moved |= to != pos;
         items[j].1 = to;
         limit = to - GAP;
         j += 1;
     }
+    (moved, false)
 }
 /// After the front item has left, move the rest up behind it.
 fn continue_first(items: &mut Vec<(Id, i32)>, speed: i32, mut limit: i32, from: i32) {
@@ -69,12 +79,12 @@ fn continue_first(items: &mut Vec<(Id, i32)>, speed: i32, mut limit: i32, from: 
 const MID: i32 = T / 2;
 /// Items cross from the back half of either track to the front half of either. In `toggle`, for each lane, bit 0 is the output
 /// that is next in turn and bit 1 the input.
-fn splitter(w: &mut World, l: &Layout, id: u32) {
-    let (mut tr, mut toggle, set) = { let e = w.get_mut(id).unwrap(); (std::mem::take(&mut e.tracks), e.toggle, e.setup.clone()) };
-    let speed = l.links[l.link_ix[&(id, 0)]].speed;
+fn splitter(w: &mut World, l: &mut Layout, id: u32) {
+    let (mut tr, mut toggle, set) = { let e = raw(w, id).unwrap(); (std::mem::take(&mut e.tracks), e.toggle, e.setup.clone()) };
+    let speed = l.links[l.link_ix.get(&(id, 0)).unwrap()].speed;
     let side = |p: i8| (p > 0) as usize;
     for lane in 0..2 {
-        for t in 0..2 { let k = l.links[l.link_ix[&(id, t)]]; advance(w, &k, lane, &mut tr[t].lanes[lane], MID); }
+        for t in 0..2 { let i = l.link_ix.get(&(id, t)).unwrap(); let k = l.links[i]; if advance(w, &k, lane, &mut tr[t].lanes[lane], MID).1 { wake_next(l, &k); } l.wake(i); }
         let lead = if set.prio[0] != 0 { side(set.prio[0]) } else { (toggle[lane] >> 1) as usize };
         for t in [lead, 1 - lead] {
             let Some(mut j) = tr[t].lanes[lane].iter().position(|x| x.1 < MID) else { continue };
@@ -100,7 +110,7 @@ fn splitter(w: &mut World, l: &Layout, id: u32) {
             while j < tr[t].lanes[lane].len() { let it = &mut tr[t].lanes[lane][j]; it.1 = (it.1 + speed).min(limit).max(it.1); limit = it.1 - GAP; j += 1; }
         }
     }
-    let e = w.get_mut(id).unwrap();
+    let e = raw(w, id).unwrap();
     e.tracks = tr;
     e.toggle = toggle;
 }

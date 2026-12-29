@@ -27,7 +27,7 @@ pub enum Glyph { Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Libr
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, TechArea,
-    Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, TechBar(bool),
+    Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Rack, Alarm, Gun(usize), Ammo(usize), TechBar(bool),
     /// Settings of the open machine: a filter slot, filter meaning, preferred side, chest limit, and hand size.
     Sieve(usize), Except(bool), Side(usize, i8), Limit, Hand(i8),
 }
@@ -110,7 +110,7 @@ pub const S: i32 = 40;
 
 /// Tabs of the crafting window, in order.
 pub const TABS: [(&str, &str); 5] = [("logistics", "Logistics"), ("production", "Production"), ("intermediate", "Products"), ("combat", "Combat"), ("fluid", "Fluids")];
-pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter) }
+pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter | Kind::Turret) }
 
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
@@ -131,6 +131,7 @@ impl Ui {
         self.bottom(g, &mut v);
         self.corner(g, &mut v);
         let (ax, ay) = self.place(868, 440);
+        crate::combat_view::scene(g, self, &mut v);
         match self.open {
             Open::None => {}
             Open::Character => { self.inventory(g, ax, ay, &mut v, "Character"); self.crafting(g, ax + 436, ay, full, &mut v); v.push(close(ax + 864, ay)); }
@@ -265,6 +266,7 @@ impl Ui {
                 label(&mut c, lx + 166, ly + 4, "Goes only to the preferred output,"); label(&mut c, lx + 166, ly + 20, "and everything else to the other");
                 ly += 54;
             }
+            Kind::Turret => { rule(&mut c, &mut ly); label(&mut c, lx, ly + 12, "Ammunition"); slot(&mut c, lx + 90, ly, &e.slots[0], None, SlotRef::Slot(0)); ly += 54; }
             _ => {}
         }
         if q.burner || q.modules > 0 { rule(&mut c, &mut ly); }
@@ -292,7 +294,7 @@ impl Ui {
             Kind::Engine => f.push(format!("Output {} of {}", kw(e.prog), kw(q.power * 60))),
             Kind::Pole if net >= 0 => { let (need, can) = g.s.power.get(net as usize).copied().unwrap_or((0, 0)); f.push(format!("Demand {}", kw(need))); f.push(format!("Supply {}", kw(can))); }
             Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Boiler | Kind::Tank => for b in 0..e.fl.len() { if let Some(s) = g.layout.seg_of.get(&(e.id, b)) {
-                let s = &g.layout.segs[*s];
+                let s = &g.layout.segs[s];
                 // A tank tells its own share, everything else the whole network it is part of.
                 let k = if q.kind == Kind::Tank { q.fluid * 1000 } else { s.cap };
                 f.push(match s.fluid { Some(i) if s.amount > 0 => format!("{} {} of {}", g.p.items[i as usize].name, s.amount * k / s.cap / 1000, k / 1000), _ => "Empty".into() });
@@ -319,6 +321,7 @@ impl Ui {
         for (n, t) in [(fx.speed, "speed"), (fx.power, "energy"), (fx.productivity, "productivity")] { if n != 0 { f.push(format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t)); } }
         if q.kind == Kind::Beacon { f.push(format!("Uses {}", kw(q.drain * 60))); }
         if q.power > 0 && !matches!(q.kind, Kind::Engine | Kind::Solar | Kind::Accumulator) { f.push(format!("Uses {}{}", kw(q.power * (100 + fx.power) / 100 * 60), if q.burner { " of fuel" } else { "" })); }
+        crate::combat_view::facts(g, e, &mut f);
         f
     }
 
@@ -431,6 +434,7 @@ impl Ui {
             return;
         }
         if right { g.s.player.right = true; return; }
+        if g.use_hand() { return; }
         if building && (id == 0 || g.ghost_problem().is_none() || !kind.map_or(false, openable)) { g.s.player.left = true; g.s.player.last_built = None; g.build(false); return; }
         if kind == Some(Kind::Pole) { if reach { self.show(Open::Power(id)); } else { g.say("Too far away to open: walk closer"); } return; }
         if id != 0 && kind.map_or(false, openable) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
@@ -443,7 +447,8 @@ impl Ui {
         if b == Mouse::Middle { if let Act::Quick(i) = act { let k = self.bars[i / 10] * 10 + i % 10; g.s.player.quick[k] = g.s.player.quick[k].is_none().then(|| g.s.player.hand.get().map(Link::Item)).flatten(); } return; }
         let p = g.p.clone();
         match act {
-            Act::Panel | Act::Look(_) => {}
+            Act::Panel | Act::Look(_) | Act::Rack | Act::Alarm => {}
+            Act::Gun(i) | Act::Ammo(i) => g.rack_click(i, matches!(act, Act::Gun(_)), self.shift || self.ctrl),
             Act::Title => self.moving = Some(self.mouse),
             Act::Close => if self.pick.is_some() { self.pick = None; self.search.clear(); } else { self.show(Open::None); },
             Act::MapArea | Act::TechArea => self.panning = Some(self.mouse),
@@ -522,7 +527,7 @@ impl Ui {
                         let k = g.insert(id, s.item, n, true);
                         g.s.player.take(s.item, k);
                         if k == 0 { g.say(format!("{} does not go in there, or it is full", p.items[s.item as usize].name)); }
-                    }
+                    } else { let k = g.equip(s.item, s.n); g.s.player.take(s.item, k); }
                     return;
                 }
                 let h = g.s.player.hand;
@@ -620,7 +625,7 @@ impl Ui {
     pub fn key_up(&mut self, g: &mut Game, k: &str) {
         match k {
             "w" => g.s.player.keys[0] = false, "d" => g.s.player.keys[1] = false, "s" => g.s.player.keys[2] = false, "a" => g.s.player.keys[3] = false, "f" => g.s.player.picking = false,
-            "shift" => self.shift = false, "ctrl" => self.ctrl = false,
+            "shift" => self.shift = false, "space" => g.s.player.trigger = None, "ctrl" => self.ctrl = false,
             "alt" => { self.alt_down = false; if !self.alt_used { self.alt = !self.alt; } }
             _ => {}
         }
@@ -661,6 +666,8 @@ impl Ui {
                 match self.open { Open::Tech => self.move_tree(&g.p, dx * 95, dy * 84), Open::Map => { self.map_pan.0 += dx * 60 * T / self.map_zoom; self.map_pan.1 += dy * 60 * T / self.map_zoom; } _ => {} }
             }
             "m" | "tab" => self.shortcut(g, Glyph::Map, false),
+            "space" => g.s.player.trigger = Some(self.shift),
+            "c" => g.next_gun(),
             "f" => { g.s.player.picking = true; g.pick_ground(); }
             "z" => g.drop_one(),
             "x" => self.bars.swap(0, 1),

@@ -5,6 +5,8 @@
 import json
 import sys
 
+import combat_rules
+
 # ---- items: id, name, stack, icon, colour, tab in the crafting window ----
 I = []
 def it(id, name, stack, icon, color, tab='intermediate', **k): I.append(dict(id=id, name=name, stack=stack, icon=icon, color=color, tab=tab, **k))
@@ -61,7 +63,7 @@ for id, n, c in [('automation', 'Automation', '#e23b35'), ('logistic', 'Logistic
 things('combat', ('stone-wall', 'Wall', 100), ('gun-turret', 'Gun turret', 50), ('radar', 'Radar', 50))
 it('pistol', 'Pistol', 5, 'gun', '#5c5a55', 'combat')
 it('repair-pack', 'Repair pack', 100, 'wrench', '#c9a23c', 'combat')
-it('submachine-gun', 'Submachine gun', 5, 'gun', '#4a4a48', 'combat')
+it('submachine-gun', 'Submachine gun', 5, 'smg', '#4a4a48', 'combat')
 it('firearm-magazine', 'Firearm magazine', 100, 'bullets', '#d0a040', 'combat')
 it('piercing-rounds-magazine', 'Piercing rounds magazine', 100, 'bullets', '#c04a3a', 'combat')
 it('grenade', 'Grenade', 100, 'grenade', '#5a6b46', 'combat')
@@ -226,12 +228,16 @@ t('rocket-silo', 'Rocket silo', ['concrete', 'electric-energy-accumulators', 'pr
 t('mining-productivity-3', 'Mining productivity 3', ['mining-productivity-2', 'production-science-pack', 'utility-science-pack'], [], n=1000, sec=60, packs='RGBPY', drill_productivity_pct=10)
 
 
+# ---- enemies and fighting ----
+for id, type, n in combat_rules.BODIES: e(id, type, n, n)
+
+
 def dump(L): return '[\n' + ',\n'.join('  ' + json.dumps(x) for x in L) + '\n ]'
 
 
 character = {'mining_speed_pm': 500, 'walk': 38, 'reach': 10, 'resource_reach_x10': 27, 'inventory_slots': 80}
 start = {'iron-plate': 8, 'wood': 1, 'burner-mining-drill': 1, 'stone-furnace': 1, 'pistol': 1, 'firearm-magazine': 10}
-out = '{\n "name": "base",\n "start_items": ' + json.dumps(start) + ',\n "character": ' + json.dumps(character) + ',\n "modules": ' + json.dumps(M) + ',\n "items": ' + dump(I) + ',\n "recipes": ' + dump(R) + ',\n "entities": ' + dump(E) + ',\n "technologies": ' + dump(T) + '\n}\n'
+out = '{\n "name": "base",\n "start_items": ' + json.dumps(start) + ',\n "character": ' + json.dumps(character) + ',\n "modules": ' + json.dumps(M) + ',\n "combat": ' + json.dumps(combat_rules.combat()) + ',\n "items": ' + dump(I) + ',\n "recipes": ' + dump(R) + ',\n "entities": ' + dump(E) + ',\n "technologies": ' + dump(T) + '\n}\n'
 rules = json.loads(out)
 ids, made, unlocked = {x['id'] for x in I}, {x['id'] for x in R}, {u for x in T for u in x['unlocks']}
 for x in R: assert set(x['ingredients']) | set(x['products']) <= ids, x

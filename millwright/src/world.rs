@@ -25,18 +25,18 @@ impl Stack {
 pub struct Track { pub lanes: [Vec<(Id, i32)>; 2] }
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Debug)]
-pub enum Status { #[default] Idle, Working, NoFuel, NoPower, LowPower, NoIngredients, OutputFull, NoRecipe, NoResources, NoWater, NoSteam, NoScience, NoResearch, NoFluid, WrongFluid, Ready, Marked }
+pub enum Status { #[default] Idle, Working, NoFuel, NoPower, LowPower, NoIngredients, OutputFull, NoRecipe, NoResources, NoWater, NoSteam, NoScience, NoResearch, NoFluid, WrongFluid, Ready, Marked, NoAmmo }
 impl Status {
     pub fn text(&self) -> &'static str {
         use Status::*;
         match self {
             Idle => "Idle", Working => "Working", NoFuel => "No fuel", NoPower => "No power: not connected", LowPower => "Low power", NoIngredients => "Waiting for ingredients",
             OutputFull => "Output full", NoRecipe => "No recipe set", NoResources => "No minable resources", NoWater => "No water", NoSteam => "No steam",
-            NoScience => "Missing science packs", NoResearch => "No research selected",
+            NoScience => "Missing science packs", NoResearch => "No research selected", NoAmmo => "No ammunition",
             NoFluid => "Waiting for fluid", WrongFluid => "Wrong fluid in the pipe", Ready => "Rocket ready to launch", Marked => "Stopped: marked for removal",
         }
     }
-    pub fn bad(&self) -> bool { matches!(self, Status::NoFuel | Status::NoPower | Status::LowPower | Status::NoResources | Status::WrongFluid) }
+    pub fn bad(&self) -> bool { matches!(self, Status::NoFuel | Status::NoPower | Status::LowPower | Status::NoResources | Status::WrongFluid | Status::NoAmmo) }
 }
 
 /// What a player has set on an inserter, splitter or chest.
@@ -99,6 +99,10 @@ pub struct World {
     pub version: u64,
     /// Everything standing that is not a tree or a rock, in order of id.
     pub built: Vec<u32>,
+    /// Belts that may have been changed since belts last moved. Not saved.
+    pub touched: Vec<u32>,
+    /// Health lost by whatever has been damaged, in thousandths, by entity id.
+    pub hurt: BTreeMap<u32, i64>,
 }
 
 /// A world as it is written to a save: long runs of the same thing are counted, and trees and rocks keep only what they need.
@@ -106,6 +110,8 @@ pub struct World {
 struct Saved {
     seed: u64, tick: u64, water: Vec<(u32, bool)>, ore: Vec<(u32, Id, u32)>, count: u32, ents: Vec<Ent>, wild: Vec<(u32, Id, i32, i32, i32)>, free: Vec<u32>,
     ground: Vec<(i32, i32, Id)>, charted: Vec<(u32, bool)>, start: (i32, i32), version: u64,
+    /// Nests and worms, which remember more than trees do, and damage.
+    #[serde(default)] nests: Vec<Ent>, #[serde(default)] hurt: BTreeMap<u32, i64>,
 }
 fn runs<T: Copy + PartialEq>(v: &[T]) -> Vec<(u32, T)> { let mut o: Vec<(u32, T)> = vec![]; for x in v { match o.last_mut() { Some(l) if l.1 == *x => l.0 += 1, _ => o.push((1, *x)) } } o }
 fn unrun<T: Copy>(v: &[(u32, T)]) -> Vec<T> { v.iter().flat_map(|x| std::iter::repeat(x.1).take(x.0 as usize)).collect() }
@@ -113,16 +119,17 @@ impl From<World> for Saved {
     fn from(w: World) -> Saved {
         let is_built: std::collections::HashSet<u32> = w.built.iter().copied().collect();
         Saved { seed: w.seed, tick: w.tick, water: runs(&w.water), ore: runs(&w.ore.iter().map(|o| (o.item, o.n)).collect::<Vec<_>>()).into_iter().map(|x| (x.0, x.1 .0, x.1 .1)).collect(), count: w.ents.len() as u32,
-            wild: w.ents.iter().flatten().filter(|e| !is_built.contains(&e.id)).map(|e| (e.id, e.p, e.x, e.y, e.w)).collect(), ents: w.built.iter().filter_map(|i| w.get(*i).cloned()).collect(), free: w.free,
-            ground: w.ground.iter().map(|(k, v)| (k.0, k.1, *v)).collect(), charted: runs(&w.charted), start: w.start, version: w.version }
+            wild: w.ents.iter().flatten().filter(|e| !is_built.contains(&e.id) && e.status == Status::Idle).map(|e| (e.id, e.p, e.x, e.y, e.w)).collect(), ents: w.built.iter().filter_map(|i| w.get(*i).cloned()).collect(), free: w.free,
+            ground: w.ground.iter().map(|(k, v)| (k.0, k.1, *v)).collect(), charted: runs(&w.charted), start: w.start, version: w.version,
+            nests: w.ents.iter().flatten().filter(|e| !is_built.contains(&e.id) && e.status != Status::Idle).cloned().collect(), hurt: w.hurt }
     }
 }
 impl From<Saved> for World {
     fn from(s: Saved) -> World {
         let mut w = World { seed: s.seed, tick: s.tick, water: unrun(&s.water), ore: s.ore.iter().flat_map(|x| std::iter::repeat(Ore { item: x.1, n: x.2 }).take(x.0 as usize)).collect(), grid: vec![0; (SIZE * SIZE) as usize], ents: vec![None; s.count as usize], free: s.free,
-            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect() };
+            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect(), touched: vec![], hurt: s.hurt };
         let wild = s.wild.into_iter().map(|(id, p, x, y, n)| Ent { id, p, x, y, w: n, h: n, ..Ent::default() });
-        for e in s.ents.into_iter().chain(wild) { for y in e.y..e.y + e.h { for x in e.x..e.x + e.w { w.grid[(y * SIZE + x) as usize] = e.id; } } let i = e.id as usize; w.ents[i] = Some(e); }
+        for e in s.ents.into_iter().chain(s.nests).chain(wild) { for y in e.y..e.y + e.h { for x in e.x..e.x + e.w { w.grid[(y * SIZE + x) as usize] = e.id; } } let i = e.id as usize; w.ents[i] = Some(e); }
         w
     }
 }
@@ -151,7 +158,13 @@ impl World {
     pub fn at(&self, x: i32, y: i32) -> Option<&Ent> { World::ix(x, y).and_then(|i| self.get(self.grid[i])) }
     pub fn id_at(&self, x: i32, y: i32) -> u32 { World::ix(x, y).map_or(0, |i| self.grid[i]) }
     pub fn get(&self, id: u32) -> Option<&Ent> { if id == 0 { None } else { self.ents.get(id as usize).and_then(|e| e.as_ref()) } }
-    pub fn get_mut(&mut self, id: u32) -> Option<&mut Ent> { if id == 0 { None } else { self.ents.get_mut(id as usize).and_then(|e| e.as_mut()) } }
+    /// To change an entity. Belts handed out here are noted, so that a belt at rest is looked at again.
+    pub fn get_mut(&mut self, id: u32) -> Option<&mut Ent> {
+        if id == 0 { return None; }
+        let e = self.ents.get_mut(id as usize)?.as_mut()?;
+        if !e.tracks.is_empty() && self.touched.last() != Some(&id) { self.touched.push(id); }
+        Some(e)
+    }
     /// Everything built, in order of id. Trees and rocks are left out.
     pub fn iter(&self) -> impl Iterator<Item = &Ent> { self.built.iter().filter_map(|i| self.ents[*i as usize].as_ref()) }
     /// Everything standing in a box of tiles, trees included, each once.
@@ -166,7 +179,7 @@ impl World {
         let n = (SIZE * SIZE) as usize;
         let c = SIZE / 2;
         let mut w = World { seed, tick: 0, water: vec![false; n], ore: vec![Ore::default(); n], grid: vec![0; n], ents: vec![None], free: vec![], ground: BTreeMap::new(),
-            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1, built: vec![] };
+            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1, built: vec![], touched: vec![], hurt: BTreeMap::new() };
         // Eight compass points, shuffled by the seed, hold the starting lake and the starting ore fields.
         let mut spots: Vec<usize> = (0..8).collect();
         for i in (1..8).rev() { spots.swap(i, hash(seed ^ 77, i as i32, 3) as usize % (i + 1)); }
@@ -223,6 +236,7 @@ impl World {
             if f > 640 && h < ((f - 600) as u32).min(260) { w.place_raw(p, p.ent("tree"), x, y, 0); }
             else if h == 999 && !w.water[i + 1] && !w.is_water(x, y + 1) && !w.is_water(x + 1, y + 1) && w.id_at(x + 1, y) == 0 && w.id_at(x, y + 1) == 0 && w.id_at(x + 1, y + 1) == 0 { w.place_raw(p, p.ent("rock"), x, y, 0); }
         } }
+        crate::combat::place_nests(&mut w, p);
         w.chart(c, c);
         w
     }
@@ -242,7 +256,7 @@ impl World {
         let q = &p.ents[e as usize];
         let id = match self.free.pop() { Some(i) => i, None => { self.ents.push(None); self.ents.len() as u32 - 1 } };
         let (slots, out, tracks) = match q.kind {
-            Kind::Chest => (q.slots, 0, 0), Kind::Furnace => (1, 1, 0), Kind::Assembler => (0, 1, 0), Kind::Lab => (p.packs.len(), 0, 0), Kind::Silo => (0, 1, 0),
+            Kind::Chest => (q.slots, 0, 0), Kind::Furnace => (1, 1, 0), Kind::Turret => (1, 0, 0), Kind::Assembler => (0, 1, 0), Kind::Lab => (p.packs.len(), 0, 0), Kind::Silo => (0, 1, 0),
             Kind::Belt | Kind::Underground => (0, 0, 1), Kind::Splitter => (0, 0, 2), _ => (0, 0, 0),
         };
         let boxes = match q.kind { Kind::Boiler => 2, Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Engine | Kind::Tank | Kind::Mover | Kind::Pumpjack => 1, _ => 0 };
@@ -259,7 +273,7 @@ impl World {
         let e = self.ents.get_mut(id as usize)?.take()?;
         for ty in e.y..e.y + e.h { for tx in e.x..e.x + e.w { self.grid[(ty * SIZE + tx) as usize] = 0; } }
         for w in &e.wires { if let Some(o) = self.get_mut(*w) { o.wires.retain(|k| *k != id); } }
-        self.free.push(id);
+        self.free.push(id); self.hurt.remove(&id);
         if let Ok(i) = self.built.binary_search(&id) { self.built.remove(i); self.version += 1; }
         Some(e)
     }

@@ -12,6 +12,8 @@ One deterministic program holds the world, the interface and the drawing. So a g
 
 The path from an empty hand to a rocket launch: mining and hand-crafting; three tiers of belts, undergrounds and splitters; five inserters; drills, furnaces, assemblers and labs; steam, solar and accumulator power; oil, refineries and chemistry with pipes, tanks and pumps; modules and beacons; seven science packs, about 80 technologies and the rocket silo. Belts, inserters, machines, power, yields and working stocks are checked against the published numbers in `tests/rates.rs`.
 
+Factories pollute. Smog drifts, trees soak some of it up, and nests that breathe it send attacks that grow with time, smoke and nests destroyed. Against them: gun turrets, walls, guns, grenades and repair packs. A character who dies comes back after ten seconds without what they carried. `tests/combat.rs` checks this; `cargo run --release --example siege -- 1 6 80 5` shows how attacks grow over six hours, and `--example battle -- DIR` draws staged fights. Set `combat.enemies` to false in a rules file for a world without them.
+
 Left out on purpose or for now: trains, circuit networks, robots, nuclear power, and research past the rocket.
 
 ## Run it
@@ -70,6 +72,7 @@ python3 -m millwright.diagnose OUT                                            # 
 
 - `data/`: the rules as JSON. `base` is the normal game, `parts` starts with a small factory's worth of parts, `changed-numbers` looks the same but has different recipes. Written by `tools/make_rules.py` and `tools/make_variants.py`.
 - `src/world.rs`, `layout.rs`, `belts.rs`, `sim.rs`, `player.rs`: the simulation, 60 steps a second in whole numbers.
+- `src/combat.rs` (pollution, nests, evolution, attack groups), `creatures.rs` (how enemies move and choose), `weapons.rs` (turrets, guns, health), `combat_view.rs` (drawing them). Their numbers come from `tools/combat_rules.py`.
 - `src/ui.rs` (what windows hold and what clicks and keys do), `hud.rs` (drawing them), `view.rs`, `ground.rs`, `art.rs`, `pack.rs`, `gfx.rs` (drawing the world).
 - `art/`: every machine, item, plant and ground texture, modelled in code and rendered with light and shadow into `assets/art.bin`. To change one: `cd art && cargo run --release icons.tsv ../assets/art.bin` (about three minutes on four cores).
 - `src/session.rs`: input events in, frames out. The command-line program (`main.rs`) and the browser build (`web.rs`) both sit on it.

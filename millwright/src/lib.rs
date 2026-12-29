@@ -1,6 +1,9 @@
 //! Millwright: a factory-building game for people and language models.
 pub mod art;
 pub mod belts;
+pub mod combat;
+pub mod combat_view;
+pub mod creatures;
 pub mod gfx;
 pub mod ground;
 pub mod history;
@@ -17,6 +20,7 @@ pub mod session;
 pub mod sim;
 pub mod ui;
 pub mod view;
+pub mod weapons;
 pub mod windows;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
