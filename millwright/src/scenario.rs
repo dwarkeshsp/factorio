@@ -61,6 +61,8 @@ pub struct Shift {
     /// Shown on the screen when it happens. Without it the player is told nothing.
     #[serde(default)] pub say: Option<String>,
     #[serde(default)] pub due: Option<u64>, #[serde(default)] pub done: Option<u64>,
+    /// When the player first touched mouse or keyboard after it. A player who only waits has not had the chance to read.
+    #[serde(default)] pub seen: Option<u64>,
     /// What was touched, for the harness.
     #[serde(default)] pub touched: Option<Value>,
 }
@@ -69,7 +71,7 @@ pub struct Shift {
 #[serde(default, deny_unknown_fields)]
 struct Plan { setup: Vec<Step>, shifts: Vec<Shift>, enemies: bool }
 
-/// How long a notice stays on the screen.
+/// How long a notice stays on the screen, from the player's first input after it.
 const NOTICE: u64 = 3 * 3600;
 const EVERY: u64 = 30;
 
@@ -242,7 +244,7 @@ fn apply(s: &mut Session, c: &Change, salt: i32) -> Option<Value> {
 /// Notices of announced shifts, drawn over the game for some minutes.
 pub fn notices(cv: &mut Canvas, shifts: &[Shift], now: u64) {
     let mut y = 12;
-    for x in shifts.iter().filter(|x| x.done.map_or(false, |d| now < d + NOTICE)) {
+    for x in shifts.iter().filter(|x| x.done.is_some() && x.seen.map_or(true, |d| now < d + NOTICE)) {
         let Some(say) = &x.say else { continue };
         let mut lines: Vec<String> = vec![String::new()];
         for w in say.split(' ') {

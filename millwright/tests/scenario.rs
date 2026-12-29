@@ -45,3 +45,14 @@ fn belts_at_rest_change_nothing() {
         assert!(a.save() == b.save());
     }
 }
+#[test]
+fn a_notice_waits_for_a_player_who_only_waits() {
+    use millwright::session::Event;
+    let mut s = Session::planned(RULES, 1, r#"{"shifts":[{"name":"x","when":{"tick":60},"change":{"do":"rules","patch":{"recipes":{"copper-cable":{"time_ms":700}}}},"say":"Something new"}]}"#).unwrap();
+    let shown = |s: &mut Session| { let f = s.frame(); let i = (16 * 1280 + 361) * 4; f[i] == 0xff && f[i + 1] == 0xb0 };
+    assert!(!shown(&mut s));
+    s.event(&Event::Wait { ticks: 30000 }); assert!(shown(&mut s));
+    s.event(&Event::Move { x: 600, y: 600, ticks: 0 }); assert!(shown(&mut s));
+    s.event(&Event::Wait { ticks: 10700 }); assert!(shown(&mut s));
+    s.event(&Event::Wait { ticks: 200 }); assert!(!shown(&mut s));
+}

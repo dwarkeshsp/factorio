@@ -42,6 +42,7 @@ impl Session {
     pub fn event(&mut self, e: &Event) {
         let (g, ui) = (&mut self.g, &mut self.ui);
         g.refresh();
+        if !matches!(e, Event::Wait { .. }) { for x in self.shifts.iter_mut().filter(|x| x.done.is_some() && x.seen.is_none()) { x.seen = Some(g.s.world.tick); } }
         match e {
             Event::Move { x, y, ticks } => {
                 let from = ui.mouse;
