@@ -76,6 +76,9 @@ impl Player {
 fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Belt | Kind::Underground | Kind::Splitter => None, Kind::Pole | Kind::Inserter => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
 const HALF: i32 = 51;
 
+/// Assembling machines have pipe openings only once their recipe needs them.
+pub fn layout_free(p: &Protos, e: Id) -> bool { p.ents[e as usize].crafts.iter().any(|c| c == "craft") }
+
 impl Game {
     pub fn solid(&self, x: i32, y: i32) -> bool {
         for ty in (y - HALF).div_euclid(T)..=(y + HALF).div_euclid(T) { for tx in (x - HALF).div_euclid(T)..=(x + HALF).div_euclid(T) {
@@ -129,7 +132,7 @@ impl Game {
         let (tx, ty) = (pl.aim.0.div_euclid(T), pl.aim.1.div_euclid(T));
         let id = self.entity_under(pl.aim.0, pl.aim.1);
         let target = if id != 0 { if !self.in_reach(id) { self.say("Too far away to mine"); None } else { Some((id, 0, 0)) } }
-            else if World::ix(tx, ty).map_or(false, |i| self.s.world.ore[i].n > 0) {
+            else if World::ix(tx, ty).map_or(false, |i| self.s.world.ore[i].n > 0 && self.s.world.ore[i].item != self.p.crude) {
                 if self.dist_to(tx * T + T / 2, ty * T + T / 2) * 10 <= self.p.character.resource_reach_x10 * T { Some((0, tx, ty)) } else { self.say("Too far away to mine: walk closer to the ore"); None }
             } else { None };
         if id == 0 { if let Some((k, _)) = self.s.player.plans.ghost_at(tx, ty) { if let Some(g) = self.s.player.plans.drop_ghost(k) { self.did("Removed plans", vec![Step::Del(g)]); } return; } }
@@ -157,9 +160,9 @@ impl Game {
         let q = &p.ents[e.p as usize];
         let mut gain: Vec<(Id, u32)> = vec![];
         if let Some(i) = q.item { gain.push((i, 1)); }
-        for s in e.slots.iter().chain(&e.out).chain([&e.fuel, &e.held]) { if s.n > 0 { gain.push((s.item, s.n)); } }
+        for s in e.slots.iter().chain(&e.out).chain(&e.mods).chain([&e.fuel, &e.held]) { if s.n > 0 { gain.push((s.item, s.n)); } }
         // A craft cut short gives its ingredients back.
-        if e.active && matches!(q.kind, Kind::Furnace | Kind::Assembler) { if let Some(r) = e.recipe { gain.extend(p.recipes[r as usize].ingr.iter().copied()); } }
+        if e.active && matches!(q.kind, Kind::Furnace | Kind::Assembler | Kind::Silo) { if let Some(r) = e.recipe { gain.extend(p.recipes[r as usize].solid.iter().copied()); } }
         for t in &e.tracks { for l in &t.lanes { for it in l { gain.push((it.0, 1)); } } }
         if !self.s.player.fits(&p, &gain) { self.say("Inventory is full"); return; }
         if !q.drops.is_empty() { let d = q.drops.clone(); for (i, n) in d { self.s.player.add(&p, i, n); self.s.stats.hand_mined[i as usize] += n as u64; self.made(i, n, false); } }
@@ -174,7 +177,7 @@ impl Game {
         let item = match self.s.player.tool { Tool::Ghost(i) => Some(i), _ => self.s.player.hand.get() };
         let e = item.and_then(|i| self.p.items[i as usize].place)?;
         let kind = self.p.ents[e as usize].kind;
-        let dir = if turns(kind) { self.s.player.hand_dir } else { 0 };
+        let dir = if turns(kind) && !(kind == Kind::Assembler && layout_free(&self.p, e)) { self.s.player.hand_dir } else { 0 };
         let (w, h) = World::dims(&self.p, e, dir);
         let (ax, ay) = self.s.player.aim;
         let x = if w % 2 == 1 { ax.div_euclid(T) - w / 2 } else { (ax + T / 2).div_euclid(T) - w / 2 };
@@ -190,6 +193,8 @@ impl Game {
         if self.dist_to(x * T + w * T / 2, y * T + h * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
         if self.replaceable(e, x, y, dir) { return None; }
         if let Some(b) = self.s.world.blocked(&self.p, e, x, y, dir) { return Some(b); }
+        let mut e2 = Ent { p: e, x, y, w, h, dir, ..Ent::default() }; e2.fl = vec![(0, 0); 2];
+        if let Some((a, b)) = would_mix(&self.s.world, &self.p, &self.layout, &e2) { let _ = (a, b); return Some("That would join pipes holding different fluids"); }
         // Not on top of the character, unless it can be walked over.
         if let Some(i) = inset(self.p.ents[e as usize].kind, w) {
             let (px, py) = (self.s.player.x, self.s.player.y);
@@ -202,7 +207,7 @@ impl Game {
         let Some(o) = self.s.world.at(x, y) else { return false };
         let (a, b) = (&self.p.ents[e as usize], &self.p.ents[o.p as usize]);
         let same = a.kind == b.kind || (is_belt(a.kind) && is_belt(b.kind) && a.w == 1 && b.w == 1);
-        same && !matches!(a.kind, Kind::Tree | Kind::Rock | Kind::Pole | Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Boiler | Kind::Engine) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter)))
+        same && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter)))
     }
 
     pub fn drag_build(&mut self) { self.build_at_aim(); }
@@ -298,6 +303,11 @@ impl Game {
             n.slots = old.slots; n.out = old.out; n.fuel = old.fuel; n.recipe = old.recipe; n.held = old.held;
             if n.tracks.len() == old.tracks.len() { n.tracks = old.tracks; }
             if kind == Kind::Chest { let k = p.ents[e as usize].slots; let extra: Vec<Stack> = n.slots.drain(k.min(n.slots.len())..).collect(); n.slots.resize(k, Stack::default()); for s in extra { if s.n > 0 { self.s.player.add(&p, s.item, s.n); } } }
+            n.fl = old.fl;
+            // Modules move across as far as there are slots; a recipe the new machine cannot make is dropped.
+            let mut spare = old.mods; let k = n.mods.len().min(spare.len()); for (i, m) in spare.drain(..k).enumerate() { n.mods[i] = m; }
+            for m in spare { if m.n > 0 { self.s.player.add(&p, m.item, m.n); } }
+            if kind == Kind::Assembler && old.recipe.map_or(false, |r| !p.makes(e, r as usize)) { for b in self.set_recipe(id, None) { self.s.player.add(&p, b.item, b.n); } }
             if let Some(i) = p.ents[old.p as usize].item { self.s.player.add(&p, i, 1); }
         } else {
             let entrance = self.goes_down(e, x, y, dir);
@@ -329,7 +339,8 @@ impl Game {
         let p = self.p.clone();
         let Some(e) = self.s.world.get_mut(id) else { return };
         let q = &p.ents[e.p as usize];
-        if !matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Drill) { return; }
+        let piped = e.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid());
+        if !matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Drill | Kind::Pumpjack | Kind::Tank | Kind::Mover) && !(q.kind == Kind::Assembler && (piped || !layout_free(&p, e.p))) { return; }
         if q.kind == Kind::Underground { e.entrance = !e.entrance; e.dir = (e.dir + 2) % 4; } else { let by = if q.w != q.h { 2 } else if back { 3 } else { 1 }; e.dir = (e.dir + by) % 4; }
         self.s.world.version += 1;
     }
@@ -392,7 +403,7 @@ impl Game {
     /// Work out how to make one craft of a recipe from `have`, taking what it uses. None if something is missing.
     fn plan(&self, r: usize, times: u32, have: &mut Vec<i64>, steps: &mut Vec<(u16, u32)>, depth: u32) -> bool {
         let rec = &self.p.recipes[r];
-        if rec.smelt || !self.s.research.enabled[r] || depth > 12 { return false; }
+        if !rec.hand || !self.s.research.enabled[r] || depth > 12 { return false; }
         for (i, n) in &rec.ingr {
             let need = *n as i64 * times as i64;
             let gap = need - have[*i as usize];

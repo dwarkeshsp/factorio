@@ -45,7 +45,10 @@ pub struct Plans {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Fit { Free, Same, Swap, Turn, Wild, Blocked }
 
-pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Assembler | Kind::Lab) }
+/// Does it matter which way this faces?
+pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Wall | Kind::Turret | Kind::Radar | Kind::Tree | Kind::Rock) }
+/// The same for a planned thing: an ordinary assembling machine has a front only when its recipe needs pipes.
+fn faces(p: &Protos, g: &Ghost) -> bool { let k = p.ents[g.p as usize].kind; turns(k) && !(k == Kind::Assembler && crate::player::layout_free(p, g.p) && !g.set.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid())) }
 fn tile(x: i32, y: i32) -> u32 { (y * SIZE + x) as u32 }
 
 impl Plans {
@@ -65,7 +68,7 @@ impl Print {
     /// Quarter turn clockwise.
     pub fn turn(&mut self, p: &Protos, back: bool) {
         for _ in 0..if back { 3 } else { 1 } {
-            for g in &mut self.parts { let (_, h) = World::dims(p, g.p, g.dir); (g.x, g.y) = (self.h - g.y - h, g.x); if turns(p.ents[g.p as usize].kind) { g.dir = (g.dir + 1) % 4; } }
+            for g in &mut self.parts { let (_, h) = World::dims(p, g.p, g.dir); (g.x, g.y) = (self.h - g.y - h, g.x); if faces(p, g) { g.dir = (g.dir + 1) % 4; } }
             (self.w, self.h) = (self.h, self.w);
         }
     }
@@ -73,7 +76,7 @@ impl Print {
         for g in &mut self.parts {
             let (w, h) = World::dims(p, g.p, g.dir);
             if vertical { g.y = self.h - g.y - h; } else { g.x = self.w - g.x - w; }
-            if turns(p.ents[g.p as usize].kind) { g.dir = flipped(g.dir, vertical); }
+            if faces(p, g) { g.dir = flipped(g.dir, vertical); }
         }
     }
     /// Parts by kind, most numerous first.
@@ -82,7 +85,7 @@ impl Print {
 pub fn flipped(dir: u8, vertical: bool) -> u8 { if (dir % 2 == 0) == vertical { (dir + 2) % 4 } else { dir } }
 
 /// Things of one family can be swapped for each other: belts with belts, inserters with inserters.
-pub fn family(p: &Protos, a: Id, b: Id) -> bool { let (a, b) = (&p.ents[a as usize], &p.ents[b as usize]); a.item.is_some() && b.item.is_some() && a.kind == b.kind && (a.w, a.h) == (b.w, b.h) && a.burner == b.burner | matches!(a.kind, Kind::Inserter | Kind::Furnace) }
+pub fn family(p: &Protos, a: Id, b: Id) -> bool { let (a, b) = (&p.ents[a as usize], &p.ents[b as usize]); a.item.is_some() && b.item.is_some() && a.kind == b.kind && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler) && (a.w, a.h) == (b.w, b.h) && a.burner == b.burner | matches!(a.kind, Kind::Inserter | Kind::Furnace) }
 /// The next better version of a thing, as a blank upgrade planner sees it.
 pub fn better(p: &Protos, e: Id) -> Option<Id> {
     let id = p.ents[e as usize].id.as_str();
@@ -94,7 +97,7 @@ pub fn better(p: &Protos, e: Id) -> Option<Id> {
     p.ents.iter().position(|x| x.id == up).map(|i| i as Id)
 }
 
-pub fn wild(k: Kind) -> bool { matches!(k, Kind::Tree | Kind::Rock) }
+pub fn wild(k: Kind) -> bool { k.wild() }
 
 impl Game {
     pub fn settings(&self, e: &Ent) -> Settings { Settings { recipe: if self.p.ents[e.p as usize].kind == Kind::Assembler { e.recipe } else { None } } }
@@ -102,7 +105,7 @@ impl Game {
     /// Give an entity settings copied elsewhere, as far as they fit it.
     pub fn apply(&mut self, id: u32, s: &Settings) {
         let Some(e) = self.s.world.get(id) else { return };
-        if self.p.ents[e.p as usize].kind == Kind::Assembler { if let Some(r) = s.recipe { if self.s.research.enabled[r as usize] { crate::ui::set_recipe(self, id, r as usize); } } }
+        if self.p.ents[e.p as usize].kind == Kind::Assembler { if let Some(r) = s.recipe { if self.s.research.enabled[r as usize] && self.p.makes(e.p, r as usize) { crate::ui::set_recipe(self, id, r as usize); } } }
     }
     /// Copy one entity's settings onto another by hand.
     pub fn paste_settings(&mut self, id: u32, s: &Settings) {
@@ -314,6 +317,7 @@ impl Game {
     pub fn queue_tick(&mut self) {
         let mut q = std::mem::take(&mut self.s.player.plans.queue);
         q.retain(|t| !self.s.research.done[*t]);
+        if let Some(c) = self.s.research.current { if !q.contains(&c) && !self.s.research.done[c] { q.insert(0, c); } }
         if self.s.research.current != q.first().copied() { self.s.research.current = q.first().copied(); }
         self.s.player.plans.queue = q;
     }
@@ -323,6 +327,6 @@ impl Game {
         // Whatever waited on it leaves the queue too.
         let mut out = vec![t];
         let l = &mut self.s.player.plans.queue;
-        while let Some(t) = out.pop() { l.retain(|k| *k != t); out.extend(l.iter().copied().filter(|k| self.p.techs[*k].prereqs.contains(&t))); }
+        while let Some(t) = out.pop() { if self.s.research.current == Some(t) { self.s.research.current = None; } l.retain(|k| *k != t); out.extend(l.iter().copied().filter(|k| self.p.techs[*k].prereqs.contains(&t))); }
     }
 }

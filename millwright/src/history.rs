@@ -63,21 +63,27 @@ impl Game {
         let nets = self.layout.nets;
         let mut names = vec![0u32; nets];
         let (mut draw, mut give) = (vec![Sums::new(); nets], vec![Sums::new(); nets]);
+        let mut sun = vec![Sums::new(); nets];
         for e in self.s.world.iter() {
             let Some(net) = self.layout.net.get(e.id as usize).copied().filter(|n| *n >= 0) else { continue };
             let (net, q) = (net as usize, &self.p.ents[e.p as usize]);
             match q.kind {
                 Kind::Pole => if names[net] == 0 { names[net] = e.id; },
+                // Accumulators count as makers while they give and as users while they fill.
+                Kind::Accumulator => if e.prog != 0 { *if e.prog > 0 { &mut give[net] } else { &mut draw[net] }.entry(e.p).or_insert(0) += e.prog.abs() / 60 * STEP as i64; },
+                Kind::Solar => { *sun[net].entry(e.p).or_insert(0) += e.prog / 60 * STEP as i64; }
                 Kind::Engine => if e.prog > 0 { *give[net].entry(e.p).or_insert(0) += e.prog / 60 * STEP as i64; },
-                _ if !q.burner && q.power > 0 => {
+                _ if !q.burner && (q.power > 0 || q.drain > 0) => {
                     let (need, can) = self.s.power.get(net).copied().unwrap_or((0, 0));
-                    let want = q.drain + if e.active { q.power } else { 0 };
+                    let want = self.draw(e);
                     let got = if need > can { want as i128 * can as i128 / need.max(1) as i128 } else { want as i128 } as i64;
                     if got > 0 { *draw[net].entry(e.p).or_insert(0) += got * STEP as i64; }
                 }
                 _ => {}
             }
         }
+        // Panels go first: they made whatever the rest did not, up to what the sun allows.
+        for i in 0..nets { let most: i64 = sun[i].values().sum(); let gap = (draw[i].values().sum::<i64>() - give[i].values().sum::<i64>()).clamp(0, most); for (e, n) in &sun[i] { if gap > 0 { *give[i].entry(*e).or_insert(0) += n * gap / most; } } }
         h.power.retain(|k, _| names.contains(k));
         for i in 0..nets { let s = h.power.entry(names[i]).or_default(); s.0.add(tick, &draw[i].clone().into_iter().collect::<Vec<_>>()); s.1.add(tick, &give[i].clone().into_iter().collect::<Vec<_>>()); }
         self.s.player.history = h;

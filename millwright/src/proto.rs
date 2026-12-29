@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, HashMap};
 pub type Id = u16;
 
 #[derive(Deserialize)]
-struct RawItem { id: String, name: String, stack: u32, icon: String, color: String, #[serde(default)] fuel_kj: i64, #[serde(default)] place: Option<String> }
+struct RawItem { id: String, name: String, stack: u32, icon: String, color: String, #[serde(default)] fuel_kj: i64, #[serde(default)] place: Option<String>, #[serde(default)] fluid: bool, #[serde(default)] tab: String }
 #[derive(Deserialize)]
-struct RawRecipe { id: String, time_ms: i64, ingredients: BTreeMap<String, u32>, count: u32, category: String, enabled: bool }
+struct RawRecipe { id: String, time_ms: i64, ingredients: BTreeMap<String, u32>, products: BTreeMap<String, u32>, category: String, enabled: bool, #[serde(default)] name: Option<String>, #[serde(default)] boxes: BTreeMap<String, usize>, #[serde(default)] productivity: bool }
 #[derive(Deserialize)]
 struct RawTrigger { item: String, count: u32 }
 #[derive(Deserialize)]
@@ -18,28 +18,52 @@ struct RawEnt {
     #[serde(default)] speed: i32, #[serde(default)] range: i32, #[serde(default)] cycle: i32, #[serde(default)] power_w: i64,
     #[serde(default)] drain_w: i64, #[serde(default)] burner: bool, #[serde(default)] slots: usize, #[serde(default)] wire_x10: i32,
     #[serde(default)] supply: i32, #[serde(default)] fluid: i64, #[serde(default)] rate: i64, #[serde(default)] speed_pm: i64,
-    #[serde(default)] area: i32, #[serde(default)] drops: BTreeMap<String, u32>,
+    #[serde(default)] area: i32, #[serde(default)] hand: u32, #[serde(default)] modules: usize, #[serde(default)] crafts: Vec<String>, #[serde(default)] store_kj: i64, #[serde(default)] drops: BTreeMap<String, u32>,
 }
 #[derive(Deserialize, Clone)]
 pub struct Character { pub mining_speed_pm: i64, pub walk: i32, pub reach: i32, pub resource_reach_x10: i32, pub inventory_slots: usize }
 #[derive(Deserialize)]
-struct Raw { name: String, start_items: BTreeMap<String, u32>, character: Character, items: Vec<RawItem>, recipes: Vec<RawRecipe>, entities: Vec<RawEnt>, technologies: Vec<RawTech> }
+struct Raw { name: String, #[serde(default)] modules: HashMap<String, Effect>, start_items: BTreeMap<String, u32>, character: Character, items: Vec<RawItem>, recipes: Vec<RawRecipe>, entities: Vec<RawEnt>, technologies: Vec<RawTech> }
 
-pub struct Item { pub id: String, pub name: String, pub stack: u32, pub icon: String, pub color: [u8; 3], pub fuel_j: i64, pub place: Option<Id> }
-pub struct Recipe { pub item: Id, pub ticks: i64, pub ingr: Vec<(Id, u32)>, pub count: u32, pub smelt: bool, pub enabled: bool }
+/// What modules do to a machine, in percent.
+#[derive(Deserialize, Clone, Copy, Default, Debug, PartialEq)]
+pub struct Effect { #[serde(default)] pub speed: i64, #[serde(default)] pub power: i64, #[serde(default)] pub productivity: i64 }
+pub struct Item { pub id: String, pub name: String, pub stack: u32, pub icon: String, pub color: [u8; 3], pub fuel_j: i64, pub place: Option<Id>, pub fluid: bool, pub tab: String, pub module: Option<Effect> }
+#[derive(Clone)]
+pub struct Recipe {
+    pub id: String, pub name: String,
+    /// The main product, for icons, and how many of it one craft makes.
+    pub item: Id, pub count: u32,
+    pub ticks: i64, pub cat: String, pub smelt: bool, pub enabled: bool, pub productivity: bool,
+    /// Can be made by hand.
+    pub hand: bool,
+    pub ingr: Vec<(Id, u32)>, pub products: Vec<(Id, u32)>,
+    /// Ingredients and products as a machine keeps them: `solid[i]` in slot i and `made[i]` in output slot i;
+    /// fluids as (pipe opening, fluid, amount), inputs first, in the order of the machine's fluid boxes.
+    pub solid: Vec<(Id, u32)>, pub made: Vec<(Id, u32)>, pub fluid_in: Vec<(usize, Id, u32)>, pub fluid_out: Vec<(usize, Id, u32)>,
+}
+impl Recipe {
+    /// The slot that holds an ingredient.
+    pub fn slot_of(&self, item: Id) -> Option<usize> { self.solid.iter().position(|x| x.0 == item) }
+    pub fn has_fluid(&self) -> bool { !self.fluid_in.is_empty() || !self.fluid_out.is_empty() }
+}
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Pump, Boiler, Engine, Drill, Furnace, Assembler, Lab, Tree, Rock }
+pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Tank, Mover, Pump, Boiler, Engine, Solar, Accumulator, Lamp, Drill, Pumpjack, Furnace, Assembler, Lab, Beacon, Silo, Wall, Turret, Radar, Tree, Rock }
+impl Kind { pub fn wild(&self) -> bool { matches!(self, Kind::Tree | Kind::Rock) } }
 pub struct EntP {
     pub id: String, pub name: String, pub kind: Kind, pub w: i32, pub h: i32, pub mine_ticks: i64, pub speed: i32, pub range: i32, pub cycle: i32,
     /// Joules per tick.
     pub power: i64, pub drain: i64, pub burner: bool, pub slots: usize, pub wire_x10: i32, pub supply: i32, pub fluid: i64, pub rate: i64,
     pub speed_pm: i64, pub area: i32, pub drops: Vec<(Id, u32)>, pub item: Option<Id>,
+    /// How many items an inserter's hand holds before research, module slots, recipe categories, and joules an accumulator stores.
+    pub hand: u32, pub modules: usize, pub crafts: Vec<String>, pub store: i64,
 }
-pub struct Tech { pub id: String, pub name: String, pub prereqs: Vec<usize>, pub unlocks: Vec<Id>, pub trigger: Option<(Id, u32)>, pub count: u32, pub unit_ticks: i64, pub packs: Vec<Id>, pub bonus: BTreeMap<String, i64> }
+pub struct Tech { pub id: String, pub name: String, pub prereqs: Vec<usize>, /// Recipes, by index.
+    pub unlocks: Vec<usize>, pub trigger: Option<(Id, u32)>, pub count: u32, pub unit_ticks: i64, pub packs: Vec<Id>, pub bonus: BTreeMap<String, i64> }
 
 pub struct Protos {
     pub name: String, pub items: Vec<Item>, pub recipes: Vec<Recipe>, pub ents: Vec<EntP>, pub techs: Vec<Tech>, pub character: Character,
-    pub start_items: Vec<(Id, u32)>, pub price: Vec<i64>, item_ix: HashMap<String, Id>, ent_ix: HashMap<String, Id>,
+    pub start_items: Vec<(Id, u32)>, pub price: Vec<i64>, pub water: Id, pub steam: Id, pub crude: Id, pub packs: Vec<Id>, item_ix: HashMap<String, Id>, ent_ix: HashMap<String, Id>,
 }
 
 fn hex(s: &str) -> [u8; 3] { let v = u32::from_str_radix(&s[1..], 16).expect("colour"); [(v >> 16) as u8, (v >> 8) as u8, v as u8] }
@@ -57,11 +81,27 @@ impl Protos {
         let mut items = vec![];
         for x in &raw.items {
             let place = match &x.place { Some(p) => Some(*ent_ix.get(p).ok_or(format!("unknown entity {p}"))?), None => None };
-            items.push(Item { id: x.id.clone(), name: x.name.clone(), stack: x.stack, icon: x.icon.clone(), color: hex(&x.color), fuel_j: x.fuel_kj * 1000, place });
+            items.push(Item { id: x.id.clone(), name: x.name.clone(), stack: x.stack, icon: x.icon.clone(), color: hex(&x.color), fuel_j: x.fuel_kj * 1000, place, fluid: x.fluid, tab: x.tab.clone(), module: raw.modules.get(&x.id).copied() });
         }
         let mut recipes = vec![];
         for x in &raw.recipes {
-            recipes.push(Recipe { item: it(&x.id)?, ticks: x.time_ms * 60 / 1000, ingr: list(&x.ingredients)?, count: x.count, smelt: x.category == "smelt", enabled: x.enabled });
+            // The product named like the recipe comes first; otherwise the last one listed does.
+            let mut products = list(&x.products)?;
+            if products.is_empty() { return Err(format!("recipe {} makes nothing", x.id)); }
+            let main = products.iter().position(|q| items[q.0 as usize].id == x.id).unwrap_or(products.len() - 1);
+            products.swap(0, main);
+            let ingr = list(&x.ingredients)?;
+            let split = |v: &Vec<(Id, u32)>| -> (Vec<(Id, u32)>, Vec<(usize, Id, u32)>) {
+                let (mut a, mut b): (Vec<(Id, u32)>, Vec<(usize, Id, u32)>) = (vec![], vec![]);
+                for (i, n) in v { let t = &items[*i as usize]; if t.fluid { let k = x.boxes.get(&t.id).copied().unwrap_or(b.len()); b.push((k, *i, *n)); } else { a.push((*i, *n)); } }
+                b.sort(); (a, b)
+            };
+            let ((solid, fluid_in), (made, fluid_out)) = (split(&ingr), split(&products));
+            let main = products[0];
+            recipes.push(Recipe {
+                id: x.id.clone(), name: x.name.clone().unwrap_or(items[main.0 as usize].name.clone()), item: main.0, count: main.1, ticks: x.time_ms * 60 / 1000, cat: x.category.clone(), smelt: x.category == "smelt", enabled: x.enabled,
+                productivity: x.productivity, hand: x.category == "craft" && fluid_in.is_empty() && fluid_out.is_empty(), ingr, products, solid, made, fluid_in, fluid_out,
+            });
         }
         let mut ents = vec![];
         for (i, x) in raw.entities.iter().enumerate() {
@@ -69,49 +109,59 @@ impl Protos {
             let kind = match x.kind.as_str() {
                 "belt" => Belt, "underground" => Underground, "splitter" => Splitter, "inserter" => Inserter, "chest" => Chest, "pole" => Pole,
                 "pipe" => Pipe, "pipe_ground" => PipeGround, "pump" => Pump, "boiler" => Boiler, "engine" => Engine, "drill" => Drill,
-                "furnace" => Furnace, "assembler" => Assembler, "lab" => Lab, "tree" => Tree, "rock" => Rock, k => return Err(format!("unknown entity type {k}")),
+                "furnace" => Furnace, "assembler" => Assembler, "lab" => Lab, "tank" => Tank, "mover" => Mover, "solar" => Solar, "accumulator" => Accumulator, "lamp" => Lamp, "pumpjack" => Pumpjack, "beacon" => Beacon, "silo" => Silo,
+                "wall" => Wall, "turret" => Turret, "radar" => Radar, "tree" => Tree, "rock" => Rock, k => return Err(format!("unknown entity type {k}")),
             };
             let item = items.iter().position(|t| t.place == Some(i as Id)).map(|p| p as Id);
             let name = item.map(|p| items[p as usize].name.clone()).unwrap_or(if kind == Tree { "Tree".into() } else { "Rock".into() });
             ents.push(EntP {
                 id: x.id.clone(), name, kind, w: x.w, h: x.h, mine_ticks: x.mine_ms * 60 / 1000, speed: x.speed, range: x.range, cycle: x.cycle,
                 power: x.power_w / 60, drain: x.drain_w / 60, burner: x.burner, slots: x.slots, wire_x10: x.wire_x10, supply: x.supply, fluid: x.fluid,
-                rate: x.rate, speed_pm: x.speed_pm, area: x.area, drops: list(&x.drops)?, item,
+                rate: x.rate, speed_pm: x.speed_pm, area: x.area, drops: list(&x.drops)?, item, hand: x.hand.max(1), modules: x.modules, crafts: x.crafts.clone(), store: x.store_kj * 1000,
             });
         }
         let mut techs = vec![];
         for x in &raw.technologies {
             let ids = |v: &Vec<String>| v.iter().map(|s| it(s)).collect::<Result<Vec<_>, _>>();
             techs.push(Tech {
-                id: x.id.clone(), name: x.name.clone(), count: x.count, unit_ticks: x.unit_ms * 60 / 1000, bonus: x.bonus.clone(), unlocks: ids(&x.unlocks)?, packs: ids(&x.packs)?,
+                id: x.id.clone(), name: x.name.clone(), count: x.count, unit_ticks: x.unit_ms * 60 / 1000, bonus: x.bonus.clone(), unlocks: x.unlocks.iter().map(|u| recipes.iter().position(|r| r.id == *u).ok_or(format!("unknown recipe {u}"))).collect::<Result<_, _>>()?, packs: ids(&x.packs)?,
                 prereqs: x.prereqs.iter().map(|s| tech_ix.get(s).copied().ok_or(format!("unknown technology {s}"))).collect::<Result<_, _>>()?,
                 trigger: match &x.trigger { Some(t) => Some((it(&t.item)?, t.count)), None => None },
             });
         }
         let start_items = list(&raw.start_items)?;
-        let mut p = Protos { name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix };
+        let find = |s: &str| item_ix.get(s).copied().unwrap_or(Id::MAX);
+        let (water, steam, crude) = (find("water"), find("steam"), find("crude-oil"));
+        let packs: Vec<Id> = (0..items.len() as Id).filter(|i| techs.iter().any(|t: &Tech| t.packs.contains(i))).collect();
+        let mut p = Protos { water, steam, crude, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix };
         p.set_prices();
         Ok(p)
     }
 
-    /// Price of each item in thousandths: raw materials count 1 each, and each second of crafting adds 0.2.
+    /// Price of each item in thousandths: solid raw materials count 1 each, a unit of crude oil 0.1, water and steam nothing,
+    /// and each second of crafting adds 0.2. Products made together share the cost evenly by amount.
     fn set_prices(&mut self) {
-        let mut price = vec![0i64; self.items.len()];
-        for i in 0..self.items.len() { if self.recipe_for(i as Id).is_none() { price[i] = 1000; } }
+        let mut price: Vec<Option<i64>> = vec![None; self.items.len()];
+        for (i, t) in self.items.iter().enumerate() { if !self.recipes.iter().any(|r| r.products.iter().any(|x| x.0 == i as Id)) { price[i] = Some(if i as Id == self.crude { 100 } else if t.fluid { 0 } else { 1000 }); } }
         for _ in 0..self.recipes.len() {
             for r in &self.recipes {
-                if price[r.item as usize] == 0 && r.ingr.iter().all(|(i, _)| price[*i as usize] > 0) {
-                    let sum: i64 = r.ingr.iter().map(|(i, n)| price[*i as usize] * *n as i64).sum();
-                    price[r.item as usize] = (sum + r.ticks * 200 / 60) / r.count as i64;
-                }
+                if r.products.iter().all(|x| price[x.0 as usize].is_some()) { continue; }
+                let Some(sum) = r.ingr.iter().map(|(i, n)| price[*i as usize].map(|v| v * *n as i64)).sum::<Option<i64>>() else { continue };
+                let n: i64 = r.products.iter().map(|x| x.1 as i64).sum();
+                for x in &r.products { if price[x.0 as usize].is_none() { price[x.0 as usize] = Some((sum + r.ticks * 200 / 60) / n); } }
             }
         }
-        self.price = price;
+        self.price = price.into_iter().map(|v| v.unwrap_or(0)).collect();
     }
 
     pub fn item(&self, id: &str) -> Id { *self.item_ix.get(id).unwrap_or_else(|| panic!("no item {id}")) }
     pub fn find_item(&self, id: &str) -> Option<Id> { self.item_ix.get(id).copied() }
     pub fn ent(&self, id: &str) -> Id { *self.ent_ix.get(id).unwrap_or_else(|| panic!("no entity {id}")) }
+    /// The usual recipe for an item: the first whose main product it is.
     pub fn recipe_for(&self, item: Id) -> Option<usize> { self.recipes.iter().position(|r| r.item == item) }
+    pub fn recipe(&self, id: &str) -> usize { self.recipes.iter().position(|r| r.id == id).unwrap_or_else(|| panic!("no recipe {id}")) }
+    /// Can this machine make this recipe?
+    pub fn makes(&self, e: Id, r: usize) -> bool { self.ents[e as usize].crafts.contains(&self.recipes[r].cat) }
+    pub fn fluid(&self, item: Id) -> bool { self.items.get(item as usize).map_or(false, |i| i.fluid) }
     pub fn stack(&self, item: Id) -> u32 { self.items[item as usize].stack }
 }

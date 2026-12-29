@@ -33,7 +33,8 @@ fn tree(p: &Protos) -> Vec<(i32, i32)> {
     }
     (0..n).map(|i| (depth[i] as i32, row[i])).collect()
 }
-pub fn bonus(k: &str, n: i64) -> String { match k { "mining_speed_pct" => format!("Character mines {n}% faster"), "inventory_slots" => format!("{n} more inventory slots"), "lab_speed_pct" => format!("Labs work {n}% faster"), k => format!("{}: +{n}", k.replace("_pct", " (%)").replace('_', " ")) } }
+pub fn bonus(k: &str, n: i64) -> String { match k { "mining_speed_pct" => format!("Character mines {n}% faster"), "inventory_slots" => format!("{n} more inventory slots"), "lab_speed_pct" => format!("Labs work {n}% faster"), "hand" => format!("Inserters carry {n} more"), "bulk_hand" => format!("Bulk inserters carry {n} more"), "drill_productivity_pct" => format!("{n}% more from every drill and pumpjack"),
+    "bullet_damage_pct" => format!("Bullets do {n}% more damage"), "turret_damage_pct" => format!("Gun turrets do {n}% more damage"), "shooting_speed_pct" => format!("Guns fire {n}% faster"), k => format!("{}: +{n}", k.replace("_pct", " (%)").replace('_', " ")) } }
 
 impl Ui {
     /// Bottom of the screen: crafting queue, two quickbars, and the shortcut bar.
@@ -75,7 +76,7 @@ impl Ui {
         }
         // What the buttons do with the tool in hand.
         let hint = match t {
-            Tool::None => match pl.hand.get().and_then(|i| g.p.items[i as usize].place) { Some(_) => "", None => "" },
+            Tool::None => "",
             Tool::Copy => "Copy: drag over buildings.  Shift: make it a blueprint.  Q: stop", Tool::Cut => "Cut: drag over buildings to copy them and mark them for removal.  Q: stop",
             Tool::Paste => "Paste: click to plan it here.  R: turn.  H, V: flip.  Shift: build around obstacles.  Shift+wheel: older copies.  Q: stop",
             Tool::NewPrint => "New blueprint: drag over buildings.  Q: stop", Tool::Print(_) => "Blueprint: click to plan it here.  R: turn.  H, V: flip.  Shift: build around obstacles.  Q: stop",
@@ -148,7 +149,7 @@ impl Ui {
                 if !done { v.push(Elem::Bar { r: R::new(lx, ly, 200, 9), k: k as i32, c: ACCENT }); label(v, lx + 210, ly - 4, 12, false, SOFT, format!("{k}%")); ly += 20; }
             }
         }
-        if !t.unlocks.is_empty() { label(v, lx, ly, 12, true, SOFT, "Unlocks"); ly += 19; for (k, i) in t.unlocks.iter().enumerate() { v.push(Elem::Slot { r: R::new(lx + k as i32 % 7 * 42, ly + k as i32 / 7 * 42, S, S), item: Some(*i), n: 0, act: Act::Panel, dim: false, mark: false }); } ly += (t.unlocks.len() as i32 + 6) / 7 * 42 + 6; }
+        if !t.unlocks.is_empty() { label(v, lx, ly, 12, true, SOFT, "Unlocks"); ly += 19; for (k, i) in t.unlocks.iter().enumerate() { v.push(Elem::Slot { r: R::new(lx + k as i32 % 7 * 42, ly + k as i32 / 7 * 42, S, S), item: Some(p.recipes[*i].item), n: 0, act: Act::Look(*i), dim: false, mark: false }); } ly += (t.unlocks.len() as i32 + 6) / 7 * 42 + 6; }
         for (k, n) in &t.bonus { label(v, lx, ly, 12, true, TEXT, bonus(k, *n)); ly += 20; }
         if !done && t.trigger.is_none() {
             let miss: Vec<&str> = t.prereqs.iter().filter(|q| !g.s.research.done[**q] && !l.queue.contains(q)).map(|q| p.techs[*q].name.as_str()).collect();
@@ -163,7 +164,7 @@ impl Ui {
         v.push(Elem::Clip(Some(r)));
         let words = self.search.to_lowercase();
         if !words.is_empty() {
-            let hit = p.techs.iter().enumerate().filter(|(_, t)| t.name.to_lowercase().contains(&words) || t.unlocks.iter().any(|i| p.items[*i as usize].name.to_lowercase().contains(&words)));
+            let hit = p.techs.iter().enumerate().filter(|(_, t)| t.name.to_lowercase().contains(&words) || t.unlocks.iter().any(|i| p.recipes[*i].name.to_lowercase().contains(&words)));
             for (k, (i, _)) in hit.take(35).enumerate() { v.push(Elem::TechCard { r: R::new(r.x + 14 + k as i32 % 5 * 178, r.y + 44 + k as i32 / 5 * 84, 158, 72), t: i, sel: i == self.tech }); }
         } else {
             let at: Vec<R> = tree(p).iter().map(|(c, q)| R::new(r.x + 14 + c * 190 + self.tech_pan.0, r.y + 44 + q * 84 + self.tech_pan.1, 158, 72)).collect();
@@ -309,9 +310,9 @@ impl Ui {
         let title = match self.pick { Some(Pick::To(_)) => "What it becomes", Some(Pick::From(_)) => "What to change", Some(Pick::Only(_)) => "What to mark", _ => "Choose an item" };
         v.push(Elem::Area { r: R::new(0, 0, self.w, self.h), act: Act::Panel });
         v.push(Elem::Panel { r: R::new(x, y, 432, 440), title: title.into() });
-        let list: Vec<Id> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; match self.pick {
-            Some(Pick::Only(_) | Pick::From(_)) => e.is_some(), Some(Pick::To(k)) => match (e, g.s.player.plans.rules.get(k)) { (Some(e), Some(r)) => e != r.0 && family(p, r.0, e), _ => false }, _ => true } }).collect();
-        self.shelves(g, x + 11, y + 40, v, &list, &mut |i, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
+        let list: Vec<(Id, usize)> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; match self.pick {
+            Some(Pick::Only(_) | Pick::From(_)) => e.is_some(), Some(Pick::To(k)) => match (e, g.s.player.plans.rules.get(k)) { (Some(e), Some(r)) => e != r.0 && family(p, r.0, e), _ => false }, _ => true } }).map(|i| (i, i as usize)).collect();
+        self.shelves(g, x + 11, y + 40, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
         v.push(close(x + 428, y));
     }
 
@@ -331,4 +332,4 @@ impl Ui {
     }
 }
 /// The item whose picture stands for a technology.
-pub fn art_of(p: &Protos, t: usize) -> Option<Id> { p.techs[t].unlocks.first().or(p.techs[t].packs.last()).copied() }
+pub fn art_of(p: &Protos, t: usize) -> Option<Id> { p.techs[t].unlocks.first().map(|r| p.recipes[*r].item).or(p.techs[t].packs.last().copied()) }

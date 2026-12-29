@@ -1,12 +1,12 @@
 //! The mouse and keyboard, used as a player would, on an empty flat field.
-use millwright::{plans::*, player::Link, proto::*, session::*, sim::*, ui::*, world::*};
+use millwright::{plans::*, player::Link, session::*, sim::*, ui::*, world::*};
 
 fn field() -> Session {
     let mut s = Session::new(include_str!("../data/base.json"), 1).unwrap();
     let g = &mut s.g;
     let n = (SIZE * SIZE) as usize;
     let v = g.s.world.version;
-    g.s.world.ents = vec![None]; g.s.world.free.clear(); g.s.world.grid = vec![0; n]; g.s.world.water = vec![false; n]; g.s.world.ore = vec![Ore::default(); n]; g.s.world.version = v + 1;
+    g.s.world.ents = vec![None]; g.s.world.free.clear(); g.s.world.built.clear(); g.s.world.grid = vec![0; n]; g.s.world.water = vec![false; n]; g.s.world.ore = vec![Ore::default(); n]; g.s.world.version = v + 1;
     for t in 0..g.p.techs.len() { g.finish_tech(t); }
     g.s.player.inv.resize(200, Stack::default());
     for (i, n) in [("transport-belt", 200), ("underground-belt", 10), ("inserter", 50), ("assembling-machine-1", 20), ("assembling-machine-2", 5), ("iron-chest", 20), ("small-electric-pole", 50), ("iron-plate", 300), ("coal", 100), ("stone-furnace", 10), ("copper-plate", 100), ("burner-mining-drill", 5)] { give(g, i, n); }
@@ -233,7 +233,8 @@ fn z_drops_on_ground_and_belt_and_a_save_keeps_it() {
     let saved = s.save();
     let mut t = Session::load(&saved).unwrap();
     assert_eq!(t.g.s.world.ground.len(), 1);
-    assert_eq!(saved, t.save());
+    t.g.s.world.version -= 1; // each save counts as a change
+    assert!(saved == t.save());
 }
 
 #[test]
