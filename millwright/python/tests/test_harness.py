@@ -122,3 +122,18 @@ def test_openai_conversation(tmp_path):
     assert "must be a list" in log(tmp_path / "g")[1]["notes"][0]
     outs = [i for i in sent[-1]["input"] if i.get("type") == "function_call_output"]
     assert len(outs) == len(sent) - 1 and outs[-1]["output"][-1]["type"] == "input_image"
+
+
+def test_a_browser_recording_becomes_a_run_folder(tmp_path):
+    from millwright.game import Game
+    from millwright.recording import batches, unpack
+    events = [{"t": "wait", "ticks": 700}, {"t": "key_down", "key": "d"}, {"t": "wait", "ticks": 2000}, {"t": "key_up", "key": "d"}, {"t": "wait", "ticks": 900}]
+    assert sum(e.get("ticks", 0) for b in batches(events, 600) for e in b) == 3600
+    with Game(2) as g:
+        g.events(events)
+        report = g.report()
+    f = tmp_path / "r.json"
+    f.write_text(json.dumps({"player": "me", "seed": 2, "minutes": 1, "window": 1, "rules_name": "base", "rules": None, "plan_name": None, "plan": None,
+                             "started": "", "user_agent": "", "events": events, "report": report}))
+    s = unpack(f, tmp_path / "g")
+    assert s["ended"] == "time" and s["score"] == 0 and len(list((tmp_path / "g/frames").iterdir())) == 7 and run.replay(tmp_path / "g")

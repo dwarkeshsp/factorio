@@ -24,6 +24,15 @@ pub extern "C" fn start(seed: u32) -> u32 {
     let rules = if t.is_empty() { include_str!("../data/base.json") } else { &t };
     match Session::new(rules, seed as u64) { Ok(s) => { S.with(|c| *c.borrow_mut() = Some(s)); 1 } Err(e) => { put(e); 0 } }
 }
+/// Starts a planned game. The buffer holds {"rules": text or null, "plan": text or null}. Returns 1 on success.
+#[no_mangle]
+pub extern "C" fn start_planned(seed: u32) -> u32 {
+    let r = (|| -> Result<Session, String> {
+        let v: serde_json::Value = serde_json::from_str(&text()).map_err(|e| e.to_string())?;
+        Session::planned(v["rules"].as_str().unwrap_or(include_str!("../data/base.json")), seed as u64, v["plan"].as_str().unwrap_or("{}"))
+    })();
+    match r { Ok(s) => { S.with(|c| *c.borrow_mut() = Some(s)); 1 } Err(e) => { put(e); 0 } }
+}
 /// Loads the save in the buffer. Returns 1 on success.
 #[no_mangle]
 pub extern "C" fn load() -> u32 { match Session::load(&text()) { Ok(s) => { S.with(|c| *c.borrow_mut() = Some(s)); 1 } Err(e) => { put(e); 0 } } }
