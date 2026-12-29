@@ -27,6 +27,8 @@ enum Step {
     /// Replace what the character carries.
     Carry { items: BTreeMap<String, u32> },
     Stand { x: i32, y: i32 },
+    /// Put the land around a tile on the map.
+    Chart { x: i32, y: i32 },
     /// Let the factory run.
     Run { ticks: u32 },
     /// Forget what was made so far, so that scores count only what happens in play.
@@ -120,6 +122,7 @@ fn prepare(s: &mut Session, step: Step) -> Result<(), String> {
             for (k, n) in items { let i = id_of(g, &k)?; if g.s.player.add(&p, i, n) < n { return Err(format!("{n} {k} cannot be carried")); } }
         }
         Step::Stand { x, y } => { g.s.player.x = x * T + T / 2; g.s.player.y = y * T + T / 2; g.s.world.start = (x, y); g.s.world.chart(x, y); }
+        Step::Chart { x, y } => g.s.world.chart(x, y),
         Step::Run { ticks } => for _ in 0..ticks { g.tick(); },
         Step::ResetStats => {
             let n = p.items.len();

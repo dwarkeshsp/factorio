@@ -1,6 +1,6 @@
 """Grow a working but tangled factory, for tests that start in the middle of a game.
 
-    python -m millwright.inherit OUT.json --seed 1 --packs automation-science-pack logistic-science-pack --rate 30
+    python -m millwright.inherit OUT.json --stage green --seed 1
 
 Every product gets its own block of machines, the blocks are scattered about, and belts are threaded between them,
 over and under each other, the way a base looks when each need was met as it came up. The result is a plan file:
@@ -20,11 +20,19 @@ from .worlds import known, needs, prices, variation
 
 N, E, S, W = 0, 1, 2, 3
 DX, DY = (0, 1, 0, -1), (-1, 0, 1, 0)
-SIZE = (190, 150)  # tiles the factory may cover
+SIZE, WIDE = (190, 150), (250, 200)  # tiles the factory may cover, the second with oil
 
 
 KIT = {"transport-belt": 200, "underground-belt": 20, "splitter": 10, "inserter": 50, "long-handed-inserter": 10, "small-electric-pole": 50, "assembling-machine-1": 10,
        "electric-mining-drill": 10, "stone-furnace": 10, "iron-plate": 200, "copper-plate": 100, "iron-gear-wheel": 100, "electronic-circuit": 100, "coal": 50}
+KNOWN = "electronics steam-power automation-science-pack automation logistics electric-mining-drill fast-inserter steel-processing logistic-science-pack".split()
+# How far the last owner got: what the labs use, how much of it a minute, what is known, what is being researched, what the player carries, and how long it has been running.
+STAGES = {
+    "green": dict(packs=["automation-science-pack", "logistic-science-pack"], rate=30, research=KNOWN, select="automation-2", carry=KIT, warm=60),
+    "blue": dict(packs=["automation-science-pack", "logistic-science-pack", "chemical-science-pack"], rate=15, select="logistics-2", warm=45,
+                 research=[*KNOWN, *"automation-2 radar engine fluid-handling oil-gathering oil-processing flammables sulfur-processing plastics advanced-circuit chemical-science-pack advanced-material-processing electric-energy-distribution-1".split()],
+                 carry={**KIT, "pipe": 100, "pipe-to-ground": 20, "steel-plate": 50, "pumpjack": 2, "oil-refinery": 1, "chemical-plant": 4}),
+}
 
 
 class Stuck(Exception):
@@ -194,7 +202,7 @@ def power(rules, watts):
     b.put("offshore-pump", -2, 1, E, 2, 1)
     for i in range(n):
         x = 4 * i
-        b.put("boiler", x, 0, N, 3, 2, fill={"coal": 20})
+        b.put("boiler", x, 0, N, 3, 2, fill={"coal": 50})
         b.put("steam-engine", x, -5, N, 3, 5)
         b.put("steam-engine", x, -10, N, 3, 5)
         b.put("burner-inserter", x + 1, 2, N, fill={"coal": 2})
@@ -206,6 +214,89 @@ def power(rules, watts):
     b.ins.append(("coal", -1, 3, E))
     b.coal = n * rules.entities["boiler"]["power_w"] / 4e6
     return b
+
+
+def works(rules, item, rate, rng):
+    """Chemical plants with their own oil wells, refineries and water, so that no pipe has to leave the block.
+
+    From the top: wells, a crude oil pipe, refineries, a water pipe if the recipe wants one, a gas pipe, the plants, then the
+    belt that takes the product away and the one that brings what is solid."""
+    r = rules.recipes[item]
+    fluids = [k for k in r.ingredients if k in rules.fluids]
+    solids = [k for k in r.ingredients if k not in rules.fluids]
+    if set(fluids) - {"petroleum-gas", "water"} or "petroleum-gas" not in fluids or not solids and len(fluids) < 2 or len(solids) > 2:
+        raise Stuck(f"no works for {item}")
+    b = Block(item, rate)
+    n = max(1, math.ceil(rate / (rules.entities["chemical-plant"]["speed_pm"] / 1000 / r.seconds * r.products[item]) - 0.05))
+    oil = rules.recipes["basic-oil-processing"]
+    per = oil.products["petroleum-gas"] / oil.seconds
+    gas = rate / r.products[item] * r.ingredients["petroleum-gas"]
+    refineries = max(1, math.ceil(gas / per - 0.05))
+    crude = refineries * oil.ingredients["crude-oil"] / oil.seconds * min(1, gas / per / refineries)
+    end = 3 * n - 1
+    pipe = lambda x0, x1, y: [b.put("pipe", x, y) for x in range(x0, x1 + 1)]
+    level = {"petroleum-gas": 1, "water": -1}
+    for i in range(n):
+        x = 3 * i
+        b.put("chemical-plant", x, 3, w=3, h=3, recipe=item)
+        for k, f in enumerate(fluids):
+            if level[f] == 1:
+                b.put("pipe", x + 2 * k, 2)
+            else:
+                b.put("pipe-to-ground", x + 2 * k, 2, S)
+                b.put("pipe-to-ground", x + 2 * k, 0, N)
+        b.put("inserter", x, 6, S)
+        if solids:
+            b.put("long-handed-inserter", x + 1, 6, N)
+        b.pole(x + 2, 6)
+    if "water" in fluids:
+        pipe(0, end, -1)
+        b.terrain.append(("water", -9, -4, 8, 8, 0))
+        b.put("offshore-pump", -2, -1, E, 2, 1)
+    shift = 1 if level[fluids[0]] != 1 else 0  # keep clear of the columns where water goes down
+    pipe(0, max(end, 6 * (refineries - 1) + shift), 1)
+    for j in range(refineries):
+        x = 6 * j + shift
+        b.put("oil-refinery", x, -8, S, 5, 5, recipe="basic-oil-processing")
+        b.put("pipe-to-ground", x, -3, N)
+        b.put("pipe-to-ground", x, 0, S)
+        b.pole(x + 5, -6)
+    x, last = 0, 0
+    for _ in range(max(1, math.ceil(crude / rules.entities["pumpjack"]["rate"]))):
+        up = rng.randint(0, 4)
+        b.terrain.append(("crude-oil", x + 1, -11 - up, 1, 1, 300 * rng.randint(100, 150)))
+        b.put("pumpjack", x, -12 - up, S, 3, 3)
+        for y in range(-9 - up, -9):
+            b.put("pipe", x, y)
+        b.pole(x + 3, -11 - up)
+        last = x
+        x += rng.randint(4, 6)
+    pipe(0, max(last, 6 * (refineries - 1) + shift + 1), -9)
+    b.belt(0, end + 1, 7, False)
+    b.out = (end + 1, 7, E)
+    if solids:
+        b.belt(-2, end, 8)
+        if len(solids) == 2:
+            b.two_lanes(-2, 8, *solids)
+        else:
+            b.ins.append((solids[0], -3, 8, E))
+    b.coal = rate / r.products[item] * r.ingredients.get("coal", 0)
+    return b
+
+
+def bunches(poles):
+    """Poles of one block, in groups that are already within reach of each other."""
+    left, out = set(poles), []
+    while left:
+        group, todo = set(), [left.pop()]
+        while todo:
+            p = todo.pop()
+            group.add(p)
+            near = {q for q in left if (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 <= 56}
+            left -= near
+            todo += near
+        out.append(group)
+    return out
 
 
 def splits(b, k):
@@ -290,7 +381,7 @@ def lay(path, block):
         block.append(dict(id="transport-belt" if how == "belt" else "underground-belt", x=x, y=y, dir=d, w=1, h=1, **({"exit": True} if how == "exit" else {})))
 
 
-def attempt(rules, packs, rate, rng, furnace, assembler, richness):
+def attempt(rules, packs, rate, rng, furnace, assembler, richness, size):
     # What is needed, from the labs back to the ore; each block that wants something is given one maker of it.
     blocks, wants = [], defaultdict(list)  # item: [(block, index of its way in, items a second)]
 
@@ -316,13 +407,13 @@ def attempt(rules, packs, rate, rng, furnace, assembler, richness):
                 b = mine(rules, item, total * 1.1, rng, richness)
                 blocks.append(b)
             else:
-                b = (smelter(rules, item, total, furnace) if r.category == "smelt" else row(rules, item, total, assembler))
+                b = (smelter(rules, item, total, furnace) if r.category == "smelt" else works(rules, item, total, rng) if r.category == "chem" else row(rules, item, total, assembler))
                 add(b, {k: total * n / r.products[item] for k, n in r.ingredients.items()})
             links.append((b, group))
     watts = sum(rules.watts(t["id"]) for b in blocks for t in b.things) * 1.3
     coal = [b for b in blocks if any(i == "coal" for i, *_ in b.ins)]
     add(power(rules, watts))
-    users = wants.pop("coal")
+    users = wants.pop("coal")[::-1]  # the power plant first, for it gets the largest share while the belts are filling
     b = mine(rules, "coal", sum(u[2] for u in users) * 1.2, rng, richness)
     blocks.append(b)
     links.append((b, users))
@@ -331,7 +422,7 @@ def attempt(rules, packs, rate, rng, furnace, assembler, richness):
     ways = {id(b): splits(b, len(users)) for b, users in links}
 
     # Put the blocks down: each where it is near what it is joined to, but not too tidily.
-    g = Ground(*SIZE)
+    g = Ground(*size)
     near = defaultdict(list)
     for b, users in links:
         for u, *_ in users:
@@ -344,10 +435,10 @@ def attempt(rules, packs, rate, rng, furnace, assembler, richness):
         w, h = max(x for x, _ in shape) - x0 + 1, max(y for _, y in shape) - y0 + 1
         spots = []
         for _ in range(400):
-            px, py = rng.randint(5, SIZE[0] - w - 5), rng.randint(5, SIZE[1] - h - 5)
+            px, py = rng.randint(5, size[0] - w - 5), rng.randint(5, size[1] - h - 5)
             if all(px + w + 4 <= a or a + c + 4 <= px or py + h + 4 <= e or e + f + 4 <= py for a, e, c, f in at.values()):
                 pull = sum(abs(px + w / 2 - a - c / 2) + abs(py + h / 2 - e - f / 2) for u in near[id(b)] if id(u) in at for a, e, c, f in [at[id(u)]])
-                centre = abs(px + w / 2 - SIZE[0] / 2) + abs(py + h / 2 - SIZE[1] / 2)
+                centre = abs(px + w / 2 - size[0] / 2) + abs(py + h / 2 - size[1] / 2)
                 spots.append((pull + 0.5 * centre + rng.random() * 25, px, py))
         if not spots:
             raise Stuck("no room")
@@ -373,6 +464,8 @@ def attempt(rules, packs, rate, rng, furnace, assembler, richness):
         g.taken |= ends - mine_
         g.taken -= mine_
         path = g.route(way, goal, rng, reach)
+        if len({p[1:3] for p in path}) < len(path):
+            raise Stuck("a belt runs into itself")
         ends -= mine_
         for how, x, y, d in path:
             g.taken.add((x, y))
@@ -383,7 +476,7 @@ def attempt(rules, packs, rate, rng, furnace, assembler, richness):
         lay(path, things)
 
     # One power network: string poles from what is joined to the nearest that is not.
-    groups = [set(b.poles) for b in blocks if b.poles]
+    groups = [q for b in blocks for q in bunches(b.poles)]
     joined = groups.pop(0)
     steps = [(dx, dy) for dx in range(-7, 8) for dy in range(-7, 8) if 9 <= dx * dx + dy * dy <= 56]
     while groups:
@@ -414,35 +507,50 @@ def attempt(rules, packs, rate, rng, furnace, assembler, richness):
     return blocks, things, g
 
 
-def grow(rules, packs, rate, seed, furnace="stone-furnace", assembler="assembling-machine-1", richness=3000, tries=60):
+def grow(rules, packs, rate, seed, furnace="stone-furnace", assembler="assembling-machine-1", richness=3000, tries=60, size=SIZE):
     """Lists of terrain and of things to place, in tiles from the factory's own corner, and a free tile to stand on."""
     why = []
     for k in range(tries):
         rng = random.Random(f"{seed}-{k}")
         try:
-            blocks, things, g = attempt(rules, packs, rate / 60, rng, furnace, assembler, richness)
+            blocks, things, g = attempt(rules, packs, rate / 60, rng, furnace, assembler, richness, size)
         except Stuck as e:
             why.append(str(e))
             continue
         terrain = [t for b in blocks for t in b.terrain]
         lab = next(t for t in things if t["id"] == "lab")
-        stand = min(((x, y) for x in range(SIZE[0]) for y in range(SIZE[1]) if g.free(x, y)), key=lambda p: abs(p[0] - lab["x"]) + abs(p[1] - lab["y"]))
+        stand = min(((x, y) for x in range(size[0]) for y in range(size[1]) if g.free(x, y)), key=lambda p: abs(p[0] - lab["x"]) + abs(p[1] - lab["y"]))
         return terrain, things, stand
     raise Stuck(f"no arrangement found in {tries} tries: {sorted(set(why))}")
 
 
 def plan(rules, packs, rate, seed, corner, warm_minutes=60, research=(), select=None, carry=None, **kw):
-    terrain, things, stand = grow(rules, packs, rate, seed, **kw)
+    size = WIDE if any(i in rules.fluids for i in rules.order(packs)) else SIZE
+    terrain, things, stand = grow(rules, packs, rate, seed, size=size, **kw)
     cx, cy = corner
-    s = [dict(do="clear", x=cx - 4, y=cy - 4, w=SIZE[0] + 8, h=SIZE[1] + 8), dict(do="research", ids=list(research))]
+    s = [dict(do="clear", x=cx - 4, y=cy - 4, w=size[0] + 8, h=size[1] + 8), dict(do="research", ids=list(research))]
     for k, x, y, w, h, n in terrain:
         s.append(dict(do="water", x=x + cx, y=y + cy, w=w, h=h) if k == "water" else dict(do="ore", item=k, x=x + cx, y=y + cy, w=w, h=h, n=n))
     for t in things:
         s.append(dict(do="place", x=t["x"] + cx, y=t["y"] + cy, **{k: v for k, v in t.items() if k in ("id", "dir", "recipe", "fill", "exit")}))
+    if size == SIZE:
+        s += oil_field(size, corner, seed)
+    s += [dict(do="chart", x=min(cx + x, cx + size[0]), y=min(cy + y, cy + size[1])) for x in range(0, size[0] + 100, 100) for y in range(0, size[1] + 100, 100)]
     s += [dict(do="carry", items=carry or {}), dict(do="stand", x=stand[0] + cx, y=stand[1] + cy)]
     if select:
         s.append(dict(do="select", tech=select))
     return {"setup": s + [dict(do="run", ticks=warm_minutes * 3600), dict(do="reset_stats")]}
+
+
+def oil_field(size, corner, seed):
+    """Six wells just outside the factory, on the map but untouched: what the factory has to grow into next."""
+    rng = random.Random(f"oil-{seed}")
+    w, h, room = size[0] + 8, size[1] + 8, 26
+    side, x0, y0 = rng.randrange(4), corner[0] - 4, corner[1] - 4
+    x, y = [(x0 + rng.randrange(w - room), y0 - room), (x0 + w, y0 + rng.randrange(h - room)), (x0 + rng.randrange(w - room), y0 + h), (x0 - room, y0 + rng.randrange(h - room))][side]
+    spots = rng.sample([(x + 4 + 8 * i, y + 4 + 8 * j) for i in range(3) for j in range(3)], 6)
+    wells = [dict(do="ore", item="crude-oil", x=a + rng.randint(-1, 1), y=b + rng.randint(-1, 1), w=1, h=1, n=300 * rng.randint(120, 200)) for a, b in spots]
+    return [dict(do="clear", x=x, y=y, w=room, h=room), *wells, dict(do="chart", x=x + room // 2, y=y + room // 2)]
 
 
 def shifts(rules, packs, seed, minutes):
@@ -469,17 +577,16 @@ def main():
     a.add_argument("out")
     a.add_argument("--rules")
     a.add_argument("--seed", type=int, default=1)
-    a.add_argument("--packs", nargs="+", required=True)
-    a.add_argument("--rate", type=float, default=30, help="packs of each kind a minute the factory is laid out for")
-    a.add_argument("--research", nargs="*", default=[], help="technologies already known; none given means all")
-    a.add_argument("--select", help="technology the labs are working on")
-    a.add_argument("--warm", type=int, default=60, help="game minutes it has been running")
+    a.add_argument("--stage", choices=STAGES, default="green", help="green: red and green science. blue: oil, plastics and engines as well")
+    a.add_argument("--rate", type=float, help="packs of each kind a minute the factory is laid out for")
+    a.add_argument("--warm", type=int, help="game minutes it has been running")
     a.add_argument("--shifts", type=int, default=0, metavar="MINUTES", help="add four shifts, spread over a game of this length")
     a = a.parse_args()
     rules = Rules(a.rules)
-    p = plan(rules, a.packs, a.rate, a.seed, (160, 180), a.warm, a.research, a.select, KIT)
+    t = STAGES[a.stage]
+    p = plan(rules, t["packs"], a.rate or t["rate"], a.seed, (160, 180), t["warm"] if a.warm is None else a.warm, t["research"], t["select"], t["carry"])
     if a.shifts:
-        p["shifts"] = shifts(rules, a.packs, a.seed, a.shifts)
+        p["shifts"] = shifts(rules, t["packs"], a.seed, a.shifts)
     Path(a.out).write_text(json.dumps(p))
     print(f"{sum(s['do'] == 'place' for s in p['setup'])} things placed")
 
