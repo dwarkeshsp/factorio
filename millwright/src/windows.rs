@@ -64,6 +64,7 @@ fn tree(p: &Protos) -> Vec<(i32, i32)> {
     (0..n).map(|i| (depth[i] as i32, row[i])).collect()
 }
 pub fn bonus(k: &str, n: i64) -> String { match k { "mining_speed_pct" => format!("Character mines {n}% faster"), "inventory_slots" => format!("{n} more inventory slots"), "lab_speed_pct" => format!("Labs work {n}% faster"), "hand" => format!("Inserters carry {n} more"), "bulk_hand" => format!("Bulk inserters carry {n} more"), "drill_productivity_pct" => format!("{n}% more from every drill and pumpjack"),
+    "robot_speed_pct" => format!("Robots fly {n}% faster"), "robot_cargo" => format!("Robots carry {n} more"), "leave_plans" => "Destroyed buildings leave plans to rebuild them".into(),
     "bullet_damage_pct" => format!("Bullets do {n}% more damage"), "turret_damage_pct" => format!("Gun turrets do {n}% more damage"), "shooting_speed_pct" => format!("Guns fire {n}% faster"), "laser_damage_pct" => format!("Lasers do {n}% more damage"), "laser_speed_pct" => format!("Laser turrets fire {n}% faster"), "fire_damage_pct" => format!("Fire does {n}% more damage"), "grenade_damage_pct" => format!("Grenades do {n}% more damage"), k => format!("{}: +{n}", k.replace("_pct", " (%)").replace('_', " ")) } }
 
 /// Each point averaged with its neighbours, so that single items leaving a machine read as a rate.
@@ -428,11 +429,11 @@ impl Ui {
     pub fn picker(&self, g: &Game, v: &mut Vec<Elem>) {
         let p = &g.p;
         let (x, y) = ((self.w - 432) / 2, 130);
-        let title = match self.pick { Some(Pick::To(_)) => "What it becomes", Some(Pick::From(_)) => "What to change", Some(Pick::Only(_)) => "What to mark", Some(Pick::Set(_)) => "What to filter", _ => "Choose an item" };
+        let title = match self.pick { Some(Pick::To(_)) => "What it becomes", Some(Pick::From(_)) => "What to change", Some(Pick::Only(_)) => "What to mark", Some(Pick::Set(_)) => "What to filter", Some(Pick::Ask) => "What to ask for", _ => "Choose an item" };
         v.push(Elem::Area { r: R::new(0, 0, self.w, self.h), act: Act::Panel });
         v.push(Elem::Panel { r: R::new(x, y, 432, 440), title: title.into() });
         let list: Vec<(Id, usize)> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; match self.pick {
-            Some(Pick::Only(_) | Pick::From(_)) => e.is_some(), Some(Pick::To(k)) => match (e, g.s.player.plans.rules.get(k)) { (Some(e), Some(r)) => e != r.0 && family(p, r.0, e), _ => false }, Some(Pick::Set(_)) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
+            Some(Pick::Only(_) | Pick::From(_)) => e.is_some(), Some(Pick::To(k)) => match (e, g.s.player.plans.rules.get(k)) { (Some(e), Some(r)) => e != r.0 && family(p, r.0, e), _ => false }, Some(Pick::Set(_) | Pick::Ask) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
         self.shelves(g, x + 11, y + 40, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
         v.push(close(x + 428, y));
     }
@@ -468,12 +469,15 @@ impl Ui {
         let right: [(&str, &str); 26] = [("T", "Technologies.  Shift+click one: queue it and what it needs"), ("P", "Production graphs"), ("M or Tab", "Map"), ("Space", "Shoot the enemy nearest the pointer.  With Shift: only what is under it"), ("C", "Next gun.  Shift+click a gun or magazine to load it"), ("B", "Blueprint library"), ("Click a pole", "Power of its network"), ("", ""),
             ("Shift+right click", "Copy a building's settings"), ("Shift+left click", "Paste them on another; on a pole, take its wires off"), ("Shift+left click", "With a building in hand: place a ghost of it"), ("Ctrl+Shift+click", "The same, marking what is in the way for removal"), ("", ""),
             ("Ctrl+C, Ctrl+X", "Copy or cut: drag over an area"), ("Ctrl+V", "Paste as ghosts.  Shift: build around obstacles"), ("Shift+wheel", "While pasting: earlier copies"), ("Alt+B", "New blueprint from an area"), ("Alt+D", "Mark an area for removal.  Shift+drag: unmark"), ("Alt+U", "Mark an area for upgrade.  Shift+drag: unmark"), ("Ctrl+Z, Ctrl+Y", "Undo, redo"), ("", ""),
-            ("- and =", "With floor or landfill in hand: size of the patch"), ("", ""), ("Ghosts", "Plans only: build the real thing on them to fill them in."), ("Red crosses", "Marked for removal: mine them yourself."), ("Yellow arrows", "Marked for upgrade: build the better one on top.")];
+            ("- and =", "With floor or landfill in hand: size of the patch"), ("", ""), ("Ghosts", "Plans: robots build them, or build on them yourself."), ("Red crosses", "Marked for removal: robots take them away, or mine them yourself."), ("Yellow arrows", "Marked for upgrade: robots do it, or build the better one on top.")];
         for (cx, kw, rows) in [(x + 16, 150, &left[..]), (x + 660, 140, &right[..])] { let mut yy = y + 42; for (k, t) in rows { if k.is_empty() { yy += 10; continue; } label(v, cx, yy, 12, true, TEXT, *k); label(v, cx + kw, yy, 12, false, SOFT, *t); yy += 23; } }
     }
 }
 /// The item whose picture stands for a technology.
 pub fn art_of(p: &Protos, t: usize) -> Option<Id> {
+    let id = p.techs[t].id.as_str();
+    let robot = if id == "construction-robotics" { "construction-robot" } else if id == "logistic-robotics" || id.starts_with("worker-robots") { "logistic-robot" } else { "" };
+    if let Some(i) = p.find_item(robot) { return Some(i); }
     let made = || p.techs[t].unlocks.iter().map(|r| p.recipes[*r].item);
     let own = |i: &Id| p.items[*i as usize].id == p.techs[t].id;
     made().find(own).or(made().find(|i| p.items[*i as usize].place.is_some())).or(made().next()).or(p.techs[t].packs.last().copied())

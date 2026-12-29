@@ -40,6 +40,8 @@ pub struct Layout {
     pub fx: Vec<Effect>,
     /// Machines with something to do each tick, and whatever makes, stores or takes electricity, in order of id.
     pub works: Vec<u32>, pub electric: Vec<u32>,
+    /// Roboports and logistic chests, with the robot network each belongs to.
+    pub robots: crate::robots::Net,
 }
 
 pub fn is_belt(k: Kind) -> bool { matches!(k, Kind::Belt | Kind::Underground | Kind::Splitter) }
@@ -188,7 +190,7 @@ pub fn bend(w: &World, p: &Protos, e: &Ent) -> Option<u8> {
 }
 
 /// Machines that do something each tick, apart from belts and what makes or stores electricity.
-fn works(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar | Kind::Laser | Kind::Pad) }
+fn works(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar | Kind::Laser | Kind::Pad | Kind::Roboport) }
 
 impl Layout {
     /// Something on this track changed: look at it and at the tracks that feed it.
@@ -211,6 +213,7 @@ impl Layout {
         l.fluids(w, p);
         l.power(w, p);
         l.effects(w, p);
+        l.robots = crate::robots::Net::of(w, p);
         l
     }
 

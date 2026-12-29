@@ -127,6 +127,12 @@
    "flamethrower-turret": 1400,
    "stone-wall": 350,
    "radar": 250,
+   "roboport": 500,
+   "passive-provider-chest": 350,
+   "active-provider-chest": 350,
+   "storage-chest": 350,
+   "buffer-chest": 350,
+   "requester-chest": 350,
    "tree": 50,
    "rock": 500
   },
@@ -157,6 +163,42 @@
     "fire": [
      0,
      70
+    ]
+   },
+   "roboport": {
+    "fire": [
+     0,
+     60
+    ]
+   },
+   "passive-provider-chest": {
+    "fire": [
+     0,
+     90
+    ]
+   },
+   "active-provider-chest": {
+    "fire": [
+     0,
+     90
+    ]
+   },
+   "storage-chest": {
+    "fire": [
+     0,
+     90
+    ]
+   },
+   "buffer-chest": {
+    "fire": [
+     0,
+     90
+    ]
+   },
+   "requester-chest": {
+    "fire": [
+     0,
+     90
     ]
    },
    "transport-belt": {
@@ -1993,6 +2035,90 @@
    "color": "#3f8a45",
    "tab": "fluid",
    "fluid": true
+  },
+  {
+   "id": "passive-provider-chest",
+   "name": "Passive provider chest",
+   "stack": 50,
+   "icon": "entity",
+   "color": "#ffffff",
+   "tab": "logistics",
+   "place": "passive-provider-chest"
+  },
+  {
+   "id": "active-provider-chest",
+   "name": "Active provider chest",
+   "stack": 50,
+   "icon": "entity",
+   "color": "#ffffff",
+   "tab": "logistics",
+   "place": "active-provider-chest"
+  },
+  {
+   "id": "storage-chest",
+   "name": "Storage chest",
+   "stack": 50,
+   "icon": "entity",
+   "color": "#ffffff",
+   "tab": "logistics",
+   "place": "storage-chest"
+  },
+  {
+   "id": "buffer-chest",
+   "name": "Buffer chest",
+   "stack": 50,
+   "icon": "entity",
+   "color": "#ffffff",
+   "tab": "logistics",
+   "place": "buffer-chest"
+  },
+  {
+   "id": "requester-chest",
+   "name": "Requester chest",
+   "stack": 50,
+   "icon": "entity",
+   "color": "#ffffff",
+   "tab": "logistics",
+   "place": "requester-chest"
+  },
+  {
+   "id": "roboport",
+   "name": "Roboport",
+   "stack": 10,
+   "icon": "entity",
+   "color": "#ffffff",
+   "tab": "logistics",
+   "place": "roboport"
+  },
+  {
+   "id": "construction-robot",
+   "name": "Construction robot",
+   "stack": 50,
+   "icon": "builder",
+   "color": "#d9a02e",
+   "tab": "logistics",
+   "robot": {
+    "builds": true,
+    "speed": 3600,
+    "battery_kj": 3000,
+    "idle_w": 3000,
+    "tile_j": 5000
+   }
+  },
+  {
+   "id": "logistic-robot",
+   "name": "Logistic robot",
+   "stack": 50,
+   "icon": "carrier",
+   "color": "#4a90c8",
+   "tab": "logistics",
+   "robot": {
+    "builds": false,
+    "speed": 3000,
+    "battery_kj": 1500,
+    "idle_w": 3000,
+    "tile_j": 5000
+   }
   }
  ],
  "recipes": [
@@ -3515,6 +3641,116 @@
    },
    "category": "craft",
    "enabled": true
+  },
+  {
+   "id": "roboport",
+   "time_ms": 5000,
+   "ingredients": {
+    "advanced-circuit": 45,
+    "iron-gear-wheel": 45,
+    "steel-plate": 45
+   },
+   "products": {
+    "roboport": 1
+   },
+   "category": "craft",
+   "enabled": true
+  },
+  {
+   "id": "passive-provider-chest",
+   "time_ms": 500,
+   "ingredients": {
+    "steel-chest": 1,
+    "electronic-circuit": 3,
+    "advanced-circuit": 1
+   },
+   "products": {
+    "passive-provider-chest": 1
+   },
+   "category": "craft",
+   "enabled": true
+  },
+  {
+   "id": "active-provider-chest",
+   "time_ms": 500,
+   "ingredients": {
+    "steel-chest": 1,
+    "electronic-circuit": 3,
+    "advanced-circuit": 1
+   },
+   "products": {
+    "active-provider-chest": 1
+   },
+   "category": "craft",
+   "enabled": true
+  },
+  {
+   "id": "storage-chest",
+   "time_ms": 500,
+   "ingredients": {
+    "steel-chest": 1,
+    "electronic-circuit": 3,
+    "advanced-circuit": 1
+   },
+   "products": {
+    "storage-chest": 1
+   },
+   "category": "craft",
+   "enabled": true
+  },
+  {
+   "id": "buffer-chest",
+   "time_ms": 500,
+   "ingredients": {
+    "steel-chest": 1,
+    "electronic-circuit": 3,
+    "advanced-circuit": 1
+   },
+   "products": {
+    "buffer-chest": 1
+   },
+   "category": "craft",
+   "enabled": true
+  },
+  {
+   "id": "requester-chest",
+   "time_ms": 500,
+   "ingredients": {
+    "steel-chest": 1,
+    "electronic-circuit": 3,
+    "advanced-circuit": 1
+   },
+   "products": {
+    "requester-chest": 1
+   },
+   "category": "craft",
+   "enabled": true
+  },
+  {
+   "id": "construction-robot",
+   "time_ms": 500,
+   "ingredients": {
+    "flying-robot-frame": 1,
+    "electronic-circuit": 2
+   },
+   "products": {
+    "construction-robot": 1
+   },
+   "category": "craft",
+   "enabled": true
+  },
+  {
+   "id": "logistic-robot",
+   "time_ms": 500,
+   "ingredients": {
+    "flying-robot-frame": 1,
+    "advanced-circuit": 2
+   },
+   "products": {
+    "logistic-robot": 1
+   },
+   "category": "craft",
+   "enabled": true
   }
  ],
  "entities": [
@@ -4088,6 +4324,65 @@
    "w": 2,
    "h": 2,
    "mine_ms": 200
+  },
+  {
+   "id": "passive-provider-chest",
+   "type": "chest",
+   "w": 1,
+   "h": 1,
+   "mine_ms": 100,
+   "slots": 48,
+   "logistic": "passive"
+  },
+  {
+   "id": "active-provider-chest",
+   "type": "chest",
+   "w": 1,
+   "h": 1,
+   "mine_ms": 100,
+   "slots": 48,
+   "logistic": "active"
+  },
+  {
+   "id": "storage-chest",
+   "type": "chest",
+   "w": 1,
+   "h": 1,
+   "mine_ms": 100,
+   "slots": 48,
+   "logistic": "storage"
+  },
+  {
+   "id": "buffer-chest",
+   "type": "chest",
+   "w": 1,
+   "h": 1,
+   "mine_ms": 100,
+   "slots": 48,
+   "logistic": "buffer"
+  },
+  {
+   "id": "requester-chest",
+   "type": "chest",
+   "w": 1,
+   "h": 1,
+   "mine_ms": 100,
+   "slots": 48,
+   "logistic": "requester"
+  },
+  {
+   "id": "roboport",
+   "type": "roboport",
+   "w": 4,
+   "h": 4,
+   "mine_ms": 100,
+   "slots": 7,
+   "supply": 50,
+   "area": 110,
+   "power_w": 2100000,
+   "drain_w": 50000,
+   "rate": 500000,
+   "store_kj": 100000
   }
  ],
  "technologies": [
@@ -6334,6 +6629,261 @@
    ],
    "bonus": {
     "laser_speed_pct": 50
+   }
+  },
+  {
+   "id": "construction-robotics",
+   "name": "Construction robotics",
+   "prereqs": [
+    "robotics"
+   ],
+   "unlocks": [
+    "construction-robot",
+    "roboport",
+    "passive-provider-chest",
+    "storage-chest"
+   ],
+   "trigger": null,
+   "count": 100,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "leave_plans": 1
+   }
+  },
+  {
+   "id": "logistic-robotics",
+   "name": "Logistic robotics",
+   "prereqs": [
+    "robotics"
+   ],
+   "unlocks": [
+    "logistic-robot",
+    "roboport",
+    "passive-provider-chest",
+    "storage-chest"
+   ],
+   "trigger": null,
+   "count": 250,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {}
+  },
+  {
+   "id": "logistic-system",
+   "name": "Logistic system",
+   "prereqs": [
+    "logistic-robotics",
+    "utility-science-pack"
+   ],
+   "unlocks": [
+    "active-provider-chest",
+    "buffer-chest",
+    "requester-chest"
+   ],
+   "trigger": null,
+   "count": 500,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {}
+  },
+  {
+   "id": "worker-robots-speed-1",
+   "name": "Worker robot speed 1",
+   "prereqs": [
+    "robotics"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 50,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "robot_speed_pct": 35
+   }
+  },
+  {
+   "id": "worker-robots-speed-2",
+   "name": "Worker robot speed 2",
+   "prereqs": [
+    "worker-robots-speed-1"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 100,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "robot_speed_pct": 40
+   }
+  },
+  {
+   "id": "worker-robots-speed-3",
+   "name": "Worker robot speed 3",
+   "prereqs": [
+    "utility-science-pack",
+    "worker-robots-speed-2"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 150,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "robot_speed_pct": 45
+   }
+  },
+  {
+   "id": "worker-robots-speed-4",
+   "name": "Worker robot speed 4",
+   "prereqs": [
+    "worker-robots-speed-3"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 250,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "robot_speed_pct": 55
+   }
+  },
+  {
+   "id": "worker-robots-speed-5",
+   "name": "Worker robot speed 5",
+   "prereqs": [
+    "production-science-pack",
+    "worker-robots-speed-4"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 500,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "robot_speed_pct": 65
+   }
+  },
+  {
+   "id": "worker-robots-speed-6",
+   "name": "Worker robot speed 6",
+   "prereqs": [
+    "rocket-silo",
+    "worker-robots-speed-5"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 1000,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack",
+    "utility-science-pack",
+    "space-science-pack"
+   ],
+   "bonus": {
+    "robot_speed_pct": 65
+   }
+  },
+  {
+   "id": "worker-robots-storage-1",
+   "name": "Worker robot cargo size 1",
+   "prereqs": [
+    "robotics"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 200,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "robot_cargo": 1
+   }
+  },
+  {
+   "id": "worker-robots-storage-2",
+   "name": "Worker robot cargo size 2",
+   "prereqs": [
+    "production-science-pack",
+    "worker-robots-storage-1"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 300,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack"
+   ],
+   "bonus": {
+    "robot_cargo": 1
+   }
+  },
+  {
+   "id": "worker-robots-storage-3",
+   "name": "Worker robot cargo size 3",
+   "prereqs": [
+    "utility-science-pack",
+    "worker-robots-storage-2"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 450,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "robot_cargo": 1
    }
   }
  ]

@@ -499,6 +499,7 @@ fn item(kind: &str, c: u32) -> Option<Solid> {
         "concrete" => { for (i, (x, y)) in [(0.06, 0.52), (0.5, 0.52), (0.06, 0.18), (0.5, 0.18)].iter().enumerate() { s.bx([*x, *y, 0.0], [0.42, 0.32, 0.12 + 0.02 * (i % 2) as f32], 0.015, m(0.0)); } s.bx([0.28, 0.36, 0.13], [0.44, 0.34, 0.12], 0.015, m(0.0)); }
         "module1" | "module2" | "module3" => { let n = kind.as_bytes()[6] - b'0'; s.bx([0.1, 0.18, 0.02], [0.8, 0.7, 0.1], 0.03, p.dark).bx([0.18, 0.26, 0.1], [0.64, 0.54, 0.16], 0.04, m(0.3).clean().glow(0.12)); for i in 0..n { s.bx([0.27 + i as f32 * 0.17, 0.36, 0.24], [0.11, 0.34, 0.06], 0.01, mat(0xf4f1e2, 0.0).clean().glow(0.8)); } for i in 0..5 { s.bx([0.18 + i as f32 * 0.14, 0.86, 0.03], [0.07, 0.08, 0.06], 0.0, p.brass); } }
         "motor" => { s.cyl([0.5, 0.56, 0.32], 0.3, 0.56, 0.04, m(0.6)).along(0); for i in 0..4 { s.cyl([0.32 + i as f32 * 0.12, 0.56, 0.32], 0.33, 0.04, 0.01, p.dark).along(0); } s.tube([0.75, 0.56, 0.32], [0.98, 0.56, 0.32], 0.07, p.bright).bx([0.3, 0.4, 0.55], [0.36, 0.3, 0.12], 0.02, p.copper); }
+        "builder" | "carrier" => { s = flyer(c, kind == "builder", 0); }
         "robot" => { s.ell([0.5, 0.55, 0.4], [0.24, 0.24, 0.2], m(0.6)).ell([0.5, 0.74, 0.42], [0.12, 0.1, 0.09], p.glass); for (x, y) in [(0.16, 0.3), (0.84, 0.3), (0.16, 0.82), (0.84, 0.82)] { s.rod([0.5, 0.55, 0.42], [x, y, 0.45], 0.045, 0.04, p.dark).ring([x, y, 0.48], 0.13, 0.03, p.yellow).cyl([x, y, 0.44], 0.1, 0.03, 0.0, p.iron); } }
         "lattice" => { for i in 0..3 { let o = 0.16 + i as f32 * 0.32; s.rod([o, 0.18, 0.12], [o, 0.88, 0.12], 0.045, 0.045, m(0.7)).rod([0.12, 0.22 + i as f32 * 0.31, 0.12], [0.88, 0.22 + i as f32 * 0.31, 0.12], 0.045, 0.045, m(0.7)).rod([o, 0.18, 0.4], [o, 0.88, 0.4], 0.045, 0.045, m(0.7)); } for i in 0..2 { for k in 0..2 { let (x, y) = (0.16 + i as f32 * 0.32, 0.22 + k as f32 * 0.31); s.rod([x, y, 0.12], [x + 0.32, y + 0.31, 0.4], 0.035, 0.035, p.bright).rod([x + 0.32, y, 0.12], [x, y + 0.31, 0.4], 0.035, 0.035, p.bright); } } }
         "rail" => { for i in 0..4 { s.bx([0.06 + i as f32 * 0.24, 0.16, 0.0], [0.14, 0.74, 0.08], 0.01, mat(0x6a4a30, 0.0)); } for y in [0.28, 0.7] { s.bx([0.0, y, 0.07], [1.0, 0.09, 0.14], 0.02, m(0.85)); } }
@@ -553,6 +554,52 @@ fn pad() -> Solid {
     for (a, b) in [([2.1, 0.8, 0.62], [5.9, 0.8, 0.62]), ([0.8, 2.1, 0.62], [0.8, 5.9, 0.62]), ([7.2, 2.1, 0.62], [7.2, 5.9, 0.62])] { s.tube(a, b, 0.14, p.copper); }
     s
 }
+/// The five chests that robots use: a steel chest with a coloured band, a lid light, and a landing plate with four guides.
+fn robot_chest(c: u32) -> Solid {
+    let p = pal(); let mut s = Solid::new(); let (body, tint) = (mat(0x5f6a74, 0.7), mat(c, 0.25).clean());
+    s.bx([0.1, 0.16, 0.0], [0.8, 0.7, 0.14], 0.04, p.dark).bx([0.13, 0.19, 0.08], [0.74, 0.64, 0.44], 0.06, body).bx([0.115, 0.175, 0.2], [0.77, 0.67, 0.15], 0.03, tint);
+    s.bx([0.1, 0.16, 0.46], [0.8, 0.7, 0.1], 0.04, p.bright).bx([0.22, 0.27, 0.54], [0.56, 0.48, 0.05], 0.02, tint).bx([0.33, 0.36, 0.57], [0.34, 0.3, 0.05], 0.02, p.black);
+    for (x, y) in [(0.14, 0.2), (0.86, 0.2), (0.14, 0.82), (0.86, 0.82)] { s.rod([x, y, 0.5], [x, y, 0.62], 0.045, 0.035, p.iron); }
+    s.bx([0.4, 0.84, 0.36], [0.2, 0.05, 0.08], 0.01, mat(c, 0.0).clean().glow(0.9)); for x in [0.2, 0.7] { s.bx([x, 0.84, 0.04], [0.1, 0.05, 0.42], 0.01, p.dark); }
+    s
+}
+/// A robot in the air: four fans round a body. Builders carry two arms, carriers a clamp for a crate.
+fn flyer(c: u32, builds: bool, f: u32) -> Solid {
+    let p = pal(); let mut s = Solid::new(); let m = mat(c, 0.35).clean(); let z = 0.42;
+    for (i, (x, y)) in [(0.2, 0.28), (0.8, 0.28), (0.2, 0.76), (0.8, 0.76)].iter().enumerate() {
+        s.rod([0.5, 0.52, z], [*x, *y, z + 0.04], 0.04, 0.035, p.dark).ring([*x, *y, z + 0.06], 0.135, 0.022, m).cyl([*x, *y, z], 0.035, 0.1, 0.01, p.bright);
+        let a = f as f32 * PI / 4.0 + i as f32 * 0.7; s.rod([x - a.cos() * 0.11, y - a.sin() * 0.11, z + 0.07], [x + a.cos() * 0.11, y + a.sin() * 0.11, z + 0.07], 0.016, 0.016, p.bright);
+    }
+    if builds {
+        s.bx([0.33, 0.34, z - 0.12], [0.34, 0.36, 0.24], 0.07, m).bx([0.36, 0.64, z - 0.05], [0.28, 0.09, 0.1], 0.03, p.glass).bx([0.4, 0.4, z + 0.1], [0.2, 0.22, 0.05], 0.02, p.black);
+        for x in [0.36, 0.64] { s.rod([x, 0.66, z - 0.1], [x, 0.8, z - 0.22], 0.035, 0.03, p.iron).rod([x, 0.8, z - 0.22], [0.5 + (x - 0.5) * 0.5, 0.88, z - 0.3], 0.03, 0.022, p.bright); }
+    } else {
+        s.ell([0.5, 0.52, z], [0.23, 0.25, 0.14], m).ell([0.5, 0.7, z + 0.02], [0.11, 0.08, 0.06], p.glass).bx([0.42, 0.38, z + 0.1], [0.16, 0.2, 0.05], 0.02, p.bright);
+        for x in [0.32, 0.68] { s.rod([x, 0.52, z - 0.08], [x, 0.52, z - 0.28], 0.035, 0.03, p.iron).rod([x, 0.42, z - 0.28], [x, 0.62, z - 0.28], 0.028, 0.028, p.bright); }
+    }
+    s.ball([0.5, 0.52, z + 0.17], 0.035, mat(0x7dffa0, 0.0).clean().glow(1.2)); s
+}
+/// Where robots live and charge: a low block with a hatch in the roof, a charging mast at each corner and a slowly turning dish.
+fn roboport(f: u32) -> Solid {
+    let p = pal(); let mut s = Solid::new(); let t = f as f32 / F as f32 * TAU; let (con, wall, hi) = (mat(0x8d8b82, 0.0), mat(0x59636d, 0.55), mat(0xd98a2b, 0.3));
+    s.bx([0.1, 0.1, 0.0], [3.8, 3.8, 0.2], 0.08, con).bx([0.5, 0.5, 0.15], [3.0, 3.0, 0.75], 0.16, wall).bx([0.42, 0.42, 0.62], [3.16, 3.16, 0.14], 0.06, p.dark);
+    // The hatch: a round well with a yellow lip and four leaves standing open.
+    s.cyl([2.0, 2.0, 0.6], 0.98, 0.5, 0.05, p.iron).cyl([2.0, 2.0, 0.7], 0.76, 0.6, 0.0, p.black).cut(); s.cyl([2.0, 2.0, 0.55], 0.74, 0.18, 0.0, p.black).ring([2.0, 2.0, 1.1], 0.87, 0.055, hi);
+    for i in 0..8 { let a = i as f32 * TAU / 8.0; s.ball([2.0 + a.cos() * 0.64, 2.0 + a.sin() * 0.64, 0.8], 0.055, mat(0x8fd8ff, 0.0).clean().glow(if (i + f / 2) % 4 == 0 { 1.7 } else { 0.35 })); }
+    for i in 0..4 { let a = i as f32 * PI / 2.0 + PI / 4.0; let (x, y) = (2.0 + a.cos() * 1.12, 2.0 + a.sin() * 1.12); s.bx([x - 0.06, y - 0.3, 0.75], [0.12, 0.6, 0.42], 0.03, hi).yaw(a); }
+    // Charging masts.
+    for (i, (x, y)) in [(0.55, 0.55), (3.45, 0.55), (0.55, 3.45), (3.45, 3.45)].iter().enumerate() {
+        s.cyl([*x, *y, 0.1], 0.36, 0.5, 0.05, p.dark).cyl([*x, *y, 0.5], 0.17, 0.75, 0.03, p.iron); for k in 0..3 { s.ring([*x, *y, 0.72 + k as f32 * 0.17], 0.18, 0.04, p.copper); }
+        s.ring([*x, *y, 1.3], 0.24, 0.04, p.bright).ball([*x, *y, 1.32], 0.12, mat(0x6fd0ff, 0.1).clean().glow(0.7 + 0.6 * (t + i as f32 * 1.6).sin()));
+    }
+    // The front: a slatted door between two orange panels.
+    s.bx([1.3, 3.42, 0.16], [1.4, 0.16, 0.5], 0.03, p.dark); for i in 0..4 { s.bx([1.38, 3.55, 0.22 + i as f32 * 0.1], [1.24, 0.05, 0.05], 0.01, p.bright); }
+    for x in [0.98, 2.82] { s.bx([x, 3.44, 0.2], [0.2, 0.12, 0.42], 0.02, hi); }
+    let mut d = Solid::new(); d.rod([2.0, 0.62, 0.75], [2.0, 0.62, 1.5], 0.06, 0.05, p.iron).cone([2.0, 0.5, 1.5], 0.05, 0.26, 0.2, p.bright).ball([2.0, 0.62, 1.52], 0.07, hi); s.join(&d.spin(2.0, 0.62, t), [0.0; 3]);
+    rivets_row(&mut s, &p); s
+}
+fn rivets_row(s: &mut Solid, p: &Pal) { for i in 0..7 { let o = 0.98 + i as f32 * 0.34; s.ball([0.5, o, 0.5], 0.035, p.bright).ball([3.5, o, 0.5], 0.035, p.bright); } }
+
 /// A pipe stub on the edge of a machine, on a tile of its own.
 fn nozzle() -> Solid { let p = pal(); let mut s = Solid::new(); flange(&mut s, 0.5, 0.0, 0, &p); s.bx([0.18, 0.06, 0.05], [0.64, 0.3, 0.5], 0.06, p.dark); s }
 
@@ -570,6 +617,9 @@ pub fn all(icons: &[(String, String, u32)]) -> Jobs {
     for (t, pre) in ["", "fast-", "express-"].iter().enumerate() { turned(&mut j, &format!("{pre}underground-belt"), 1.0, 1.0, 0.65, 4, 0, "", &hood(true, t)); turned(&mut j, &format!("{pre}underground-belt"), 1.0, 1.0, 0.65, 4, 0, "up", &hood(false, t)); turned(&mut j, &format!("{pre}splitter"), 2.0, 1.0, 0.62, 4, 0, "", &splitter(t)); }
     for (n, c) in ARMS { put(&mut j, format!("{n}/0/0"), 1.0, 1.0, 0.5, inserter(c)); }
     for (k, n) in ["wooden-chest", "iron-chest", "steel-chest"].iter().enumerate() { put(&mut j, format!("{n}/0/0"), 1.0, 1.0, 0.66, chest(k as u32)); }
+    for (n, c) in [("passive-provider-chest", 0xc23a32), ("active-provider-chest", 0x8a4fb8), ("storage-chest", 0xd9b02b), ("buffer-chest", 0x3f9a4c), ("requester-chest", 0x3a7fd0)] { put(&mut j, format!("{n}/0/0"), 1.0, 1.0, 0.68, robot_chest(c)); }
+    for f in 0..F { put(&mut j, format!("roboport/0/{f}"), 4.0, 4.0, 1.75, roboport(f)); }
+    for f in 0..2 { for (n, c, b) in [("construction-robot", 0xd9a02e, true), ("logistic-robot", 0x4a90c8, false)] { j.push(Job { key: format!("{n}/fly/{f}"), w: 1.0, h: 1.0, top: 0.7, s: flyer(c, b, f), shadow: false, scale: 1.0 }); } }
     for (k, n) in ["small-electric-pole", "medium-electric-pole", "big-electric-pole", "substation"].iter().enumerate() { let (s, w, t) = pole(k as u32); put(&mut j, format!("{n}/0/0"), w, w, t, s); }
     for f in 0..F { put(&mut j, format!("lab/0/{f}"), 3.0, 3.0, 2.1, lab(f, true)); } put(&mut j, "lab/0/0off".into(), 3.0, 3.0, 2.1, lab(0, false));
     turned(&mut j, "storage-tank", 3.0, 3.0, 2.15, 2, 0, "", &tank());

@@ -2,6 +2,7 @@
 use crate::gfx::*;
 use crate::layout::is_belt;
 use crate::proto::*;
+use crate::robots::Task;
 use crate::sim::Game;
 use crate::ui::*;
 use crate::view::Sprites;
@@ -106,7 +107,9 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
         }
     }
     // Messages lie over any window, on a dark strip of their own so that they can be read there.
-    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 600).take(6).enumerate() {
+    // News is at the top left already, unless a window covers it.
+    let news: Vec<&str> = if ui.open == Open::None { g.news.iter().rev().filter(|m| g.s.world.tick - m.1 < 3600).take(6).map(|m| m.0.as_str()).collect() } else { vec![] };
+    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 600 && !news.contains(&m.0.as_str())).take(6).enumerate() {
         let y = ui.h - 112 - i as i32 * 22;
         if ui.open != Open::None { let tw = cv.text_width(&m.0, 13, true); cv.rect(6, y - 2, tw + 14, 21, [18, 22, 26, 235]); }
         cv.text_o(12, y, &m.0, 13, rgb(0xffe9b0));
@@ -177,6 +180,11 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     if let Some(a) = p.combat.armor_of[item as usize] { for (k, n) in ["physical", "explosion", "acid", "fire", "laser"].iter().enumerate() { let (flat, pct) = a.0[k]; if flat + pct > 0 { lines.push((None, if flat > 0 { format!("{n}: {} less, then {pct}% less", flat / 1000) } else { format!("{n}: {pct}% less") }, SOFT)); } } }
     if Some(item) == p.combat.grenade_item { let q = &p.combat.grenade; lines.push((None, format!("Hold it and click to throw, up to {} tiles", q.range), SOFT)); lines.push((None, format!("{} damage to everything within {}.{} tiles", q.damage / 1000, q.radius_x100 / 100, q.radius_x100 % 100 / 10), SOFT)); }
     if Some(item) == p.combat.repair_item { lines.push((None, "Hold left click on a damaged building to mend it".into(), SOFT)); }
+    if let Some(q) = it.robot {
+        lines.push((None, if q.builds { "Builds plans, removes, upgrades and repairs" } else { "Carries things between logistic chests" }.into(), SOFT));
+        let v = q.speed * 600 / 65536 * (100 + g.s.robots.speed_pct) / 100;
+        lines.push((None, format!("Flies {}.{} tiles a second and carries {}", v / 10, v % 10, g.robot_cargo()), SOFT)); lines.push((None, "Put it in a roboport to set it to work".into(), SOFT));
+    }
     if it.fuel_j > 0 { lines.push((None, format!("Fuel: {} MJ", it.fuel_j / 1_000_000), SOFT)); }
     if let Some(e) = it.place {
         let q = &p.ents[e as usize];
@@ -184,7 +192,7 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
         let t = match q.kind {
             Kind::Drill => format!("Mines {}.{:02} ore a second from a {} by {} area", q.speed_pm / 1000, q.speed_pm % 1000 / 10, q.area, q.area), Kind::Inserter => format!("Moves {}.{:02} items a second, {} tile reach", 60 / q.cycle, 6000 / q.cycle % 100, q.range),
             Kind::Furnace | Kind::Assembler => format!("Crafting speed {}.{:02}", q.speed_pm / 1000, q.speed_pm % 1000 / 10), Kind::Belt | Kind::Splitter => format!("Carries {} items a second", q.speed * 15 / 8), Kind::Underground => format!("Runs up to {} tiles", q.range),
-            Kind::Chest => format!("Holds {} stacks", q.slots), Kind::Pole => format!("Powers a {} by {} area, wire reach {}.{}", q.supply, q.supply, q.wire_x10 / 10, q.wire_x10 % 10), Kind::Engine => "Turns steam into 900 kW of electricity".into(),
+            Kind::Chest => match q.role { Some(r) => format!("Holds {} stacks. {}", q.slots, crate::robot_view::about(r)), None => format!("Holds {} stacks", q.slots) }, Kind::Roboport => format!("Robots carry within {} by {} tiles of it and build within {} by {}", q.supply, q.supply, q.area, q.area), Kind::Pole => format!("Powers a {} by {} area, wire reach {}.{}", q.supply, q.supply, q.wire_x10 / 10, q.wire_x10 % 10), Kind::Engine => "Turns steam into 900 kW of electricity".into(),
             Kind::Boiler => "Burns fuel to turn water into steam for two engines".into(), Kind::Pump => "Stands on a shore and pumps water".into(), Kind::Lab => "Uses science packs to research".into(), Kind::PipeGround => format!("Runs up to {} tiles underground", q.range), Kind::Tank => "Holds 25,000 units of a fluid".into(), Kind::Mover => "Pushes 1,200 units a second one way".into(), Kind::Solar => "Makes 60 kW in full sun".into(), Kind::Accumulator => "Stores 5 MJ for the night".into(), Kind::Pumpjack => "Stands on an oil well".into(),
             Kind::Beacon => format!("Shares its modules with machines in a {} by {} area", q.area, q.area), Kind::Silo => "Builds and launches a rocket".into(), Kind::Laser => format!("Shoots enemies {} tiles away, on electricity alone", p.combat.laser.range), Kind::Flame => format!("Sets fire to enemies {} to {} tiles ahead of it. Needs crude, heavy or light oil by pipe", p.combat.flame.near, p.combat.flame.range), Kind::Pad => "Receives what rockets send back. Only one can stand".into(), Kind::Radar => "Maps the land around it".into(), Kind::Lamp => "Lights up at night".into(), Kind::Wall => "Holds enemies up".into(), Kind::Turret => format!("Shoots enemies within {} tiles, using magazines", p.combat.turret.range), _ => String::new(),
         };
@@ -216,14 +224,15 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     else if let (0, Some((_, o))) = (g.entity_under(wx, wy), g.s.player.plans.ghost_at(tx, ty)) {
         title = format!("Ghost: {}", p.ents[o.p as usize].name.to_lowercase());
         lines.push((p.ents[o.p as usize].item, "Build it here to fill in".into(), SOFT));
+        { let (w, h) = World::dims(p, o.p, o.dir); let k = g.s.player.plans.ghost_at(tx, ty).unwrap().0; if let Some(t) = g.robots_say(2 * o.x + w, 2 * o.y + h, p.ents[o.p as usize].item, &[Task::Build(k)]) { lines.push((None, t, TEXT)); } }
         if let Some(r) = o.set.recipe { let r = &p.recipes[r as usize]; lines.push((Some(r.item), format!("Set to {}", r.name.to_lowercase()), TEXT)); }
         if !o.mods.is_empty() { lines.push((Some(o.mods[0]), format!("With {}", g.modules_text(&o.mods)), TEXT)); }
     } else if let Some(e) = g.s.world.get(g.entity_under(wx, wy)) {
         let q = &p.ents[e.p as usize];
         title = q.name.clone();
         if q.kind.wild() && !matches!(q.kind, Kind::Nest | Kind::Worm) { let t = q.mine_ticks * 100_000 / (p.character.mining_speed_pm * g.s.player.mining_pct / 100).max(1) / 6; lines.push((None, format!("Takes {}.{} s to mine by hand", t / 100 / 10, t / 100 % 10), SOFT)); if !g.in_reach(e.id) { lines.push((None, "Too far away to reach".into(), BAD)); } }
-        if g.s.player.plans.decon.contains_key(&e.id) { lines.push((None, "Marked for removal".into(), BAD)); }
-        if let Some(m) = g.s.player.plans.upgrade.get(&e.id) { lines.push((p.ents[m.3 as usize].item, "Marked for upgrade".into(), rgb(0xffd75a))); }
+        if g.s.player.plans.decon.contains_key(&e.id) { lines.push((None, "Marked for removal".into(), BAD)); if let Some(t) = g.robots_say(e.cx2(), e.cy2(), None, &[Task::Remove(e.id)]) { lines.push((None, t, TEXT)); } }
+        if let Some(m) = g.s.player.plans.upgrade.get(&e.id) { lines.push((p.ents[m.3 as usize].item, "Marked for upgrade".into(), rgb(0xffd75a))); if let Some(t) = g.robots_say(e.cx2(), e.cy2(), p.ents[m.3 as usize].item, &[Task::Upgrade(e.id)]) { lines.push((None, t, TEXT)); } }
         if !matches!(q.kind, Kind::Tree | Kind::Rock | Kind::Chest | Kind::Pole | Kind::Pipe | Kind::PipeGround | Kind::Tank | Kind::Wall | Kind::Nest | Kind::Worm) && !is_belt(q.kind) { lines.push((None, g.status_text(e), if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT })); }
         if let Some(r) = e.recipe { if q.kind == Kind::Assembler { let r = &p.recipes[r as usize]; lines.push((Some(r.item), r.name.clone(), TEXT)); } }
         let mut held: Vec<(Id, u32)> = vec![];

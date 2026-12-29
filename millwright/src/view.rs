@@ -24,6 +24,8 @@ impl Sprites {
     pub fn creature(&mut self, q: &crate::combat::UnitP, kind: u8, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((kind, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::creature(q, face, step, z))).clone() }
     pub fn worm(&mut self, q: &crate::combat::UnitP, tier: usize, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((100 + tier as u8, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::worm(q, tier, face, step, z))).clone() }
     pub fn fallen(&mut self, z: i32) -> Pic { self.creatures.entry((200, 0, 0, z)).or_insert_with(|| Rc::new(crate::combat_view::fallen(z))).clone() }
+    /// A robot in the air; None until its picture is baked.
+    pub fn flyer(&mut self, item: Id, id: &str, frame: u8, z: i32) -> Option<Pic> { if !pack::has(&format!("{id}/fly/0")) { return None; } Some(self.creatures.entry((210 + (item % 40) as u8, frame, 0, z)).or_insert_with(|| Rc::new(pack::load(&format!("{id}/fly/{frame}"), z).unwrap())).clone()) }
     pub fn icon(&mut self, p: &Protos, i: Id, px: i32) -> Rc<Sprite> { self.icons.entry((i, px)).or_insert_with(|| Rc::new(art::icon(p, i, px))).clone() }
     /// A recipe's picture: its product, marked so that recipes for the same thing can be told apart.
     pub fn recipe(&mut self, p: &Protos, r: usize, px: i32) -> Rc<Sprite> { self.recipes.entry((r, px)).or_insert_with(|| Rc::new(crate::windows::recipe_art(p, r, px))).clone() }
@@ -191,6 +193,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let (sx, sy) = at(e.x + 3, e.y + 3);
         if let Some(s) = pack::load("rocket", z) { cv.blit(&s.0, sx, sy - (t * t * 0.14 * u) as i32); }
     }
+    crate::robot_view::flying(cv, sp, g, ui);
     let dark = darkness(w.tick);
     if dark > 0 {
         let mut lights = vec![(ui.w as f32 / 2.0, ui.h as f32 / 2.0, 9.0 * u, 0.75)];
@@ -204,7 +207,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let q = &p.ents[e.p as usize];
         let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2);
         if ui.alt && z >= 12 && matches!(q.kind, Kind::Assembler | Kind::Furnace | Kind::Chest | Kind::Pad) {
-            let show = match q.kind { Kind::Assembler => e.recipe.map(|r| p.recipes[r as usize].item), Kind::Furnace => e.out[0].get().or(if e.active { e.recipe.map(|r| p.recipes[r as usize].item) } else { None }), _ => e.slots.iter().filter(|s| s.n > 0).max_by_key(|s| s.n).map(|s| s.item) };
+            let show = match q.kind { Kind::Assembler => e.recipe.map(|r| p.recipes[r as usize].item), Kind::Furnace => e.out[0].get().or(if e.active { e.recipe.map(|r| p.recipes[r as usize].item) } else { None }), _ if !e.setup.asks.is_empty() || !e.setup.filters.is_empty() => None, _ => e.slots.iter().filter(|s| s.n > 0).max_by_key(|s| s.n).map(|s| s.item) };
             if let Some(i) = show { let k = if q.kind == Kind::Assembler { z * 5 / 4 } else { z * 5 / 8 }; let made = e.recipe.filter(|_| q.kind == Kind::Assembler); cv.rect(c.0 - k / 2 - 1, c.1 - k / 2 - 1, k + 2, k + 2, [20, 24, 28, 170]); let s = match made { Some(r) => sp.recipe(p, r as usize, k), None => sp.icon(p, i, k) }; cv.blit(&s, c.0 - k / 2, c.1 - k / 2); }
         }
         // A flamethrower turret without oil is as useless as a gun turret without bullets.
@@ -224,6 +227,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             else { l(cv, 0.6, 0.12, 0.36, 0.52, 0.12); l(cv, 0.36, 0.52, 0.64, 0.5, 0.12); l(cv, 0.64, 0.5, 0.4, 0.9, 0.12); }
         }
     }
+    crate::robot_view::ground(cv, g, ui);
     crate::overlay::plans(cv, sp, g, ui);
     combat_view::above(cv, g, ui);
     let over_world = g.s.player.aim_world && g.s.player.down.is_none();
@@ -362,6 +366,7 @@ fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
 pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let z = ui.map_zoom; ((g.s.player.x - ui.map_pan.0 + (m.0 - ui.w / 2) * T / z).div_euclid(T), (g.s.player.y - ui.map_pan.1 + (m.1 - ui.h / 2) * T / z).div_euclid(T)) }
 fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
+    crate::robot_view::map(cv, g, ui);
     let z = ui.map_zoom;
     let (cx, cy) = (ui.w / 2 + ui.map_pan.0 * z / T, ui.h / 2 + ui.map_pan.1 * z / T);
     for (t, c, s) in combat_view::dots(g) { let (x, y) = (ui.w / 2 + ((t.0 * T + T / 2 - g.s.player.x + ui.map_pan.0) * z).div_euclid(T), ui.h / 2 + ((t.1 * T + T / 2 - g.s.player.y + ui.map_pan.1) * z).div_euclid(T)); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }

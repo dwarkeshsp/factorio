@@ -113,3 +113,11 @@ light-oil	drop	#d59a2e
 petroleum-gas	drop	#7a4f9c
 sulfuric-acid	drop	#c9c52c
 lubricant	drop	#3f8a45
+passive-provider-chest	entity	#ffffff
+active-provider-chest	entity	#ffffff
+storage-chest	entity	#ffffff
+buffer-chest	entity	#ffffff
+requester-chest	entity	#ffffff
+roboport	entity	#ffffff
+construction-robot	builder	#d9a02e
+logistic-robot	carrier	#4a90c8

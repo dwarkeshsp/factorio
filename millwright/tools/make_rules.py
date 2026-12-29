@@ -74,6 +74,11 @@ it('light-armor', 'Light armor', 1, 'armor', '#8f8266', 'combat')
 it('heavy-armor', 'Heavy armor', 1, 'armor', '#a8653a', 'combat')
 fluid('water', 'Water', '#3b80a4'); fluid('steam', 'Steam', '#d3dadd'); fluid('crude-oil', 'Crude oil', '#2a2420'); fluid('heavy-oil', 'Heavy oil', '#a2481c'); fluid('light-oil', 'Light oil', '#d59a2e')
 fluid('petroleum-gas', 'Petroleum gas', '#7a4f9c'); fluid('sulfuric-acid', 'Sulfuric acid', '#c9c52c'); fluid('lubricant', 'Lubricant', '#3f8a45')
+# Robots and what they work with. A robot's speed is in thousandths of a tile a second; it uses `idle_w` in the air and `tile_j` for each tile it flies.
+CHESTS = [('passive-provider-chest', 'Passive provider chest', 'passive'), ('active-provider-chest', 'Active provider chest', 'active'), ('storage-chest', 'Storage chest', 'storage'), ('buffer-chest', 'Buffer chest', 'buffer'), ('requester-chest', 'Requester chest', 'requester')]
+things('logistics', *[(id, n, 50) for id, n, _ in CHESTS], ('roboport', 'Roboport', 10))
+it('construction-robot', 'Construction robot', 50, 'builder', '#d9a02e', 'logistics', robot=dict(builds=True, speed=3600, battery_kj=3000, idle_w=3000, tile_j=5000))
+it('logistic-robot', 'Logistic robot', 50, 'carrier', '#4a90c8', 'logistics', robot=dict(builds=False, speed=3000, battery_kj=1500, idle_w=3000, tile_j=5000))
 
 # ---- recipes. Categories: craft (hand or any assembler), assemble (assemblers only), mix (assemblers with a pipe), smelt, chem, oil, rocket ----
 R = []
@@ -124,6 +129,9 @@ r('light-armor', 3, {'iron-plate': 40}, start=S); r('heavy-armor', 8, {'copper-p
 r('shotgun', 10, {'copper-plate': 10, 'iron-gear-wheel': 5, 'iron-plate': 15, 'wood': 5}); r('shotgun-shell', 3, {'copper-plate': 2, 'iron-plate': 2})
 r('laser-turret', 20, {'battery': 12, 'electronic-circuit': 20, 'steel-plate': 20}); r('flamethrower-turret', 20, {'engine-unit': 5, 'iron-gear-wheel': 15, 'pipe': 10, 'steel-plate': 30})
 r('repair-pack', .5, {'electronic-circuit': 2, 'iron-gear-wheel': 2}); r('submachine-gun', 10, {'copper-plate': 5, 'iron-gear-wheel': 10, 'iron-plate': 10}); r('firearm-magazine', 1, {'iron-plate': 4}, start=S); r('piercing-rounds-magazine', 6, {'copper-plate': 2, 'firearm-magazine': 2, 'steel-plate': 1}, 2); r('grenade', 8, {'coal': 10, 'iron-plate': 5})
+r('roboport', 5, {'advanced-circuit': 45, 'iron-gear-wheel': 45, 'steel-plate': 45})
+for id, _, _ in CHESTS: r(id, .5, {'steel-chest': 1, 'electronic-circuit': 3, 'advanced-circuit': 1})
+r('construction-robot', .5, {'flying-robot-frame': 1, 'electronic-circuit': 2}); r('logistic-robot', .5, {'flying-robot-frame': 1, 'advanced-circuit': 2})
 
 # ---- everything that stands in the world ----
 E = []
@@ -256,9 +264,21 @@ t('laser-turret', 'Laser turret', ['laser'] + MIL, ['laser-turret'], n=150, sec=
 levels('laser-weapons-damage', 'Laser weapons damage', ['laser_damage_pct'], 1, [(100, 30, 'RGMB', ['laser'] + MIL, 20), (200, 30, 'RGMB', [], 20), (300, 60, 'RGMB', [], 30), (400, 60, 'RGMB', [], 40), (500, 60, 'RGMBY', U, 50), (600, 60, 'RGMBY', [], 70)])
 levels('laser-shooting-speed', 'Laser shooting speed', ['laser_speed_pct'], 1, [(50, 30, 'RGMB', ['laser'] + MIL, 10), (100, 30, 'RGMB', [], 20), (200, 60, 'RGMB', [], 30), (200, 60, 'RGMB', [], 30), (200, 60, 'RGMBY', U, 40), (350, 60, 'RGMBY', [], 40), (450, 60, 'RGMBY', [], 50)])
 
+# ---- robots ----
+RP = ['roboport', 'passive-provider-chest', 'storage-chest']
+t('construction-robotics', 'Construction robotics', ['robotics'], ['construction-robot'] + RP, n=100, sec=30, packs='RGB', leave_plans=1)
+t('logistic-robotics', 'Logistic robotics', ['robotics'], ['logistic-robot'] + RP, n=250, sec=30, packs='RGB')
+t('logistic-system', 'Logistic system', ['logistic-robotics'] + U, ['active-provider-chest', 'buffer-chest', 'requester-chest'], n=500, sec=30, packs='RGBY')
+PR = ['production-science-pack']
+levels('worker-robots-speed', 'Worker robot speed', ['robot_speed_pct'], 1, [(50, 30, 'RGB', ['robotics'], 35), (100, 30, 'RGB', [], 40), (150, 60, 'RGBY', U, 45), (250, 60, 'RGBY', [], 55), (500, 60, 'RGBPY', PR, 65), (1000, 60, 'RGBPYW', ['rocket-silo'], 65)])
+levels('worker-robots-storage', 'Worker robot cargo size', ['robot_cargo'], 1, [(200, 30, 'RGB', ['robotics'], 1), (300, 60, 'RGBP', PR, 1), (450, 60, 'RGBPY', U, 1)])
 
 # ---- enemies and fighting ----
 for id, type, n in combat_rules.BODIES: e(id, type, n, n)
+
+# ---- robots' buildings: `supply` and `area` are the sides of a roboport's logistic and construction areas, `rate` what each of its four chargers gives, `slots` for robots and as many again for repair packs ----
+for id, _, k in CHESTS: e(id, 'chest', 1, 1, .1, slots=48, logistic=k)
+e('roboport', 'roboport', 4, 4, .1, slots=7, supply=50, area=110, power_w=2100000, drain_w=50000, rate=500000, store_kj=100000)
 
 
 def dump(L): return '[\n' + ',\n'.join('  ' + json.dumps(x) for x in L) + '\n ]'

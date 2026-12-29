@@ -32,7 +32,8 @@ pub struct Research { pub done: Vec<bool>, pub progress: Vec<i64>, pub current: 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub research: Research, pub power: Vec<(i64, i64)>, #[serde(default)] pub combat: crate::combat::Combat,
     /// Machines without any power, and all machines that need it, when last counted.
-    #[serde(default)] pub dark: (u32, u32) }
+    #[serde(default)] pub dark: (u32, u32),
+    #[serde(default)] pub robots: crate::robots::Robots }
 
 enum SlotAt { Slot(usize), Fuel }
 
@@ -47,7 +48,7 @@ impl Game {
         let stats = Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
         let research = Research { done: vec![false; p.techs.len()], progress: vec![0; p.techs.len()], current: None, enabled: p.recipes.iter().map(|r| r.enabled).collect(), lab_speed_pct: 100, hand: 0, bulk_hand: 0, drill_productivity_pct: 0 };
         let combat = crate::combat::Combat::new(&p, &world);
-        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, dark: (0, 0) }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default() };
+        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, dark: (0, 0), robots: Default::default() }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default() };
         g.load_up();
         g
     }
@@ -90,6 +91,7 @@ impl Game {
                 "lab_speed_pct" => self.s.research.lab_speed_pct += v,
                 "hand" => self.s.research.hand += v, "bulk_hand" => self.s.research.bulk_hand += v,
                 "drill_productivity_pct" => self.s.research.drill_productivity_pct += v,
+                "robot_speed_pct" => self.s.robots.speed_pct += v, "robot_cargo" => self.s.robots.cargo += *v as u32, "leave_plans" => self.s.robots.leaves = true,
                 "bullet_damage_pct" => self.s.combat.bullet_pct += v, "turret_damage_pct" => self.s.combat.turret_pct += v, "shooting_speed_pct" => self.s.combat.rate_pct += v,
                 "laser_damage_pct" => self.s.combat.laser_pct += v, "laser_speed_pct" => self.s.combat.laser_rate_pct += v, "fire_damage_pct" => self.s.combat.fire_pct += v, "grenade_damage_pct" => self.s.combat.grenade_pct += v,
                 _ => {}
@@ -152,6 +154,12 @@ impl Game {
             for pass in 0..2 { for s in e.slots[..open].iter_mut() { if left > 0 && ((pass == 0 && s.n > 0 && s.item == item) || (pass == 1 && s.n == 0)) { let k = left.min(stack - s.n.min(stack)); if k > 0 { *s = Stack::new(item, s.n + k); left -= k; } } } }
             return n - left;
         }
+        if self.p.ents[e.p as usize].kind == Kind::Roboport {
+            let Some(at) = self.port_slots(id, item) else { return 0 };
+            let mut left = n;
+            for s in &mut self.s.world.get_mut(id).unwrap().slots[at] { if left > 0 && (s.n == 0 || s.item == item) { let k = left.min(stack - s.n.min(stack)); if k > 0 { *s = Stack::new(item, s.n + k); left -= k; } } }
+            return n - left;
+        }
         if let Some((at, cap)) = self.place_for(e, item) {
             let e = self.s.world.get_mut(id).unwrap();
             let s = match at { SlotAt::Slot(i) => &mut e.slots[i], SlotAt::Fuel => &mut e.fuel };
@@ -178,6 +186,7 @@ impl Game {
         let (what, into) = (&p.items[item as usize].name, q.name.to_lowercase());
         let no = format!("{what} does not go in the {into}");
         if matches!(q.kind, Kind::Chest | Kind::Pad) { return format!("{no}: it is full"); }
+        if q.kind == Kind::Roboport { return if self.port_slots(id, item).is_some() { format!("{no}: it is full") } else { format!("{no}: it holds robots and repair packs") }; }
         if let Some((at, _)) = self.place_for(e, item) {
             let (s, slot) = match at { SlotAt::Slot(i) => (&e.slots[i], "it"), SlotAt::Fuel => (&e.fuel, "its fuel slot") };
             return if s.item != item { format!("{no}: {slot} already holds {}", p.items[s.item as usize].name.to_lowercase()) } else { format!("{no}: {slot} is full, with {} of them", s.n) };
@@ -198,6 +207,7 @@ impl Game {
         let k = self.p.ents[e.p as usize].kind;
         if is_belt(k) { return true; }
         if k == Kind::Chest { return e.slots[..e.setup.open(e.slots.len())].iter().any(|s| room(s, self.p.stack(item))); }
+        if k == Kind::Roboport { return self.port_slots(e.id, item).map_or(false, |at| e.slots[at].iter().any(|s| room(s, self.p.stack(item)))); }
         self.place_for(e, item).map_or(false, |(at, cap)| room(match at { SlotAt::Slot(i) => &e.slots[i], SlotAt::Fuel => &e.fuel }, cap))
     }
 
@@ -236,9 +246,9 @@ impl Game {
             return None;
         }
         let from_out = matches!(kind, Kind::Furnace | Kind::Assembler | Kind::Silo);
-        if !from_out && !matches!(kind, Kind::Chest | Kind::Pad | Kind::Lab) { return None; }
+        if !from_out && !matches!(kind, Kind::Chest | Kind::Pad | Kind::Lab | Kind::Roboport) { return None; }
         let list = if from_out { &e.out } else { &e.slots };
-        let j = list.iter().position(|s| s.n > 0 && ok(self, s.item))?;
+        let j = list.iter().position(|s| s.n > 0 && (kind != Kind::Roboport || self.p.items[s.item as usize].robot.is_some()) && ok(self, s.item))?;
         let e = self.s.world.get_mut(id).unwrap();
         let s = if from_out { &mut e.out[j] } else { &mut e.slots[j] };
         s.n -= 1;
@@ -272,11 +282,12 @@ impl Game {
             match self.p.ents[q].kind {
                 Kind::Inserter => self.inserter(id, s), Kind::Pump => self.pump(id), Kind::Boiler => self.boiler(id), Kind::Drill => self.drill(id, s),
                 Kind::Furnace => self.furnace(id, s), Kind::Assembler => self.assembler(id, s), Kind::Lab => self.lab(id, s), Kind::Pumpjack => self.pumpjack(id, s), Kind::Mover => self.mover(id, s), Kind::Silo => self.silo(id, s),
-                Kind::Radar => { self.steady(id, s); self.radar(id, s); } Kind::Pad => self.pad_view(id), Kind::Beacon | Kind::Lamp => self.steady(id, s), Kind::Laser => self.charge(id, s), _ => {}
+                Kind::Radar => { self.steady(id, s); self.radar(id, s); } Kind::Pad => self.pad_view(id), Kind::Roboport => self.port_power(id, s), Kind::Beacon | Kind::Lamp => self.steady(id, s), Kind::Laser => self.charge(id, s), _ => {}
             }
         }
         belts::step(&mut self.s.world, &mut self.layout);
         self.combat_tick();
+        self.robots_tick();
         if self.s.world.tick % 3600 == 0 {
             let st = &mut self.s.stats;
             st.value_by_minute.push(st.value);
@@ -291,7 +302,7 @@ impl Game {
         if q.burner { return 0; }
         match q.kind {
             Kind::Inserter | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo => q.drain + if e.active { q.power * (100 + self.fx(e.id).power) / 100 } else { 0 },
-            Kind::Beacon => q.drain, Kind::Radar => q.power, Kind::Laser => q.drain + self.laser_draw(e), Kind::Lamp => if daylight(self.s.world.tick) < 500 { q.power } else { 0 },
+            Kind::Beacon => q.drain, Kind::Radar => q.power, Kind::Roboport => q.drain + (q.store - e.energy).clamp(0, q.power), Kind::Laser => q.drain + self.laser_draw(e), Kind::Lamp => if daylight(self.s.world.tick) < 500 { q.power } else { 0 },
             _ => 0,
         }
     }

@@ -94,6 +94,8 @@ impl Canvas {
             let v = (width / 2.0 + 0.5 - (qx * qx + qy * qy).sqrt()).clamp(0.0, 1.0) * k as f32; let d = &mut self.shade[(y * self.w + x) as usize]; *d = (*d).max(v as u8);
         } }
     }
+    /// A soft round shadow.
+    pub fn disc_shade(&mut self, x: f32, y: f32, r: f32, k: u8) { self.cast_line(x - r * 0.4, y, x + r * 0.4, y, r * 1.3, k); }
     /// Darken the frame by the gathered shadows and start a new layer.
     pub fn settle(&mut self) {
         for (s, d) in self.shade.iter_mut().zip(self.px.chunks_exact_mut(4)) { if *s > 0 { let k = 255 - *s as u32; for i in 0..3 { d[i] = (d[i] as u32 * k / 255) as u8; } *s = 0; } }
