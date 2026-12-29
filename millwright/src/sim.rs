@@ -179,7 +179,7 @@ impl Game {
             let t = track_at(&self.p, e, x, y);
             // The far lane, seen from the hand; the right-hand lane when in line with the belt. Drills use the near lane.
             let lane = if e.dir % 2 == dir % 2 { 1 } else { let left_is_away = (e.dir + 3) % 4 == dir; if left_is_away != near { 0 } else { 1 } };
-            let len = self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[*i].len[lane]);
+            let len = self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[i].len[lane]);
             return belts::drop_on(&mut self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane], item, len) as u32;
         }
         self.insert(id, item, n, false)
@@ -226,7 +226,7 @@ impl Game {
         self.player_tick();
         self.refresh();
         let sat = self.power_tick();
-        let ids: Vec<u32> = self.s.world.iter().filter(|e| matches!(self.p.ents[e.p as usize].kind, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar)).map(|e| e.id).collect();
+        let ids = self.layout.works.clone();
         for id in ids {
             let e = self.s.world.get(id).unwrap();
             let q = e.p as usize;
@@ -238,7 +238,7 @@ impl Game {
                 Kind::Radar => { self.steady(id, s); self.radar(id, s); } Kind::Beacon | Kind::Lamp => self.steady(id, s), _ => {}
             }
         }
-        belts::step(&mut self.s.world, &self.layout);
+        belts::step(&mut self.s.world, &mut self.layout);
         if self.s.world.tick % 3600 == 0 {
             let st = &mut self.s.stats;
             st.value_by_minute.push(st.value);
@@ -270,12 +270,12 @@ impl Game {
         let mut cells: Vec<(u32, i64, i64)> = vec![];
         let mut panels: Vec<u32> = vec![];
         let mut spare: BTreeMap<usize, i64> = BTreeMap::new();
-        for e in self.s.world.iter() {
+        for e in self.layout.electric.iter().filter_map(|i| self.s.world.get(*i)) {
             let q = &p.ents[e.p as usize];
             let net = self.layout.net[e.id as usize];
             match q.kind {
                 Kind::Engine => {
-                    let Some(&s) = self.layout.seg_of.get(&(e.id, 0)) else { continue };
+                    let Some(s) = self.layout.seg_of.get(&(e.id, 0)) else { continue };
                     let seg = &self.layout.segs[s];
                     let left = spare.entry(s).or_insert(if seg.fluid == Some(p.steam) { seg.amount } else { 0 });
                     let most = (*left).min(q.power / STEAM_J);
@@ -341,12 +341,12 @@ impl Game {
     fn pump(&mut self, id: u32) {
         let rate = self.p.ents[self.s.world.get(id).unwrap().p as usize].rate * 1000 / 60;
         let mut st = Status::Working;
-        if let Some(&s) = self.layout.seg_of.get(&(id, 0)) { let g = &mut self.layout.segs[s]; if g.fluid == Some(self.p.water) { g.amount = (g.amount + rate).min(g.cap); } else { st = Status::WrongFluid; } }
+        if let Some(s) = self.layout.seg_of.get(&(id, 0)) { let g = &mut self.layout.segs[s]; if g.fluid == Some(self.p.water) { g.amount = (g.amount + rate).min(g.cap); } else { st = Status::WrongFluid; } }
         self.s.world.get_mut(id).unwrap().status = st;
     }
 
     fn boiler(&mut self, id: u32) {
-        let (Some(&a), Some(&b)) = (self.layout.seg_of.get(&(id, 0)), self.layout.seg_of.get(&(id, 1))) else { return };
+        let (Some(a), Some(b)) = (self.layout.seg_of.get(&(id, 0)), self.layout.seg_of.get(&(id, 1))) else { return };
         let power = self.p.ents[self.s.world.get(id).unwrap().p as usize].power;
         let steam = power / STEAM_J; // ten units of steam from each unit of water
         let (sa, sb) = (&self.layout.segs[a], &self.layout.segs[b]);
@@ -360,7 +360,7 @@ impl Game {
 
     /// Fill a machine's fluid box from the pipe it opens onto, up to `cap`. False if that pipe holds something else.
     fn draw_in(&mut self, id: u32, b: usize, f: Id, cap: i64, most: i64) -> bool {
-        let Some(&s) = self.layout.seg_of.get(&(id, b)) else { return true };
+        let Some(s) = self.layout.seg_of.get(&(id, b)) else { return true };
         let g = &mut self.layout.segs[s];
         if g.amount == 0 { return true; }
         if g.fluid != Some(f) { return false; }
@@ -371,7 +371,7 @@ impl Game {
     }
     /// Empty a machine's fluid box into the pipe it opens onto. `tap` is the opening, where that differs from the box.
     fn let_out(&mut self, id: u32, b: usize, tap: usize, most: i64) -> bool {
-        let Some(&s) = self.layout.seg_of.get(&(id, tap)) else { return true };
+        let Some(s) = self.layout.seg_of.get(&(id, tap)) else { return true };
         let g = &mut self.layout.segs[s];
         let q = &mut self.s.world.get_mut(id).unwrap().fl[b];
         if q.1 == 0 { return true; }
@@ -386,7 +386,7 @@ impl Game {
         if s == 0 { self.no_power(id); return; }
         let most = q.rate * 1000 / 60 * s / 1000;
         let mut ok = true;
-        if let Some(&g) = self.layout.seg_of.get(&(id, 0)) { if let Some(f) = self.layout.segs[g].fluid {
+        if let Some(g) = self.layout.seg_of.get(&(id, 0)) { if let Some(f) = self.layout.segs[g].fluid {
             let have = self.s.world.get(id).unwrap().fl[0];
             if have.1 == 0 || have.0 == f { ok &= self.draw_in(id, 0, f, q.fluid * 1000, most); } else { ok = false; }
         } }

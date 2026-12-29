@@ -88,7 +88,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             let (ox, oy) = layout::track_tile(p, e, t);
             let (sx, sy) = at(ox, oy);
             for l in 0..2 {
-                let len = g.layout.link_ix.get(&(e.id, t)).map_or(T, |i| g.layout.links[*i].len[l]);
+                let len = g.layout.link_ix.get(&(e.id, t)).map_or(T, |i| g.layout.links[i].len[l]);
                 for (item, pos) in &tr.lanes[l] {
                     if q.kind == Kind::Underground && ((e.entrance && *pos > T * 6 / 10) || (!e.entrance && *pos < T * 4 / 10)) { continue; }
                     let len = if q.kind == Kind::Underground { T } else { len };

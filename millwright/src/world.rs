@@ -80,6 +80,8 @@ pub struct World {
     pub version: u64,
     /// Everything standing that is not a tree or a rock, in order of id.
     pub built: Vec<u32>,
+    /// Belts that may have been changed since belts last moved. Not saved.
+    pub touched: Vec<u32>,
 }
 
 /// A world as it is written to a save: long runs of the same thing are counted, and trees and rocks keep only what they need.
@@ -101,7 +103,7 @@ impl From<World> for Saved {
 impl From<Saved> for World {
     fn from(s: Saved) -> World {
         let mut w = World { seed: s.seed, tick: s.tick, water: unrun(&s.water), ore: s.ore.iter().flat_map(|x| std::iter::repeat(Ore { item: x.1, n: x.2 }).take(x.0 as usize)).collect(), grid: vec![0; (SIZE * SIZE) as usize], ents: vec![None; s.count as usize], free: s.free,
-            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect() };
+            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect(), touched: vec![] };
         let wild = s.wild.into_iter().map(|(id, p, x, y, n)| Ent { id, p, x, y, w: n, h: n, ..Ent::default() });
         for e in s.ents.into_iter().chain(wild) { for y in e.y..e.y + e.h { for x in e.x..e.x + e.w { w.grid[(y * SIZE + x) as usize] = e.id; } } let i = e.id as usize; w.ents[i] = Some(e); }
         w
@@ -132,7 +134,13 @@ impl World {
     pub fn at(&self, x: i32, y: i32) -> Option<&Ent> { World::ix(x, y).and_then(|i| self.get(self.grid[i])) }
     pub fn id_at(&self, x: i32, y: i32) -> u32 { World::ix(x, y).map_or(0, |i| self.grid[i]) }
     pub fn get(&self, id: u32) -> Option<&Ent> { if id == 0 { None } else { self.ents.get(id as usize).and_then(|e| e.as_ref()) } }
-    pub fn get_mut(&mut self, id: u32) -> Option<&mut Ent> { if id == 0 { None } else { self.ents.get_mut(id as usize).and_then(|e| e.as_mut()) } }
+    /// To change an entity. Belts handed out here are noted, so that a belt at rest is looked at again.
+    pub fn get_mut(&mut self, id: u32) -> Option<&mut Ent> {
+        if id == 0 { return None; }
+        let e = self.ents.get_mut(id as usize)?.as_mut()?;
+        if !e.tracks.is_empty() && self.touched.last() != Some(&id) { self.touched.push(id); }
+        Some(e)
+    }
     /// Everything built, in order of id. Trees and rocks are left out.
     pub fn iter(&self) -> impl Iterator<Item = &Ent> { self.built.iter().filter_map(|i| self.ents[*i as usize].as_ref()) }
     /// Everything standing in a box of tiles, trees included, each once.
@@ -147,7 +155,7 @@ impl World {
         let n = (SIZE * SIZE) as usize;
         let c = SIZE / 2;
         let mut w = World { seed, tick: 0, water: vec![false; n], ore: vec![Ore::default(); n], grid: vec![0; n], ents: vec![None], free: vec![], ground: BTreeMap::new(),
-            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1, built: vec![] };
+            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1, built: vec![], touched: vec![] };
         // Eight compass points, shuffled by the seed, hold the starting lake and the starting ore fields.
         let mut spots: Vec<usize> = (0..8).collect();
         for i in (1..8).rev() { spots.swap(i, hash(seed ^ 77, i as i32, 3) as usize % (i + 1)); }

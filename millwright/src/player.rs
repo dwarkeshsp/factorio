@@ -378,7 +378,7 @@ impl Game {
                 let (fx, fy) = (ax.rem_euclid(T) - T / 2, ay.rem_euclid(T) - T / 2);
                 let side = [fx, fy, -fx, -fy][e.dir as usize];
                 let lane = (side > 0) as usize;
-                let len = self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[*i].len[lane]);
+                let len = self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[i].len[lane]);
                 crate::belts::drop_on(&mut self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane], item, len)
             } else { self.insert(id, item, 1, true) == 1 }
         };

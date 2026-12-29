@@ -236,7 +236,7 @@ impl Ui {
             Kind::Engine => f.push(format!("Output {} of {}", kw(e.prog), kw(q.power * 60))),
             Kind::Pole if net >= 0 => { let (need, can) = g.s.power.get(net as usize).copied().unwrap_or((0, 0)); f.push(format!("Demand {}", kw(need))); f.push(format!("Supply {}", kw(can))); }
             Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Boiler | Kind::Tank => for b in 0..e.fl.len() { if let Some(s) = g.layout.seg_of.get(&(e.id, b)) {
-                let s = &g.layout.segs[*s];
+                let s = &g.layout.segs[s];
                 // A tank tells its own share, everything else the whole network it is part of.
                 let k = if q.kind == Kind::Tank { q.fluid * 1000 } else { s.cap };
                 f.push(match s.fluid { Some(i) if s.amount > 0 => format!("{} {} of {}", g.p.items[i as usize].name, s.amount * k / s.cap / 1000, k / 1000), _ => "Empty".into() });

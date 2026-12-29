@@ -236,9 +236,9 @@ fn grid(g: &mut Game, x: i32, y: i32) -> u32 { put(g, "substation", x, y, 0); pu
 fn go(g: &mut Game, cell: u32, ticks: u32) { for _ in 0..ticks { let k = g.s.world.built.iter().copied().filter(|i| g.s.world.get(*i).unwrap().p == g.s.world.get(cell).unwrap().p).collect::<Vec<_>>(); for i in k { g.s.world.get_mut(i).unwrap().energy = 5_000_000; } g.tick(); } }
 fn many(g: &mut Game, x: i32, y: i32, n: i32) { for k in 0..n { put(g, "accumulator", x + k % 3 * 2, y - k / 3 * 2, 0); } }
 fn set(g: &mut Game, id: u32, r: &str) { let r = g.p.recipe(r); millwright::ui::set_recipe(g, id, r); }
-fn amount(g: &mut Game, id: u32, b: usize) -> i64 { g.refresh(); g.layout.segs[g.layout.seg_of[&(id, b)]].amount / 1000 }
+fn amount(g: &mut Game, id: u32, b: usize) -> i64 { g.refresh(); g.layout.segs[g.layout.seg_of.get(&(id, b)).unwrap()].amount / 1000 }
 /// Put fluid into the network a pipe or tank belongs to.
-fn pour(g: &mut Game, id: u32, fluid: &str, n: i64) { g.refresh(); let f = g.p.item(fluid); let s = g.layout.seg_of[&(id, 0)]; let q = &mut g.layout.segs[s]; q.fluid = Some(f); q.amount = (n * 1000).min(q.cap); }
+fn pour(g: &mut Game, id: u32, fluid: &str, n: i64) { g.refresh(); let f = g.p.item(fluid); let s = g.layout.seg_of.get(&(id, 0)).unwrap(); let q = &mut g.layout.segs[s]; q.fluid = Some(f); q.amount = (n * 1000).min(q.cap); }
 
 #[test]
 fn oil_runs_from_the_well_to_plastic() {
