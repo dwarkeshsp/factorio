@@ -94,8 +94,8 @@ def combat():
         "grenade": {"range": 15, "radius_x100": 650, "damage": 35},
         "repair": {"per_pack": 600, "per_tick": 2},
         "player": {"health": 250, "regen": 9, "regen_after": 600, "respawn": 600, "kit": {"pistol": 1, "firearm-magazine": 10}},
-        "groups": {"gather": [3600, 36000], "late": 7200, "most": 200, "groups": 30, "vision": 30},
-        "expansion": {"wait": [36000, 216000], "size": [5, 10], "chunks": [3, 5]},
+        "groups": {"gather": [3600, 36000], "late": 7200, "most": 200, "start": 5, "step": 3, "groups": 30, "vision": 30},
+        "expansion": {"first": 216000, "keep": 2, "wait": [36000, 216000], "size": [5, 10], "chunks": [3, 5]},
         "map": {"clear": 150, "cell": 72, "chance_pct": 70, "nests": [2, 7]},
     }
 

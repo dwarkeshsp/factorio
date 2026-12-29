@@ -14,7 +14,11 @@ impl Game {
     /// Keep the short list of turrets and radars in step with what is built.
     fn list_guns(&mut self) {
         if self.guns.0 == self.s.world.version { return; }
-        let p = &self.p;
+        let p = self.p.clone();
+        // Nests can also go without a fight, when a map is prepared.
+        let w = &self.s.world;
+        let is = |id: &u32, k: Kind| w.get(*id).map_or(false, |e| p.ents[e.p as usize].kind == k);
+        self.s.combat.nests.retain(|i| is(i, Kind::Nest)); self.s.combat.worms.retain(|i| is(i, Kind::Worm));
         self.guns = (self.s.world.version, self.s.world.iter().filter(|e| matches!(p.ents[e.p as usize].kind, Kind::Turret | Kind::Radar)).map(|e| e.id).collect());
     }
 

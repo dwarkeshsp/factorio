@@ -197,6 +197,12 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
     if now < most { let k = (now * 100 / most) as i32; v.push(Elem::Bar { r: R::new(ui.w / 2 - 210, if pl.tool == crate::plans::Tool::None { y - 18 } else { y - 46 }, 420, 9), k, c: if k > 50 { rgb(0x4fc25a) } else if k > 25 { rgb(0xe0b036) } else { RED } }); }
     let t = g.s.world.tick;
     let mut row = 0;
+    // Said once, for two minutes: from here on there will be attacks.
+    if g.s.combat.reached_at.map_or(false, |k| t < k + 7200) && !g.s.combat.calm {
+        v.push(Elem::Area { r: R::new(10, 32, 390, 26), act: Act::Alarm });
+        v.push(Elem::Label { x: 42, y: 36, size: 13, bold: true, text: "Your smog has reached a nest: expect attacks".into(), c: rgb(0xffd75a) });
+        row = 1;
+    }
     for (a, one, many) in [(Alarm::Destroyed, "Building destroyed", "Buildings destroyed"), (Alarm::Attacked, "Building under attack", "Buildings under attack"), (Alarm::NoAmmo, "Turret out of ammunition", "Turrets out of ammunition")] {
         let n = g.s.combat.alarms.iter().filter(|x| x.3 == a && t - x.2 < 600).count();
         if n == 0 { continue; }

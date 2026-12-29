@@ -883,10 +883,14 @@
    ],
    "late": 7200,
    "most": 200,
+   "start": 5,
+   "step": 3,
    "groups": 30,
    "vision": 30
   },
   "expansion": {
+   "first": 216000,
+   "keep": 2,
    "wait": [
     36000,
     216000

@@ -16,6 +16,7 @@ fn main() {
     for y in -3..=3 { put(g, "stone-wall", cx + 6, cy + y * 1, 0); }
     for y in [-3, 0, 2] { t = put(g, "gun-turret", cx + 3, cy + y, 0); g.insert(t, m, 10, true); }
     let f = put(g, "stone-furnace", cx - 2, cy - 4, 0); g.s.world.hurt.insert(f, 90_000);
+    g.s.combat.reached_at = Some(0);
     raid(g, "small-biter", 6, cx + 13, cy - 3, t); raid(g, "medium-biter", 5, cx + 15, cy + 1, t); raid(g, "small-spitter", 4, cx + 14, cy + 4, t);
     s.event(&Event::Wait { ticks: 110 });
     shot(&mut s, &dir, "fight");
