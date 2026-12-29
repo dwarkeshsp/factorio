@@ -226,7 +226,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if q.kind == Kind::Pole { let n = q.supply * z; let (cx, cy) = (sx + gw * z / 2, sy + gh * z / 2); cv.rect(cx - n / 2, cy - n / 2, n, n, [90, 160, 255, 50]); cv.frame(cx - n / 2, cy - n / 2, n, n, 1, [150, 200, 255, 200]); }
         if q.kind == Kind::Belt { let s = sp.belt(dir, None, 0, art::tier(q.speed), 0, z); cv.blit_a(&s, sx, sy, 190, Some(tint)); } else { let s = sp.entity(p, e, if q.kind == Kind::Pipe { 15 } else { dir }, 0, true, z); cv.blit_a(&s.0, sx, sy, 190, Some(tint)); }
         cv.frame(sx, sy, gw * z, gh * z, 2, tint);
-        if q.kind == Kind::Inserter { for (k, c) in [(-q.range, rgb(0x6fb7ff)), (q.range, rgb(0xffd75a))] { let (ix, iy) = at(x + DX[dir as usize] * k, y + DY[dir as usize] * k); cv.frame(ix + 3, iy + 3, z - 6, z - 6, 2, c); cv.text_o(ix + 5, iy + 3, if k < 0 { "from" } else { "to" }, (z / 3).clamp(8, 14) as u8, c); } }
+        if q.kind == Kind::Inserter { let o = |k: i32| at(x + DX[dir as usize] * k, y + DY[dir as usize] * k); throw(cv, o(-q.range), o(q.range), z); }
         for (_, tx, ty, d) in layout::ports(p, &probe(e, x, y, dir)) { if q.kind != Kind::Pipe { let (ix, iy) = at(tx + DX[d as usize], ty + DY[d as usize]); cv.frame(ix + 4, iy + 4, z - 8, z - 8, 2, rgb(0x6fc7ff)); } }
         if q.kind == Kind::Drill { let (ox, oy) = g.drill_out(e, x, y, dir); let (ix, iy) = at(ox, oy); cv.frame(ix + 3, iy + 3, z - 6, z - 6, 2, rgb(0xffd75a)); }
         // Right after building, the pointer still rests on what was built: that needs no words.
@@ -240,10 +240,24 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if let Some(e) = w.get(id) { mark(cv, e.x, e.y, e.w, e.h, if g.in_reach(id) { rgb(0xffe27a) } else { rgb(0xff7a6a) });
             let q = &p.ents[e.p as usize];
             if q.kind == Kind::Pole { let n = q.supply * z; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); cv.frame(c.0 - n / 2, c.1 - n / 2, n, n, 1, [150, 200, 255, 220]); }
-            if q.kind == Kind::Inserter { for (k, c) in [(-q.range, rgb(0x6fb7ff)), (q.range, rgb(0xffd75a))] { let (ix, iy) = at(e.x + DX[e.dir as usize] * k, e.y + DY[e.dir as usize] * k); cv.frame(ix + 3, iy + 3, z - 6, z - 6, 2, c); } }
+            if q.kind == Kind::Inserter { let o = |k: i32| at(e.x + DX[e.dir as usize] * k, e.y + DY[e.dir as usize] * k); throw(cv, o(-q.range), o(q.range), z); }
         } else { let (x, y) = (wx.div_euclid(T), wy.div_euclid(T)); if World::ix(x, y).map_or(false, |i| w.ore[i].n > 0) { let near = g.dist_to(x * T + T / 2, y * T + T / 2) * 10 <= p.character.resource_reach_x10 * T; mark(cv, x, y, 1, 1, if near { rgb(0xffe27a) } else { rgb(0xff7a6a) }); } }
     }
     if g.s.player.mining.is_some() { let k = (g.s.player.mine_prog * 60 / g.mine_need().max(1)) as i32; let (x, y) = (ui.w / 2 - 30, ui.h / 2 + z / 2 + 4); cv.rect(x - 1, y - 1, 62, 8, EDGE); cv.rect(x, y, k, 6, rgb(0xffe27a)); }
+}
+/// Which way an inserter works: the tile it takes from, the tile it puts on, and an arrow from one to the other.
+fn throw(cv: &mut Canvas, from: (i32, i32), to: (i32, i32), z: i32) {
+    for (q, c) in [(from, rgb(0x6fb7ff)), (to, rgb(0xffd75a))] { cv.frame(q.0 + 3, q.1 + 3, z - 6, z - 6, 2, c); }
+    let u = z as f32;
+    let mid = |q: (i32, i32)| (q.0 as f32 + u / 2.0, q.1 as f32 + u / 2.0);
+    let (a0, b) = (mid(from), mid(to));
+    let l = ((b.0 - a0.0).powi(2) + (b.1 - a0.1).powi(2)).sqrt().max(1.0);
+    let (dx, dy) = ((b.0 - a0.0) / l, (b.1 - a0.1) / l);
+    let k = u * 0.34;
+    for (w, c) in [((u * 0.2).max(4.0), art::INK), ((u * 0.1).max(2.0), rgb(0xffd75a))] {
+        cv.line(a0.0, a0.1, b.0, b.1, w, c);
+        for s in [-1.0, 1.0] { cv.line(b.0, b.1, b.0 - dx * k - dy * k * s, b.1 - dy * k + dx * k * s, w, c); }
+    }
 }
 /// A stand-in for something not yet built, to ask where its pipes would join.
 fn probe(p: Id, x: i32, y: i32, dir: u8) -> Ent { Ent { p, x, y, dir, entrance: true, ..Ent::default() } }
