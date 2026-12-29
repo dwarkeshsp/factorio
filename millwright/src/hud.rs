@@ -171,6 +171,7 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     }
     if let Some(r) = recipe { let rec = &p.recipes[r]; if rec.products.len() > 1 { for (i, n) in &rec.products { lines.push((Some(*i), format!("makes {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); } } }
     if let Some(m) = it.module { for (n, t) in [(m.speed, "speed"), (m.power, "energy use"), (m.productivity, "productivity"), (m.pollution, "pollution")] { if n != 0 { lines.push((None, format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t), TEXT)); } } }
+    if it.module.map_or(false, |m| m.productivity > 0) { lines.push((None, "Only for intermediate products, and not in beacons".into(), SOFT)); }
     if let Some(a) = p.combat.ammo_of[item as usize] { lines.push((None, if a.pellets > 1 { format!("{} shots of {} pellets, {} damage each", a.shots, a.pellets, a.damage / 1000) } else { format!("{} shots of {} damage", a.shots, a.damage / 1000) }, SOFT)); }
     if let Some(a) = p.combat.gun_of[item as usize] { lines.push((None, format!("Range {}, {} shots a second", a.range, crate::combat_view::tenths(a.per_second)), SOFT)); }
     if let Some(a) = p.combat.armor_of[item as usize] { for (k, n) in ["physical", "explosion", "acid", "fire", "laser"].iter().enumerate() { let (flat, pct) = a.0[k]; if flat + pct > 0 { lines.push((None, if flat > 0 { format!("{n}: {} less, then {pct}% less", flat / 1000) } else { format!("{n}: {pct}% less") }, SOFT)); } } }

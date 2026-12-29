@@ -14,7 +14,7 @@ const DIVIDE: C = rgb(0x3a444e);
 fn label(v: &mut Vec<Elem>, x: i32, y: i32, size: u8, bold: bool, c: C, t: impl Into<String>) { v.push(Elem::Label { x, y, size, bold, text: t.into(), c }); }
 
 /// Text broken into lines of about `n` letters.
-fn wrap(t: &str, n: usize) -> Vec<String> { let mut out = vec![String::new()]; for w in t.split(' ') { if !out.last().unwrap().is_empty() && out.last().unwrap().len() + 1 + w.len() > n { out.push(String::new()); } let l = out.last_mut().unwrap(); if !l.is_empty() { l.push(' '); } *l += w; } out }
+pub fn wrap(t: &str, n: usize) -> Vec<String> { let mut out = vec![String::new()]; for w in t.split(' ') { if !out.last().unwrap().is_empty() && out.last().unwrap().len() + 1 + w.len() > n { out.push(String::new()); } let l = out.last_mut().unwrap(); if !l.is_empty() { l.push(' '); } *l += w; } out }
 /// A name short enough for `n` letters, keeping the number at its end that tells it from its kin.
 fn trim(t: &str, n: usize) -> String { if t.len() <= n { return t.into(); } let tail = if t.ends_with(|c: char| c.is_ascii_digit()) { &t[t.len() - 2..] } else { "" }; format!("{}.{tail}", t[..n - 1 - tail.len()].trim_end()) }
 /// Power in words, rounded: what machines draw is kept in whole joules a tick, a hair under the round figure.

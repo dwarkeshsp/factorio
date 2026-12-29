@@ -183,6 +183,10 @@ impl Game {
             return if s.item != item { format!("{no}: {slot} already holds {}", p.items[s.item as usize].name.to_lowercase()) } else { format!("{no}: {slot} is full, with {} of them", s.n) };
         }
         if self.module_fits(id, item) { return format!("{no}: its module slots are full"); }
+        if q.modules > 0 && p.items[item as usize].module.map_or(false, |m| m.productivity > 0) {
+            if q.kind == Kind::Beacon { return format!("{no}: a beacon can't pass on productivity"); }
+            return match e.recipe { Some(r) => format!("{no}: productivity modules only work on intermediate products, and {} is not one", p.recipes[r as usize].name.to_lowercase()), None => format!("{no}: productivity modules only work on intermediate products") };
+        }
         if q.kind == Kind::Assembler { return match e.recipe { None => format!("{no}: it has no recipe yet, click it to choose one"), Some(r) => format!("{no}: it is making {}, which does not use that", p.recipes[r as usize].name.to_lowercase()) }; }
         no
     }
@@ -575,6 +579,10 @@ impl Game {
     /// What a machine is doing, naming what it waits for or what is in its way.
     pub fn status_text(&self, e: &Ent) -> String {
         let p = &self.p;
+        let net = self.layout.net.get(e.id as usize).copied().unwrap_or(-1);
+        if e.status == Status::LowPower && net >= 0 && self.s.power.get(net as usize).map_or(false, |x| x.1 == 0) { return "No power: its poles reach no generator".into(); }
+        if e.status == Status::LowPower { if let Some((need, can)) = self.s.power.get(net.max(0) as usize).filter(|x| net >= 0 && x.0 > x.1) { return format!("Low power: {}% of what is asked for", can * 100 / need); } }
+        if p.ents[e.p as usize].kind == Kind::Pad { return if e.slots.iter().all(|s| s.n == 0) { "Nothing has landed yet" } else { "Holds what landed" }.into(); }
         let t = e.status.text();
         let what: Vec<Id> = match (e.status, e.recipe) {
             (Status::NoScience, _) => self.s.research.current.map_or(vec![], |t| p.techs[t].packs.iter().copied().filter(|i| p.packs.iter().position(|x| x == i).map_or(false, |k| e.slots.get(k).map_or(true, |s| s.n == 0))).collect()),

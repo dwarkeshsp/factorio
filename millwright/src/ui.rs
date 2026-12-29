@@ -223,8 +223,10 @@ impl Ui {
         c.push(Elem::Portrait { r: R::new(lx, y + 44, 104, 104), id });
         let on_belt = q.kind == Kind::Splitter;
         c.push(Elem::Box { r: R::new(lx + 118, y + 49, 9, 9), c: if e.status.bad() || e.status == Status::Marked { BAD } else if on_belt || e.status == Status::Working { GOOD } else { rgb(0xd9a52f) } });
-        c.push(Elem::Label { x: lx + 134, y: y + 44, size: 13, bold: true, text: if on_belt { "Working".into() } else { g.status_text(e) }, c: TEXT });
-        let mut fy = y + 68;
+        let said = if on_belt { "Working".into() } else { g.status_text(e) };
+        let mut fy = y + 44;
+        for t in crate::windows::wrap(&said, 36) { c.push(Elem::Label { x: lx + 134, y: fy, size: 13, bold: true, text: t, c: TEXT }); fy += 17; }
+        fy += 7;
         for t in self.facts(g, e, false) { label(&mut c, lx + 118, fy, &t); fy += 18; }
         let mut ly = (y + 160).max(fy + 8);
         let rule = |c: &mut Vec<Elem>, ly: &mut i32| { c.push(Elem::Line { x0: x + 12, y0: *ly, x1: x + 420, y1: *ly, c: rgb(0x3a444e) }); *ly += 10; };
@@ -239,7 +241,7 @@ impl Ui {
                 // Things in slots first, then fluids as slots that show what is in the machine.
                 let fluid = |v: &mut Vec<Elem>, x: i32, b: usize| { let (f, n) = e.fl[b]; v.push(Elem::Slot { r: R::new(x, ly, S, S), item: Some(f), n: (n / 1000) as u32, act: Act::Panel, dim: n < 1000, mark: false }); v.push(Elem::Box { r: R::new(x + 2, ly + S - 3, S - 4, 2), c: rgb(0x6fc7ff) }); };
                 let mut ax = lx;
-                for (i, s) in e.slots.iter().enumerate() { let hint = if fixed { rec.and_then(|r| r.solid.get(i).map(|k| k.0)).or(p.find_item("satellite")) } else { None }; slot(&mut c, ax, ly, s, hint, SlotRef::Slot(i)); ax += S + 2; }
+                for (i, s) in e.slots.iter().enumerate().take(e.slots.len() - (q.kind == Kind::Silo) as usize) { let hint = if fixed { rec.and_then(|r| r.solid.get(i).map(|k| k.0)) } else { None }; slot(&mut c, ax, ly, s, hint, SlotRef::Slot(i)); ax += S + 2; }
                 let ins = if q.kind == Kind::Assembler { rec.map_or(0, |r| r.fluid_in.len()) } else { 0 };
                 for b in 0..ins { fluid(&mut c, ax, b); ax += S + 2; }
                 let mut outs: Vec<(usize, Option<Id>)> = vec![];
@@ -254,11 +256,13 @@ impl Ui {
                 ly += 54;
                 if q.kind == Kind::Silo {
                     let ready = e.phase >= Game::PARTS;
-                    label(&mut c, lx, ly, &if ready { format!("A rocket is ready.  Parts for the next: {} of {}", e.phase - Game::PARTS, Game::PARTS) } else { format!("Rocket parts: {} of {}", e.phase, Game::PARTS) });
-                    c.push(Elem::Bar { r: R::new(lx, ly + 22, 250, 12), k: if e.phase == 2 * Game::PARTS { 100 } else { e.phase % Game::PARTS * 100 / Game::PARTS }, c: ACCENT });
+                    label(&mut c, lx, ly, &if ready { format!("Rocket ready.  Next one: {} of {}", e.phase - Game::PARTS, Game::PARTS) } else { format!("Rocket parts: {} of {}", e.phase, Game::PARTS) });
+                    c.push(Elem::Bar { r: R::new(lx, ly + 22, 210, 12), k: if e.phase == 2 * Game::PARTS { 100 } else { e.phase % Game::PARTS * 100 / Game::PARTS }, c: ACCENT });
                     let why = g.no_launch(id);
-                    c.push(Elem::Button { r: R::new(x + 300, ly + 6, 120, 30), text: "Launch".into(), act: Act::Launch, on: why.is_none() });
-                    ly += 46;
+                    let i = e.slots.len() - 1;
+                    label(&mut c, lx + 226, ly - 6, "Carries"); slot(&mut c, lx + 226, ly + 10, &e.slots[i], p.find_item("satellite"), SlotRef::Slot(i));
+                    c.push(Elem::Button { r: R::new(x + 300, ly + 14, 120, 30), text: "Launch".into(), act: Act::Launch, on: why.is_none() });
+                    ly += 60;
                     if let (true, Some(why)) = (ready, why) { label(&mut c, lx, ly, why); ly += 20; }
                     c.push(Elem::Tab { r: R::new(lx, ly, 250, 26), text: if e.setup.auto { "Launches by itself: on" } else { "Launches by itself: off" }.into(), act: Act::Auto, on: e.setup.auto });
                     ly += 34;
@@ -287,7 +291,9 @@ impl Ui {
             _ => {}
         }
         if q.burner || q.modules > 0 { rule(&mut c, &mut ly); }
-        if q.modules > 0 { label(&mut c, lx, ly + 12, "Modules"); let mut lacks = g.lacks(id).into_iter(); for i in 0..e.mods.len() { let hint = if e.mods[i].n == 0 { lacks.next() } else { None }; slot(&mut c, lx + 70 + i as i32 * (S + 2), ly, &e.mods[i], hint, SlotRef::Mod(i)); } ly += 50; }
+        if q.modules > 0 { label(&mut c, lx, ly + 12, "Modules"); let mut lacks = g.lacks(id).into_iter(); for i in 0..e.mods.len() { let hint = if e.mods[i].n == 0 { lacks.next() } else { None }; slot(&mut c, lx + 70 + i as i32 * (S + 2), ly, &e.mods[i], hint, SlotRef::Mod(i)); }
+            if e.mods.iter().all(|m| m.n == 0) { let at = lx + 78 + e.mods.len() as i32 * (S + 2); label(&mut c, at, ly + 4, "Shift+click a module"); label(&mut c, at, ly + 20, "to put it in"); }
+            ly += 50; }
         if q.burner { label(&mut c, lx, ly + 12, "Fuel"); slot(&mut c, lx + 70, ly, &e.fuel, None, SlotRef::Fuel); let k = if e.energy_max > 0 { (e.energy * 100 / e.energy_max) as i32 } else { 0 }; c.push(Elem::Bar { r: R::new(lx + 122, ly + 14, 284, 12), k, c: rgb(0xf2a03d) }); ly += 50; }
         panel(v, R::new(x, y, 432, ly - y + 4), &q.name);
         v.append(&mut c);
