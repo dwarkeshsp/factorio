@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import random
+import re
 import time
 import urllib.error
 import urllib.request
@@ -27,6 +28,7 @@ PRICES = {
 }
 # Above this many prompt tokens the whole request costs more: (threshold, input factor, output factor).
 LONG = {"claude-haiku-5-5": (100_000, 5, 5), "gpt-6.3-astra": (272_000, 2, 1.5), "gpt-6.1-sol": (272_000, 2, 1.5)}
+PICTURE = re.compile(r'(data:image/jpeg;base64,|"data": ")/9j/[A-Za-z0-9+/=]+')  # a JPEG in either lab's format
 ABOUT = "Do things with the mouse and keyboard, then see the screen again."
 
 
@@ -54,8 +56,28 @@ class Player:
         if model not in PRICES:
             raise KeyError(f"no price known for {model}; add it to PRICES")
         self.model, self.system, self.effort, self.notes_at = model, system, effort, notes_at
-        self.notes_at_screens, self.screens = notes_at_screens, 0  # requests over 32 MB are refused
+        self.notes_at_screens, self.screens = notes_at_screens, 0  # whole requests have a size limit, 128 MB at Anthropic
         self.history, self.context, self.spent = [], 0, 0.0
+        self.kept = 0  # how much of the history is already on file
+
+    def keep(self, path, turn):
+        """Add what is new in the conversation to a file. Pictures are left out: each is the screen of the turn it stands in."""
+        items = json.dumps(self.history[self.kept:])
+        with open(path, "a") as f:
+            f.write(json.dumps({"turn": turn, "fresh": self.kept == 0, "items": json.loads(PICTURE.sub(rf"\1@{turn:04d}", items))}) + "\n")
+        self.kept = len(self.history)
+
+    def recall(self, path, frames):
+        """Take the conversation back up from such a file. Returns the last whole turn."""
+        def picture(m):
+            self.screens += 1
+            return m[1] + base64.b64encode((frames / f"{m[2]}.jpg").read_bytes()).decode()
+        lines = [json.loads(x) for x in open(path) if x.endswith("\n")]
+        first = max(i for i, x in enumerate(lines) if x["fresh"])
+        self.history = json.loads(re.sub(r"(data:image/jpeg;base64,|\"data\": \")@(\d+)", picture, json.dumps([i for x in lines[first:] for i in x["items"]])))
+        self.kept = len(self.history)
+        self.screens = max(0, self.screens - 1)  # the first picture came before any step
+        return lines[-1]["turn"]
 
     def _charge(self, tokens):
         usd = cost(self.model, tokens)
@@ -77,10 +99,10 @@ class Player:
     def full(self):
         return self.context > self.notes_at or self.screens >= self.notes_at_screens
 
-    def restart(self, notes, png):
+    def restart(self, notes, jpg):
         self.history = []
-        self.context = self.screens = 0
-        self.show(f"Your notes from earlier in this game:\n\n{notes}\n\nThe game goes on. This is the screen now.", png)
+        self.context = self.screens = self.kept = 0
+        self.show(f"Your notes from earlier in this game:\n\n{notes}\n\nThe game goes on. This is the screen now.", jpg)
 
 
 class Claude(Player):
@@ -100,15 +122,15 @@ class Claude(Player):
         return isinstance(e, anthropic.APIConnectionError) or getattr(e, "status_code", 0) in (408, 409, 429) or getattr(e, "status_code", 0) >= 500
 
     @staticmethod
-    def _image(png):
-        return {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(png).decode()}}
+    def _image(jpg):
+        return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(jpg).decode()}}
 
-    def show(self, text, png):
-        self.history.append({"role": "user", "content": [{"type": "text", "text": text}, self._image(png)]})
+    def show(self, text, jpg):
+        self.history.append({"role": "user", "content": [{"type": "text", "text": text}, self._image(jpg)]})
 
-    def results(self, calls, notes, png):
+    def results(self, calls, notes, jpg):
         content = [{"type": "tool_result", "tool_use_id": i, "content": [{"type": "text", "text": n}]} for (i, _), n in zip(calls, notes)]
-        content[-1]["content"].append(self._image(png))
+        content[-1]["content"].append(self._image(jpg))
         self.history.append({"role": "user", "content": content})
 
     def _ask(self, messages, **more):
@@ -167,15 +189,15 @@ class OpenAI(Player):
         raise ConnectionError("the stream ended without an answer")
 
     @staticmethod
-    def _image(png):
-        return {"type": "input_image", "detail": "original", "image_url": "data:image/png;base64," + base64.b64encode(png).decode()}
+    def _image(jpg):
+        return {"type": "input_image", "detail": "original", "image_url": "data:image/jpeg;base64," + base64.b64encode(jpg).decode()}
 
-    def show(self, text, png):
-        self.history.append({"role": "user", "content": [{"type": "input_text", "text": text}, self._image(png)]})
+    def show(self, text, jpg):
+        self.history.append({"role": "user", "content": [{"type": "input_text", "text": text}, self._image(jpg)]})
 
-    def results(self, calls, notes, png):
+    def results(self, calls, notes, jpg):
         for n, ((i, _), note) in enumerate(zip(calls, notes), 1):
-            out = [{"type": "input_text", "text": note}] + ([self._image(png)] if n == len(calls) else [])
+            out = [{"type": "input_text", "text": note}] + ([self._image(jpg)] if n == len(calls) else [])
             self.history.append({"type": "function_call_output", "call_id": i, "output": out})
 
     def _ask(self, items, **more):
@@ -221,9 +243,10 @@ class Script:
     def __init__(self, batches, seconds=0.0):
         self.batches, self.seconds, self.spent, self.model = list(batches), seconds, 0.0, "script"
 
-    def show(self, text, png): pass
-    def results(self, calls, notes, png): pass
+    def show(self, text, jpg): pass
+    def results(self, calls, notes, jpg): pass
     def full(self): return False
+    def keep(self, path, turn): pass
 
     def step(self):
         if not self.batches:

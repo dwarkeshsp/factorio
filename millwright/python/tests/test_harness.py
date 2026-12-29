@@ -9,7 +9,7 @@ from millwright import prompts, run  # noqa: E402
 from millwright.actions import compile_until_error  # noqa: E402
 from millwright.players import Claude, OpenAI, Script, cost  # noqa: E402
 
-BASE = {"model": "script", "effort": "", "seed": 1, "rules": "base", "minutes": 2, "window": 1, "speed": 0, "usd": 1e9, "prompt": "1"}
+BASE = {"model": "script", "effort": "", "seed": 1, "rules": "base", "minutes": 2, "speed": 0, "usd": 1e9, "prompt": "1"}
 WALK = [{"action": "hold", "keys": ["d"], "seconds": 5}]
 
 
@@ -20,7 +20,7 @@ def log(out):
 def test_paused_game_costs_only_the_actions(tmp_path):
     s = run.play(tmp_path / "g", Script([WALK] * 3, seconds=40), BASE)
     assert s["game_time"] == "0:15" and s["ended"] == "stopped acting"
-    assert s["score"] is None  # it never reached the scored minutes
+    assert not s["whole"]
     assert run.replay(tmp_path / "g")
 
 
@@ -35,11 +35,17 @@ def test_game_ends_on_time_and_is_scored(tmp_path):
     assert s["ended"] == "time" and s["report"]["tick"] == 7200 and s["score"] == 0
 
 
-def test_score_uses_only_the_last_minutes():
-    r = {"machine_value_by_minute": [5, 10, 30, 60]}
-    assert run.score(r, 4, 2)["score"] == 25
-    assert run.score(r, 4, 4)["score"] == 15
-    assert run.score(r, 5, 2)["score"] is None
+def test_a_planned_world_replays(tmp_path):
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"shifts": [{"name": "x", "when": {"tick": 60}, "change": {"do": "rules", "patch": {"recipes": {"copper-cable": {"products": {"copper-cable": 3}}}}}}]}))
+    s = run.play(tmp_path / "g", Script([WALK] * 2), BASE, plan=plan)
+    assert s["report"]["shifts"][0]["done"] == 60 and run.replay(tmp_path / "g")
+
+
+def test_an_early_stop_is_marked():
+    r = {"machine_value_by_minute": [5, 10, 30, 60], "score": 2.0, "rockets": 0}
+    assert run.score(r, 4)["whole"] and run.score(r, 4)["value_per_minute"] == 18.33
+    assert not run.score(r, 5)["whole"] and run.score({**r, "rockets": 1}, 5)["whole"]
 
 
 def test_bad_action_stops_the_batch_and_says_why():
@@ -86,7 +92,7 @@ class Stream:
 
 def test_claude_conversation(tmp_path):
     fake = FakeClaude()
-    p = Claude("claude-opus-5-6", prompts.system(1, 1, 0), client=fake, notes_at=50_000)
+    p = Claude("claude-opus-5-6", prompts.system(1, 0), client=fake, notes_at=50_000)
     s = run.play(tmp_path / "g", p, {**BASE, "minutes": 1})
     assert s["ended"] == "time" and s["usd"] > 0 and run.replay(tmp_path / "g")
     # Every tool call is answered by the next message, and history only grows until notes replace it.
@@ -109,9 +115,46 @@ def test_openai_conversation(tmp_path):
         return {"status": "completed", "output": [{"type": "reasoning", "summary": [{"type": "summary_text", "text": "why"}], "encrypted_content": "x"}, call],
                 "usage": {"input_tokens": 1000, "output_tokens": 50, "input_tokens_details": {"cached_tokens": 900}}}
 
-    p = OpenAI("gpt-6.1-sol", prompts.system(1, 1, 1), post=post)
+    p = OpenAI("gpt-6.1-sol", prompts.system(1, 1), post=post)
     s = run.play(tmp_path / "g", p, {**BASE, "minutes": 1})
     assert s["ended"] == "time"
     assert "must be a list" in log(tmp_path / "g")[1]["notes"][0]
     outs = [i for i in sent[-1]["input"] if i.get("type") == "function_call_output"]
     assert len(outs) == len(sent) - 1 and outs[-1]["output"][-1]["type"] == "input_image"
+
+
+def test_a_browser_recording_becomes_a_run_folder(tmp_path):
+    from millwright.game import Game
+    from millwright.recording import batches, unpack
+    events = [{"t": "wait", "ticks": 700}, {"t": "key_down", "key": "d"}, {"t": "wait", "ticks": 2000}, {"t": "key_up", "key": "d"}, {"t": "wait", "ticks": 900}]
+    assert sum(e.get("ticks", 0) for b in batches(events, 600) for e in b) == 3600
+    with Game(2) as g:
+        g.events(events)
+        report = g.report()
+    f = tmp_path / "r.json"
+    f.write_text(json.dumps({"player": "me", "seed": 2, "minutes": 1, "rules_name": "base", "rules": None, "plan_name": None, "plan": None,
+                             "started": "", "user_agent": "", "events": events, "report": report}))
+    s = unpack(f, tmp_path / "g")
+    assert s["ended"] == "time" and s["score"] == 0 and len(list((tmp_path / "g/frames").iterdir())) == 7 and run.replay(tmp_path / "g")
+
+
+def test_a_cut_off_game_goes_on_with_the_same_conversation(tmp_path):
+    import pytest
+    cfg = {**BASE, "minutes": 1, "model": "claude-opus-5-6"}
+
+    class Dies(FakeClaude):
+        def stream(self, **k):
+            if len(self.sent) == 5:
+                raise RuntimeError("cut off")
+            return super().stream(**k)
+
+    whole = FakeClaude()
+    run.play(tmp_path / "a", Claude("claude-opus-5-6", "s", client=whole), cfg)
+    first = Dies()
+    with pytest.raises(RuntimeError):
+        run.play(tmp_path / "b", Claude("claude-opus-5-6", "s", client=first), cfg)
+    second = FakeClaude()
+    second.sent = list(first.sent)
+    s = run.resume(tmp_path / "b", Claude("claude-opus-5-6", "s", client=second), cfg)
+    assert s["ended"] == "time" and [k["messages"] for k in second.sent] == [k["messages"] for k in whole.sent]
+    assert run.replay(tmp_path / "b")
