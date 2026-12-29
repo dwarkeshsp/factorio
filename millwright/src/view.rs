@@ -238,12 +238,16 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
 /// A stand-in for something not yet built, to ask where its pipes would join.
 fn probe(p: Id, x: i32, y: i32, dir: u8) -> Ent { Ent { p, x, y, dir, entrance: true, ..Ent::default() } }
 
+/// The oil well on or right beside a tile: on the map each is a mark three tiles across.
+fn well_near(g: &Game, x: i32, y: i32) -> Option<Ore> { for dy in -1..=1 { for dx in -1..=1 { if let Some(i) = World::ix(x + dx, y + dy) { let o = g.s.world.ore[i]; if o.n > 0 && o.item == g.p.crude { return Some(o); } } } } None }
+
 fn map_color(g: &Game, x: i32, y: i32) -> C {
     let w = &g.s.world;
     if !w.is_charted(x, y) { return rgb(0x0c0e10); }
     if let Some(e) = w.at(x, y) { return match g.p.ents[e.p as usize].kind { Kind::Tree => rgb(0x46683a), Kind::Rock => rgb(0x8d867a), k if is_belt(k) => rgb(0xe0c05a), Kind::Pipe | Kind::PipeGround => rgb(0x9fc3d8), Kind::Pole => rgb(0xf08a4a), _ => rgb(0x4fd0ff) }; }
     let o = w.ore[World::ix(x, y).unwrap()];
-    if o.n > 0 { return ore_color(&g.p, o.item); }
+    if o.n > 0 && o.item != g.p.crude { return ore_color(&g.p, o.item); }
+    if well_near(g, x, y).is_some() { return rgb(0xd637c8); }
     if w.is_water(x, y) { rgb(0x2f6f93) } else { rgb(0x77804d) }
 }
 fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
@@ -271,7 +275,8 @@ fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
         let (dx, dy) = (t.0 - px, t.1 - py);
         let mut s = format!("{} {}, {} {}", dx.abs(), if dx < 0 { "west" } else { "east" }, dy.abs(), if dy < 0 { "north" } else { "south" });
         let o = g.s.world.ore[World::ix(t.0, t.1).unwrap()];
-        if o.n > 0 {
+        if let Some(o) = well_near(g, t.0, t.1) { s = format!("Oil well, yield {}%.  {s}", o.n / 300); }
+        else if o.n > 0 {
             // Add up the whole field the pointer is on.
             let mut seen = std::collections::HashSet::new(); let mut todo = vec![t]; let mut sum = 0u64;
             while let Some((x, y)) = todo.pop() { if !g.s.world.is_charted(x, y) || !seen.insert((x, y)) { continue; } let q = g.s.world.ore[World::ix(x, y).unwrap()]; if q.n == 0 || q.item != o.item { continue; } sum += q.n as u64; for (a0, b0) in [(1, 0), (-1, 0), (0, 1), (0, -1)] { todo.push((x + a0, y + b0)); } }

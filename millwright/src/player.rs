@@ -128,7 +128,11 @@ impl Game {
 
     fn mine_tick(&mut self) {
         let pl = &self.s.player;
-        if !pl.right || !pl.aim_world { self.s.player.mining = None; self.s.player.mine_prog = 0; return; }
+        if !pl.right || !pl.aim_world {
+            // Letting go early on something slow: say so, since nothing else shows for it.
+            if let Some((id, _, _)) = pl.mining.filter(|m| m.0 != 0) { let k = pl.mine_prog * 100 / self.mine_need().max(1); if k >= 20 { if let Some(e) = self.s.world.get(id) { let n = self.p.ents[e.p as usize].name.to_lowercase(); self.say(format!("Stopped mining the {n} at {k}%: hold until it is gone")); } } }
+            self.s.player.mining = None; self.s.player.mine_prog = 0; return;
+        }
         let (tx, ty) = (pl.aim.0.div_euclid(T), pl.aim.1.div_euclid(T));
         let id = self.entity_under(pl.aim.0, pl.aim.1);
         let target = if id != 0 { if !self.in_reach(id) { self.say("Too far away to mine"); None } else { Some((id, 0, 0)) } }
