@@ -19,16 +19,16 @@ main{max-width:1312px;margin:auto;padding:16px}
 canvas{width:100%;height:100%;display:block;cursor:none;touch-action:none}canvas:focus{outline:none}
 #msg{position:absolute;inset:0;display:grid;place-content:center;text-align:center;font-weight:600;pointer-events:none;padding:16px;text-shadow:0 1px 3px #000}
 #msg:empty{display:none}
-p{max-width:70ch;color:var(--soft);margin:12px 0}b{color:var(--ink)}
+p{max-width:70ch;color:var(--soft);margin:12px 0}b,a{color:var(--ink)}
 </style></head><body>
 <header><h1>Millwright test build</h1>
-<label>Start<select id="rules"><option value="">Normal, from nothing</option><option value="parts">With parts for a small factory</option><option value="changed-numbers">Normal, recipe numbers changed</option></select></label>
+<label>Start<select id="rules"><option value="">Normal, from nothing</option><option value="parts">With parts for a small factory</option><option value="changed-numbers">Normal, recipe numbers changed</option><option value="plans/green-1">Take over a running factory</option><option value="plans/green-2">Take over a second factory</option><option value="plans/green-3">Take over a third factory</option></select></label>
 <label>Map number<input id="seed" type="number" min="1" max="999999" value="1"></label>
 <button id="new">New game</button>
 <label>Clock<select id="speed"><option value="1">Normal speed</option><option value="0.25">Quarter speed</option><option value="2">Double speed</option><option value="4">Four times</option><option value="act">Only while I act</option></select></label>
 <button id="pause" class="go">Pause</button></header>
 <main><div id="box"><canvas id="c" width="1280" height="720" tabindex="0" aria-label="Game screen"></canvas><div id="msg">Loading</div></div>
-<p><b>WASD</b> walks, <b>hold right click</b> mines, <b>left click</b> builds or opens, <b>E</b> is inventory and crafting, <b>T</b> technologies, <b>M</b> map, <b>R</b> turns, <b>Q</b> empties your hand, <b>Esc</b> lists every control. A mouse and keyboard are needed. The game is saved in this browser once a minute and whenever you pause.</p>
+<p><b>WASD</b> walks, <b>hold right click</b> mines, <b>left click</b> builds or opens, <b>E</b> is inventory and crafting, <b>T</b> technologies, <b>M</b> map, <b>R</b> turns, <b>Q</b> empties your hand, <b>Esc</b> lists every control. A mouse and keyboard are needed. The game is saved in this browser once a minute and whenever you pause. <a href="bench.html?plan=green-1">The timed, scored version</a> runs without pauses and records what you do.</p>
 <p>An independent homage to Factorio by Wube Software, with its own code and art. Not affiliated with or endorsed by Wube.</p></main>
 <script>{
 const $=i=>document.getElementById(i),cv=$('c'),cx=cv.getContext('2d'),W=1280,H=720;
@@ -40,7 +40,7 @@ const db=new Promise((ok,no)=>{try{const r=indexedDB.open('millwright',1);r.onup
 const store=(mode,f)=>db.then(d=>new Promise((ok,no)=>{const r=f(d.transaction('s',mode).objectStore('s'));r.onsuccess=()=>ok(r.result);r.onerror=no}));
 function save(){if(!ready||g.tick()===savedTick)return;savedTick=g.tick();lastSave=performance.now();const b=bytes(g.save());store('readwrite',s=>s.put(b,'game')).catch(()=>{})}
 function pause(p){paused=p;$('pause').textContent=p?'Resume':'Pause';say(p?'Paused':'');if(p)save()}
-async function fresh(){const r=$('rules').value;put(r?new Uint8Array(await(await fetch('data/'+r+'.json')).arrayBuffer()):new Uint8Array);if(!g.start((+$('seed').value||1)>>>0)){say('That game could not start.');return}q=[];held.clear();owed=0;ready=true;savedTick=-1;pause(false);cv.focus({preventScroll:true})}
+async function fresh(){const r=$('rules').value,text=r?await(await fetch('data/'+r+'.json')).text():null,plan=r.startsWith('plans/');put(enc.encode(JSON.stringify({rules:plan?null:text,plan:plan?text:null})));if(!g.start_planned((+$('seed').value||1)>>>0)){say('That game could not start.');return}q=[];held.clear();owed=0;ready=true;savedTick=-1;pause(false);cv.focus({preventScroll:true})}
 function draw(){const p=g.frame();cx.putImageData(new ImageData(new Uint8ClampedArray(g.memory.buffer,p,W*H*4),W,H),0,0)}
 function loop(t){requestAnimationFrame(loop);if(!ready)return;const dt=Math.min(100,t-last);last=t;
  if(!paused){if(q.length){put(enc.encode(JSON.stringify(q)));g.events();q=[]}
