@@ -19,13 +19,14 @@ impl Game {
         let w = &self.s.world;
         let is = |id: &u32, k: Kind| w.get(*id).map_or(false, |e| p.ents[e.p as usize].kind == k);
         self.s.combat.nests.retain(|i| is(i, Kind::Nest)); self.s.combat.worms.retain(|i| is(i, Kind::Worm));
-        self.guns = (self.s.world.version, self.s.world.iter().filter(|e| matches!(p.ents[e.p as usize].kind, Kind::Turret | Kind::Radar)).map(|e| e.id).collect());
+        self.guns = (self.s.world.version, self.s.world.iter().filter(|e| p.ents[e.p as usize].kind.guard() || p.ents[e.p as usize].kind == Kind::Radar).map(|e| e.id).collect());
     }
 
     pub fn weapons_tick(&mut self) {
         self.list_guns();
         self.turrets_tick();
         self.shots_tick();
+        self.fires_tick();
         self.gun_tick();
         self.repair_tick();
         self.life_tick();
@@ -33,18 +34,18 @@ impl Game {
     }
 
     /// The nearest creature, nest or worm within `range` (in 1/256 tiles) of a point.
-    fn nearest_foe(&self, x: i32, y: i32, range: i32) -> Option<(i64, Foe)> {
+    fn nearest_foe(&self, x: i32, y: i32, range: i32, ok: &dyn Fn(i32, i32) -> bool) -> Option<(i64, Foe)> {
         let c = &self.s.combat;
         let mut best: Option<(i64, Foe)> = None;
         for u in &c.units {
             if u.health <= 0 || (u.x - x).abs() > range || (u.y - y).abs() > range { continue; }
             let d = ((u.x - x) as i64).pow(2) + ((u.y - y) as i64).pow(2);
-            if d <= (range as i64).pow(2) && best.map_or(true, |b| d < b.0) { best = Some((d, Foe::Unit(u.id))); }
+            if d <= (range as i64).pow(2) && best.map_or(true, |b| d < b.0) && ok(u.x, u.y) { best = Some((d, Foe::Unit(u.id))); }
         }
         for id in c.worms.iter().chain(&c.nests) { if let Some(e) = self.s.world.get(*id) {
             if (e.x * T - x).abs() > range + 6 * T || (e.y * T - y).abs() > range + 6 * T { continue; }
             let d = (gap(x, y, (e.x, e.y, e.w, e.h)) as i64).pow(2);
-            if d <= (range as i64).pow(2) && best.map_or(true, |b| d < b.0) { best = Some((d, Foe::Ent(*id))); }
+            if d <= (range as i64).pow(2) && best.map_or(true, |b| d < b.0) && ok(e.cx2() * T / 2, e.cy2() * T / 2) { best = Some((d, Foe::Ent(*id))); }
         } }
         best
     }
@@ -56,43 +57,173 @@ impl Game {
         }
     }
 
-    /// Turrets: `held` is the open magazine, with the shots left in it; `slots[0]` the spare ones; `cursor` and `pair` the target
-    /// (a creature or an entity); `phase` the way the gun points, in sixteenths; `prog` time until the next shot.
+    /// What a turret aims at: the same as before while that is in range, else the nearest, looked for six times a second.
+    fn pick(&mut self, id: u32, (x, y): (i32, i32), range: i32, ok: &dyn Fn(i32, i32) -> bool) -> Option<(Foe, (i32, i32))> {
+        let t = self.s.world.tick;
+        let e = self.s.world.get(id)?;
+        let mut foe = if e.cursor != 0 { Some(Foe::Unit(e.cursor)) } else if e.pair != 0 { Some(Foe::Ent(e.pair)) } else { None };
+        let mut at = foe.and_then(|f| self.foe_at(f)).filter(|a| { let d = ((a.0 - x) as i64).pow(2) + ((a.1 - y) as i64).pow(2); ok(a.0, a.1) && d <= (range as i64 + if matches!(foe, Some(Foe::Ent(_))) { 3 * T as i64 } else { 0 }).pow(2) });
+        if at.is_none() {
+            foe = None;
+            if (t + id as u64) % 10 == 0 && (!self.s.combat.units.is_empty() || t % 60 < 10) { foe = self.nearest_foe(x, y, range, ok).map(|f| f.1); at = foe.and_then(|f| self.foe_at(f)); }
+        }
+        let e = self.s.world.get_mut(id)?;
+        (e.cursor, e.pair) = match foe { Some(Foe::Unit(u)) => (u, 0), Some(Foe::Ent(k)) => (0, k), None => (0, 0) };
+        foe.zip(at)
+    }
+    /// Turn towards a point, a sixteenth of a circle every other tick. True once the gun points there.
+    fn turn(&mut self, id: u32, dx: i32, dy: i32) -> bool {
+        let t = self.s.world.tick;
+        let e = self.s.world.get_mut(id).unwrap();
+        let turn = (way16(dx, dy) as i32 - e.phase).rem_euclid(16);
+        if turn != 0 && t % 2 == 0 { e.phase = (e.phase + if turn <= 8 { 1 } else { -1 }).rem_euclid(16); }
+        turn.min(16 - turn) <= 1
+    }
     fn turrets_tick(&mut self) {
+        let p = self.p.clone();
+        for id in self.guns.1.clone() {
+            let Some(e) = self.s.world.get(id) else { continue };
+            match p.ents[e.p as usize].kind { Kind::Turret => self.gun_turret(id), Kind::Laser => self.laser_turret(id), Kind::Flame => self.flame_turret(id), _ => {} }
+        }
+    }
+
+    /// Gun turrets: `held` is the open magazine, with the shots left in it; `slots[0]` the spare ones; `cursor` and `pair` the
+    /// target (a creature or an entity); `phase` the way the gun points, in sixteenths; `prog` time until the next shot.
+    fn gun_turret(&mut self, id: u32) {
         let p = self.p.clone();
         let t = self.s.world.tick;
         let r = p.combat.turret;
-        let range = r.range * T + T;
-        let any = !self.s.combat.units.is_empty();
-        for id in self.guns.1.clone() {
-            let Some(e) = self.s.world.get(id) else { continue };
-            if p.ents[e.p as usize].kind != Kind::Turret { continue; }
-            let (x, y) = (e.cx2() * T / 2, e.cy2() * T / 2);
-            let empty = e.held.n == 0 && e.slots[0].n == 0;
-            let mut foe = if e.cursor != 0 { Some(Foe::Unit(e.cursor)) } else if e.pair != 0 { Some(Foe::Ent(e.pair)) } else { None };
-            let mut at = foe.and_then(|f| self.foe_at(f)).filter(|a| { let d = ((a.0 - x) as i64).pow(2) + ((a.1 - y) as i64).pow(2); d <= (range as i64 + if matches!(foe, Some(Foe::Ent(_))) { 3 * T as i64 } else { 0 }).pow(2) });
-            if at.is_none() {
-                foe = None;
-                if (t + id as u64) % 10 == 0 && (any || t % 60 < 10) { foe = self.nearest_foe(x, y, range).map(|f| f.1); at = foe.and_then(|f| self.foe_at(f)); }
+        let e = self.s.world.get(id).unwrap();
+        let (x, y) = (e.cx2() * T / 2, e.cy2() * T / 2);
+        let empty = e.held.n == 0 && e.slots[0].n == 0;
+        let aim = self.pick(id, (x, y), r.range * T + T, &|_, _| true);
+        if empty && aim.is_some() { self.alarm(x, y, Alarm::NoAmmo); }
+        let rate = self.s.combat.rate_pct;
+        let e = self.s.world.get_mut(id).unwrap();
+        e.status = if empty { Status::NoAmmo } else if aim.is_some() { Status::Working } else { Status::Idle };
+        if e.prog > 0 { e.prog -= r.per_second * (100 + rate); }
+        let Some((foe, (ax, ay))) = aim else { return };
+        let ready = self.turn(id, ax - x, ay - y);
+        let e = self.s.world.get_mut(id).unwrap();
+        if empty || !ready || e.prog > 0 { return; }
+        if e.held.n == 0 { let s = e.slots[0]; e.slots[0].n -= 1; e.held = Stack::new(s.item, p.combat.ammo_of[s.item as usize].map_or(1, |a| a.shots)); }
+        let ammo = p.combat.ammo_of[e.held.item as usize].map_or(0, |a| a.damage);
+        e.held.n -= 1;
+        e.prog += 6000;
+        let c = &mut self.s.combat;
+        let d = ammo * (100 + c.bullet_pct) / 100 * (100 + c.turret_pct) / 100;
+        c.show(x, y, t, Show::Tracer { x: ax, y: ay });
+        self.hurt_foe(foe, Harm::Physical, d);
+    }
+
+    /// Joules a laser turret takes this tick to fill its store, on top of what it always uses. It can take as much as it
+    /// spends when it fires without a break.
+    pub fn laser_draw(&self, e: &Ent) -> i64 { let q = &self.p.ents[e.p as usize]; (q.store - e.energy).clamp(0, q.power * (100 + self.s.combat.laser_rate_pct) / 100) }
+    pub fn charge(&mut self, id: u32, s: i64) { let e = self.s.world.get(id).unwrap(); let k = self.laser_draw(e) * s / 1000; self.s.world.get_mut(id).unwrap().energy += k; }
+    /// Laser turrets: `energy` is what is stored for shots; the rest as for gun turrets.
+    fn laser_turret(&mut self, id: u32) {
+        let p = self.p.clone();
+        let t = self.s.world.tick;
+        let r = p.combat.laser;
+        let e = self.s.world.get(id).unwrap();
+        let (x, y) = (e.cx2() * T / 2, e.cy2() * T / 2);
+        let flat = e.energy < r.shot_kj * 1000;
+        // Between shots the store is only part full, which is no cause for worry unless the network is short.
+        let net = self.layout.net.get(id as usize).copied().unwrap_or(-1);
+        let short = net < 0 || self.s.power.get(net as usize).map_or(true, |k| k.0 > k.1);
+        let aim = self.pick(id, (x, y), r.range * T + T, &|_, _| true);
+        let (rate, more) = (self.s.combat.laser_rate_pct, self.s.combat.laser_pct);
+        let e = self.s.world.get_mut(id).unwrap();
+        e.status = if flat && short { if net < 0 { Status::NoPower } else { Status::LowPower } } else if aim.is_some() { Status::Working } else { Status::Idle };
+        if e.prog > 0 { e.prog -= r.per_second * (100 + rate) / 100; }
+        let Some((foe, (ax, ay))) = aim else { return };
+        let ready = self.turn(id, ax - x, ay - y);
+        let e = self.s.world.get_mut(id).unwrap();
+        if flat || !ready || e.prog > 0 { return; }
+        e.energy -= r.shot_kj * 1000;
+        e.prog += 60_000;
+        self.s.combat.show(x, y, t, Show::Beam { x: ax, y: ay });
+        self.hurt_foe(foe, Harm::Laser, r.damage * (100 + more) / 100);
+    }
+
+    /// Flamethrower turrets throw burning oil from their pipe over whatever is ahead of them, up to 60 degrees to either side.
+    fn flame_turret(&mut self, id: u32) {
+        let p = self.p.clone();
+        let t = self.s.world.tick;
+        let r = &p.combat.flame;
+        let e = self.s.world.get(id).unwrap();
+        let (x, y, dir) = (e.cx2() * T / 2, e.cy2() * T / 2, e.dir as usize);
+        let seg = self.layout.seg_of.get(&(id, 0));
+        let (fuel, have) = seg.map_or((0, 0), |s| { let g = &self.layout.segs[s]; (g.fluid.map_or(0, |f| p.combat.fuel_of[f as usize]), g.amount) });
+        let cost = r.use_ / 30;
+        let empty = have < cost || fuel == 0;
+        let near = (r.near * T) as i64;
+        let ahead = move |ax: i32, ay: i32| {
+            let (dx, dy) = ((ax - x) as i64, (ay - y) as i64);
+            let (dot, l2) = (dx * DX[dir] as i64 + dy * DY[dir] as i64, dx * dx + dy * dy);
+            l2 >= near * near && dot > 0 && 4 * dot * dot >= l2
+        };
+        let aim = self.pick(id, (x, y), r.range * T, &ahead);
+        if empty && aim.is_some() { self.alarm(x, y, Alarm::NoAmmo); }
+        let e = self.s.world.get_mut(id).unwrap();
+        e.status = if have > 0 && fuel == 0 { Status::WrongFluid } else if empty { Status::NoFluid } else if aim.is_some() { Status::Working } else { Status::Idle };
+        let Some((foe, (ax, ay))) = aim else { let rest = (12 + 4 * dir as i32) % 16; if t % 4 == 0 && e.phase != rest { let k = (rest - e.phase).rem_euclid(16); e.phase = (e.phase + if k <= 8 { 1 } else { -1 }).rem_euclid(16); } return };
+        if !self.turn(id, ax - x, ay - y) || empty || t % 2 == 1 { return; }
+        self.layout.segs[seg.unwrap()].amount -= cost;
+        // The oil takes a while to get there: aim where the target will be.
+        let fly = |tx: i32, ty: i32| isqrt(((tx - x) as i64).pow(2) + ((ty - y) as i64).pow(2)) as i32 / 58 + 4;
+        let mut to = (ax, ay);
+        if let Foe::Unit(u) = foe { if let Some(u) = self.s.combat.unit(u).filter(|u| u.walking) {
+            let speed = p.combat.units[u.kind as usize].speed;
+            let (fx, fy) = [(0, -10), (7, -7), (10, 0), (7, 7), (0, 10), (-7, 7), (-10, 0), (-7, -7)][u.face as usize % 8];
+            let then = |n: i32| (ax + speed * n * fx / 10, ay + speed * n * fy / 10);
+            let n = (0..40).map(|k| k * 4).find(|n| { let q = then(*n); fly(q.0, q.1) <= *n }).unwrap_or(0);
+            let q = then(n);
+            if ahead(q.0, q.1) { to = q; }
+        } }
+        let from = (x + DX[dir] * T * 3 / 4, y + DY[dir] * T * 3 / 4);
+        let land = t + fly(to.0, to.1) as u64;
+        self.s.combat.shots.push(Shot { from, to, start: t, land, by: None, fuel });
+    }
+    /// Burning oil comes down: it sets creatures within two and a half tiles alight and feeds the fire on the ground.
+    fn splash(&mut self, x: i32, y: i32, fuel: i64) {
+        let p = self.p.clone();
+        let r = &p.combat.flame;
+        let t = self.s.world.tick;
+        let pct = fuel * (100 + self.s.combat.fire_pct) / 100;
+        let d = (T * 5 / 2) as i64;
+        let mut hit = vec![];
+        for u in self.s.combat.units.iter_mut() { if ((u.x - x) as i64).pow(2) + ((u.y - y) as i64).pow(2) <= d * d { u.burning = (t + r.burn_ticks, pct); hit.push(Foe::Unit(u.id)); } }
+        for e in self.s.combat.nests.iter().chain(&self.s.combat.worms).filter_map(|i| self.s.world.get(*i)) { if gap(x, y, (e.x, e.y, e.w, e.h)) as i64 <= d { hit.push(Foe::Ent(e.id)); } }
+        for f in hit { self.hurt_foe(f, Harm::Fire, r.touch * pct / 100); }
+        let (tx, ty) = (x.div_euclid(T), y.div_euclid(T));
+        if self.s.world.is_water(tx, ty) { return; }
+        let fires = &mut self.s.combat.fires;
+        match fires.iter_mut().find(|f| (f.x, f.y) == (tx, ty)) {
+            Some(f) => if t >= f.fed + 4 { f.fed = t; f.pct = pct; f.heat = (f.heat + 1000).min(r.hotter * 1000); f.until = (f.until + 150).min(t + r.ground_ticks.1); },
+            None => fires.push(Fire { x: tx, y: ty, heat: 1000, fed: t, until: t + r.ground_ticks.0, pct }),
+        }
+    }
+    /// Fire on the ground hurts everything that touches it, the player's own things too. Creatures that burn go on burning.
+    fn fires_tick(&mut self) {
+        let p = self.p.clone();
+        let r = &p.combat.flame;
+        let t = self.s.world.tick;
+        self.s.combat.fires.retain(|f| t < f.until);
+        if t % 30 == 0 && !self.s.combat.fires.is_empty() {
+            for f in self.s.combat.fires.iter_mut() { f.heat = (f.heat - 150).max(1000); }
+            for f in self.s.combat.fires.clone() {
+                let d = r.ground * f.heat / (r.hotter * 1000) / 2 * f.pct / 100;
+                let (x, y) = (f.x * T + T / 2, f.y * T + T / 2);
+                let units: Vec<u32> = self.s.combat.units.iter().filter(|u| (u.x - x).abs().max((u.y - y).abs()) < T).map(|u| u.id).collect();
+                for u in units { self.hurt_foe(Foe::Unit(u), Harm::Fire, d); }
+                if let Some(e) = self.s.world.at(f.x, f.y) { if !matches!(p.ents[e.p as usize].kind, Kind::Tree | Kind::Rock) { let id = e.id; self.hurt_entity(id, Harm::Fire, d); } }
+                if self.dist_to(x, y) < T { self.hurt_player(Harm::Fire, d); }
             }
-            if empty && at.is_some() { self.alarm(x, y, Alarm::NoAmmo); }
-            let e = self.s.world.get_mut(id).unwrap();
-            (e.cursor, e.pair) = match foe { Some(Foe::Unit(u)) => (u, 0), Some(Foe::Ent(k)) => (0, k), None => (0, 0) };
-            e.status = if empty { Status::NoAmmo } else if at.is_some() { Status::Working } else { Status::Idle };
-            if e.prog > 0 { e.prog -= r.per_second * (100 + self.s.combat.rate_pct); }
-            let Some((ax, ay)) = at else { continue };
-            let want = way16(ax - x, ay - y) as i32;
-            let turn = (want - e.phase).rem_euclid(16);
-            if turn != 0 && t % 2 == 0 { e.phase = (e.phase + if turn <= 8 { 1 } else { -1 }).rem_euclid(16); }
-            if empty || turn.min(16 - turn) > 1 || e.prog > 0 { continue; }
-            if e.held.n == 0 { let s = e.slots[0]; e.slots[0].n -= 1; e.held = Stack::new(s.item, p.combat.ammo_of[s.item as usize].map_or(1, |a| a.shots)); }
-            let ammo = p.combat.ammo_of[e.held.item as usize].map_or(0, |a| a.damage);
-            e.held.n -= 1;
-            e.prog += 6000;
-            let c = &mut self.s.combat;
-            let d = ammo * (100 + c.bullet_pct) / 100 * (100 + c.turret_pct) / 100;
-            c.show(x, y, t, Show::Tracer { x: ax, y: ay });
-            self.hurt_foe(foe.unwrap(), Harm::Physical, d);
+        }
+        if t % 10 == 0 {
+            let hot: Vec<(u32, i64)> = self.s.combat.units.iter().filter(|u| u.burning.0 > t).map(|u| (u.id, u.burning.1)).collect();
+            for (u, pct) in hot { self.hurt_foe(Foe::Unit(u), Harm::Fire, r.burn / 6 * pct / 100); }
         }
     }
 
@@ -105,7 +236,8 @@ impl Game {
         self.s.combat.shots.retain(|s| t < s.land);
         for s in landed {
             let (x, y) = s.to;
-            let Some((worm, k)) = s.by else { self.blast(x, y, p.combat.grenade.radius_x100 * T / 100, p.combat.grenade.damage); continue };
+            if s.fuel > 0 { self.splash(x, y, s.fuel); continue; }
+            let Some((worm, k)) = s.by else { self.blast(x, y, p.combat.grenade.radius_x100 * T / 100, p.combat.grenade.damage * (100 + self.s.combat.grenade_pct) / 100); continue };
             let q = if worm { &p.combat.worms[k as usize] } else { &p.combat.units[k as usize] };
             let a = q.acid.as_ref().unwrap();
             let r = a.radius_x100 * T / 100;
@@ -154,9 +286,14 @@ impl Game {
         let k = pl.gun;
         let Some(g) = pl.guns[k].get().and_then(|i| p.combat.gun_of[i as usize]) else { self.say("You have no gun in this slot. C changes to the next one"); return };
         if pl.gun_wait > 0 { return; }
+        // Ammunition left over from another kind of gun goes back to the inventory.
+        let fits = |i: Id| p.combat.ammo_of[i as usize].map_or(false, |a| a.shell == g.shell);
+        if pl.open_mag[k].n > 0 && !fits(pl.open_mag[k].item) { pl.open_mag[k] = Stack::default(); }
+        if pl.ammo[k].n > 0 && !fits(pl.ammo[k].item) { let s = pl.ammo[k]; let n = pl.add(&p, s.item, s.n); pl.ammo[k] = Stack::new(s.item, s.n - n); if pl.ammo[k].n > 0 { self.say("That ammunition does not fit this gun"); return; } }
+        let pl = &mut self.s.player;
         if pl.open_mag[k].n == 0 && pl.ammo[k].n == 0 {
             // Out of ammunition: load the best kind carried.
-            let best = (0..p.items.len() as Id).filter(|i| p.combat.ammo_of[*i as usize].is_some() && pl.count(*i) > 0).max_by_key(|i| p.combat.ammo_of[*i as usize].unwrap().damage);
+            let best = (0..p.items.len() as Id).filter(|i| fits(*i) && pl.count(*i) > 0).max_by_key(|i| p.combat.ammo_of[*i as usize].unwrap().damage);
             let Some(i) = best else { self.say("No ammunition"); return };
             let n = pl.take(i, 10); pl.ammo[k] = Stack::new(i, n);
         }
@@ -178,12 +315,35 @@ impl Game {
         if far > range { self.say("Too far away to shoot"); return; }
         let pl = &mut self.s.player;
         if pl.open_mag[k].n == 0 { let i = pl.ammo[k].item; pl.ammo[k].n -= 1; pl.open_mag[k] = Stack::new(i, p.combat.ammo_of[i as usize].map_or(1, |a| a.shots)); }
-        let d = p.combat.ammo_of[pl.open_mag[k].item as usize].map_or(0, |a| a.damage) * (100 + self.s.combat.bullet_pct) / 100;
+        let a = p.combat.ammo_of[pl.open_mag[k].item as usize].unwrap();
+        let d = a.damage * (100 + self.s.combat.bullet_pct) / 100;
         pl.open_mag[k].n -= 1;
-        pl.gun_wait += 360_000 / g.per_second.max(1);
+        pl.gun_wait += 360_000_000 / g.per_second.max(1);
         if !pl.walking { pl.face = way8(fx - x, fy - y); }
+        if a.pellets > 1 {
+            // Pellets spread, each hitting the first enemy in its way.
+            for _ in 0..a.pellets {
+                let r = self.s.combat.dice(&self.s.world, 301) as i64 - 150;
+                let (dx, dy) = ((fx - x) as i64, (fy - y) as i64);
+                let (dx, dy) = (dx * 1000 - dy * r, dy * 1000 + dx * r);
+                let l = isqrt(dx * dx + dy * dy).max(1);
+                let hit = self.in_line(x, y, dx, dy, l, range as i64);
+                let far = hit.map_or(range as i64, |h| h.0);
+                self.s.combat.show(x, y - T / 2, t, Show::Tracer { x: x + (dx * far / l) as i32, y: y + (dy * far / l) as i32 });
+                if let Some(h) = hit { self.hurt_foe(h.1, Harm::Physical, d); }
+            }
+            return;
+        }
         self.s.combat.show(x, y - T / 2, t, Show::Tracer { x: fx, y: fy });
         self.hurt_foe(foe, Harm::Physical, d);
+    }
+    /// The first enemy on a line from a point, no further than `range`, and how far away it is.
+    fn in_line(&self, x: i32, y: i32, dx: i64, dy: i64, l: i64, range: i64) -> Option<(i64, Foe)> {
+        let c = &self.s.combat;
+        let on = |ux: i32, uy: i32, r: i64| { let (ax, ay) = ((ux - x) as i64, (uy - y) as i64); let along = (ax * dx + ay * dy) / l; (along > 0 && along - r <= range && (ax * dy - ay * dx).abs() / l <= r).then_some((along - r).max(0)) };
+        let a = c.units.iter().filter(|u| u.health > 0).filter_map(|u| on(u.x, u.y, (self.p.combat.units[u.kind as usize].scale * T / 200) as i64).map(|k| (k, Foe::Unit(u.id)))).min_by_key(|k| k.0);
+        let b = c.worms.iter().chain(&c.nests).filter_map(|i| self.s.world.get(*i)).filter_map(|e| on(e.cx2() * T / 2, e.cy2() * T / 2, (e.w * T / 2) as i64).map(|k| (k, Foe::Ent(e.id)))).min_by_key(|k| k.0);
+        match (a, b) { (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }), (a, b) => a.or(b) }
     }
     /// The enemy under a world position.
     pub fn foe_under(&self, x: i32, y: i32) -> Option<Foe> {
@@ -200,9 +360,10 @@ impl Game {
         let p = self.p.clone();
         let pl = &mut self.s.player;
         if p.combat.gun_of[item as usize].is_some() { if let Some(s) = pl.guns.iter_mut().find(|s| s.n == 0) { *s = Stack::new(item, 1); return 1; } return 0; }
-        if p.combat.ammo_of[item as usize].is_none() { return 0; }
+        if p.combat.armor_of[item as usize].is_some() { if pl.armor.n == 0 { pl.armor = Stack::new(item, 1); return 1; } return 0; }
+        let Some(a) = p.combat.ammo_of[item as usize] else { return 0 };
         let cap = p.stack(item);
-        for i in (0..3).filter(|i| pl.guns[*i].n > 0).collect::<Vec<_>>() { let s = &mut pl.ammo[i]; if s.n == 0 || s.item == item { let k = n.min(cap - s.n); if k > 0 { *s = Stack::new(item, s.n + k); return k; } } }
+        for i in (0..3).filter(|i| pl.guns[*i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.shell == a.shell)).collect::<Vec<_>>() { let s = &mut pl.ammo[i]; if s.n == 0 || s.item == item { let k = n.min(cap - s.n); if k > 0 { *s = Stack::new(item, s.n + k); return k; } } }
         0
     }
 
@@ -221,7 +382,7 @@ impl Game {
         self.refill_hand(i);
         let t = self.s.world.tick;
         let from = (self.s.player.x, self.s.player.y);
-        self.s.combat.shots.push(Shot { from, to: (x, y), start: t, land: t + (d / 70 + 15) as u64, by: None });
+        self.s.combat.shots.push(Shot { from, to: (x, y), start: t, land: t + (d / 70 + 15) as u64, by: None, fuel: 0 });
         true
     }
     fn refill_hand(&mut self, i: Id) { if self.s.player.hand.n == 0 { let k = self.s.player.take(i, self.p.stack(i)); self.s.player.hand = Stack::new(i, k); } }
@@ -240,11 +401,12 @@ impl Game {
         if self.s.player.pack_used >= p.combat.repair.per_pack { self.s.player.pack_used = 0; let i = self.s.player.hand.item; self.s.player.hand.n -= 1; self.refill_hand(i); }
     }
 
-    pub fn hurt_player(&mut self, _harm: Harm, d: i64) {
+    pub fn hurt_player(&mut self, harm: Harm, d: i64) {
         let most = self.p.combat.player.health;
         if self.s.player.down.is_some() || most == 0 { return; }
         let t = self.s.world.tick;
         let pl = &mut self.s.player;
+        let d = pl.armor.get().and_then(|i| self.p.combat.armor_of[i as usize]).map_or(d, |r| r.apply(harm, d));
         pl.harm += d; pl.hurt_at = t;
         if pl.harm >= most { self.fall(); }
     }
@@ -253,27 +415,27 @@ impl Game {
         let p = self.p.clone();
         let t = self.s.world.tick;
         let r = &p.combat.player;
-        self.s.combat.corpses.retain(|c| t < c.until && c.items.iter().any(|s| s.n > 0));
+        self.s.combat.corpses.retain(|c| c.items.iter().any(|s| s.n > 0));
         match self.s.player.down {
             Some(at) => if t >= at { self.rise(); },
             None => if self.s.player.harm > 0 && t >= self.s.player.hurt_at + r.regen_after { self.s.player.harm = (self.s.player.harm - r.regen / 60).max(0); },
         }
     }
-    /// The character dies: everything carried stays in the body for a quarter of an hour.
+    /// The character dies: everything carried stays in the body until it is fetched.
     fn fall(&mut self) {
         let t = self.s.world.tick;
         let r = self.p.combat.player.respawn;
         let pl = &mut self.s.player;
-        let mut items: Vec<Stack> = pl.inv.iter().copied().chain([pl.hand]).chain(pl.guns).chain(pl.ammo).filter(|s| s.n > 0).collect();
+        let mut items: Vec<Stack> = pl.inv.iter().copied().chain([pl.hand]).chain([pl.armor]).chain(pl.guns).chain(pl.ammo).filter(|s| s.n > 0).collect();
         for j in pl.jobs.drain(..) { items.extend(j.used.iter().map(|u| Stack::new(u.0, u.1))); }
         for s in pl.inv.iter_mut() { s.n = 0; }
-        pl.hand.n = 0; pl.guns = Default::default(); pl.ammo = Default::default(); pl.open_mag = Default::default(); pl.gun = 0;
+        pl.hand.n = 0; pl.armor = Stack::default(); pl.guns = Default::default(); pl.ammo = Default::default(); pl.open_mag = Default::default(); pl.gun = 0;
         pl.left = false; pl.right = false; pl.mining = None; pl.trigger = None; pl.walking = false; pl.slow = (100, 0);
         pl.down = Some(t + r);
         let (x, y) = (pl.x, pl.y);
-        self.s.combat.corpses.push(Corpse { x, y, items, until: t + 15 * 3600 });
+        self.s.combat.corpses.push(Corpse { x, y, items });
         self.s.combat.deaths += 1;
-        self.say("You died. Your things stay in your body for 15 minutes");
+        self.say("You died. Your things stay in your body until you fetch them");
     }
     fn rise(&mut self) {
         let p = self.p.clone();
@@ -290,6 +452,7 @@ impl Game {
     pub fn load_up(&mut self) {
         let p = self.p.clone();
         for i in 0..p.items.len() { if p.combat.gun_of[i].is_some() && self.s.player.count(i as Id) > 0 && self.s.player.guns.iter().all(|g| g.n == 0) { let k = self.equip(i as Id, 1); self.s.player.take(i as Id, k); } }
+        for i in 0..p.items.len() { if p.combat.armor_of[i].is_some() && self.s.player.armor.n == 0 && self.s.player.count(i as Id) > 0 { let k = self.equip(i as Id, 1); self.s.player.take(i as Id, k); } }
         for i in 0..p.items.len() { if p.combat.ammo_of[i].is_some() { let n = self.s.player.count(i as Id); if n > 0 { let k = self.equip(i as Id, n); self.s.player.take(i as Id, k); } } }
     }
     /// The body under the pointer, if it is close enough to take things from.
@@ -314,7 +477,7 @@ impl Game {
 /// The fighting side of the player.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Fighter {
-    pub guns: [Stack; 3], pub ammo: [Stack; 3], /** The magazine in use for each gun, with the shots left in it. */ pub open_mag: [Stack; 3], pub gun: usize,
+    pub guns: [Stack; 3], pub ammo: [Stack; 3], /** The magazine in use for each gun, with the shots left in it. */ pub open_mag: [Stack; 3], pub gun: usize, #[serde(default)] pub armor: Stack,
     /// The trigger is held; true for shooting only what is under the pointer.
     pub trigger: Option<bool>, pub gun_wait: i64, pub throw_wait: i32,
     /// Health lost, in thousandths, and when it was last hurt.
@@ -324,7 +487,7 @@ pub struct Fighter {
     /// Walking speed in percent, and until when.
     pub slow: (i64, u64), pub speed: (i32, i32), pub pack_used: i64,
 }
-impl Default for Fighter { fn default() -> Fighter { Fighter { guns: Default::default(), ammo: Default::default(), open_mag: Default::default(), gun: 0, trigger: None, gun_wait: 0, throw_wait: 0, harm: 0, hurt_at: 0, down: None, slow: (100, 0), speed: (0, 0), pack_used: 0 } } }
+impl Default for Fighter { fn default() -> Fighter { Fighter { guns: Default::default(), ammo: Default::default(), open_mag: Default::default(), gun: 0, armor: Stack::default(), trigger: None, gun_wait: 0, throw_wait: 0, harm: 0, hurt_at: 0, down: None, slow: (100, 0), speed: (0, 0), pack_used: 0 } } }
 
 impl Game {
     /// A click on the gun rack: swap with the hand, or send what is there back to the inventory.
@@ -341,10 +504,21 @@ impl Game {
             if s.n > 0 && h.n > 1 { return; }
             set(pl, Stack::new(h.item, 1)); pl.hand.n -= 1; if s.n > 0 { pl.hand = s; }
         } else {
-            if p.combat.ammo_of[h.item as usize].is_none() { self.say("Only magazines go there"); return; }
+            let Some(a) = p.combat.ammo_of[h.item as usize] else { self.say("Only ammunition goes there"); return };
+            if pl.guns[i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.shell != a.shell) { self.say("That ammunition does not fit this gun"); return; }
             if s.n > 0 && s.item != h.item { set(pl, h); pl.hand = s; return; }
             let k = h.n.min(p.stack(h.item) - s.n.min(p.stack(h.item))); set(pl, Stack::new(h.item, s.n + k)); pl.hand.n -= k;
         }
+    }
+    /// A click on the armor slot.
+    pub fn armor_click(&mut self, away: bool) {
+        let p = self.p.clone();
+        let pl = &mut self.s.player;
+        let (h, s) = (pl.hand, pl.armor);
+        if away { if s.n > 0 && pl.add(&p, s.item, 1) == 1 { pl.armor = Stack::default(); } return; }
+        if h.n > 0 && p.combat.armor_of[h.item as usize].is_none() { self.say("Only armor goes there"); return; }
+        if h.n > 1 { return; }
+        pl.armor = h; pl.hand = s;
     }
     pub fn combat_report(&self) -> serde_json::Value {
         let c = &self.s.combat;

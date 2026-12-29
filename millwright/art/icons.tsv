@@ -92,6 +92,8 @@ utility-science-pack	flask	#e6c23a
 space-science-pack	flask	#e9edf0
 stone-wall	entity	#ffffff
 gun-turret	entity	#ffffff
+laser-turret	entity	#ffffff
+flamethrower-turret	entity	#ffffff
 radar	entity	#ffffff
 pistol	gun	#5c5a55
 repair-pack	wrench	#c9a23c
@@ -99,6 +101,10 @@ submachine-gun	smg	#4a4a48
 firearm-magazine	bullets	#d0a040
 piercing-rounds-magazine	bullets	#c04a3a
 grenade	grenade	#5a6b46
+shotgun	shotgun	#6a4a30
+shotgun-shell	shells	#b8402f
+light-armor	armor	#8f8266
+heavy-armor	armor	#a8653a
 water	drop	#3b80a4
 steam	drop	#d3dadd
 crude-oil	drop	#2a2420

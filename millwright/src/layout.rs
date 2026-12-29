@@ -81,6 +81,7 @@ pub fn ports(p: &Protos, e: &Ent) -> Vec<(usize, i32, i32, u8)> {
         Kind::Engine => vec![at(0, 1, 0, 0), at(0, 1, 4, 2)],
         Kind::Tank => vec![at(0, 0, 0, 0), at(0, 0, 0, 3), at(0, 2, 2, 2), at(0, 2, 2, 1)],
         Kind::Mover => vec![at(0, 0, 1, 2), at(1, 0, 0, 0)],
+        Kind::Flame => vec![at(0, 0, 2, 3), at(0, 1, 2, 1)],
         // The outlet does not turn with the machine: it is at the right end of the top or the top of the right side, and so on.
         Kind::Pumpjack => {
             let d = if e.flip { (4 - e.dir) % 4 } else { e.dir };
@@ -169,7 +170,7 @@ pub fn bend(w: &World, p: &Protos, e: &Ent) -> Option<u8> {
 }
 
 /// Machines that do something each tick, apart from belts and what makes or stores electricity.
-fn works(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar | Kind::Pad) }
+fn works(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar | Kind::Laser | Kind::Pad) }
 
 impl Layout {
     /// Something on this track changed: look at it and at the tracks that feed it.
@@ -318,7 +319,7 @@ impl Layout {
     /// Modules in each machine, and in the beacons that reach it.
     fn effects(&mut self, w: &World, p: &Protos) {
         self.fx = vec![Effect::default(); w.ents.len()];
-        let sum = |e: &Ent| e.mods.iter().filter(|m| m.n > 0).filter_map(|m| p.items[m.item as usize].module).fold(Effect::default(), |a, b| Effect { speed: a.speed + b.speed, power: a.power + b.power, productivity: a.productivity + b.productivity });
+        let sum = |e: &Ent| e.mods.iter().filter(|m| m.n > 0).filter_map(|m| p.items[m.item as usize].module).fold(Effect::default(), |a, b| Effect { speed: a.speed + b.speed, power: a.power + b.power, productivity: a.productivity + b.productivity, pollution: a.pollution + b.pollution });
         let mut far: BTreeMap<u32, (i64, Effect)> = BTreeMap::new();
         for e in w.iter() {
             let q = &p.ents[e.p as usize];

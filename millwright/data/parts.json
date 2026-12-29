@@ -46,16 +46,19 @@
   },
   "productivity-module": {
    "productivity": 4,
+   "pollution": 5,
    "speed": -5,
    "power": 40
   },
   "productivity-module-2": {
    "productivity": 6,
+   "pollution": 7,
    "speed": -10,
    "power": 60
   },
   "productivity-module-3": {
    "productivity": 10,
+   "pollution": 10,
    "speed": -15,
    "power": 80
   },
@@ -120,6 +123,8 @@
    "rocket-silo": 5000,
    "cargo-landing-pad": 1000,
    "gun-turret": 400,
+   "laser-turret": 1000,
+   "flamethrower-turret": 1400,
    "stone-wall": 350,
    "radar": 250,
    "tree": 50,
@@ -157,7 +162,7 @@
    "transport-belt": {
     "fire": [
      0,
-     50
+     90
     ]
    },
    "fast-transport-belt": {
@@ -302,6 +307,10 @@
     "fire": [
      0,
      90
+    ],
+    "explosion": [
+     0,
+     30
     ]
    },
    "steam-engine": {
@@ -313,7 +322,11 @@
    "stone-furnace": {
     "fire": [
      0,
-     80
+     90
+    ],
+    "explosion": [
+     0,
+     30
     ]
    },
    "steel-furnace": {
@@ -708,14 +721,6 @@
       ],
       [
        600,
-       300
-      ],
-      [
-       700,
-       100
-      ],
-      [
-       800,
        0
       ]
      ],
@@ -774,7 +779,7 @@
       60
      ]
     },
-    "most": 5,
+    "most": 7,
     "makes": {
      "small-biter": [
       [
@@ -853,6 +858,12 @@
    "uranium-rounds-magazine": {
     "damage": 24,
     "shots": 10
+   },
+   "shotgun-shell": {
+    "damage": 8,
+    "shots": 10,
+    "pellets": 12,
+    "shell": true
    }
   },
   "guns": {
@@ -863,12 +874,80 @@
    "submachine-gun": {
     "range": 18,
     "per_second": 10
+   },
+   "shotgun": {
+    "range": 15,
+    "per_second": 1.5,
+    "shell": true
    }
   },
   "turret": {
    "range": 18,
    "per_second": 10,
    "magazines": 10
+  },
+  "armors": {
+   "light-armor": {
+    "physical": [
+     3,
+     20
+    ],
+    "acid": [
+     0,
+     20
+    ],
+    "explosion": [
+     2,
+     20
+    ],
+    "fire": [
+     0,
+     10
+    ]
+   },
+   "heavy-armor": {
+    "physical": [
+     6,
+     30
+    ],
+    "acid": [
+     0,
+     40
+    ],
+    "explosion": [
+     20,
+     30
+    ],
+    "fire": [
+     0,
+     30
+    ]
+   }
+  },
+  "laser": {
+   "range": 24,
+   "per_second": 1.5,
+   "damage": 20,
+   "shot_kj": 800
+  },
+  "flame": {
+   "range": 30,
+   "near": 6,
+   "use": 3,
+   "touch": 3,
+   "burn": 100,
+   "burn_ticks": 1800,
+   "ground": 13,
+   "ground_ticks": [
+    120,
+    1800
+   ],
+   "hotter": 6,
+   "fuels": {
+    "crude-oil": 100,
+    "heavy-oil": 105,
+    "light-oil": 110
+   }
   },
   "grenade": {
    "range": 15,
@@ -910,7 +989,7 @@
    ],
    "size": [
     5,
-    10
+    20
    ],
    "chunks": [
     3,
@@ -1737,6 +1816,24 @@
    "place": "gun-turret"
   },
   {
+   "id": "laser-turret",
+   "name": "Laser turret",
+   "stack": 50,
+   "icon": "entity",
+   "color": "#ffffff",
+   "tab": "combat",
+   "place": "laser-turret"
+  },
+  {
+   "id": "flamethrower-turret",
+   "name": "Flamethrower turret",
+   "stack": 50,
+   "icon": "entity",
+   "color": "#ffffff",
+   "tab": "combat",
+   "place": "flamethrower-turret"
+  },
+  {
    "id": "radar",
    "name": "Radar",
    "stack": 50,
@@ -1791,6 +1888,38 @@
    "stack": 100,
    "icon": "grenade",
    "color": "#5a6b46",
+   "tab": "combat"
+  },
+  {
+   "id": "shotgun",
+   "name": "Shotgun",
+   "stack": 5,
+   "icon": "shotgun",
+   "color": "#6a4a30",
+   "tab": "combat"
+  },
+  {
+   "id": "shotgun-shell",
+   "name": "Shotgun shells",
+   "stack": 100,
+   "icon": "shells",
+   "color": "#b8402f",
+   "tab": "combat"
+  },
+  {
+   "id": "light-armor",
+   "name": "Light armor",
+   "stack": 1,
+   "icon": "armor",
+   "color": "#8f8266",
+   "tab": "combat"
+  },
+  {
+   "id": "heavy-armor",
+   "name": "Heavy armor",
+   "stack": 1,
+   "icon": "armor",
+   "color": "#a8653a",
    "tab": "combat"
   },
   {
@@ -3240,14 +3369,83 @@
    "enabled": true
   },
   {
-   "id": "pistol",
-   "time_ms": 5000,
+   "id": "light-armor",
+   "time_ms": 3000,
    "ingredients": {
-    "copper-plate": 5,
-    "iron-plate": 5
+    "iron-plate": 40
    },
    "products": {
-    "pistol": 1
+    "light-armor": 1
+   },
+   "category": "craft",
+   "enabled": true
+  },
+  {
+   "id": "heavy-armor",
+   "time_ms": 8000,
+   "ingredients": {
+    "copper-plate": 100,
+    "steel-plate": 50
+   },
+   "products": {
+    "heavy-armor": 1
+   },
+   "category": "craft",
+   "enabled": true
+  },
+  {
+   "id": "shotgun",
+   "time_ms": 10000,
+   "ingredients": {
+    "copper-plate": 10,
+    "iron-gear-wheel": 5,
+    "iron-plate": 15,
+    "wood": 5
+   },
+   "products": {
+    "shotgun": 1
+   },
+   "category": "craft",
+   "enabled": true
+  },
+  {
+   "id": "shotgun-shell",
+   "time_ms": 3000,
+   "ingredients": {
+    "copper-plate": 2,
+    "iron-plate": 2
+   },
+   "products": {
+    "shotgun-shell": 1
+   },
+   "category": "craft",
+   "enabled": true
+  },
+  {
+   "id": "laser-turret",
+   "time_ms": 20000,
+   "ingredients": {
+    "battery": 12,
+    "electronic-circuit": 20,
+    "steel-plate": 20
+   },
+   "products": {
+    "laser-turret": 1
+   },
+   "category": "craft",
+   "enabled": true
+  },
+  {
+   "id": "flamethrower-turret",
+   "time_ms": 20000,
+   "ingredients": {
+    "engine-unit": 5,
+    "iron-gear-wheel": 15,
+    "pipe": 10,
+    "steel-plate": 30
+   },
+   "products": {
+    "flamethrower-turret": 1
    },
    "category": "craft",
    "enabled": true
@@ -3804,6 +4002,24 @@
    "mine_ms": 500
   },
   {
+   "id": "laser-turret",
+   "type": "laser",
+   "w": 2,
+   "h": 2,
+   "mine_ms": 500,
+   "power_w": 1200000,
+   "drain_w": 24000,
+   "store_kj": 801
+  },
+  {
+   "id": "flamethrower-turret",
+   "type": "flame",
+   "w": 2,
+   "h": 3,
+   "mine_ms": 500,
+   "fluid": 100
+  },
+  {
    "id": "radar",
    "type": "radar",
    "w": 3,
@@ -4097,7 +4313,9 @@
     "automation-science-pack"
    ],
    "unlocks": [
-    "submachine-gun"
+    "submachine-gun",
+    "shotgun",
+    "shotgun-shell"
    ],
    "trigger": null,
    "count": 10,
@@ -5585,6 +5803,537 @@
    ],
    "bonus": {
     "drill_productivity_pct": 10
+   }
+  },
+  {
+   "id": "heavy-armor",
+   "name": "Heavy armor",
+   "prereqs": [
+    "military",
+    "steel-processing"
+   ],
+   "unlocks": [
+    "heavy-armor"
+   ],
+   "trigger": null,
+   "count": 30,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack"
+   ],
+   "bonus": {}
+  },
+  {
+   "id": "physical-projectile-damage-5",
+   "name": "Physical projectile damage 5",
+   "prereqs": [
+    "chemical-science-pack",
+    "physical-projectile-damage-4"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 500,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "bullet_damage_pct": 20,
+    "turret_damage_pct": 20
+   }
+  },
+  {
+   "id": "physical-projectile-damage-6",
+   "name": "Physical projectile damage 6",
+   "prereqs": [
+    "utility-science-pack",
+    "physical-projectile-damage-5"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 600,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "bullet_damage_pct": 40,
+    "turret_damage_pct": 40
+   }
+  },
+  {
+   "id": "weapon-shooting-speed-5",
+   "name": "Weapon shooting speed 5",
+   "prereqs": [
+    "chemical-science-pack",
+    "weapon-shooting-speed-4"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 500,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "shooting_speed_pct": 30
+   }
+  },
+  {
+   "id": "weapon-shooting-speed-6",
+   "name": "Weapon shooting speed 6",
+   "prereqs": [
+    "utility-science-pack",
+    "weapon-shooting-speed-5"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 600,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "shooting_speed_pct": 40
+   }
+  },
+  {
+   "id": "stronger-explosives-1",
+   "name": "Stronger explosives 1",
+   "prereqs": [
+    "military-2"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 100,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack"
+   ],
+   "bonus": {
+    "grenade_damage_pct": 25
+   }
+  },
+  {
+   "id": "stronger-explosives-2",
+   "name": "Stronger explosives 2",
+   "prereqs": [
+    "military-science-pack",
+    "stronger-explosives-1"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 200,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack"
+   ],
+   "bonus": {
+    "grenade_damage_pct": 20
+   }
+  },
+  {
+   "id": "flamethrower",
+   "name": "Flamethrower",
+   "prereqs": [
+    "flammables",
+    "military-science-pack"
+   ],
+   "unlocks": [
+    "flamethrower-turret"
+   ],
+   "trigger": null,
+   "count": 50,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack"
+   ],
+   "bonus": {}
+  },
+  {
+   "id": "refined-flammables-1",
+   "name": "Refined flammables 1",
+   "prereqs": [
+    "flamethrower"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 100,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack"
+   ],
+   "bonus": {
+    "fire_damage_pct": 20
+   }
+  },
+  {
+   "id": "refined-flammables-2",
+   "name": "Refined flammables 2",
+   "prereqs": [
+    "refined-flammables-1"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 200,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack"
+   ],
+   "bonus": {
+    "fire_damage_pct": 20
+   }
+  },
+  {
+   "id": "refined-flammables-3",
+   "name": "Refined flammables 3",
+   "prereqs": [
+    "chemical-science-pack",
+    "refined-flammables-2"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 300,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "fire_damage_pct": 20
+   }
+  },
+  {
+   "id": "laser",
+   "name": "Laser",
+   "prereqs": [
+    "battery",
+    "chemical-science-pack"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 100,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {}
+  },
+  {
+   "id": "laser-turret",
+   "name": "Laser turret",
+   "prereqs": [
+    "laser",
+    "military-science-pack"
+   ],
+   "unlocks": [
+    "laser-turret"
+   ],
+   "trigger": null,
+   "count": 150,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {}
+  },
+  {
+   "id": "laser-weapons-damage-1",
+   "name": "Laser weapons damage 1",
+   "prereqs": [
+    "laser",
+    "military-science-pack"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 100,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_damage_pct": 20
+   }
+  },
+  {
+   "id": "laser-weapons-damage-2",
+   "name": "Laser weapons damage 2",
+   "prereqs": [
+    "laser-weapons-damage-1"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 200,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_damage_pct": 20
+   }
+  },
+  {
+   "id": "laser-weapons-damage-3",
+   "name": "Laser weapons damage 3",
+   "prereqs": [
+    "laser-weapons-damage-2"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 300,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_damage_pct": 30
+   }
+  },
+  {
+   "id": "laser-weapons-damage-4",
+   "name": "Laser weapons damage 4",
+   "prereqs": [
+    "laser-weapons-damage-3"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 400,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_damage_pct": 40
+   }
+  },
+  {
+   "id": "laser-weapons-damage-5",
+   "name": "Laser weapons damage 5",
+   "prereqs": [
+    "utility-science-pack",
+    "laser-weapons-damage-4"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 500,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "laser_damage_pct": 50
+   }
+  },
+  {
+   "id": "laser-weapons-damage-6",
+   "name": "Laser weapons damage 6",
+   "prereqs": [
+    "laser-weapons-damage-5"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 600,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "laser_damage_pct": 70
+   }
+  },
+  {
+   "id": "laser-shooting-speed-1",
+   "name": "Laser shooting speed 1",
+   "prereqs": [
+    "laser",
+    "military-science-pack"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 50,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 10
+   }
+  },
+  {
+   "id": "laser-shooting-speed-2",
+   "name": "Laser shooting speed 2",
+   "prereqs": [
+    "laser-shooting-speed-1"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 100,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 20
+   }
+  },
+  {
+   "id": "laser-shooting-speed-3",
+   "name": "Laser shooting speed 3",
+   "prereqs": [
+    "laser-shooting-speed-2"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 200,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 30
+   }
+  },
+  {
+   "id": "laser-shooting-speed-4",
+   "name": "Laser shooting speed 4",
+   "prereqs": [
+    "laser-shooting-speed-3"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 200,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 30
+   }
+  },
+  {
+   "id": "laser-shooting-speed-5",
+   "name": "Laser shooting speed 5",
+   "prereqs": [
+    "utility-science-pack",
+    "laser-shooting-speed-4"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 200,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 40
+   }
+  },
+  {
+   "id": "laser-shooting-speed-6",
+   "name": "Laser shooting speed 6",
+   "prereqs": [
+    "laser-shooting-speed-5"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 350,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 40
+   }
+  },
+  {
+   "id": "laser-shooting-speed-7",
+   "name": "Laser shooting speed 7",
+   "prereqs": [
+    "laser-shooting-speed-6"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 450,
+   "unit_ms": 60000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "military-science-pack",
+    "chemical-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "laser_speed_pct": 50
    }
   }
  ]
