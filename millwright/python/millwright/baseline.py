@@ -25,7 +25,7 @@ def way(rules, made, known):
             todo += tech[t]["prereqs"]
     out = [t for t in known if t in need]
     while len(out) < len(need):
-        out.append(min((t for t in need if t not in out and all(q in out for q in tech[t]["prereqs"])), key=lambda t: (not set(tech[t].get("packs", ())) <= made, -len(tech[t].get("packs", ())), tech[t].get("count", 0))))
+        out.append(min((t for t in sorted(need) if t not in out and all(q in out for q in tech[t]["prereqs"])), key=lambda t: (not set(tech[t].get("packs", ())) <= made, -len(tech[t].get("packs", ())), tech[t].get("count", 0))))
     return out
 
 
