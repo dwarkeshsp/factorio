@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 /// What a player has set on an entity, as copied from one to another and kept in ghosts and blueprints.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, Debug)]
-pub struct Settings { pub recipe: Option<u16> }
+pub struct Settings { pub recipe: Option<u16>, #[serde(default, skip_serializing_if = "Setup::plain")] pub setup: Setup }
 
 /// Something planned: where it goes, or in a blueprint where it stands from the top left corner.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
@@ -77,6 +77,7 @@ impl Print {
             let (w, h) = World::dims(p, g.p, g.dir);
             if vertical { g.y = self.h - g.y - h; } else { g.x = self.w - g.x - w; }
             if faces(p, g) { g.dir = flipped(g.dir, vertical); }
+            for k in &mut g.set.setup.prio { *k = -*k; }
         }
     }
     /// Parts by kind, most numerous first.
@@ -97,19 +98,31 @@ pub fn better(p: &Protos, e: Id) -> Option<Id> {
     p.ents.iter().position(|x| x.id == up).map(|i| i as Id)
 }
 
+/// Things with settings of their own besides a recipe.
+pub fn can_set(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Splitter | Kind::Chest) }
 pub fn wild(k: Kind) -> bool { k.wild() }
 
 impl Game {
-    pub fn settings(&self, e: &Ent) -> Settings { Settings { recipe: if self.p.ents[e.p as usize].kind == Kind::Assembler { e.recipe } else { None } } }
+    pub fn settings(&self, e: &Ent) -> Settings { Settings { recipe: if self.p.ents[e.p as usize].kind == Kind::Assembler { e.recipe } else { None }, setup: e.setup.clone() } }
     pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e) } }
     /// Give an entity settings copied elsewhere, as far as they fit it.
     pub fn apply(&mut self, id: u32, s: &Settings) {
         let Some(e) = self.s.world.get(id) else { return };
         if self.p.ents[e.p as usize].kind == Kind::Assembler { if let Some(r) = s.recipe { if self.s.research.enabled[r as usize] && self.p.makes(e.p, r as usize) { crate::ui::set_recipe(self, id, r as usize); } } }
+        else if can_set(self.p.ents[e.p as usize].kind) { self.s.world.get_mut(id).unwrap().setup = s.setup.clone(); }
+    }
+    /// Change what is set on an entity from its window.
+    pub fn adjust(&mut self, id: u32, f: impl FnOnce(&mut Setup)) {
+        let Some(e) = self.s.world.get(id) else { return };
+        let (x, y, from) = (e.x, e.y, self.settings(e));
+        f(&mut self.s.world.get_mut(id).unwrap().setup);
+        let to = self.settings(self.s.world.get(id).unwrap());
+        if from != to { self.did("Changed settings", vec![Step::Set { x, y, from, to }]); }
     }
     /// Copy one entity's settings onto another by hand.
-    pub fn paste_settings(&mut self, id: u32, s: &Settings) {
+    pub fn paste_settings(&mut self, id: u32, of: Id, s: &Settings) {
         let Some(e) = self.s.world.get(id) else { return };
+        if self.p.ents[e.p as usize].kind != self.p.ents[of as usize].kind { return; }
         let (x, y, from) = (e.x, e.y, self.settings(e));
         self.apply(id, s);
         let to = self.settings(self.s.world.get(id).unwrap());
@@ -323,6 +336,11 @@ impl Game {
     }
     /// Could this technology be queued now: everything it needs is done or already waiting?
     pub fn can_queue(&self, t: usize) -> bool { let q = &self.s.player.plans.queue; let x = &self.p.techs[t]; !self.s.research.done[t] && x.trigger.is_none() && !q.contains(&t) && q.len() < 7 && x.prereqs.iter().all(|k| self.s.research.done[*k] || q.contains(k)) }
+    /// A technology and everything still to be done before it that is not queued yet, in an order that works.
+    pub fn needed(&self, t: usize) -> Vec<usize> {
+        fn add(g: &Game, t: usize, out: &mut Vec<usize>) { if g.s.research.done[t] || g.s.player.plans.queue.contains(&t) || out.contains(&t) { return; } for q in &g.p.techs[t].prereqs { add(g, *q, out); } out.push(t); }
+        let mut out = vec![]; add(self, t, &mut out); out
+    }
     pub fn dequeue(&mut self, t: usize) {
         // Whatever waited on it leaves the queue too.
         let mut out = vec![t];

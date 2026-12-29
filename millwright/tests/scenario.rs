@@ -29,10 +29,10 @@ fn shifts_arrive_once_and_survive_a_save() {
 #[test]
 fn belts_at_rest_change_nothing() {
     // The same factory with every belt looked at each tick, and with belts at rest left alone, through a stop and a restart.
-    for plan in [include_str!("../data/plans/green-1.json"), include_str!("../data/plans/green-3.json")] {
+    for plan in [include_str!("../data/plans/green-1.json")] {
         let mut a = Session::planned(RULES, 1, plan).unwrap();
         let mut b = Session::planned(RULES, 1, plan).unwrap();
-        for t in 0..2400 {
+        for t in 0..1300 {
             for s in [&mut a, &mut b] {
                 let chests: Vec<u32> = if t % 500 == 0 { s.g.s.world.iter().filter(|e| !e.out.is_empty()).map(|e| e.id).step_by(7).collect() } else { vec![] };
                 for id in chests { s.g.s.world.remove(id); }

@@ -77,24 +77,30 @@ fn continue_first(items: &mut Vec<(Id, i32)>, speed: i32, mut limit: i32, from: 
 }
 
 const MID: i32 = T / 2;
+/// Items cross from the back half of either track to the front half of either. In `toggle`, for each lane, bit 0 is the output
+/// that is next in turn and bit 1 the input.
 fn splitter(w: &mut World, l: &mut Layout, id: u32) {
-    let (mut tr, mut toggle) = { let e = raw(w, id).unwrap(); (std::mem::take(&mut e.tracks), e.toggle) };
+    let (mut tr, mut toggle, set) = { let e = raw(w, id).unwrap(); (std::mem::take(&mut e.tracks), e.toggle, e.setup.clone()) };
     let speed = l.links[l.link_ix.get(&(id, 0)).unwrap()].speed;
+    let side = |p: i8| (p > 0) as usize;
     for lane in 0..2 {
         for t in 0..2 { let i = l.link_ix.get(&(id, t)).unwrap(); let k = l.links[i]; if advance(w, &k, lane, &mut tr[t].lanes[lane], MID).1 { wake_next(l, &k); } l.wake(i); }
-        for t in 0..2 {
+        let lead = if set.prio[0] != 0 { side(set.prio[0]) } else { (toggle[lane] >> 1) as usize };
+        for t in [lead, 1 - lead] {
             let Some(mut j) = tr[t].lanes[lane].iter().position(|x| x.1 < MID) else { continue };
             let mut limit = MID - 1;
             let (item, pos) = tr[t].lanes[lane][j];
             if pos + speed >= MID {
-                let first = toggle[lane] as usize;
-                for o in [first, 1 - first] {
+                let first = if set.prio[1] != 0 { side(set.prio[1]) } else { (toggle[lane] & 1) as usize };
+                // A filtered item goes only to the preferred side, and nothing else goes there.
+                let ways = match set.filters.first() { Some(f) if *f == item => [side(set.prio[1]); 2], Some(_) => [1 - side(set.prio[1]); 2], None => [first, 1 - first] };
+                for o in ways {
                     let np = pos + speed;
                     let last = tr[o].lanes[lane].iter().rposition(|x| x.1 >= MID);
                     if last.map_or(true, |q| tr[o].lanes[lane][q].1 - np >= GAP) {
                         tr[t].lanes[lane].remove(j);
                         tr[o].lanes[lane].insert(last.map_or(0, |q| q + 1), (item, np));
-                        toggle[lane] = 1 - o as u8;
+                        toggle[lane] = (1 - o as u8) | (1 - t as u8) << 1;
                         limit = limit.min(np - GAP);
                         if o == t { j += 1; }
                         break;

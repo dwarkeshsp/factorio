@@ -63,7 +63,7 @@ pub struct Shift {
 
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
-struct Plan { setup: Vec<Step>, shifts: Vec<Shift> }
+struct Plan { setup: Vec<Step>, shifts: Vec<Shift>, enemies: bool }
 
 /// How long a notice stays on the screen.
 const NOTICE: u64 = 3 * 3600;
@@ -73,7 +73,10 @@ fn id_of(g: &Game, s: &str) -> Result<Id, String> { g.p.find_item(s).ok_or(forma
 
 pub fn begin(s: &mut Session, text: &str) -> Result<(), String> {
     let plan: Plan = serde_json::from_str(text).map_err(|e| format!("plan: {e}"))?;
+    // Nothing attacks while the past is played out, nor afterwards unless the plan asks for it.
+    s.g.s.combat.calm = true;
     for step in plan.setup { prepare(s, step)?; }
+    s.g.s.combat.calm = !plan.enemies;
     // A shift that names something the rules lack would otherwise wait silently for ever.
     for x in &plan.shifts {
         match &x.when { When::MachineMade { item, .. } => { id_of(&s.g, item)?; } When::Tech(t) => { tech(&s.g, t)?; } When::Tick(_) => {} }

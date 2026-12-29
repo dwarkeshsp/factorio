@@ -304,3 +304,82 @@ fn every_window_draws_and_escape_leads_to_the_controls() {
     ev(&mut s, r#"[{"t":"key_down","key":"escape"}]"#);
     assert_eq!(s.ui.open, Open::Help);
 }
+
+fn put(s: &mut Session, e: &str, x: i32, y: i32, dir: u8) -> u32 { let (tx, ty) = s.g.s.player.tile(); let p = s.g.p.clone(); let id = s.g.s.world.place_raw(&p, p.ent(e), tx + x, ty + y, dir); s.g.s.world.version += 1; s.g.refresh(); id }
+fn press(s: &mut Session, f: impl Fn(Act) -> bool, right: bool) {
+    let r = s.ui.scene(&s.g).iter().rev().find_map(|e| match e { Elem::Slot { r, act, .. } | Elem::Button { r, act, .. } | Elem::Tab { r, act, .. } | Elem::Glyph { r, act, .. } if f(*act) => Some(*r), _ => None }).expect("nothing to press");
+    let b = if right { "right" } else { "left" };
+    s.event(&Event::Move { x: r.x + r.w / 2, y: r.y + r.h / 2, ticks: 1 }); s.event(&Event::Down { button: b.into() }); s.run(1); s.event(&Event::Up { button: b.into() });
+}
+/// Items by name on a column of belts running up from `y`.
+fn riding(s: &Session, x: i32, ys: std::ops::Range<i32>) -> std::collections::BTreeMap<String, usize> { let mut m = std::collections::BTreeMap::new(); for y in ys { if let Some(e) = at(s, x, y) { for t in &e.tracks { for l in &t.lanes { for i in l { *m.entry(s.g.p.items[i.0 as usize].id.clone()).or_insert(0) += 1; } } } } } m }
+
+#[test]
+fn a_splitter_set_in_its_window_sorts_and_undo_brings_the_old_setting_back() {
+    let mut s = field();
+    let id = put(&mut s, "splitter", 2, 0, 0);
+    for x in [2, 3] { for y in 1..4 { put(&mut s, "transport-belt", x, y, 0); } for y in -6..0 { put(&mut s, "transport-belt", x, y, 0); } }
+    click(&mut s, &[], "left", 2, 0);
+    assert_eq!(s.ui.open, Open::Entity(id));
+    press(&mut s, |a| a == Act::Side(1, 1), false);
+    press(&mut s, |a| a == Act::Sieve(0), false);
+    let iron = s.g.p.item("iron-plate");
+    for k in "iron plate".chars() { if s.ui.field.is_none() { key(&mut s, "ctrl+f"); } key(&mut s, &if k == ' ' { "space".to_string() } else { k.to_string() }); }
+    press(&mut s, |a| a == Act::Choose(iron), false);
+    let set = s.g.s.world.get(id).unwrap().setup.clone();
+    assert_eq!((set.prio, set.filters), ([0, 1], vec![iron]));
+    key(&mut s, "e"); key(&mut s, "e"); if s.ui.open != Open::None { key(&mut s, "e"); }
+    let (tx, ty) = s.g.s.player.tile();
+    let copper = s.g.p.item("copper-plate");
+    for x in [2, 3] { let b = s.g.s.world.id_at(tx + x, ty + 3); let t = &mut s.g.s.world.get_mut(b).unwrap().tracks[0]; for l in 0..2 { t.lanes[l] = vec![(iron, 200), (copper, 120), (iron, 40)]; } }
+    s.run(200);
+    assert_eq!(riding(&s, 2, -6..0).into_iter().collect::<Vec<_>>(), vec![("copper-plate".to_string(), 4)]);
+    assert_eq!(riding(&s, 3, -6..0).into_iter().collect::<Vec<_>>(), vec![("iron-plate".to_string(), 8)]);
+    key(&mut s, "ctrl+z");
+    assert!(s.g.s.world.get(id).unwrap().setup.filters.is_empty());
+}
+
+#[test]
+fn filters_and_limits_bind_machines_and_travel_with_copies() {
+    let mut s = field();
+    let from = put(&mut s, "steel-chest", 1, 2, 0); let ins = put(&mut s, "burner-inserter", 2, 2, 1); let to = put(&mut s, "iron-chest", 3, 2, 0);
+    let p = s.g.p.clone();
+    for (i, n) in [("iron-plate", 250), ("copper-plate", 100)] { s.g.insert(from, p.item(i), n, true); }
+    s.g.insert(ins, p.item("coal"), 5, true);
+    let copper = p.item("copper-plate");
+    s.g.adjust(ins, |k| { k.filters = vec![copper]; k.except = true; });
+    click(&mut s, &[], "left", 3, 2);
+    press(&mut s, |a| a == Act::Limit, false);
+    press(&mut s, |a| a == Act::Ent(SlotRef::Slot(1)), false);
+    assert_eq!(s.g.s.world.get(to).unwrap().setup.limit, Some(1));
+    key(&mut s, "e");
+    s.run(60 * 200);
+    let got: Vec<_> = s.g.s.world.get(to).unwrap().slots.iter().filter(|s| s.n > 0).copied().collect();
+    assert_eq!(got, vec![Stack::new(p.item("iron-plate"), 100)]);
+    // The settings are copied to another of the same kind, and into a blueprint.
+    let other = put(&mut s, "inserter", 2, 4, 1);
+    click(&mut s, &["shift"], "right", 2, 2); click(&mut s, &["shift"], "left", 2, 4);
+    assert!(s.g.s.world.get(other).unwrap().setup.except);
+    key(&mut s, "ctrl+c"); drag(&mut s, &[], "left", &[(1, 2), (3, 2)]);
+    assert_eq!(s.g.held_print().unwrap().parts.iter().filter(|g| !g.set.setup.plain()).count(), 2);
+}
+
+#[test]
+fn the_tree_scrolls_and_a_far_goal_queues_what_it_needs() {
+    let mut s = field();
+    for t in 0..s.g.p.techs.len() { let k = &s.g.p.techs[t]; if k.trigger.is_none() { s.g.s.research.done[t] = false; } }
+    let (w, z) = (s.ui.tech_pan, s.ui.zoom);
+    key(&mut s, "t");
+    s.event(&Event::Move { x: 800, y: 400, ticks: 1 });
+    s.event(&Event::Scroll { up: false }); assert!(s.ui.tech_pan.1 < w.1); assert_eq!(s.ui.zoom, z);
+    key(&mut s, "pagedown"); key(&mut s, "right"); assert!(s.ui.tech_pan.0 < 0);
+    s.event(&Event::Down { button: "left".into() }); s.event(&Event::Move { x: 1000, y: 700, ticks: 2 }); s.event(&Event::Up { button: "left".into() });
+    for _ in 0..200 { s.event(&Event::Scroll { up: false }); }
+    let low = s.ui.tech_pan.1; key(&mut s, "down"); assert_eq!(s.ui.tech_pan.1, low);
+    let goal = s.g.p.techs.iter().position(|t| t.id == "automation-2").unwrap();
+    s.ui.tech = goal;
+    press(&mut s, |a| a == Act::StartResearch(goal), false);
+    let q = s.g.s.player.plans.queue.clone();
+    assert!(q.len() > 1 && *q.last().unwrap() == goal, "{q:?}");
+    for (i, t) in q.iter().enumerate() { for r in &s.g.p.techs[*t].prereqs { assert!(s.g.s.research.done[*r] || q[..i].contains(r)); } }
+}

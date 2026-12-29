@@ -25,7 +25,7 @@ impl Stack {
 pub struct Track { pub lanes: [Vec<(Id, i32)>; 2] }
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Debug)]
-pub enum Status { #[default] Idle, Working, NoFuel, NoPower, LowPower, NoIngredients, OutputFull, NoRecipe, NoResources, NoWater, NoSteam, NoScience, NoResearch, NoFluid, WrongFluid, Ready, NoAmmo }
+pub enum Status { #[default] Idle, Working, NoFuel, NoPower, LowPower, NoIngredients, OutputFull, NoRecipe, NoResources, NoWater, NoSteam, NoScience, NoResearch, NoFluid, WrongFluid, Ready, Marked, NoAmmo }
 impl Status {
     pub fn text(&self) -> &'static str {
         use Status::*;
@@ -33,10 +33,28 @@ impl Status {
             Idle => "Idle", Working => "Working", NoFuel => "No fuel", NoPower => "No power: not connected", LowPower => "Low power", NoIngredients => "Waiting for ingredients",
             OutputFull => "Output full", NoRecipe => "No recipe set", NoResources => "No minable resources", NoWater => "No water", NoSteam => "No steam",
             NoScience => "Missing science packs", NoResearch => "No research selected", NoAmmo => "No ammunition",
-            NoFluid => "Waiting for fluid", WrongFluid => "Wrong fluid in the pipe", Ready => "Rocket ready to launch",
+            NoFluid => "Waiting for fluid", WrongFluid => "Wrong fluid in the pipe", Ready => "Rocket ready to launch", Marked => "Stopped: marked for removal",
         }
     }
     pub fn bad(&self) -> bool { matches!(self, Status::NoFuel | Status::NoPower | Status::LowPower | Status::NoResources | Status::WrongFluid | Status::NoAmmo) }
+}
+
+/// What a player has set on an inserter, splitter or chest.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize, Debug)]
+pub struct Setup {
+    /// Items an inserter moves (or, with `except`, leaves alone); the one item a splitter sends to its preferred side.
+    pub filters: Vec<Id>, pub except: bool,
+    /// A splitter's preferred input and output: -1 left of travel, 1 right, 0 neither.
+    pub prio: [i8; 2],
+    /// How many of a chest's slots machines may fill, and the most an inserter's hand may hold (0: all it can).
+    pub limit: Option<u16>, pub hand: u8,
+}
+impl Setup {
+    pub fn plain(&self) -> bool { *self == Setup::default() }
+    /// Does an inserter's filter let this through?
+    pub fn passes(&self, i: Id) -> bool { self.filters.is_empty() || self.filters.contains(&i) != self.except }
+    /// The slots of a chest that machines may fill.
+    pub fn open(&self, n: usize) -> usize { self.limit.map_or(n, |k| (k as usize).min(n)) }
 }
 
 /// Everything an entity remembers. Fields a kind does not use stay empty.
@@ -58,6 +76,7 @@ pub struct Ent {
     pub fl: Vec<(Id, i64)>,
     /// Modules in place, and progress towards the next free product, in ten-thousandths.
     pub mods: Vec<Stack>, pub bonus: i64,
+    #[serde(default, skip_serializing_if = "Setup::plain")] pub setup: Setup,
 }
 impl Ent {
     pub fn cx2(&self) -> i32 { self.x * 2 + self.w }

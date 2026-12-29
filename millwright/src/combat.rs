@@ -143,6 +143,8 @@ pub struct Combat {
     pub last_id: u32, pub rolls: i32, pub expand_at: u64, pub settle_group: u32,
     pub kills: BTreeMap<String, u64>, pub lost: BTreeMap<String, u64>, pub deaths: u32, pub attacks: u32,
     pub bullet_pct: i64, pub turret_pct: i64, pub rate_pct: i64,
+    /// Nothing attacks, spreads or bites, as in a prepared factory that has no defences.
+    #[serde(default)] pub calm: bool,
 }
 
 fn chunk_of(x: i32, y: i32) -> usize { ((y / CHUNK).clamp(0, CHUNKS - 1) * CHUNKS + (x / CHUNK).clamp(0, CHUNKS - 1)) as usize }
@@ -241,7 +243,7 @@ impl Game {
         if t as i64 % BEAT == 0 { self.pollution_beat(); }
         // One chunk is counted again every tick, so felled trees are noticed within half a minute.
         { let p = self.p.clone(); self.s.combat.survey(&p, &self.s.world, (t % (CHUNKS * CHUNKS) as u64) as i32); }
-        if self.p.combat.enemies {
+        if self.p.combat.enemies && !self.s.combat.calm {
             if t % 10 == 0 { self.nests_tick(); }
             self.groups_tick();
             if t >= self.s.combat.expand_at { self.expand(); }
@@ -289,7 +291,7 @@ impl Game {
             }
         }
         // Nests eat it and save it up for attackers.
-        if !p.combat.enemies { return; }
+        if !p.combat.enemies || c.calm { return; }
         let evo = c.evolution();
         let nests = c.nests.clone();
         for id in nests {
