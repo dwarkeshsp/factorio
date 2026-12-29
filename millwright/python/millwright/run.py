@@ -107,9 +107,9 @@ def play(out, player, cfg, rules=None, plan=None):
                 if text:
                     player.restart(text, shot)
         report = g.report()
+        s = {"ended": why, "turns": turn, "game_time": clock(tick), "usd": round(player.spent, 4), **score(report, cfg["minutes"], cfg["window"]), "report": report}
+        (out / "summary.json").write_text(json.dumps(s, indent=1))
         g.save(out / "save.json")
-    s = {"ended": why, "turns": turn, "game_time": clock(tick), "usd": round(player.spent, 4), **score(report, cfg["minutes"], cfg["window"]), "report": report}
-    (out / "summary.json").write_text(json.dumps(s, indent=1))
     return s
 
 

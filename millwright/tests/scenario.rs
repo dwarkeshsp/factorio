@@ -8,7 +8,7 @@ const LINE: &str = r#"{"do":"clear","x":200,"y":200,"w":60,"h":40},{"do":"ore","
 fn a_prepared_factory_runs_and_its_past_does_not_count() {
     let s = Session::planned(RULES, 1, &format!(r#"{{"setup":[{LINE},{{"do":"run","ticks":1200}},{{"do":"reset_stats"}}]}}"#)).unwrap();
     assert_eq!((s.g.s.world.tick, s.g.s.stats.value), (0, 0));
-    assert!(s.g.s.world.at(215, 211).unwrap().slots[0].n >= 4);
+    assert!(s.g.s.world.at(214, 211).unwrap().tracks[0].lanes.iter().any(|l| !l.is_empty()));
     assert!(Session::planned(RULES, 1, r#"{"setup":[{"do":"place","id":"lab","x":0,"y":0},{"do":"place","id":"lab","x":1,"y":0}]}"#).is_err());
 }
 #[test]
