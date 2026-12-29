@@ -8,6 +8,8 @@ use crate::sim::Game;
 use crate::ui::*;
 
 const LINES: [u32; 10] = [0xf2b84b, 0x5cb8e6, 0xe8705a, 0x7fcf6b, 0xc58be8, 0xf08fb8, 0x4fd0bd, 0xd9d56a, 0x9fb0ff, 0xc99a6b];
+/// Rows of a graph window's list on screen at once.
+pub const ROWS: i32 = 8;
 const DIVIDE: C = rgb(0x3a444e);
 fn label(v: &mut Vec<Elem>, x: i32, y: i32, size: u8, bold: bool, c: C, t: impl Into<String>) { v.push(Elem::Label { x, y, size, bold, text: t.into(), c }); }
 
@@ -44,7 +46,31 @@ fn smooth(v: Vec<i64>) -> Vec<i64> { (0..v.len()).map(|i| { let s = &v[i.saturat
 /// The size of the whole tree, and the part of it on screen, in pixels.
 pub fn tech_size(p: &Protos) -> (i32, i32) { let t = tree(p); (t.iter().map(|k| k.0).max().unwrap_or(0) * 190 + 200, t.iter().map(|k| k.1).max().unwrap_or(0) * 84 + 90) }
 
+/// Why a science pack cannot be made yet, or None if it can.
+fn lock_on(g: &Game, i: Id) -> Option<String> {
+    let p = &g.p;
+    let rs: Vec<usize> = (0..p.recipes.len()).filter(|r| p.recipes[*r].item == i).collect();
+    if rs.is_empty() { return Some("Comes from launching a satellite".into()); }
+    if rs.iter().any(|r| g.s.research.enabled[*r]) { return None; }
+    p.techs.iter().find(|t| t.unlocks.iter().any(|r| rs.contains(r))).map(|t| format!("Not yet: research {}", t.name))
+}
+
 impl Ui {
+    /// The two lists of the open graph window.
+    fn graphs<'a>(&self, g: &'a Game) -> [Option<&'a Series>; 2] {
+        let h = &g.s.player.history;
+        match self.open {
+            Open::Stats if self.stat_tab == 0 => [Some(&h.made), Some(&h.used)], Open::Stats => [Some(&h.built), Some(&h.removed)],
+            Open::Power(id) => { let s = g.net_name(g.layout.net.get(id as usize).copied().unwrap_or(-1)).and_then(|n| h.power.get(&n)); [s.map(|s| &s.0), s.map(|s| &s.1)] }
+            _ => [None, None],
+        }
+    }
+    /// Scroll the list on one side of a graph window by rows of two.
+    pub fn move_list(&mut self, g: &Game, side: usize, by: i32) { let n = self.graphs(g)[side].map_or(0, |s| s.totals(self.span).len() as i32); self.rows[side] = (self.rows[side] + by).clamp(0, ((n + 1) / 2 - ROWS).max(0)); }
+    /// The side of a graph window the pointer is on.
+    pub fn list_side(&self) -> usize { (self.mouse.0 >= self.place(890, 590).0 + 448) as usize }
+    /// A press on a list's scroll bar brings that part of the list up.
+    pub fn jump_list(&mut self, g: &Game, side: usize) { let y = self.place(890, 590).1 + 284; let n = self.graphs(g)[side].map_or(0, |s| s.totals(self.span).len() as i32); let to = (self.mouse.1 - y) * ((n + 1) / 2) / (ROWS * 34) - ROWS / 2; self.rows[side] = 0; self.move_list(g, side, to); }
     fn tech_view(&self) -> (i32, i32) { (self.w - 40 - 319 - 16, self.h - 112 - 35 - 56) }
     /// Move the tree, keeping some of it in view.
     pub fn move_tree(&mut self, p: &Protos, dx: i32, dy: i32) { let (a, v) = (tech_size(p), self.tech_view()); self.tech_pan = ((self.tech_pan.0 + dx).clamp((v.0 - a.0).min(0), 0), (self.tech_pan.1 + dy).clamp((v.1 - a.1).min(0), 0)); }
@@ -158,8 +184,15 @@ impl Ui {
             Some((i, n)) => { put(v, 12, false, SOFT, "Found by making things, not in a lab:".into()); let have = (g.s.stats.machine_made[i as usize] + g.s.stats.hand_made[i as usize]).min(n as u64); ly = put(v, 12, true, TEXT, if done { format!("Make {} {}", n, p.items[i as usize].name.to_lowercase()) } else { format!("Make {} {} ({} so far)", n, p.items[i as usize].name.to_lowercase(), have) }); }
             None => {
                 ly = put(v, 12, false, SOFT, format!("{} units, {} s each in one lab", t.count, t.unit_ticks / 60));
-                for (k, i) in t.packs.iter().enumerate() { v.push(Elem::Slot { r: R::new(lx + k as i32 * 42, ly, S, S), item: Some(*i), n: t.count, act: Act::Panel, dim: false, mark: false }); }
-                ly += 48;
+                // Every science pack by name; one that cannot be made yet says what unlocks it.
+                for i in &t.packs {
+                    let lock = (!done).then(|| lock_on(g, *i)).flatten();
+                    v.push(Elem::Slot { r: R::new(lx, ly, 26, 26), item: Some(*i), n: 0, act: Act::Panel, dim: false, mark: false });
+                    label(v, lx + 34, ly + if lock.is_some() { -2 } else { 5 }, 12, true, TEXT, format!("{} {}", t.count, p.items[*i as usize].name.to_lowercase()));
+                    if let Some(l) = lock { label(v, lx + 34, ly + 13, 11, false, BAD, trim(&l, 42)); }
+                    ly += 30;
+                }
+                ly += 8;
                 let k = g.s.research.progress[self.tech] * 100 / (t.count as i64 * t.unit_ticks * 1000).max(1);
                 if !done { v.push(Elem::Bar { r: R::new(lx, ly, 200, 9), k: k as i32, c: ACCENT }); label(v, lx + 210, ly - 4, 12, false, SOFT, format!("{k}%")); ly += 20; }
             }
@@ -177,7 +210,7 @@ impl Ui {
                 v.push(Elem::Button { r: R::new(lx, ly + 4, 230, 32), text, act: Act::StartResearch(self.tech), on: made.is_none() && l.queue.len() + n <= 7 });
                 ly += 42;
                 if made.is_none() && l.queue.len() + n > 7 { label(v, lx, ly, 11, false, BAD, "The queue has no room for all of them"); ly += 18; }
-                if !miss.is_empty() { label(v, lx, ly, 12, true, BAD, "Needs first:"); for (k, m) in miss.iter().take(5).enumerate() { label(v, lx, ly + 19 + k as i32 * 18, 12, false, TEXT, *m); } }
+                if !miss.is_empty() { label(v, lx, ly, 12, true, BAD, "Needs first:"); for (k, m) in miss.iter().take(((y + h - ly - 24) / 18).clamp(0, 5) as usize).enumerate() { label(v, lx, ly + 19 + k as i32 * 18, 12, false, TEXT, *m); } }
             }
         }
         // Right: the tree, or what a search finds.
@@ -235,9 +268,12 @@ impl Ui {
         let top = lines.iter().flat_map(|l| l.1.iter().copied()).max().unwrap_or(0);
         v.push(Elem::Graph { r: R::new(x, y + 24, 420, 170), lines, top, unit: show(top) });
         let most = all.first().map_or(1, |t| t.1).max(1);
-        for (k, (i, n)) in all.iter().take(16).enumerate() {
-            let (cx, cy) = (x + (k as i32 % 2) * 212, y + 204 + k as i32 / 2 * 34);
-            let r = R::new(cx, cy, 206, 32);
+        let side = (title == "Consumption" && matches!(self.open, Open::Stats) || title == "Removed" || title == "Production" && matches!(self.open, Open::Power(_))) as usize;
+        let total = (all.len() as i32 + 1) / 2;
+        let from = self.rows[side].clamp(0, (total - ROWS).max(0));
+        for (k, (i, n)) in all.iter().enumerate().skip(from as usize * 2).take(ROWS as usize * 2) {
+            let (cx, cy) = (x + (k as i32 % 2) * 208, y + 204 + (k as i32 / 2 - from) * 34);
+            let r = R::new(cx, cy, 202, 32);
             let (icon, text) = name(*i);
             v.push(Elem::Slot { r: R::new(cx, cy, 32, 32), item: icon, n: 0, act: Act::Only(*i), dim: !on(i), mark: self.only.contains(i) });
             v.push(Elem::Bar { r: R::new(cx + 38, cy + 22, 160, 5), k: (n * 100 / most) as i32, c: if on(i) { color(k) } else { rgb(0x555f68) } });
@@ -246,7 +282,13 @@ impl Ui {
             v.push(Elem::Area { r, act: Act::Only(*i) });
         }
         if all.is_empty() { label(v, x, y + 206, 12, false, SOFT, "Nothing in this time"); }
-        if all.len() > 16 { label(v, x, y + 478, 11, false, SOFT, format!("and {} more", all.len() - 16)); }
+        if total > ROWS {
+            let track = R::new(x + 415, y + 204, 10, ROWS * 34 - 2);
+            v.push(Elem::Box { r: track, c: rgb(0x15191d) });
+            v.push(Elem::Box { r: R::new(track.x + 1, track.y + track.h * from / total, 8, track.h * ROWS / total), c: rgb(0x6f7f8a) });
+            v.push(Elem::Area { r: track, act: Act::ListBar(side) });
+            label(v, x, y + 477, 11, false, SOFT, format!("{} to {} of {}.  Wheel: more", from * 2 + 1, (from * 2 + ROWS * 2).min(all.len() as i32), all.len()));
+        }
     }
 
     pub fn stats(&self, g: &Game, v: &mut Vec<Elem>) {

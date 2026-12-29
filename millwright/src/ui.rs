@@ -27,7 +27,7 @@ pub enum Glyph { Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Libr
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, TechArea,
-    Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Rack, Alarm, Gun(usize), Ammo(usize), TechBar(bool),
+    Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Rack, Alarm, Gun(usize), Ammo(usize), TechBar(bool), ListBar(usize),
     /// Settings of the open machine: a filter slot, filter meaning, preferred side, chest limit, and hand size.
     Sieve(usize), Except(bool), Side(usize, i8), Limit, Hand(i8),
 }
@@ -93,6 +93,8 @@ pub struct Ui {
     pub draft: Option<Print>, pub draft_of: Option<usize>,
     /// The next click on a chest's slot says where machines stop filling it.
     pub limiting: bool,
+    /// How far the two lists of a graph window are scrolled, in rows.
+    #[serde(default)] pub rows: [i32; 2],
     /// Everything in the text box is selected, so the next letter replaces it.
     #[serde(default)] pub all: bool,
     /// The technology window's scroll bar being dragged: down, or across.
@@ -115,7 +117,7 @@ pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Furnace | Kin
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
         Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, alt_down: false, alt_used: false, tech: 0, tech_pan: (0, 0), map_zoom: 3, map_pan: (0, 0), panning: None,
-            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, all: false, bar: None, card: None }
+            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, rows: [0, 0], all: false, bar: None, card: None }
     }
     pub fn scale(&self) -> i32 { ZOOMS[self.zoom] }
     pub fn to_world(&self, g: &Game, m: (i32, i32)) -> (i32, i32) { let z = self.scale(); (g.s.player.x + (m.0 - self.w / 2) * T / z, g.s.player.y + (m.1 - self.h / 2) * T / z) }
@@ -382,6 +384,7 @@ impl Ui {
         let n = if up { 1 } else { -1 };
         if self.open == Open::Map { self.map_zoom = (self.map_zoom + n).clamp(1, 10); }
         else if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
+        else if matches!(self.open, Open::Stats | Open::Power(_)) { let i = self.list_side(); self.move_list(g, i, -n); }
         else if self.open != Open::None && self.under(g).is_some() && !matches!(self.under(g), Some(Act::Quick(_) | Act::Bar(_) | Act::Do(_) | Act::OpenTech)) {}
         else if self.shift && g.s.player.tool == Tool::Paste { let l = &mut g.s.player.plans; let k = l.clips.len(); if k > 0 { l.clip = (l.clip + if up { 1 } else { k - 1 }) % k; g.say(format!("Copy {} of {k}", g.s.player.plans.clip + 1)); } }
         else if up { self.zoom = (self.zoom + 1).min(ZOOMS.len() - 1); } else { self.zoom = self.zoom.saturating_sub(1); }
@@ -441,7 +444,7 @@ impl Ui {
         if id != 0 && kind.map_or(false, openable) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
     }
     /// Open a window, or close them all.
-    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.limiting = false; }
+    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; }
 
     pub fn press(&mut self, g: &mut Game, act: Act, b: Mouse) {
         let right = b == Mouse::Right;
@@ -473,8 +476,9 @@ impl Ui {
             Act::Bar(i) => self.bar_menu = if self.bar_menu == Some(i) { None } else { Some(i) },
             Act::SetBar(i, k) => { self.set_bar(i, k); self.bar_menu = None; }
             Act::Do(k) => self.shortcut(g, k, right),
-            Act::Tab(k) => { if self.open == Open::Stats { self.stat_tab = k; self.only.clear(); } else { self.tab = k; self.search.clear(); } }
-            Act::Span(k) => self.span = k,
+            Act::Tab(k) => { if self.open == Open::Stats { self.stat_tab = k; self.only.clear(); self.rows = [0, 0]; } else { self.tab = k; self.search.clear(); } }
+            Act::Span(k) => { self.span = k; self.rows = [0, 0]; }
+            Act::ListBar(i) => self.jump_list(g, i),
             Act::Focus(f) => { self.field = Some(f); if right { self.text_mut().clear(); } }
             Act::Only(i) => if let Some(k) = self.only.iter().position(|x| *x == i) { self.only.remove(k); } else { self.only.push(i); },
             Act::AllLines => self.only.clear(),
@@ -664,7 +668,7 @@ impl Ui {
             "t" => self.toggle(g, Open::Tech), "p" => self.toggle(g, Open::Stats), "b" => self.toggle(g, Open::Library),
             "up" | "down" | "left" | "right" | "pageup" | "pagedown" | "home" | "end" => {
                 let (dx, dy) = match k { "up" => (0, 1), "down" => (0, -1), "left" => (1, 0), "right" => (-1, 0), "pageup" => (0, 6), "pagedown" => (0, -6), "home" => (99, 99), _ => (0, -99) };
-                match self.open { Open::Tech => self.move_tree(&g.p, dx * 95, dy * 84), Open::Map => { self.map_pan.0 += dx * 60 * T / self.map_zoom; self.map_pan.1 += dy * 60 * T / self.map_zoom; } _ => {} }
+                match self.open { Open::Stats | Open::Power(_) => { let i = self.list_side(); self.move_list(g, i, -dy); } Open::Tech => self.move_tree(&g.p, dx * 95, dy * 84), Open::Map => { self.map_pan.0 += dx * 60 * T / self.map_zoom; self.map_pan.1 += dy * 60 * T / self.map_zoom; } _ => {} }
             }
             "m" | "tab" => self.shortcut(g, Glyph::Map, false),
             "space" => g.s.player.trigger = Some(self.shift),
