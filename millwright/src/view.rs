@@ -39,7 +39,7 @@ pub fn darkness(tick: u64) -> u32 { ((1000 - daylight(tick)) * 255 / 1000) as u3
 /// How high the wires hang on a pole, in tiles.
 fn pole_top(id: &str) -> f32 { match id { "small-electric-pole" => 2.2, "medium-electric-pole" => 2.75, "big-electric-pole" => 4.5, _ => 2.0 } }
 
-fn ore_color(p: &Protos, i: Id) -> C { let c = p.items[i as usize].color; [c[0], c[1], c[2], 255] }
+fn ore_color(p: &Protos, i: Id) -> C { if p.items[i as usize].id == "iron-ore" { return rgb(0xa3b2bc); } let c = p.items[i as usize].color; [c[0], c[1], c[2], 255] }
 
 pub fn draw(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     if ui.open == Open::Map { map(cv, g, ui); } else { world(cv, sp, g, ui); }
@@ -316,7 +316,7 @@ fn plain_color(g: &Game, x: i32, y: i32) -> C {
     if well_by(g, x, y).is_some() { return rgb(0xd63fd0); }
     let o = w.ore[World::ix(x, y).unwrap()];
     if o.n > 0 { return ore_color(&g.p, o.item); }
-    if w.is_water(x, y) { rgb(0x2f6f93) } else { rgb(0x77804d) }
+    if w.is_water(x, y) { rgb(0x1f5573) } else { rgb(0x77804d) }
 }
 fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
     let (x, y, n) = (cv.w - 211, 9, 200);

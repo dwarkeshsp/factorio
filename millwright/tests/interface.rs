@@ -469,3 +469,15 @@ fn recipes_for_one_product_look_different() {
     let of: Vec<_> = ["basic-oil-processing", "advanced-oil-processing", "light-oil-cracking"].iter().map(|r| millwright::windows::recipe_art(p, p.recipe(r), 32).px).collect();
     assert!(of[0] != of[1] && of[1] != of[2] && of[0] != of[2]);
 }
+
+#[test]
+fn dragging_a_belt_sideways_says_why_nothing_follows() {
+    let mut s = field();
+    let said = |s: &Session| s.g.messages.iter().any(|m| m.0.starts_with("Belts are laid only"));
+    s.g.s.player.hand_dir = 1;
+    hold(&mut s, "transport-belt");
+    drag(&mut s, &[], "left", &[(-3, 4), (4, 4)]);
+    assert!(!said(&s) && name(&s, 4, 4) == "transport-belt");
+    drag(&mut s, &[], "left", &[(-3, 2), (-3, -4)]);
+    assert!(said(&s) && at(&s, -3, -2).is_none());
+}

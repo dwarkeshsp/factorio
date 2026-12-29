@@ -212,7 +212,7 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     } else if let Some(e) = g.s.world.get(g.entity_under(wx, wy)) {
         let q = &p.ents[e.p as usize];
         title = q.name.clone();
-        if q.kind.wild() { let t = q.mine_ticks * 100_000 / (p.character.mining_speed_pm * g.s.player.mining_pct / 100).max(1) / 6; lines.push((None, format!("Takes {}.{} s to mine by hand", t / 100 / 10, t / 100 % 10), SOFT)); if !g.in_reach(e.id) { lines.push((None, "Too far away to reach".into(), BAD)); } }
+        if q.kind.wild() && !matches!(q.kind, Kind::Nest | Kind::Worm) { let t = q.mine_ticks * 100_000 / (p.character.mining_speed_pm * g.s.player.mining_pct / 100).max(1) / 6; lines.push((None, format!("Takes {}.{} s to mine by hand", t / 100 / 10, t / 100 % 10), SOFT)); if !g.in_reach(e.id) { lines.push((None, "Too far away to reach".into(), BAD)); } }
         if g.s.player.plans.decon.contains_key(&e.id) { lines.push((None, "Marked for removal".into(), BAD)); }
         if let Some(m) = g.s.player.plans.upgrade.get(&e.id) { lines.push((p.ents[m.3 as usize].item, "Marked for upgrade".into(), rgb(0xffd75a))); }
         if !matches!(q.kind, Kind::Tree | Kind::Rock | Kind::Chest | Kind::Pole | Kind::Pipe | Kind::PipeGround | Kind::Tank | Kind::Wall | Kind::Nest | Kind::Worm) && !is_belt(q.kind) { lines.push((None, e.status.text().into(), if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT })); }

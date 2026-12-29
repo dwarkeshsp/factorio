@@ -514,3 +514,18 @@ fn mirrored_machines_swap_their_openings() {
         } } }
     }
 }
+
+#[test]
+fn losing_power_is_announced_once() {
+    let mut g = flat();
+    let cell = grid(&mut g, 100, 96);
+    let far = put(&mut g, "substation", 100, 110, 0);
+    let p = g.p.clone(); g.s.world.wire_up(&p, far);
+    for k in 0..3 { put(&mut g, "radar", 102 + k * 3, 106, 0); }
+    go(&mut g, cell, 180);
+    let said = |g: &Game| g.messages.iter().filter(|m| m.0.contains("lost power")).map(|m| m.0.clone()).collect::<Vec<_>>();
+    assert!(said(&g).is_empty(), "{:?}", said(&g));
+    g.s.world.remove(far);
+    go(&mut g, cell, 180);
+    assert!(said(&g).len() == 1 && said(&g)[0].starts_with("3 machines have lost power"), "{:?}", said(&g));
+}

@@ -282,6 +282,12 @@ impl Game {
     fn build_at_aim(&mut self) {
         if self.paving().is_some() { self.pave(); return; }
         let Some((e, x, y, _)) = self.ghost() else { return };
+        if let (Some(l), Kind::Belt) = (self.s.player.line, self.p.ents[e as usize].kind) {
+            let a = self.s.player.aim;
+            let (a, d) = ((a.0.div_euclid(T), a.1.div_euclid(T)), self.s.player.hand_dir % 2);
+            let (aside, along) = if d == 0 { (a.0 - l.0, a.1 - l.1) } else { (a.1 - l.1, a.0 - l.0) };
+            if aside.abs() >= 2 && along.abs() <= 1 { self.say("Belts are laid only along the way they face: turn with R"); }
+        }
         if self.s.player.last_built == Some((x, y)) { return; }
         if let Some(f) = self.s.player.planning { self.plan_at_aim(f); return; }
         if self.p.ents[e as usize].kind == Kind::Belt && self.drag_belt(e, x, y) { return; }
