@@ -171,3 +171,37 @@ fn every_start_is_clear_of_nests() {
         assert!(g.s.combat.nests.len() > 40, "seed {seed}: {}", g.s.combat.nests.len());
     }
 }
+
+#[test]
+fn first_attacks_are_small_and_announced() {
+    let mut g = flat();
+    nest(&mut g, C + 60, C);
+    put(&mut g, "stone-furnace", C - 10, C);
+    g.s.player.x = 20 * T;
+    for a in g.s.combat.areas.iter_mut() { a.smog = 2000 * UNIT; }
+    run(&mut g, 64);
+    assert!(g.s.combat.reached_at.is_some());
+    let first = loop {
+        g.tick();
+        if let Some(q) = g.s.combat.groups.iter().find(|q| q.marching) { break g.s.combat.units.iter().filter(|u| u.group == q.id).count(); }
+        assert!(g.s.world.tick < 60_000, "no attack");
+    };
+    assert!((1..=6).contains(&first), "{first}");
+}
+
+#[test]
+fn a_factory_put_down_whole_gets_room_and_no_stale_nests() {
+    let mut g = Game::new(Protos::base(), 5);
+    let id = g.s.combat.nests[0];
+    let (x, y) = { let e = g.s.world.get(id).unwrap(); (e.x, e.y) };
+    let before = g.s.combat.nests.len();
+    g.s.world.remove(id);
+    let chest = put(&mut g, "wooden-chest", x, y);
+    let p = g.p.clone();
+    make_room(&mut g.s.world, &p);
+    g.s.world.version += 1;
+    run(&mut g, 2);
+    assert!(g.s.combat.nests.len() < before);
+    for i in &g.s.combat.nests { let e = g.s.world.get(*i).unwrap(); assert_eq!(p.ents[e.p as usize].kind, Kind::Nest); assert!(((e.x - x) as i64).pow(2) + ((e.y - y) as i64).pow(2) > 130 * 130); }
+    assert!(g.s.world.get(chest).is_some());
+}

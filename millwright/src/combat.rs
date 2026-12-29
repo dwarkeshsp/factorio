@@ -67,9 +67,9 @@ pub struct RepairP { #[serde(deserialize_with = "milli")] pub per_pack: i64, #[s
 #[derive(Deserialize, Clone, Default)]
 pub struct PlayerP { #[serde(deserialize_with = "milli")] pub health: i64, #[serde(deserialize_with = "milli")] pub regen: i64, pub regen_after: u64, pub respawn: u64, pub kit: BTreeMap<String, u32> }
 #[derive(Deserialize, Clone, Default)]
-pub struct GroupsP { pub gather: (u32, u32), pub late: u64, pub most: usize, pub groups: usize, pub vision: i32 }
+pub struct GroupsP { pub gather: (u32, u32), pub late: u64, pub most: usize, /** The first attack's most, and how much each one before adds. */ pub start: usize, pub step: usize, pub groups: usize, pub vision: i32 }
 #[derive(Deserialize, Clone, Default)]
-pub struct ExpansionP { pub wait: (u32, u32), pub size: (i64, i64), pub chunks: (i32, i32) }
+pub struct ExpansionP { /** Ticks before the first party. */ pub first: u64, /** Chunks kept clear around the player's buildings. */ pub keep: i32, pub wait: (u32, u32), pub size: (i64, i64), pub chunks: (i32, i32) }
 #[derive(Deserialize, Clone, Default)]
 pub struct MapP { pub clear: i32, pub cell: i32, pub chance_pct: u32, pub nests: (i32, i32) }
 
@@ -145,6 +145,8 @@ pub struct Combat {
     pub bullet_pct: i64, pub turret_pct: i64, pub rate_pct: i64,
     /// Nothing attacks, spreads or bites, as in a prepared factory that has no defences.
     #[serde(default)] pub calm: bool,
+    /// When smog first reached a nest.
+    pub reached_at: Option<u64>,
 }
 
 fn chunk_of(x: i32, y: i32) -> usize { ((y / CHUNK).clamp(0, CHUNKS - 1) * CHUNKS + (x / CHUNK).clamp(0, CHUNKS - 1)) as usize }
@@ -163,7 +165,7 @@ impl Combat {
         let mut c = Combat { areas: vec![Area::default(); (CHUNKS * CHUNKS) as usize], ..Default::default() };
         for e in w.ents.iter().flatten() { match p.ents[e.p as usize].kind { Kind::Nest => c.nests.push(e.id), Kind::Worm => c.worms.push(e.id), _ => {} } }
         for k in 0..CHUNKS * CHUNKS { c.survey(p, w, k); }
-        c.expand_at = p.combat.expansion.wait.0 as u64 + hash(w.seed ^ 901, 0, 0) as u64 % (p.combat.expansion.wait.1 as u64 / 2 + 1);
+        c.expand_at = p.combat.expansion.first + hash(w.seed ^ 901, 0, 0) as u64 % (p.combat.expansion.wait.1 as u64 / 2 + 1);
         c
     }
     /// Count what soaks up pollution in one chunk.
@@ -226,6 +228,15 @@ fn settle(w: &mut World, p: &Protos, e: Id, x: i32, y: i32) -> u32 {
     let id = w.place_raw(p, e, x, y, 0);
     w.get_mut(id).unwrap().status = Status::Working;
     id
+}
+
+/// Take away nests and worms close to anything built, as the ground around the start is kept clear on a new map. For factories
+/// that are put down whole rather than grown.
+pub fn make_room(w: &mut World, p: &Protos) {
+    let near: std::collections::BTreeSet<(i32, i32)> = w.iter().map(|e| (e.x / 16, e.y / 16)).collect();
+    let k = p.combat.map.clear;
+    let out: Vec<u32> = w.ents.iter().flatten().filter(|e| matches!(p.ents[e.p as usize].kind, Kind::Nest | Kind::Worm) && near.iter().any(|n| ((n.0 * 16 + 8 - e.x).pow(2) + (n.1 * 16 + 8 - e.y).pow(2)) < k * k)).map(|e| e.id).collect();
+    for id in out { w.remove(id); }
 }
 
 // ---- the running game ----
@@ -304,6 +315,7 @@ impl Game {
                 let eat = (20 * UNIT + smog / 100).min(smog);
                 self.s.combat.areas[i].smog -= eat;
                 self.s.world.get_mut(id).unwrap().energy += eat;
+                if self.s.combat.reached_at.is_none() { self.s.combat.reached_at = Some(self.s.world.tick); }
             }
             self.mend(id, p.combat.nests[k].regen * BEAT / 60);
         }
@@ -361,7 +373,7 @@ impl Game {
     pub fn hatch(&mut self, kind: u8, x: i32, y: i32, nest: u32) -> u32 {
         let c = &mut self.s.combat;
         c.last_id += 1;
-        let u = Unit { id: c.last_id, kind, x: x * T + T / 2, y: y * T + T / 2, health: self.p.combat.units[kind as usize].health, face: (c.last_id % 8) as u8, nest, group: 0, mode: Mode::Rest, target: Target::None, path: vec![], step: 0, cool: 0, stuck: 0, walking: false, patience: 0 };
+        let u = Unit { id: c.last_id, kind, x: x * T + T / 2, y: y * T + T / 2, health: self.p.combat.units[kind as usize].health, face: (c.last_id % 8) as u8, nest, group: 0, mode: Mode::Rest, target: Target::None, path: vec![], step: 0, cool: 0, stuck: 0, walking: false, patience: 0, look: 0, straight: false };
         c.units.push(u);
         c.last_id
     }
@@ -378,11 +390,14 @@ impl Game {
     }
 
     /// The attack group gathering near a nest, or a new one.
+    /// The first attacks are small ones, sent off as soon as they are full; each one makes room for more in the next.
+    fn band(&self) -> usize { let r = &self.p.combat.groups; r.most.min(r.start + r.step * self.s.combat.attacks as usize) }
     fn muster(&mut self, x: i32, y: i32) -> Option<u32> {
         let r = self.p.combat.groups.clone();
+        let most = self.band();
         let c = &self.s.combat;
         let waiting = |g: &&Group| !g.marching && !g.settle;
-        let near = c.groups.iter().filter(waiting).filter(|g| (g.x - x).abs().max((g.y - y).abs()) < 64 && self.s.world.tick < g.leave).find(|g| c.units.iter().filter(|u| u.group == g.id).count() < r.most);
+        let near = c.groups.iter().filter(waiting).filter(|g| (g.x - x).abs().max((g.y - y).abs()) < 64 && self.s.world.tick < g.leave).find(|g| c.units.iter().filter(|u| u.group == g.id).count() < most);
         if let Some(g) = near { return Some(g.id); }
         if c.groups.iter().filter(waiting).count() >= r.groups { return None; }
         let (gx, gy) = self.free_spot(x, y, 9, 16)?;
@@ -405,7 +420,9 @@ impl Game {
                 if g.settle { self.settlers(i, &members); }
                 continue;
             }
-            if t < g.leave || members.is_empty() { continue; }
+            if members.is_empty() { continue; }
+            if t < g.leave { if g.settle || members.len() < self.band() { continue; } self.s.combat.groups[i].leave = t; }
+            let g = self.s.combat.groups[i].clone();
             let here = |g: &Game, k: usize| { let u = &g.s.combat.units[k]; (u.x / T - g.s.combat.groups[i].x).abs().max((u.y / T - g.s.combat.groups[i].y).abs()) <= 8 };
             let (come, missing): (Vec<usize>, Vec<usize>) = members.iter().partition(|k| here(self, **k));
             if !missing.is_empty() && t < g.leave + late { continue; }
@@ -459,7 +476,9 @@ impl Game {
         let mut list: Vec<(usize, i64)> = vec![];
         for k in 0..n {
             let (cx, cy) = (k as i32 % CHUNKS, k as i32 / CHUNKS);
-            if nest[k] || ours[k] || self.s.combat.areas[k].water * 5 > (CHUNK * CHUNK) as u32 { continue; }
+            // Nobody settles right beside what the player has built.
+            let beside = (cy - r.keep..=cy + r.keep).any(|y| (cx - r.keep..=cx + r.keep).any(|x| x >= 0 && y >= 0 && x < CHUNKS && y < CHUNKS && ours[(y * CHUNKS + x) as usize]));
+            if nest[k] || beside || self.s.combat.areas[k].water * 5 > (CHUNK * CHUNK) as u32 { continue; }
             let (mut near, mut crowd) = (i32::MAX, 0i64);
             for y in (cy - 6).max(0)..=(cy + 6).min(CHUNKS - 1) { for x in (cx - 6).max(0)..=(cx + 6).min(CHUNKS - 1) {
                 let q = (y * CHUNKS + x) as usize; let d = (x - cx).abs() + (y - cy).abs(); let far2 = (x - cx).pow(2) + (y - cy).pow(2);

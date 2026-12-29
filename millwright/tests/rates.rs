@@ -411,10 +411,25 @@ fn a_rocket_can_be_built_and_launched() {
     let p = g.p.clone();
     assert!(!g.launch(s));
     for _ in 0..100 { for i in ["low-density-structure", "processing-unit", "rocket-fuel"] { let k = p.item(i); let e = held(&g, s, i); if e < 20 { g.insert(s, k, 20 - e, true); } } go(&mut g, cell, 190); }
-    assert_eq!(g.s.world.get(s).unwrap().status, Status::Ready);
+    assert!(g.s.world.get(s).unwrap().phase >= Game::PARTS);
+    // It goes only with something to carry and somewhere for what comes back.
+    assert!(!g.launch(s));
     fill(&mut g, s, "satellite", 1);
+    assert!(!g.launch(s));
+    let pad = put(&mut g, "cargo-landing-pad", 130, 130, 0);
+    assert_eq!(g.s.world.blocked(&p, p.ent("cargo-landing-pad"), 150, 150, 0), Some("There can be only one landing pad"));
+    // Meanwhile the silo works on the next rocket.
+    for _ in 0..10 { for i in ["low-density-structure", "processing-unit", "rocket-fuel"] { let k = p.item(i); let e = held(&g, s, i); if e < 20 { g.insert(s, k, 20 - e, true); } } go(&mut g, cell, 190); }
+    let more = g.s.world.get(s).unwrap().phase;
+    assert!(more > 105, "{more}");
     assert!(g.launch(s));
-    assert_eq!((g.s.stats.rockets, held(&g, s, "space-science-pack")), (1, 1000));
+    assert_eq!((g.s.stats.rockets, g.s.world.get(s).unwrap().phase), (1, more - 100));
+    go(&mut g, cell, Game::BACK - 60);
+    assert_eq!(held(&g, pad, "space-science-pack"), 0);
+    go(&mut g, cell, 120);
+    assert_eq!(held(&g, pad, "space-science-pack"), 1000);
+    // Machines take from the pad but never fill it.
+    assert_eq!(g.insert(pad, p.item("iron-plate"), 5, false), 0);
     assert!(g.s.stats.firsts.contains_key("rocket"));
 }
 
@@ -455,4 +470,47 @@ fn a_save_with_things_on_the_ground_loads() {
     assert_eq!(t.g.s.world.ground.get(&at), Some(&coal));
     s.run(100); t.run(100);
     assert!(s.save() == t.save());
+}
+
+#[test]
+fn floors_speed_walking_and_landfill_makes_land() {
+    let mut g = flat();
+    let p = g.p.clone();
+    let start = (g.s.player.x, g.s.player.y);
+    let walk = |g: &mut Game| { g.s.player.x = start.0; g.s.player.y = start.1; g.s.player.keys = [false, true, false, false]; run(g, 60); g.s.player.keys = [false; 4]; g.s.player.x - start.0 };
+    let bare = walk(&mut g);
+    let (tx, ty) = (start.0 / T, start.1 / T);
+    for (item, pct) in [("stone-brick", 130), ("concrete", 140), ("refined-concrete", 150)] {
+        for x in tx - 2..tx + 40 { g.s.world.floor.insert((x, ty), p.item(item)); }
+        let k = walk(&mut g) * 100 / bare;
+        assert!((pct - 3..=pct + 1).contains(&k), "{item} {k}");
+    }
+    g.s.player.x = start.0; g.s.player.y = start.1;
+    // Four tiles of water under the brush take four landfill, and floors come up again.
+    for y in 0..2 { for x in 0..2 { g.s.world.water[World::ix(tx + 3 + x, ty + y).unwrap()] = true; } }
+    let aim = ((tx + 4) * T, (ty + 1) * T);
+    let press = |g: &mut Game, item: &str, right: bool| { g.s.player.hand = Stack::new(p.item(item), 10); g.s.player.aim = aim; g.s.player.aim_world = true; if right { g.s.player.right = true } else { g.s.player.left = true }; run(g, 3); g.s.player.left = false; g.s.player.right = false; g.s.player.hand.n };
+    assert_eq!(press(&mut g, "landfill", false), 6);
+    assert!(!g.s.world.is_water(tx + 3, ty));
+    assert_eq!(press(&mut g, "concrete", false), 6);
+    assert_eq!(g.s.world.floor.get(&(tx + 4, ty + 1)), Some(&p.item("concrete")));
+    press(&mut g, "concrete", true);
+    assert_eq!(g.s.world.floor.get(&(tx + 4, ty + 1)), None);
+}
+
+#[test]
+fn mirrored_machines_swap_their_openings() {
+    let p = Protos::base();
+    let e = |id: &str, dir, flip| Ent { p: p.ent(id), x: 10, y: 10, dir, flip, recipe: None, ..Ent::default() };
+    let spots = |e: &Ent| { let mut v: Vec<_> = millwright::layout::openings(&p, e).into_iter().map(|o| (o.0 - 10, o.1 - 10, o.2, o.4)).collect(); v.sort(); v };
+    for id in ["oil-refinery", "chemical-plant", "pumpjack", "storage-tank"] {
+        let n = p.ents[p.ent(id) as usize].w;
+        for dir in 0..4 { for flip in [false, true] { for vertical in [false, true] {
+            if id == "storage-tank" && flip { continue; }
+            let (d, f) = millwright::layout::mirrored(&p, p.ent(id), dir, flip, vertical);
+            let mut want: Vec<_> = spots(&e(id, dir, flip)).into_iter().map(|(x, y, d, o)| if vertical { (x, n - 1 - y, if d % 2 == 0 { (d + 2) % 4 } else { d }, o) } else { (n - 1 - x, y, if d % 2 == 1 { (d + 2) % 4 } else { d }, o) }).collect();
+            want.sort();
+            assert_eq!(spots(&e(id, d, f)), want, "{id} {dir} {flip} {vertical}");
+        } } }
+    }
 }

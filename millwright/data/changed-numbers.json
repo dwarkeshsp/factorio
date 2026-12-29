@@ -102,6 +102,7 @@
    "lab": 150,
    "beacon": 200,
    "rocket-silo": 5000,
+   "cargo-landing-pad": 1000,
    "gun-turret": 400,
    "stone-wall": 350,
    "radar": 250,
@@ -219,6 +220,18 @@
     "fire": [
      0,
      90
+    ]
+   },
+   "offshore-pump": {
+    "fire": [
+     0,
+     70
+    ]
+   },
+   "rocket-silo": {
+    "fire": [
+     0,
+     60
     ]
    },
    "iron-chest": {
@@ -867,10 +880,14 @@
    ],
    "late": 7200,
    "most": 200,
+   "start": 5,
+   "step": 3,
    "groups": 30,
    "vision": 30
   },
   "expansion": {
+   "first": 216000,
+   "keep": 2,
    "wait": [
     36000,
     216000
@@ -925,7 +942,7 @@
   {
    "id": "storage-tank",
    "name": "Storage tank",
-   "stack": 25,
+   "stack": 50,
    "icon": "entity",
    "color": "#ffffff",
    "tab": "logistics",
@@ -1135,7 +1152,17 @@
    "stack": 100,
    "icon": "concrete",
    "color": "#8f908c",
-   "tab": "logistics"
+   "tab": "logistics",
+   "tile": 140
+  },
+  {
+   "id": "refined-concrete",
+   "name": "Refined concrete",
+   "stack": 100,
+   "icon": "concrete",
+   "color": "#b3b6b6",
+   "tab": "logistics",
+   "tile": 150
   },
   {
    "id": "landfill",
@@ -1143,7 +1170,8 @@
    "stack": 100,
    "icon": "powder",
    "color": "#7a6243",
-   "tab": "logistics"
+   "tab": "logistics",
+   "fills": true
   },
   {
    "id": "offshore-pump",
@@ -1317,6 +1345,15 @@
    "place": "rocket-silo"
   },
   {
+   "id": "cargo-landing-pad",
+   "name": "Cargo landing pad",
+   "stack": 1,
+   "icon": "entity",
+   "color": "#ffffff",
+   "tab": "production",
+   "place": "cargo-landing-pad"
+  },
+  {
    "id": "speed-module",
    "name": "Speed module",
    "stack": 50,
@@ -1469,7 +1506,8 @@
    "stack": 100,
    "icon": "brick",
    "color": "#a99a86",
-   "tab": "intermediate"
+   "tab": "intermediate",
+   "tile": 130
   },
   {
    "id": "plastic-bar",
@@ -2230,6 +2268,21 @@
    "enabled": false
   },
   {
+   "id": "refined-concrete",
+   "time_ms": 15000,
+   "ingredients": {
+    "concrete": 20,
+    "iron-stick": 8,
+    "steel-plate": 1,
+    "water": 100
+   },
+   "products": {
+    "refined-concrete": 10
+   },
+   "category": "mix",
+   "enabled": false
+  },
+  {
    "id": "landfill",
    "time_ms": 500,
    "ingredients": {
@@ -2713,7 +2766,7 @@
   },
   {
    "id": "solid-fuel-from-petroleum-gas",
-   "time_ms": 2000,
+   "time_ms": 1000,
    "ingredients": {
     "petroleum-gas": 20
    },
@@ -2727,7 +2780,7 @@
   },
   {
    "id": "solid-fuel-from-light-oil",
-   "time_ms": 2000,
+   "time_ms": 1000,
    "ingredients": {
     "light-oil": 10
    },
@@ -2741,7 +2794,7 @@
   },
   {
    "id": "solid-fuel-from-heavy-oil",
-   "time_ms": 2000,
+   "time_ms": 1000,
    "ingredients": {
     "heavy-oil": 20
    },
@@ -3010,6 +3063,20 @@
    "category": "rocket",
    "enabled": false,
    "productivity": true
+  },
+  {
+   "id": "cargo-landing-pad",
+   "time_ms": 30000,
+   "ingredients": {
+    "concrete": 200,
+    "processing-unit": 10,
+    "steel-plate": 25
+   },
+   "products": {
+    "cargo-landing-pad": 1
+   },
+   "category": "craft",
+   "enabled": false
   },
   {
    "id": "satellite",
@@ -3364,7 +3431,7 @@
    "mine_ms": 100,
    "cycle": 24,
    "range": 1,
-   "power_w": 168000,
+   "power_w": 169000,
    "drain_w": 1000,
    "hand": 2
   },
@@ -3697,6 +3764,14 @@
    "crafts": [
     "rocket"
    ]
+  },
+  {
+   "id": "cargo-landing-pad",
+   "type": "pad",
+   "w": 8,
+   "h": 8,
+   "mine_ms": 1000,
+   "slots": 80
   },
   {
    "id": "stone-wall",
@@ -4574,7 +4649,9 @@
     "automation-2"
    ],
    "unlocks": [
-    "concrete"
+    "concrete",
+    "refined-concrete",
+    "iron-stick"
    ],
    "trigger": null,
    "count": 250,
@@ -5210,7 +5287,6 @@
    "id": "logistics-3",
    "name": "Logistics 3",
    "prereqs": [
-    "logistics-2",
     "lubricant",
     "production-science-pack"
    ],
@@ -5229,6 +5305,49 @@
     "production-science-pack"
    ],
    "bonus": {}
+  },
+  {
+   "id": "lab-research-speed-5",
+   "name": "Lab research speed 5",
+   "prereqs": [
+    "lab-research-speed-4",
+    "production-science-pack"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 500,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack"
+   ],
+   "bonus": {
+    "lab_speed_pct": 50
+   }
+  },
+  {
+   "id": "lab-research-speed-6",
+   "name": "Lab research speed 6",
+   "prereqs": [
+    "lab-research-speed-5",
+    "utility-science-pack"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 500,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "lab_speed_pct": 60
+   }
   },
   {
    "id": "effect-transmission",
@@ -5270,6 +5389,69 @@
    ],
    "bonus": {
     "bulk_hand": 1
+   }
+  },
+  {
+   "id": "inserter-capacity-bonus-5",
+   "name": "Inserter capacity bonus 5",
+   "prereqs": [
+    "inserter-capacity-bonus-4"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 300,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack"
+   ],
+   "bonus": {
+    "bulk_hand": 2
+   }
+  },
+  {
+   "id": "inserter-capacity-bonus-6",
+   "name": "Inserter capacity bonus 6",
+   "prereqs": [
+    "inserter-capacity-bonus-5"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 400,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack"
+   ],
+   "bonus": {
+    "bulk_hand": 2
+   }
+  },
+  {
+   "id": "inserter-capacity-bonus-7",
+   "name": "Inserter capacity bonus 7",
+   "prereqs": [
+    "inserter-capacity-bonus-6",
+    "utility-science-pack"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 600,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "hand": 1,
+    "bulk_hand": 2
    }
   },
   {
@@ -5351,7 +5533,8 @@
    "unlocks": [
     "rocket-silo",
     "rocket-part",
-    "satellite"
+    "satellite",
+    "cargo-landing-pad"
    ],
    "trigger": null,
    "count": 1000,

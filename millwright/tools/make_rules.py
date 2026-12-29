@@ -14,21 +14,22 @@ def fluid(id, name, color): I.append(dict(id=id, name=name, stack=1, icon='drop'
 def things(tab, *rows):
     for id, name, stack in rows: it(id, name, stack, 'entity', '#ffffff', tab, place=id)
 things('logistics',
-    ('wooden-chest', 'Wooden chest', 50), ('iron-chest', 'Iron chest', 50), ('steel-chest', 'Steel chest', 50), ('storage-tank', 'Storage tank', 25),
+    ('wooden-chest', 'Wooden chest', 50), ('iron-chest', 'Iron chest', 50), ('steel-chest', 'Steel chest', 50), ('storage-tank', 'Storage tank', 50),
     ('transport-belt', 'Transport belt', 100), ('fast-transport-belt', 'Fast transport belt', 100), ('express-transport-belt', 'Express transport belt', 100),
     ('underground-belt', 'Underground belt', 50), ('fast-underground-belt', 'Fast underground belt', 50), ('express-underground-belt', 'Express underground belt', 50),
     ('splitter', 'Splitter', 50), ('fast-splitter', 'Fast splitter', 50), ('express-splitter', 'Express splitter', 50),
     ('burner-inserter', 'Burner inserter', 50), ('inserter', 'Inserter', 50), ('long-handed-inserter', 'Long-handed inserter', 50), ('fast-inserter', 'Fast inserter', 50), ('bulk-inserter', 'Bulk inserter', 50),
     ('small-electric-pole', 'Small electric pole', 50), ('medium-electric-pole', 'Medium electric pole', 50), ('big-electric-pole', 'Big electric pole', 50), ('substation', 'Substation', 50),
     ('pipe', 'Pipe', 100), ('pipe-to-ground', 'Pipe to ground', 50), ('pump', 'Pump', 50), ('small-lamp', 'Lamp', 50))
-it('concrete', 'Concrete', 100, 'concrete', '#8f908c', 'logistics')
-it('landfill', 'Landfill', 100, 'powder', '#7a6243', 'logistics')
+it('concrete', 'Concrete', 100, 'concrete', '#8f908c', 'logistics', tile=140)
+it('refined-concrete', 'Refined concrete', 100, 'concrete', '#b3b6b6', 'logistics', tile=150)
+it('landfill', 'Landfill', 100, 'powder', '#7a6243', 'logistics', fills=True)
 things('production',
     ('offshore-pump', 'Offshore pump', 20), ('boiler', 'Boiler', 50), ('steam-engine', 'Steam engine', 10), ('solar-panel', 'Solar panel', 50), ('accumulator', 'Accumulator', 50),
     ('burner-mining-drill', 'Burner mining drill', 50), ('electric-mining-drill', 'Electric mining drill', 50), ('pumpjack', 'Pumpjack', 20),
     ('stone-furnace', 'Stone furnace', 50), ('steel-furnace', 'Steel furnace', 50), ('electric-furnace', 'Electric furnace', 50),
     ('assembling-machine-1', 'Assembling machine 1', 50), ('assembling-machine-2', 'Assembling machine 2', 50), ('assembling-machine-3', 'Assembling machine 3', 50),
-    ('oil-refinery', 'Oil refinery', 10), ('chemical-plant', 'Chemical plant', 10), ('lab', 'Lab', 10), ('beacon', 'Beacon', 20), ('rocket-silo', 'Rocket silo', 1))
+    ('oil-refinery', 'Oil refinery', 10), ('chemical-plant', 'Chemical plant', 10), ('lab', 'Lab', 10), ('beacon', 'Beacon', 20), ('rocket-silo', 'Rocket silo', 1), ('cargo-landing-pad', 'Cargo landing pad', 1))
 for k, n, c in [('speed', 'Speed module', '#3d8fd6'), ('productivity', 'Productivity module', '#d8573d'), ('efficiency', 'Efficiency module', '#4fae4c')]:
     for t in (1, 2, 3): it(f'{k}-module' + ('' if t == 1 else f'-{t}'), n + ('' if t == 1 else f' {t}'), 50, f'module{t}', c, 'production')
 it('wood', 'Wood', 100, 'log', '#9a6b3f', fuel_kj=2000)
@@ -40,7 +41,7 @@ it('solid-fuel', 'Solid fuel', 50, 'cube', '#4a4038', fuel_kj=12000)
 it('iron-plate', 'Iron plate', 100, 'plate', '#c3c9cf')
 it('copper-plate', 'Copper plate', 100, 'plate', '#e08850')
 it('steel-plate', 'Steel plate', 100, 'plate', '#7d8894')
-it('stone-brick', 'Stone brick', 100, 'brick', '#a99a86')
+it('stone-brick', 'Stone brick', 100, 'brick', '#a99a86', tile=130)
 it('plastic-bar', 'Plastic bar', 100, 'bar', '#e6e4dc')
 it('sulfur', 'Sulfur', 50, 'powder', '#d9c832')
 it('battery', 'Battery', 200, 'battery', '#c7772e')
@@ -87,7 +88,7 @@ r('burner-inserter', .5, {'iron-plate': 1, 'iron-gear-wheel': 1}, start=S); r('i
 r('long-handed-inserter', .5, {'inserter': 1, 'iron-gear-wheel': 1, 'iron-plate': 1}); r('fast-inserter', .5, {'electronic-circuit': 2, 'inserter': 1, 'iron-plate': 2}); r('bulk-inserter', .5, {'advanced-circuit': 1, 'electronic-circuit': 15, 'fast-inserter': 1, 'iron-gear-wheel': 15})
 r('small-electric-pole', .5, {'wood': 1, 'copper-cable': 2}, 2); r('medium-electric-pole', .5, {'iron-stick': 4, 'steel-plate': 2, 'copper-cable': 2}); r('big-electric-pole', .5, {'iron-stick': 8, 'steel-plate': 5, 'copper-cable': 4}); r('substation', .5, {'advanced-circuit': 5, 'copper-cable': 6, 'steel-plate': 10})
 r('pipe', .5, {'iron-plate': 1}); r('pipe-to-ground', .5, {'pipe': 10, 'iron-plate': 5}, 2); r('pump', 2, {'engine-unit': 1, 'pipe': 1, 'steel-plate': 1}); r('small-lamp', .5, {'copper-cable': 3, 'electronic-circuit': 1, 'iron-plate': 1})
-r('concrete', 10, {'iron-ore': 1, 'stone-brick': 5, 'water': 100}, 10, cat='mix'); r('landfill', .5, {'stone': 50})
+r('concrete', 10, {'iron-ore': 1, 'stone-brick': 5, 'water': 100}, 10, cat='mix'); r('refined-concrete', 15, {'concrete': 20, 'iron-stick': 8, 'steel-plate': 1, 'water': 100}, 10, cat='mix'); r('landfill', .5, {'stone': 50})
 r('offshore-pump', .5, {'pipe': 3, 'iron-gear-wheel': 2}); r('boiler', .5, {'stone-furnace': 1, 'pipe': 4}); r('steam-engine', .5, {'iron-gear-wheel': 8, 'pipe': 5, 'iron-plate': 10})
 r('solar-panel', 10, {'copper-plate': 5, 'electronic-circuit': 15, 'steel-plate': 5}); r('accumulator', 10, {'battery': 5, 'iron-plate': 2})
 r('burner-mining-drill', 2, {'iron-gear-wheel': 3, 'stone-furnace': 1, 'iron-plate': 3}, start=S); r('electric-mining-drill', 2, {'electronic-circuit': 3, 'iron-gear-wheel': 5, 'iron-plate': 10}); r('pumpjack', 5, {'electronic-circuit': 5, 'iron-gear-wheel': 10, 'pipe': 10, 'steel-plate': 5})
@@ -102,7 +103,7 @@ for k in ('speed', 'productivity', 'efficiency'):
 r('basic-oil-processing', 5, {'crude-oil': 100}, {'petroleum-gas': 45}, 'oil', name='Basic oil processing', boxes={'crude-oil': 1, 'petroleum-gas': 2}, **P)
 r('advanced-oil-processing', 5, {'water': 50, 'crude-oil': 100}, {'heavy-oil': 25, 'light-oil': 45, 'petroleum-gas': 55}, 'oil', name='Advanced oil processing', boxes={'water': 0, 'crude-oil': 1, 'heavy-oil': 0, 'light-oil': 1, 'petroleum-gas': 2}, **P)
 r('heavy-oil-cracking', 2, {'water': 30, 'heavy-oil': 40}, {'light-oil': 30}, 'chem', name='Heavy oil cracking to light oil', boxes={'water': 0, 'heavy-oil': 1}, **P); r('light-oil-cracking', 2, {'water': 30, 'light-oil': 30}, {'petroleum-gas': 20}, 'chem', name='Light oil cracking to petroleum gas', boxes={'water': 0, 'light-oil': 1}, **P)
-r('solid-fuel-from-petroleum-gas', 2, {'petroleum-gas': 20}, {'solid-fuel': 1}, 'chem', name='Solid fuel from petroleum gas', **P); r('solid-fuel-from-light-oil', 2, {'light-oil': 10}, {'solid-fuel': 1}, 'chem', name='Solid fuel from light oil', **P); r('solid-fuel-from-heavy-oil', 2, {'heavy-oil': 20}, {'solid-fuel': 1}, 'chem', name='Solid fuel from heavy oil', **P)
+r('solid-fuel-from-petroleum-gas', 1, {'petroleum-gas': 20}, {'solid-fuel': 1}, 'chem', name='Solid fuel from petroleum gas', **P); r('solid-fuel-from-light-oil', 1, {'light-oil': 10}, {'solid-fuel': 1}, 'chem', name='Solid fuel from light oil', **P); r('solid-fuel-from-heavy-oil', 1, {'heavy-oil': 20}, {'solid-fuel': 1}, 'chem', name='Solid fuel from heavy oil', **P)
 r('plastic-bar', 1, {'coal': 1, 'petroleum-gas': 20}, 2, 'chem', **P); r('sulfur', 1, {'petroleum-gas': 30, 'water': 30}, 2, 'chem', **P); r('sulfuric-acid', 1, {'iron-plate': 1, 'sulfur': 5, 'water': 100}, 50, 'chem', **P); r('lubricant', 1, {'heavy-oil': 10}, 10, 'chem', **P)
 r('battery', 4, {'iron-plate': 1, 'copper-plate': 1, 'sulfuric-acid': 20}, cat='chem', **P)
 r('iron-gear-wheel', .5, {'iron-plate': 2}, start=S, **P); r('iron-stick', .5, {'iron-plate': 1}, 2, **P); r('copper-cable', .5, {'copper-plate': 1}, 2, **P); r('electronic-circuit', .5, {'copper-cable': 3, 'iron-plate': 1}, **P)
@@ -110,6 +111,7 @@ r('advanced-circuit', 6, {'electronic-circuit': 2, 'plastic-bar': 2, 'copper-cab
 r('engine-unit', 10, {'steel-plate': 1, 'iron-gear-wheel': 1, 'pipe': 2}, cat='assemble', **P); r('electric-engine-unit', 10, {'electronic-circuit': 2, 'engine-unit': 1, 'lubricant': 15}, cat='mix', **P)
 r('flying-robot-frame', 20, {'battery': 2, 'electric-engine-unit': 1, 'electronic-circuit': 3, 'steel-plate': 1}, **P); r('low-density-structure', 15, {'copper-plate': 20, 'steel-plate': 2, 'plastic-bar': 5}, **P)
 r('rail', .5, {'iron-stick': 1, 'steel-plate': 1, 'stone': 1}, 2); r('rocket-fuel', 15, {'solid-fuel': 10, 'light-oil': 10}, cat='mix', **P); r('rocket-part', 3, {'low-density-structure': 10, 'processing-unit': 10, 'rocket-fuel': 10}, cat='rocket', **P)
+r('cargo-landing-pad', 30, {'concrete': 200, 'processing-unit': 10, 'steel-plate': 25})
 r('satellite', 5, {'accumulator': 100, 'low-density-structure': 100, 'processing-unit': 100, 'radar': 5, 'rocket-fuel': 50, 'solar-panel': 100})
 r('automation-science-pack', 5, {'copper-plate': 1, 'iron-gear-wheel': 1}, **P); r('logistic-science-pack', 6, {'inserter': 1, 'transport-belt': 1}, **P); r('military-science-pack', 10, {'grenade': 1, 'piercing-rounds-magazine': 1, 'stone-wall': 2}, 2, **P)
 r('chemical-science-pack', 24, {'advanced-circuit': 3, 'engine-unit': 2, 'sulfur': 1}, 2, **P); r('production-science-pack', 21, {'electric-furnace': 1, 'productivity-module': 1, 'rail': 30}, 3, **P); r('utility-science-pack', 21, {'flying-robot-frame': 1, 'low-density-structure': 3, 'processing-unit': 2}, 3, **P)
@@ -125,7 +127,7 @@ e('burner-inserter', 'inserter', 1, 1, .1, cycle=76, range=1, power_w=144000, bu
 e('inserter', 'inserter', 1, 1, .1, cycle=70, range=1, power_w=15100, drain_w=400)
 e('long-handed-inserter', 'inserter', 1, 1, .1, cycle=48, range=2, power_w=21400, drain_w=400)
 e('fast-inserter', 'inserter', 1, 1, .1, cycle=24, range=1, power_w=59300, drain_w=500)
-e('bulk-inserter', 'inserter', 1, 1, .1, cycle=24, range=1, power_w=168000, drain_w=1000, hand=2)
+e('bulk-inserter', 'inserter', 1, 1, .1, cycle=24, range=1, power_w=169000, drain_w=1000, hand=2)
 e('wooden-chest', 'chest', 1, 1, .1, slots=16); e('iron-chest', 'chest', 1, 1, slots=32); e('steel-chest', 'chest', 1, 1, slots=48)
 e('small-electric-pole', 'pole', 1, 1, .1, wire_x10=75, supply=5); e('medium-electric-pole', 'pole', 1, 1, .1, wire_x10=90, supply=7); e('big-electric-pole', 'pole', 2, 2, .1, wire_x10=320, supply=4); e('substation', 'pole', 2, 2, .1, wire_x10=180, supply=18)
 e('pipe', 'pipe', 1, 1, .1, fluid=100); e('pipe-to-ground', 'pipe_ground', 1, 1, .1, fluid=100, range=11); e('storage-tank', 'tank', 3, 3, .5, fluid=25000); e('pump', 'mover', 1, 2, .2, fluid=400, rate=1200, power_w=29000, drain_w=1000)
@@ -136,7 +138,7 @@ e('pumpjack', 'pumpjack', 3, 3, .5, rate=10, power_w=90000, modules=2)
 e('stone-furnace', 'furnace', 2, 2, speed_pm=1000, power_w=90000, burner=True, crafts=['smelt']); e('steel-furnace', 'furnace', 2, 2, speed_pm=2000, power_w=90000, burner=True, crafts=['smelt']); e('electric-furnace', 'furnace', 3, 3, speed_pm=2000, power_w=180000, drain_w=6000, modules=2, crafts=['smelt'])
 e('assembling-machine-1', 'assembler', 3, 3, speed_pm=500, power_w=75000, drain_w=2500, crafts=['craft', 'assemble']); e('assembling-machine-2', 'assembler', 3, 3, speed_pm=750, power_w=150000, drain_w=5000, modules=2, crafts=['craft', 'assemble', 'mix']); e('assembling-machine-3', 'assembler', 3, 3, speed_pm=1250, power_w=375000, drain_w=12500, modules=4, crafts=['craft', 'assemble', 'mix'])
 e('oil-refinery', 'assembler', 5, 5, speed_pm=1000, power_w=420000, drain_w=14000, modules=3, crafts=['oil']); e('chemical-plant', 'assembler', 3, 3, .1, speed_pm=1000, power_w=210000, drain_w=7000, modules=3, crafts=['chem'])
-e('lab', 'lab', 3, 3, speed_pm=1000, power_w=60000, modules=2); e('beacon', 'beacon', 3, 3, .2, power_w=0, drain_w=480000, modules=2, area=9); e('rocket-silo', 'silo', 9, 9, 1, speed_pm=1000, power_w=4000000, drain_w=133000, modules=4, crafts=['rocket'])
+e('lab', 'lab', 3, 3, speed_pm=1000, power_w=60000, modules=2); e('beacon', 'beacon', 3, 3, .2, power_w=0, drain_w=480000, modules=2, area=9); e('rocket-silo', 'silo', 9, 9, 1, speed_pm=1000, power_w=4000000, drain_w=133000, modules=4, crafts=['rocket']); e('cargo-landing-pad', 'pad', 8, 8, 1, slots=80)
 e('stone-wall', 'wall', 1, 1); e('gun-turret', 'turret', 2, 2, .5); e('radar', 'radar', 3, 3, .1, power_w=300000)
 e('tree', 'tree', 1, 1, .55, drops={'wood': 4}); e('rock', 'rock', 2, 2, 2, drops={'stone': 20})
 
@@ -191,7 +193,7 @@ t('flammables', 'Flammables', ['oil-processing'], [], n=50, sec=30, packs='RG')
 t('battery', 'Battery', ['sulfur-processing'], ['battery'], n=150, sec=30, packs='RG')
 t('solar-energy', 'Solar energy', ['steel-processing'] + L, ['solar-panel'], n=250, sec=30, packs='RG')
 t('electric-energy-accumulators', 'Electric energy accumulators', ['battery', 'electric-energy-distribution-1'], ['accumulator'], n=150, sec=30, packs='RG')
-t('concrete', 'Concrete', ['advanced-material-processing', 'automation-2'], ['concrete'], n=250, sec=30, packs='RG')
+t('concrete', 'Concrete', ['advanced-material-processing', 'automation-2'], ['concrete', 'refined-concrete', 'iron-stick'], n=250, sec=30, packs='RG')
 t('landfill', 'Landfill', L, ['landfill'], n=50, sec=30, packs='RG')
 t('railway', 'Railway', ['engine', 'logistics-2'], ['iron-stick', 'rail'], n=75, sec=30, packs='RG')
 t('modules', 'Modules', ['advanced-circuit'], [], n=100, sec=30, packs='RG')
@@ -220,11 +222,16 @@ t('lab-research-speed-4', 'Lab research speed 4', ['lab-research-speed-3'], [], 
 t('production-science-pack', 'Production science pack', ['advanced-material-processing-2', 'productivity-module', 'railway'], ['production-science-pack'], n=100, sec=30, packs='RGB')
 t('utility-science-pack', 'Utility science pack', ['low-density-structure', 'processing-unit', 'robotics'], ['utility-science-pack'], n=100, sec=30, packs='RGB')
 t('automation-3', 'Automation 3', ['electric-engine', 'production-science-pack', 'speed-module'], ['assembling-machine-3'], n=150, sec=60, packs='RGBP')
-t('logistics-3', 'Logistics 3', ['logistics-2', 'lubricant', 'production-science-pack'], ['express-transport-belt', 'express-underground-belt', 'express-splitter'], n=300, sec=15, packs='RGBP')
+t('logistics-3', 'Logistics 3', ['lubricant', 'production-science-pack'], ['express-transport-belt', 'express-underground-belt', 'express-splitter'], n=300, sec=15, packs='RGBP')
+t('lab-research-speed-5', 'Lab research speed 5', ['lab-research-speed-4', 'production-science-pack'], [], n=500, sec=30, packs='RGBP', lab_speed_pct=50)
+t('lab-research-speed-6', 'Lab research speed 6', ['lab-research-speed-5', 'utility-science-pack'], [], n=500, sec=30, packs='RGBPY', lab_speed_pct=60)
 t('effect-transmission', 'Effect transmission', ['processing-unit', 'production-science-pack'], ['beacon'], n=75, sec=30, packs='RGBP')
 t('inserter-capacity-bonus-4', 'Inserter capacity bonus 4', ['inserter-capacity-bonus-3', 'production-science-pack'], [], n=250, sec=30, packs='RGBP', bulk_hand=1)
+t('inserter-capacity-bonus-5', 'Inserter capacity bonus 5', ['inserter-capacity-bonus-4'], [], n=300, sec=30, packs='RGBP', bulk_hand=2)
+t('inserter-capacity-bonus-6', 'Inserter capacity bonus 6', ['inserter-capacity-bonus-5'], [], n=400, sec=30, packs='RGBP', bulk_hand=2)
+t('inserter-capacity-bonus-7', 'Inserter capacity bonus 7', ['inserter-capacity-bonus-6', 'utility-science-pack'], [], n=600, sec=30, packs='RGBPY', hand=1, bulk_hand=2)
 for k, n in [('speed', 'Speed'), ('productivity', 'Productivity'), ('efficiency', 'Efficiency')]: t(f'{k}-module-3', f'{n} module 3', [f'{k}-module-2', 'production-science-pack'], [f'{k}-module-3'], n=300, sec=60, packs='RGBP')
-t('rocket-silo', 'Rocket silo', ['concrete', 'electric-energy-accumulators', 'productivity-module-3', 'radar', 'rocket-fuel', 'solar-energy', 'speed-module-3', 'utility-science-pack'], ['rocket-silo', 'rocket-part', 'satellite'], n=1000, sec=60, packs='RGBPY')
+t('rocket-silo', 'Rocket silo', ['concrete', 'electric-energy-accumulators', 'productivity-module-3', 'radar', 'rocket-fuel', 'solar-energy', 'speed-module-3', 'utility-science-pack'], ['rocket-silo', 'rocket-part', 'satellite', 'cargo-landing-pad'], n=1000, sec=60, packs='RGBPY')
 t('mining-productivity-3', 'Mining productivity 3', ['mining-productivity-2', 'production-science-pack', 'utility-science-pack'], [], n=1000, sec=60, packs='RGBPY', drill_productivity_pct=10)
 
 

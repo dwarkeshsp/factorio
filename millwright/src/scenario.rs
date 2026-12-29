@@ -81,6 +81,7 @@ pub fn begin(s: &mut Session, text: &str) -> Result<(), String> {
     s.g.s.combat.calm = true;
     for step in plan.setup { prepare(s, step)?; }
     s.g.s.combat.calm = !plan.enemies;
+    if plan.enemies { crate::combat::make_room(&mut s.g.s.world, &s.g.p); s.g.s.world.version += 1; }
     // A shift that names something the rules lack would otherwise wait silently for ever.
     for x in &plan.shifts {
         match &x.when { When::MachineMade { item, .. } => { id_of(&s.g, item)?; } When::Tech(t) => { tech(&s.g, t)?; } When::Tick(_) => {} }

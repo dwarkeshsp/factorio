@@ -12,7 +12,7 @@ One deterministic program holds the world, the interface and the drawing. So a g
 
 The path from an empty hand to a rocket launch: mining and hand-crafting; three tiers of belts, undergrounds and splitters; five inserters; drills, furnaces, assemblers and labs; steam, solar and accumulator power; oil, refineries and chemistry with pipes, tanks and pumps; modules and beacons; seven science packs, about 80 technologies and the rocket silo. Belts, inserters, machines, power, yields and working stocks are checked against the published numbers in `tests/rates.rs`.
 
-Factories pollute. Smog drifts, trees soak some of it up, and nests that breathe it send attacks that grow with time, smoke and nests destroyed. Against them: gun turrets, walls, guns, grenades and repair packs. A character who dies comes back after ten seconds without what they carried. `tests/combat.rs` checks this; `cargo run --release --example siege -- 1 6 80 5` shows how attacks grow over six hours, and `--example battle -- DIR` draws staged fights. Set `combat.enemies` to false in a rules file for a world without them.
+Factories pollute. Smog drifts, trees soak some of it up, and nests that breathe it send attacks that grow with time, smoke and nests destroyed. Against them: gun turrets, walls, guns, grenades and repair packs. A character who dies comes back after ten seconds without what they carried. `tests/combat.rs` checks this; `cargo run --release --example siege -- 1 6 80 5` shows how attacks grow over six hours, `--example fresh -- 1 150 120` what an undefended new base meets, `--example speed -- data/plans/blue-1.json 2` what enemies cost in time, and `--example battle -- DIR` draws staged fights. Set `combat.enemies` to false in a rules file for a world without them.
 
 Left out on purpose or for now: trains, circuit networks, robots, nuclear power, and research past the rocket.
 
@@ -49,7 +49,7 @@ python3 -m pytest python/tests                   # free: stand-in models, no pai
 ```
 
 - The game stands still while the model thinks. With `--speed 1` (or `0.25`) it runs on for as long as the model thought, at that speed, before the model's actions are done. Failed or retried requests are not charged.
-- The score is how much of the way to a rocket the player covered, out of 10,000: every technology the rocket needs, the silo and the rocket's 100 parts, each weighted by the raw materials and machine time in it. Stockpiles and side technologies earn nothing. A game that stops early has no score.
+- The score is how much of the way to a rocket the player covered, out of 10,000: every technology the rocket needs, the silo, the rocket's 100 parts, its satellite and the landing pad, each weighted by the raw materials and machine time in it. Stockpiles and side technologies earn nothing. A game that stops early has no score.
 - Every model has the same prompt and the same single tool, a list of mouse and keyboard actions. When its history grows long it writes notes and goes on from those.
 - `--usd` is required for a model: no turn starts once that much is spent.
 

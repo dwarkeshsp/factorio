@@ -67,6 +67,16 @@ impl Solid {
         out.turn.clear();
         out
     }
+    /// The mirror image, left for right, inside a footprint `w` wide.
+    pub fn mirror(&self, w: f32) -> Solid {
+        let mut out = self.clone();
+        for p in out.ps.iter_mut() {
+            p.o[0] = w - p.o[0]; p.yaw.0 = -p.yaw.0;
+            match &mut p.s { Sh::Cap(a, b, ..) | Sh::Tube(a, b, _) => { a[0] = -a[0]; b[0] = -b[0]; } Sh::Gear(_, _, _, t) if p.axis != 0 => *t = -*t, _ => {} }
+        }
+        out.turn.clear();
+        out
+    }
     /// Turn by any angle about a point, for things that face every way. Only rods, balls and upright shapes survive this.
     pub fn spin(&self, cx: f32, cy: f32, a: f32) -> Solid {
         let (s, c) = a.sin_cos();

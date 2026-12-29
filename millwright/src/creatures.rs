@@ -18,6 +18,8 @@ pub struct Unit {
     pub path: Vec<(i16, i16)>, pub step: u32, pub cool: i32, pub stuck: u16, pub walking: bool,
     /// Ticks before it looks for a way again after finding none.
     pub patience: u16,
+    /// Ticks before it checks again whether the way straight ahead is open, and whether it was.
+    #[serde(default)] pub look: u8, #[serde(default)] pub straight: bool,
 }
 
 /// Working space for finding ways, kept between searches so that each one touches only what it visits.
@@ -145,13 +147,16 @@ impl Game {
                     let r = (n.x, n.y, n.w, n.h);
                     if gap(u.x, u.y, r) < 5 * T { u.mode = Mode::Rest; u.path.clear(); continue; }
                     // A long way home is worked out in full; it is rare, and most never get to go home.
-                    if u.path.is_empty() && u.patience == 0 { if let Some(w) = self.route((u.x.div_euclid(T), u.y.div_euclid(T)), r, 60_000) { u.path = w; u.step = 0; } }
+                    if u.path.is_empty() && u.patience == 0 && !u.straight { if let Some(w) = self.route((u.x.div_euclid(T), u.y.div_euclid(T)), r, 60_000) { u.path = w; u.step = 0; } }
                     if !self.approach(u, r, q.speed) && u.path.is_empty() { if from_player > 40 * T || !alive { u.mode = Mode::Gone; } else { u.patience = 600; } }
                 }
                 Mode::Join => {
                     let Some(g) = self.s.combat.groups.iter().find(|g| g.id == u.group) else { u.group = 0; u.mode = Mode::Home; continue };
                     let r = (g.x, g.y, 1, 1);
-                    if gap(u.x, u.y, r) > 3 * T { self.approach(u, r, q.speed); }
+                    if gap(u.x, u.y, r) > 3 * T && !self.approach(u, r, q.speed) {
+                        // Too far around for a quick look: work it out in full, once, or stay at home.
+                        match self.route((u.x.div_euclid(T), u.y.div_euclid(T)), r, 60_000) { Some(w) => { u.path = w; u.step = 0; } None => { u.group = 0; u.mode = Mode::Home; } }
+                    }
                 }
                 Mode::March => {
                     let Some(gi) = self.s.combat.groups.iter().position(|g| g.id == u.group) else { u.mode = Mode::Rest; continue };
@@ -234,7 +239,8 @@ impl Game {
     /// Head for a box: straight if nothing is in between, otherwise by a way found for the purpose. False when there is none.
     fn approach(&mut self, u: &mut Unit, r: (i32, i32, i32, i32), speed: i32) -> bool {
         let (gx, gy) = (u.x.clamp(r.0 * T + T / 2, (r.0 + r.2) * T - T / 2), u.y.clamp(r.1 * T + T / 2, (r.1 + r.3) * T - T / 2));
-        if self.open_line(u.x, u.y, gx, gy, r) { u.path.clear(); u.step = 0; self.walk(u, gx, gy, speed); return true; }
+        if u.look == 0 || u.stuck > 0 { u.look = 8; u.straight = self.open_line(u.x, u.y, gx, gy, r); } else { u.look -= 1; }
+        if u.straight { u.path.clear(); u.step = 0; self.walk(u, gx, gy, speed); return true; }
         // A way goes stale when what it leads to has moved.
         let stale = u.path.last().map_or(true, |l| { let (lx, ly) = (l.0 as i32, l.1 as i32); (lx - lx.clamp(r.0 - 1, r.0 + r.2)).abs().max((ly - ly.clamp(r.1 - 1, r.1 + r.3)).abs()) > 2 });
         if stale || u.step as usize >= u.path.len() || u.stuck > 90 {

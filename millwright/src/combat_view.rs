@@ -166,7 +166,7 @@ pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
 
 /// How pollution colours the map.
 pub fn haze(g: &Game, x: i32, y: i32, c: C) -> C { let s = g.s.combat.smog(x, y) / UNIT; if s < 1 { c } else { mix(c, rgb(0xd8301c), (8 + isqrt(s * 4)).min(52) as i32) } }
-pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm => rgb(0xff2a1e), Kind::Turret => rgb(0xd6b02a), Kind::Wall => rgb(0xd2dcd0), Kind::Radar => rgb(0x2f8fc0), _ => return None }) }
+pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm => rgb(0xff2a1e), Kind::Turret => rgb(0xd6b02a), Kind::Pad => rgb(0x60b2e8), Kind::Wall => rgb(0xd2dcd0), Kind::Radar => rgb(0x2f8fc0), _ => return None }) }
 /// Creatures in sight of the player or a radar, bodies with things in them, and flashing alarms, as (tile, colour, size).
 pub fn dots(g: &Game) -> Vec<((i32, i32), C, i32)> {
     let (px, py) = g.s.player.tile();
@@ -197,6 +197,12 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
     if now < most { let k = (now * 100 / most) as i32; v.push(Elem::Bar { r: R::new(ui.w / 2 - 210, if pl.tool == crate::plans::Tool::None { y - 18 } else { y - 46 }, 420, 9), k, c: if k > 50 { rgb(0x4fc25a) } else if k > 25 { rgb(0xe0b036) } else { RED } }); }
     let t = g.s.world.tick;
     let mut row = 0;
+    // Said once, for two minutes: from here on there will be attacks.
+    if g.s.combat.reached_at.map_or(false, |k| t < k + 7200) && !g.s.combat.calm {
+        v.push(Elem::Area { r: R::new(10, 32, 390, 26), act: Act::Alarm });
+        v.push(Elem::Label { x: 42, y: 36, size: 13, bold: true, text: "Your smog has reached a nest: expect attacks".into(), c: rgb(0xffd75a) });
+        row = 1;
+    }
     for (a, one, many) in [(Alarm::Destroyed, "Building destroyed", "Buildings destroyed"), (Alarm::Attacked, "Building under attack", "Buildings under attack"), (Alarm::NoAmmo, "Turret out of ammunition", "Turrets out of ammunition")] {
         let n = g.s.combat.alarms.iter().filter(|x| x.3 == a && t - x.2 < 600).count();
         if n == 0 { continue; }

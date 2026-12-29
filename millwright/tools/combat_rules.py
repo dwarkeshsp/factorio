@@ -59,7 +59,7 @@ HEALTH = {
     "burner-mining-drill": 150, "electric-mining-drill": 300, "pumpjack": 200,
     "stone-furnace": 200, "steel-furnace": 300, "electric-furnace": 350,
     "assembling-machine-1": 300, "assembling-machine-2": 350, "assembling-machine-3": 400,
-    "chemical-plant": 300, "oil-refinery": 350, "lab": 150, "beacon": 200, "rocket-silo": 5000,
+    "chemical-plant": 300, "oil-refinery": 350, "lab": 150, "beacon": 200, "rocket-silo": 5000, "cargo-landing-pad": 1000,
     "gun-turret": 400, "stone-wall": 350, "radar": 250, "tree": 50, "rock": 500,
 }
 _fire = lambda p: {"fire": [0, p]}
@@ -67,7 +67,7 @@ RESIST = {
     "stone-wall": {"physical": [3, 20], "explosion": [10, 30], "fire": [0, 100], "acid": [0, 80], "laser": [0, 70]},
     "radar": _fire(70), "transport-belt": _fire(50), "fast-transport-belt": _fire(50), "express-transport-belt": _fire(50), "underground-belt": _fire(60), "fast-underground-belt": _fire(60), "express-underground-belt": _fire(60),
     "splitter": _fire(60), "fast-splitter": _fire(60), "express-splitter": _fire(60), "burner-inserter": _fire(90), "inserter": _fire(90), "long-handed-inserter": _fire(90), "fast-inserter": _fire(90), "bulk-inserter": _fire(90),
-    "iron-chest": _fire(80), "steel-chest": _fire(90), "medium-electric-pole": _fire(100), "big-electric-pole": _fire(100), "substation": _fire(90),
+    "offshore-pump": _fire(70), "rocket-silo": _fire(60), "iron-chest": _fire(80), "steel-chest": _fire(90), "medium-electric-pole": _fire(100), "big-electric-pole": _fire(100), "substation": _fire(90),
     "pipe": _fire(80), "pipe-to-ground": _fire(80), "pump": _fire(80), "boiler": _fire(90), "steam-engine": _fire(70), "stone-furnace": _fire(80), "steel-furnace": _fire(100), "electric-furnace": _fire(80),
     "assembling-machine-1": _fire(70), "assembling-machine-2": _fire(70), "assembling-machine-3": _fire(70),
 }
@@ -94,8 +94,8 @@ def combat():
         "grenade": {"range": 15, "radius_x100": 650, "damage": 35},
         "repair": {"per_pack": 600, "per_tick": 2},
         "player": {"health": 250, "regen": 9, "regen_after": 600, "respawn": 600, "kit": {"pistol": 1, "firearm-magazine": 10}},
-        "groups": {"gather": [3600, 36000], "late": 7200, "most": 200, "groups": 30, "vision": 30},
-        "expansion": {"wait": [36000, 216000], "size": [5, 10], "chunks": [3, 5]},
+        "groups": {"gather": [3600, 36000], "late": 7200, "most": 200, "start": 5, "step": 3, "groups": 30, "vision": 30},
+        "expansion": {"first": 216000, "keep": 2, "wait": [36000, 216000], "size": [5, 10], "chunks": [3, 5]},
         "map": {"clear": 150, "cell": 72, "chance_pct": 70, "nests": [2, 7]},
     }
 

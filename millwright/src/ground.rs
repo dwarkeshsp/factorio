@@ -40,6 +40,36 @@ fn darken(d: &mut Sprite, s: &pack::Shade, x: i32, y: i32) {
     for yy in y.max(0)..(y + s.h).min(d.h) { for xx in x.max(0)..(x + s.w).min(d.w) { let k = 255 - s.px[((yy - y) * s.w + xx - x) as usize] as u32; let q = &mut d.px[(yy * d.w + xx) as usize]; for i in 0..3 { q[i] = (q[i] as u32 * k / 255) as u8; } } }
 }
 
+/// One tile of floor: bricks, cast slabs two tiles across, or smooth plates with a bright edge.
+fn floor(w: &World, p: &Protos, i: Id, out: &mut Sprite, x: i32, y: i32, sx: i32, sy: i32, z: i32) {
+    let it = &p.items[i as usize];
+    let brick = it.id == "stone-brick"; let fine = it.id == "refined-concrete";
+    let base = if brick { [139.0, 126.0, 108.0] } else if fine { [150.0, 153.0, 152.0] } else { [122.0, 121.0, 115.0] };
+    let same = |dx: i32, dy: i32| w.floor.get(&(x + dx, y + dy)) == Some(&i);
+    let side = [same(0, -1), same(1, 0), same(0, 1), same(-1, 0)];
+    let u = z as f32; let px = 1.0 / u;
+    for b in 0..z { for a in 0..z {
+        let (fx, fy) = ((a as f32 + 0.5) / u, (b as f32 + 0.5) / u);
+        let (gx, gy) = (x as f32 + fx, y as f32 + fy);
+        let mut k = 0.94 + 0.12 * noise(31, gx * 16.0, gy * 16.0, 3.0) + 0.1 * (noise(32, gx * 16.0, gy * 16.0, 40.0) - 0.5);
+        let mut seam = |d: f32, wide: f32, dark: f32| { let wide = wide.max(px * 0.6); if d < wide { k *= dark; } else if d < wide * 2.0 { k *= 1.06; } };
+        if brick {
+            let row = (gy * 4.0).floor(); let v = (gy * 4.0).fract(); let h = (gx * 2.0 + if row as i32 % 2 == 0 { 0.0 } else { 0.5 }) * 1.0;
+            seam((v.min(1.0 - v)) / 4.0, 0.018, 0.68); seam(h.fract().min(1.0 - h.fract()) / 2.0, 0.018, 0.68);
+            k *= 0.9 + 0.2 * (hash(33, h.floor() as i32, row as i32) & 255) as f32 / 255.0;
+        } else {
+            let n = if fine { 1.0 } else { 2.0 };
+            let (mx, my) = ((gx / n).fract() * n, (gy / n).fract() * n);
+            seam(mx.min(n - mx).min(my.min(n - my)), if fine { 0.022 } else { 0.03 }, if fine { 0.76 } else { 0.7 });
+            if fine { let c = ((mx - 0.12).abs().max((my - 0.12).abs())).min((mx - 0.88).abs().max((my - 0.88).abs())); if c < 0.03 { k *= 0.72; } }
+        }
+        // A kerb where the floor ends.
+        let edge = [(side[0], fy), (side[1], 1.0 - fx), (side[2], 1.0 - fy), (side[3], fx)].iter().filter(|s| !s.0).map(|s| s.1).fold(9.0, f32::min);
+        if edge < 0.05f32.max(px) { k *= 0.5; } else if edge < 0.11 { k *= 1.12; }
+        out.px[((sy + b) * out.w + sx + a) as usize] = [(base[0] * k).min(255.0) as u8, (base[1] * k).min(255.0) as u8, (base[2] * k).min(255.0) as u8, 255];
+    } }
+}
+
 impl Ground {
     pub fn begin(&mut self) {
         self.frame += 1;
@@ -48,7 +78,7 @@ impl Ground {
     /// The picture of block (bx, by) at `z` pixels a tile.
     pub fn block(&mut self, w: &World, p: &Protos, bx: i32, by: i32, z: i32) -> &Sprite {
         let mut sig = 7u64;
-        for y in by * B - 1..=by * B + B { for x in bx * B - 1..=bx * B + B { if let Some(i) = World::ix(x, y) { let o = w.ore[i]; let v = if o.n > 0 { (o.item as u64) << 3 | 4 | ore_level(o.n) as u64 } else { w.water[i] as u64 }; sig = (sig ^ v).wrapping_mul(0x100000001b3); } } }
+        for y in by * B - 1..=by * B + B { for x in bx * B - 1..=bx * B + B { if let Some(i) = World::ix(x, y) { let o = w.ore[i]; let f = w.floor.get(&(x, y)).map_or(0, |k| (*k as u64 + 1) << 40); let v = if o.n > 0 { (o.item as u64) << 3 | 4 | ore_level(o.n) as u64 } else { w.water[i] as u64 }; sig = (sig ^ v ^ f).wrapping_mul(0x100000001b3); } } }
         let f = self.frame;
         if self.blocks.get(&(bx, by, z)).map_or(true, |b| b.0 != sig) { let s = self.make(w, p, bx, by, z); self.blocks.insert((bx, by, z), (sig, f, s)); }
         let b = self.blocks.get_mut(&(bx, by, z)).unwrap();
@@ -103,12 +133,14 @@ impl Ground {
             }
             out.px.push([col[0].min(255.0) as u8, col[1].min(255.0) as u8, col[2].min(255.0) as u8, 255]);
         } }
-        if z < 12 { for y in y0..y0 + B { for x in x0..x0 + B { if let Some(i) = World::ix(x, y) { let o = w.ore[i]; if o.n > 0 { let c = p.items[o.item as usize].color; for b in (y - y0) * z..(y - y0 + 1) * z { for a in (x - x0) * z..(x - x0 + 1) * z { let q = &mut out.px[(b * n + a) as usize]; for k in 0..3 { q[k] = ((q[k] as u32 + 2 * c[k] as u32) / 3) as u8; } } } } } } } return out; }
+        for y in y0..y0 + B { for x in x0..x0 + B { if let Some(i) = w.floor.get(&(x, y)) { floor(w, p, *i, &mut out, x, y, (x - x0) * z, (y - y0) * z, z); } } }
+        if z < 12 { for y in y0..y0 + B { for x in x0..x0 + B { if let Some(i) = World::ix(x, y) { let o = w.ore[i]; if o.n > 0 && !w.floor.contains_key(&(x, y)) { let c = p.items[o.item as usize].color; for b in (y - y0) * z..(y - y0 + 1) * z { for a in (x - x0) * z..(x - x0 + 1) * z { let q = &mut out.px[(b * n + a) as usize]; for k in 0..3 { q[k] = ((q[k] as u32 + 2 * c[k] as u32) / 3) as u8; } } } } } } } return out; }
         // Ore first as one layer of shadows, then lumps back to front, then plants on bare ground.
         for pass in 0..2 { for y in y0 - 1..=y0 + B { for x in x0 - 1..=x0 + B {
             let Some(i) = World::ix(x, y) else { continue };
             let (sx, sy) = ((x - x0) * z, (y - y0) * z);
             let o = w.ore[i];
+            if w.floor.contains_key(&(x, y)) { continue; }
             if o.n > 0 {
                 let key = (o.item, ore_level(o.n), (hash(8, x, y) % 4) as u8, z);
                 let e = self.ore.entry(key).or_insert_with(|| pack::load(&format!("ore:{}/{}/{}", p.items[o.item as usize].id, key.1, key.2), z).unwrap_or_else(|| pack::load("ore:stone/2/0", z).unwrap()));
