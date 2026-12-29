@@ -8,7 +8,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Mode { /** By its nest. */ Rest, /** Going back to it. */ Home, /** Walking to where a group gathers, and waiting there. */ Join, March, /** After one target on its own. */ Hunt }
+pub enum Mode { /** By its nest. */ Rest, /** Going back to it. */ Home, /** Walking to where a group gathers, and waiting there. */ Join, March, /** After one target on its own. */ Hunt, /** Slipping away. */ Gone }
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Target { None, Player, Ent(u32) }
 #[derive(Clone, Serialize, Deserialize)]
@@ -126,6 +126,13 @@ impl Game {
             }
             match u.mode {
                 Mode::Rest => {
+                    // One with no nest of its own goes to the nearest, or slips away unseen if there is no getting there.
+                    if u.nest == 0 {
+                        if (t + u.id as u64) % 300 != 0 { continue; }
+                        let near = self.s.combat.nests.iter().filter_map(|i| self.s.world.get(*i)).map(|e| (gap(u.x, u.y, (e.x, e.y, e.w, e.h)), e.id)).min();
+                        match near { Some((_, id)) => { u.nest = id; u.mode = Mode::Home; u.path.clear(); u.step = 0; u.patience = 0; } None => {} }
+                        continue;
+                    }
                     // Shuffle about a little, so a nest looks alive.
                     if from_player < 60 * T && hash(self.s.world.seed ^ 3, (t / 90) as i32, u.id as i32) % 6 == 0 {
                         let k = hash(self.s.world.seed ^ 4, (t / 90) as i32, u.id as i32) % 8; let (dx, dy) = STEPS[k as usize];
@@ -134,10 +141,12 @@ impl Game {
                     }
                 }
                 Mode::Home => {
-                    let Some(n) = self.s.world.get(u.nest) else { u.mode = Mode::Rest; continue };
+                    let Some(n) = self.s.world.get(u.nest).filter(|n| p.combat.nest_of[n.p as usize].is_some()) else { u.mode = Mode::Rest; u.nest = 0; continue };
                     let r = (n.x, n.y, n.w, n.h);
                     if gap(u.x, u.y, r) < 5 * T { u.mode = Mode::Rest; u.path.clear(); continue; }
-                    if !self.approach(u, r, q.speed) && u.path.is_empty() { u.mode = Mode::Rest; u.nest = 0; }
+                    // A long way home is worked out in full; it is rare, and most never get to go home.
+                    if u.path.is_empty() && u.patience == 0 { if let Some(w) = self.route((u.x.div_euclid(T), u.y.div_euclid(T)), r, 60_000) { u.path = w; u.step = 0; } }
+                    if !self.approach(u, r, q.speed) && u.path.is_empty() { if from_player > 40 * T || !alive { u.mode = Mode::Gone; } else { u.patience = 600; } }
                 }
                 Mode::Join => {
                     let Some(g) = self.s.combat.groups.iter().find(|g| g.id == u.group) else { u.group = 0; u.mode = Mode::Home; continue };
@@ -159,6 +168,7 @@ impl Game {
                     if (u.x - gx).abs().max((u.y - gy).abs()) < T * 3 / 4 { u.step += 1; }
                     self.press_on(u, wx as i32, wy as i32, if ahead { q.speed * 6 / 10 } else { q.speed });
                 }
+                Mode::Gone => {}
                 Mode::Hunt => {
                     let (r, far) = match u.target {
                         Target::Player if alive => ((px, py), from_player), Target::Ent(id) => match self.s.world.get(id) { Some(e) if self.is_ours(e) => ((0, 0), gap(u.x, u.y, (e.x, e.y, e.w, e.h))), _ => { self.lose(u); continue; } },
@@ -190,6 +200,7 @@ impl Game {
             }
         }
         // Anything hatched meanwhile goes after the rest, so ids stay in order.
+        units.retain(|u| u.mode != Mode::Gone);
         units.append(&mut self.s.combat.units);
         self.s.combat.units = units;
         self.bury();

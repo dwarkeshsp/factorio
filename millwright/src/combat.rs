@@ -321,6 +321,9 @@ impl Game {
         let p = self.p.clone();
         let evo = self.s.combat.evolution();
         let (px, py) = self.s.player.tile();
+        let mut homes: std::collections::HashMap<u32, usize> = Default::default();
+        let mut ready: std::collections::HashMap<u32, Vec<u32>> = Default::default();
+        for u in &self.s.combat.units { if matches!(u.mode, Mode::Rest | Mode::Home) { *homes.entry(u.nest).or_insert(0) += 1; } if u.mode == Mode::Rest { ready.entry(u.nest).or_default().push(u.id); } }
         for id in self.s.combat.nests.clone() {
             let Some(e) = self.s.world.get(id) else { continue };
             let Some(k) = p.combat.nest_of[e.p as usize] else { continue };
@@ -328,7 +331,7 @@ impl Game {
             // Nests far from everything sleep: nothing they do could be noticed.
             if fed == 0 && ((cx - px).abs() > 100 || (cy - py).abs() > 100) { continue; }
             let wait = { let e = self.s.world.get_mut(id).unwrap(); e.prog -= 10; e.prog };
-            let mine = self.s.combat.units.iter().filter(|u| u.nest == id && matches!(u.mode, Mode::Rest | Mode::Home)).count();
+            let mine = homes.get(&id).copied().unwrap_or(0);
             if wait <= 0 && mine < p.combat.nests[k].most {
                 let (a, b) = p.combat.nest_cooldown;
                 self.s.world.get_mut(id).unwrap().prog = a + (b - a) * evo / 1000;
@@ -342,7 +345,7 @@ impl Game {
                 }
             }
             // Whoever can be paid for from the pollution eaten joins an attack.
-            let ready = self.s.combat.units.iter().position(|u| u.nest == id && u.mode == Mode::Rest && p.combat.units[u.kind as usize].cost * UNIT <= fed);
+            let ready = ready.get(&id).into_iter().flatten().filter_map(|k| self.s.combat.units.binary_search_by_key(k, |u| u.id).ok()).find(|i| p.combat.units[self.s.combat.units[*i].kind as usize].cost * UNIT <= fed);
             if let Some(i) = ready {
                 if let Some(g) = self.muster(cx, cy) {
                     let cost = p.combat.units[self.s.combat.units[i].kind as usize].cost * UNIT;
