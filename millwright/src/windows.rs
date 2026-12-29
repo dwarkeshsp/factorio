@@ -214,7 +214,7 @@ impl Ui {
         v.push(Elem::Clip(None));
         v.push(Elem::Box { r: R::new(r.x, r.y, r.w, 38), c: rgb(0x1d2228) });
         v.push(Elem::Area { r: R::new(r.x, r.y, r.w, 38), act: Act::Panel });
-        v.push(Elem::Field { r: R::new(r.x + 10, r.y + 8, 220, 24), text: self.search.clone(), hint: "Search (Ctrl+F)", field: Field::Search, on: self.field == Some(Field::Search) });
+        v.push(Elem::Field { r: R::new(r.x + 10, r.y + 8, 220, 24), text: self.search.clone(), hint: "Search (Ctrl+F)", field: Field::Search, on: self.field == Some(Field::Search), all: self.all });
         
         label(v, r.x + 246, r.y + 12, 11, false, SOFT, "Drag, wheel (Shift: sideways) or arrow keys move the tree.  Shift+click: add to the queue");
         v.push(close(x + w - 4, y));
@@ -315,7 +315,7 @@ impl Ui {
         panel(v, R::new(x, y, 720, 480), if self.draft_of.is_some() { "Blueprint" } else { "New blueprint" });
         v.push(close(x + 716, y));
         label(v, x + 14, y + 46, 12, true, SOFT, "Name");
-        v.push(Elem::Field { r: R::new(x + 64, y + 42, 236, 26), text: d.name.clone(), hint: "Click to name it", field: Field::Name, on: self.field == Some(Field::Name) });
+        v.push(Elem::Field { r: R::new(x + 64, y + 42, 236, 26), text: d.name.clone(), hint: "Click to name it", field: Field::Name, on: self.field == Some(Field::Name), all: self.all });
         label(v, x + 14, y + 86, 12, true, SOFT, "Icons");
         for k in 0..4 { let r = R::new(x + 64 + k * 42, y + 76, S, S); v.push(Elem::Slot { r, item: d.icons.get(k as usize).copied(), n: 0, act: Act::DraftIcon(k as usize), dim: false, mark: false }); }
         label(v, x + 14, y + 128, 12, true, SOFT, format!("{} things, {} by {} tiles", d.parts.len(), d.w, d.h));

@@ -383,3 +383,19 @@ fn the_tree_scrolls_and_a_far_goal_queues_what_it_needs() {
     assert!(q.len() > 1 && *q.last().unwrap() == goal, "{q:?}");
     for (i, t) in q.iter().enumerate() { for r in &s.g.p.techs[*t].prereqs { assert!(s.g.s.research.done[*r] || q[..i].contains(r)); } }
 }
+
+#[test]
+fn control_a_replaces_a_search_and_letting_go_of_a_rock_says_so() {
+    let mut s = field();
+    key(&mut s, "e"); key(&mut s, "ctrl+f");
+    for k in ["g", "e", "ctrl+a", "b", "o"] { key(&mut s, k); }
+    assert_eq!(s.ui.search, "bo");
+    key(&mut s, "ctrl+a"); key(&mut s, "backspace"); assert_eq!(s.ui.search, "");
+    key(&mut s, "escape"); key(&mut s, "escape");
+    put(&mut s, "rock", 2, 1, 0);
+    let p = px(&s, 2, 1);
+    s.event(&Event::Move { x: p.0, y: p.1, ticks: 1 });
+    s.event(&Event::Down { button: "right".into() }); s.run(100); assert!(s.g.s.player.mine_prog > 0); s.event(&Event::Up { button: "right".into() }); s.run(1);
+    assert!(s.g.messages.iter().any(|m| m.0.starts_with("Stopped mining the rock at ")), "{:?}", s.g.messages);
+    assert!(at(&s, 2, 1).is_some());
+}
