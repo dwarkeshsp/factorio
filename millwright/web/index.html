@@ -15,7 +15,7 @@ select,input,button{height:44px;font:600 16px Overpass,system-ui,sans-serif;colo
 input{width:88px}button{cursor:pointer}button.go{background:var(--teal);color:#08201c;border-color:var(--teal)}
 :focus-visible{outline:3px solid #ffe27a;outline-offset:1px}
 main{max-width:1312px;margin:auto;padding:16px}
-#box{position:relative;aspect-ratio:16/9;background:#101417}
+#box{position:relative;max-width:max(320px,calc((100vh - 122px)*16/9));margin:auto;aspect-ratio:16/9;background:#101417}
 canvas{width:100%;height:100%;display:block;cursor:none;touch-action:none}canvas:focus{outline:none}
 #msg{position:absolute;inset:0;display:grid;place-content:center;text-align:center;font-weight:600;pointer-events:none;padding:16px;text-shadow:0 1px 3px #000}
 #msg:empty{display:none}
