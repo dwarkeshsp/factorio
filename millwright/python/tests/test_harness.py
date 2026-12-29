@@ -175,3 +175,14 @@ def test_a_cut_off_game_goes_on_with_the_same_conversation(tmp_path):
     s = run.resume(tmp_path / "b", Claude("claude-opus-5-6", "s", client=second), cfg)
     assert s["ended"] == "time" and [k["messages"] for k in second.sent] == [k["messages"] for k in whole.sent]
     assert run.replay(tmp_path / "b")
+
+
+def test_lessons_reach_the_next_game(tmp_path):
+    cfg = {**BASE, "minutes": 1, "model": "claude-opus-5-6", "plan": None}
+    fake = FakeClaude()
+    run.play(tmp_path / "a", Claude("claude-opus-5-6", "s", client=fake), cfg)
+    ask = FakeClaude()
+    assert run.lessons(tmp_path / "a", Claude("claude-opus-5-6", "s", client=ask), cfg) == "note to self"
+    assert "You scored 0 points" in ask.sent[0]["messages"][-1]["content"] and ask.sent[0]["messages"][:-1] == fake.sent[-1]["messages"] + ask.sent[0]["messages"][-3:-1]
+    run.play(tmp_path / "b", Script([]), cfg, before=(tmp_path / "a" / "lessons.md").read_text())
+    assert "note to self" in run.told(tmp_path / "b", cfg) and "played this game before" not in run.told(tmp_path / "a", cfg)

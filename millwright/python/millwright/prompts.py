@@ -21,7 +21,18 @@ CHARGED = "The game does not wait for you. While you think, it runs on at {speed
 
 NOTES = """The messages and pictures so far are about to be removed, and only what you write now will be kept. Write the notes you need to go on playing well: what stands where, with directions and distances from things you can recognise; what is running and what is broken; what you carry and what is on your quickbar; what you are researching; what you plan to do next and later; and what you have learned about how this game and its controls work, mistakes included. Write text only."""
 
+LESSONS = """The game is over. You scored {score:,.0f} points. This is how your points grew, every {step} minutes of the game: {curve}.
 
-def system(minutes, speed, inherited=False):
+You will play again, with the same rules and the same way of scoring, but in another place{factory}. This conversation will be gone, and you will be given only what you write now. Write what would make you score higher next time: how the controls and the screen work and the mistakes to avoid with them; which recipes, amounts and speeds you found, with their numbers; what earned the most points for the time it took and what was wasted; and the plan you would follow from the first minute. Leave out where things stood, since that will not be the same. Write text only."""
+
+BEFORE = "\nYou have played this game before, in another place. These are the notes you wrote for yourself afterwards:\n\n<notes>\n{notes}\n</notes>\n"
+
+
+def lessons(score, curve, inherited):
+    step = max(1, len(curve) // 6)
+    return LESSONS.format(score=score, step=step, curve=", ".join(f"{x:,.0f}" for x in curve[step - 1::step]), factory=" and with another factory to take over" if inherited else "")
+
+
+def system(minutes, speed, inherited=False, before=None):
     pace = {1: "normal speed", 0.5: "half speed", 0.25: "quarter speed"}.get(speed, f"{speed:g} times normal speed")
-    return SYSTEM.format(clock=CHARGED.format(speed=pace) if speed else PAUSED, minutes=minutes, inherited=INHERITED if inherited else "")
+    return SYSTEM.format(clock=CHARGED.format(speed=pace) if speed else PAUSED, minutes=minutes, inherited=(INHERITED if inherited else "") + (BEFORE.format(notes=before) if before else ""))
