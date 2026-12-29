@@ -145,7 +145,8 @@ impl Ui {
         v
     }
     /// Where a window of this size stands: in the middle, or wherever its title bar has been dragged to.
-    pub fn place(&self, w: i32, h: i32) -> (i32, i32) { ((self.w / 2 - w / 2 + self.off.0).clamp(80 - w, self.w - 80), ((self.h - 100 - h) / 2 + self.off.1).clamp(0, self.h - 140)) }
+    /// It keeps clear of the small map and research box on the right.
+    pub fn place(&self, w: i32, h: i32) -> (i32, i32) { ((((self.w - w) / 2).min(self.w - 222 - w) + self.off.0).clamp(80 - w, self.w - 80), ((self.h - 100 - h) / 2 + self.off.1).clamp(0, self.h - 140)) }
 
     fn inventory(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>, title: &str) {
         let inv = &g.s.player.inv;
