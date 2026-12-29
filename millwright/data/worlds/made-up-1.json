@@ -102,6 +102,7 @@
    "lab": 150,
    "beacon": 200,
    "rocket-silo": 5000,
+   "cargo-landing-pad": 1000,
    "gun-turret": 400,
    "stone-wall": 350,
    "radar": 250,
@@ -219,6 +220,18 @@
     "fire": [
      0,
      90
+    ]
+   },
+   "offshore-pump": {
+    "fire": [
+     0,
+     70
+    ]
+   },
+   "rocket-silo": {
+    "fire": [
+     0,
+     60
     ]
    },
    "iron-chest": {
@@ -929,7 +942,7 @@
   {
    "id": "storage-tank",
    "name": "Storage tank",
-   "stack": 25,
+   "stack": 50,
    "icon": "entity",
    "color": "#ffffff",
    "tab": "logistics",
@@ -1139,7 +1152,17 @@
    "stack": 100,
    "icon": "concrete",
    "color": "#8f908c",
-   "tab": "logistics"
+   "tab": "logistics",
+   "tile": 140
+  },
+  {
+   "id": "refined-concrete",
+   "name": "Refined concrete",
+   "stack": 100,
+   "icon": "concrete",
+   "color": "#b3b6b6",
+   "tab": "logistics",
+   "tile": 150
   },
   {
    "id": "landfill",
@@ -1147,7 +1170,8 @@
    "stack": 100,
    "icon": "powder",
    "color": "#7a6243",
-   "tab": "logistics"
+   "tab": "logistics",
+   "fills": true
   },
   {
    "id": "offshore-pump",
@@ -1321,6 +1345,15 @@
    "place": "rocket-silo"
   },
   {
+   "id": "cargo-landing-pad",
+   "name": "Cargo landing pad",
+   "stack": 1,
+   "icon": "entity",
+   "color": "#ffffff",
+   "tab": "production",
+   "place": "cargo-landing-pad"
+  },
+  {
    "id": "speed-module",
    "name": "Speed module",
    "stack": 50,
@@ -1473,7 +1506,8 @@
    "stack": 100,
    "icon": "brick",
    "color": "#a99a86",
-   "tab": "intermediate"
+   "tab": "intermediate",
+   "tile": 130
   },
   {
    "id": "plastic-bar",
@@ -1845,9 +1879,9 @@
   },
   {
    "id": "stone-brick",
-   "time_ms": 6400,
+   "time_ms": 2100,
    "ingredients": {
-    "stone": 1
+    "stone": 3
    },
    "products": {
     "stone-brick": 1
@@ -1871,7 +1905,7 @@
   },
   {
    "id": "wooden-chest",
-   "time_ms": 1000,
+   "time_ms": 800,
    "ingredients": {
     "wood": 2
    },
@@ -1883,7 +1917,7 @@
   },
   {
    "id": "iron-chest",
-   "time_ms": 800,
+   "time_ms": 500,
    "ingredients": {
     "iron-plate": 12
    },
@@ -1895,7 +1929,7 @@
   },
   {
    "id": "steel-chest",
-   "time_ms": 1000,
+   "time_ms": 800,
    "ingredients": {
     "steel-plate": 8
    },
@@ -1907,10 +1941,10 @@
   },
   {
    "id": "storage-tank",
-   "time_ms": 3000,
+   "time_ms": 2000,
    "ingredients": {
-    "iron-plate": 10,
-    "steel-plate": 5
+    "iron-plate": 20,
+    "stone": 57
    },
    "products": {
     "storage-tank": 1
@@ -1922,11 +1956,11 @@
    "id": "transport-belt",
    "time_ms": 500,
    "ingredients": {
-    "iron-gear-wheel": 1,
-    "copper-ore": 2
+    "iron-plate": 1,
+    "iron-gear-wheel": 2
    },
    "products": {
-    "transport-belt": 2
+    "transport-belt": 3
    },
    "category": "craft",
    "enabled": true
@@ -1936,7 +1970,7 @@
    "time_ms": 500,
    "ingredients": {
     "iron-gear-wheel": 3,
-    "transport-belt": 1
+    "transport-belt": 2
    },
    "products": {
     "fast-transport-belt": 1
@@ -1948,9 +1982,9 @@
    "id": "express-transport-belt",
    "time_ms": 500,
    "ingredients": {
-    "iron-gear-wheel": 7,
+    "iron-gear-wheel": 10,
     "fast-transport-belt": 1,
-    "lubricant": 30
+    "lubricant": 40
    },
    "products": {
     "express-transport-belt": 1
@@ -1963,10 +1997,10 @@
    "time_ms": 500,
    "ingredients": {
     "iron-plate": 20,
-    "transport-belt": 2
+    "transport-belt": 3
    },
    "products": {
-    "underground-belt": 2
+    "underground-belt": 3
    },
    "category": "craft",
    "enabled": false
@@ -1976,21 +2010,21 @@
    "time_ms": 3000,
    "ingredients": {
     "iron-gear-wheel": 20,
-    "underground-belt": 4
+    "underground-belt": 1
    },
    "products": {
-    "fast-underground-belt": 2
+    "fast-underground-belt": 1
    },
    "category": "craft",
    "enabled": false
   },
   {
    "id": "express-underground-belt",
-   "time_ms": 1300,
+   "time_ms": 4000,
    "ingredients": {
-    "iron-gear-wheel": 120,
-    "fast-underground-belt": 1,
-    "lubricant": 40
+    "iron-gear-wheel": 40,
+    "fast-underground-belt": 2,
+    "lubricant": 27
    },
    "products": {
     "express-underground-belt": 2
@@ -2000,11 +2034,11 @@
   },
   {
    "id": "splitter",
-   "time_ms": 1000,
+   "time_ms": 700,
    "ingredients": {
-    "electronic-circuit": 3,
-    "iron-plate": 8,
-    "transport-belt": 6
+    "electronic-circuit": 8,
+    "iron-plate": 3,
+    "coal": 5
    },
    "products": {
     "splitter": 1
@@ -2014,11 +2048,11 @@
   },
   {
    "id": "fast-splitter",
-   "time_ms": 2000,
+   "time_ms": 3000,
    "ingredients": {
     "splitter": 1,
-    "iron-gear-wheel": 20,
-    "electronic-circuit": 5
+    "iron-gear-wheel": 10,
+    "stone": 66
    },
    "products": {
     "fast-splitter": 1
@@ -2028,12 +2062,12 @@
   },
   {
    "id": "express-splitter",
-   "time_ms": 4000,
+   "time_ms": 1000,
    "ingredients": {
     "fast-splitter": 1,
-    "iron-gear-wheel": 10,
-    "advanced-circuit": 7,
-    "lubricant": 40
+    "iron-gear-wheel": 15,
+    "lubricant": 54,
+    "plastic-bar": 36
    },
    "products": {
     "express-splitter": 1
@@ -2074,7 +2108,7 @@
    "ingredients": {
     "iron-gear-wheel": 2,
     "iron-plate": 1,
-    "stone-brick": 2
+    "stone-furnace": 1
    },
    "products": {
     "long-handed-inserter": 1
@@ -2115,7 +2149,7 @@
    "id": "small-electric-pole",
    "time_ms": 500,
    "ingredients": {
-    "wood": 2,
+    "wood": 1,
     "copper-cable": 4
    },
    "products": {
@@ -2154,11 +2188,11 @@
   },
   {
    "id": "substation",
-   "time_ms": 500,
+   "time_ms": 800,
    "ingredients": {
     "advanced-circuit": 2,
-    "copper-cable": 3,
-    "steel-plate": 15
+    "copper-cable": 12,
+    "steel-plate": 10
    },
    "products": {
     "substation": 1
@@ -2182,8 +2216,8 @@
    "id": "pipe-to-ground",
    "time_ms": 500,
    "ingredients": {
-    "iron-plate": 2,
-    "iron-gear-wheel": 6
+    "pipe": 7,
+    "iron-plate": 8
    },
    "products": {
     "pipe-to-ground": 2
@@ -2193,11 +2227,11 @@
   },
   {
    "id": "pump",
-   "time_ms": 1300,
+   "time_ms": 2000,
    "ingredients": {
-    "engine-unit": 1,
-    "pipe": 1,
-    "steel-plate": 1
+    "pipe": 2,
+    "steel-plate": 1,
+    "stone-brick": 4
    },
    "products": {
     "pump": 1
@@ -2209,9 +2243,9 @@
    "id": "small-lamp",
    "time_ms": 500,
    "ingredients": {
-    "electronic-circuit": 1,
-    "iron-plate": 1,
-    "iron-ore": 2
+    "copper-cable": 2,
+    "electronic-circuit": 2,
+    "iron-plate": 1
    },
    "products": {
     "small-lamp": 1
@@ -2221,14 +2255,29 @@
   },
   {
    "id": "concrete",
-   "time_ms": 10000,
+   "time_ms": 20000,
    "ingredients": {
     "iron-ore": 1,
-    "stone-brick": 5,
-    "water": 100
+    "water": 50,
+    "iron-stick": 13
    },
    "products": {
     "concrete": 9
+   },
+   "category": "mix",
+   "enabled": false
+  },
+  {
+   "id": "refined-concrete",
+   "time_ms": 7500,
+   "ingredients": {
+    "concrete": 13,
+    "iron-stick": 8,
+    "steel-plate": 2,
+    "water": 200
+   },
+   "products": {
+    "refined-concrete": 10
    },
    "category": "mix",
    "enabled": false
@@ -2249,8 +2298,8 @@
    "id": "offshore-pump",
    "time_ms": 500,
    "ingredients": {
-    "iron-gear-wheel": 2,
-    "stone-furnace": 1
+    "pipe": 6,
+    "iron-gear-wheel": 1
    },
    "products": {
     "offshore-pump": 1
@@ -2273,11 +2322,11 @@
   },
   {
    "id": "steam-engine",
-   "time_ms": 500,
+   "time_ms": 800,
    "ingredients": {
-    "iron-gear-wheel": 4,
+    "iron-gear-wheel": 5,
     "pipe": 10,
-    "copper-plate": 16
+    "coal": 8
    },
    "products": {
     "steam-engine": 1
@@ -2287,11 +2336,11 @@
   },
   {
    "id": "solar-panel",
-   "time_ms": 10000,
+   "time_ms": 5000,
    "ingredients": {
-    "copper-plate": 10,
-    "electronic-circuit": 30,
-    "steel-plate": 2
+    "copper-plate": 3,
+    "electronic-circuit": 10,
+    "steel-plate": 8
    },
    "products": {
     "solar-panel": 1
@@ -2328,11 +2377,11 @@
   },
   {
    "id": "electric-mining-drill",
-   "time_ms": 1000,
+   "time_ms": 3000,
    "ingredients": {
-    "electronic-circuit": 3,
-    "iron-gear-wheel": 3,
-    "iron-plate": 20
+    "electronic-circuit": 4,
+    "iron-gear-wheel": 5,
+    "iron-plate": 15
    },
    "products": {
     "electric-mining-drill": 1
@@ -2342,12 +2391,12 @@
   },
   {
    "id": "pumpjack",
-   "time_ms": 2500,
+   "time_ms": 10000,
    "ingredients": {
-    "electronic-circuit": 8,
-    "iron-gear-wheel": 20,
-    "pipe": 10,
-    "steel-plate": 3
+    "electronic-circuit": 5,
+    "iron-gear-wheel": 10,
+    "steel-plate": 5,
+    "stone": 17
    },
    "products": {
     "pumpjack": 1
@@ -2369,10 +2418,10 @@
   },
   {
    "id": "steel-furnace",
-   "time_ms": 1500,
+   "time_ms": 2000,
    "ingredients": {
     "steel-plate": 3,
-    "stone-brick": 15
+    "stone-brick": 20
    },
    "products": {
     "steel-furnace": 1
@@ -2382,11 +2431,11 @@
   },
   {
    "id": "electric-furnace",
-   "time_ms": 7500,
+   "time_ms": 3400,
    "ingredients": {
-    "advanced-circuit": 2,
-    "steel-plate": 10,
-    "stone-brick": 5
+    "advanced-circuit": 5,
+    "steel-plate": 7,
+    "stone-brick": 20
    },
    "products": {
     "electric-furnace": 1
@@ -2438,12 +2487,12 @@
   },
   {
    "id": "oil-refinery",
-   "time_ms": 5400,
+   "time_ms": 12000,
    "ingredients": {
     "electronic-circuit": 7,
-    "iron-gear-wheel": 15,
+    "iron-gear-wheel": 5,
     "pipe": 7,
-    "steel-plate": 10,
+    "steel-plate": 22,
     "stone-brick": 5
    },
    "products": {
@@ -2454,12 +2503,12 @@
   },
   {
    "id": "chemical-plant",
-   "time_ms": 2500,
+   "time_ms": 10000,
    "ingredients": {
-    "electronic-circuit": 10,
-    "iron-gear-wheel": 3,
+    "electronic-circuit": 5,
+    "iron-gear-wheel": 2,
     "pipe": 5,
-    "steel-plate": 3
+    "steel-plate": 5
    },
    "products": {
     "chemical-plant": 1
@@ -2469,11 +2518,11 @@
   },
   {
    "id": "lab",
-   "time_ms": 1300,
+   "time_ms": 2000,
    "ingredients": {
-    "electronic-circuit": 7,
-    "iron-gear-wheel": 10,
-    "copper-ore": 10
+    "electronic-circuit": 5,
+    "iron-gear-wheel": 15,
+    "iron-plate": 16
    },
    "products": {
     "lab": 1
@@ -2498,13 +2547,13 @@
   },
   {
    "id": "rocket-silo",
-   "time_ms": 20100,
+   "time_ms": 60000,
    "ingredients": {
     "electric-engine-unit": 200,
-    "pipe": 100,
-    "processing-unit": 300,
-    "steel-plate": 500,
-    "fast-splitter": 6
+    "pipe": 50,
+    "processing-unit": 100,
+    "steel-plate": 1500,
+    "radar": 52
    },
    "products": {
     "rocket-silo": 1
@@ -2527,11 +2576,11 @@
   },
   {
    "id": "speed-module-2",
-   "time_ms": 45000,
+   "time_ms": 60000,
    "ingredients": {
     "speed-module": 8,
-    "advanced-circuit": 5,
-    "processing-unit": 3
+    "advanced-circuit": 2,
+    "processing-unit": 2
    },
    "products": {
     "speed-module-2": 1
@@ -2541,11 +2590,11 @@
   },
   {
    "id": "speed-module-3",
-   "time_ms": 30000,
+   "time_ms": 60000,
    "ingredients": {
     "speed-module-2": 4,
-    "advanced-circuit": 2,
-    "processing-unit": 2
+    "advanced-circuit": 10,
+    "processing-unit": 3
    },
    "products": {
     "speed-module-3": 1
@@ -2555,10 +2604,10 @@
   },
   {
    "id": "productivity-module",
-   "time_ms": 15000,
+   "time_ms": 30000,
    "ingredients": {
-    "electronic-circuit": 10,
-    "plastic-bar": 17
+    "electronic-circuit": 2,
+    "transport-belt": 45
    },
    "products": {
     "productivity-module": 1
@@ -2568,11 +2617,11 @@
   },
   {
    "id": "productivity-module-2",
-   "time_ms": 20100,
+   "time_ms": 30000,
    "ingredients": {
-    "productivity-module": 3,
-    "advanced-circuit": 5,
-    "assembling-machine-2": 5
+    "productivity-module": 6,
+    "advanced-circuit": 10,
+    "assembling-machine-1": 11
    },
    "products": {
     "productivity-module-2": 1
@@ -2584,9 +2633,9 @@
    "id": "productivity-module-3",
    "time_ms": 90000,
    "ingredients": {
-    "productivity-module-2": 4,
-    "advanced-circuit": 3,
-    "processing-unit": 5
+    "productivity-module-2": 2,
+    "processing-unit": 10,
+    "splitter": 4
    },
    "products": {
     "productivity-module-3": 1
@@ -2596,10 +2645,10 @@
   },
   {
    "id": "efficiency-module",
-   "time_ms": 15000,
+   "time_ms": 10000,
    "ingredients": {
-    "electronic-circuit": 2,
-    "steel-plate": 7
+    "advanced-circuit": 5,
+    "electronic-circuit": 8
    },
    "products": {
     "efficiency-module": 1
@@ -2609,11 +2658,11 @@
   },
   {
    "id": "efficiency-module-2",
-   "time_ms": 45000,
+   "time_ms": 60000,
    "ingredients": {
-    "efficiency-module": 4,
-    "advanced-circuit": 3,
-    "processing-unit": 10
+    "efficiency-module": 8,
+    "processing-unit": 2,
+    "steel-plate": 4
    },
    "products": {
     "efficiency-module-2": 1
@@ -2623,11 +2672,11 @@
   },
   {
    "id": "efficiency-module-3",
-   "time_ms": 30000,
+   "time_ms": 90000,
    "ingredients": {
     "efficiency-module-2": 3,
-    "advanced-circuit": 10,
-    "processing-unit": 3
+    "advanced-circuit": 5,
+    "processing-unit": 8
    },
    "products": {
     "efficiency-module-3": 1
@@ -2657,7 +2706,7 @@
    "id": "advanced-oil-processing",
    "time_ms": 3400,
    "ingredients": {
-    "water": 75,
+    "water": 25,
     "crude-oil": 100
    },
    "products": {
@@ -2698,9 +2747,9 @@
   },
   {
    "id": "light-oil-cracking",
-   "time_ms": 1000,
+   "time_ms": 3000,
    "ingredients": {
-    "water": 20,
+    "water": 45,
     "light-oil": 45
    },
    "products": {
@@ -2717,7 +2766,7 @@
   },
   {
    "id": "solid-fuel-from-petroleum-gas",
-   "time_ms": 4000,
+   "time_ms": 2000,
    "ingredients": {
     "petroleum-gas": 20
    },
@@ -2733,7 +2782,7 @@
    "id": "solid-fuel-from-light-oil",
    "time_ms": 2000,
    "ingredients": {
-    "light-oil": 15
+    "light-oil": 10
    },
    "products": {
     "solid-fuel": 1
@@ -2745,9 +2794,9 @@
   },
   {
    "id": "solid-fuel-from-heavy-oil",
-   "time_ms": 3000,
+   "time_ms": 1500,
    "ingredients": {
-    "heavy-oil": 30
+    "heavy-oil": 13
    },
    "products": {
     "solid-fuel": 1
@@ -2802,7 +2851,7 @@
   },
   {
    "id": "lubricant",
-   "time_ms": 1500,
+   "time_ms": 2000,
    "ingredients": {
     "heavy-oil": 7
    },
@@ -2898,11 +2947,11 @@
   },
   {
    "id": "processing-unit",
-   "time_ms": 5000,
+   "time_ms": 20000,
    "ingredients": {
-    "electronic-circuit": 13,
-    "sulfuric-acid": 8,
-    "copper-cable": 81
+    "electronic-circuit": 30,
+    "advanced-circuit": 1,
+    "sulfuric-acid": 10
    },
    "products": {
     "processing-unit": 1
@@ -2913,11 +2962,11 @@
   },
   {
    "id": "engine-unit",
-   "time_ms": 5000,
+   "time_ms": 20000,
    "ingredients": {
-    "steel-plate": 1,
     "iron-gear-wheel": 1,
-    "stone": 4
+    "pipe": 3,
+    "inserter": 1
    },
    "products": {
     "engine-unit": 1
@@ -2931,8 +2980,8 @@
    "time_ms": 20000,
    "ingredients": {
     "engine-unit": 1,
-    "lubricant": 8,
-    "copper-plate": 3
+    "lubricant": 30,
+    "coal": 6
    },
    "products": {
     "electric-engine-unit": 1
@@ -2943,12 +2992,12 @@
   },
   {
    "id": "flying-robot-frame",
-   "time_ms": 13400,
+   "time_ms": 40000,
    "ingredients": {
-    "battery": 2,
-    "electric-engine-unit": 1,
+    "battery": 1,
+    "electric-engine-unit": 2,
     "electronic-circuit": 2,
-    "steel-plate": 2
+    "steel-plate": 1
    },
    "products": {
     "flying-robot-frame": 1
@@ -2963,7 +3012,7 @@
    "ingredients": {
     "copper-plate": 30,
     "steel-plate": 1,
-    "iron-ore": 15
+    "iron-plate": 12
    },
    "products": {
     "low-density-structure": 1
@@ -2974,14 +3023,14 @@
   },
   {
    "id": "rail",
-   "time_ms": 500,
+   "time_ms": 1000,
    "ingredients": {
-    "iron-stick": 1,
+    "iron-stick": 2,
     "steel-plate": 1,
-    "iron-ore": 2
+    "stone": 1
    },
    "products": {
-    "rail": 2
+    "rail": 3
    },
    "category": "craft",
    "enabled": false
@@ -3002,11 +3051,11 @@
   },
   {
    "id": "rocket-part",
-   "time_ms": 6000,
+   "time_ms": 1500,
    "ingredients": {
-    "low-density-structure": 5,
-    "processing-unit": 20,
-    "rocket-fuel": 15
+    "low-density-structure": 10,
+    "processing-unit": 7,
+    "rocket-fuel": 5
    },
    "products": {
     "rocket-part": 1
@@ -3016,15 +3065,29 @@
    "productivity": true
   },
   {
+   "id": "cargo-landing-pad",
+   "time_ms": 30000,
+   "ingredients": {
+    "processing-unit": 7,
+    "steel-plate": 50,
+    "advanced-circuit": 21
+   },
+   "products": {
+    "cargo-landing-pad": 1
+   },
+   "category": "craft",
+   "enabled": false
+  },
+  {
    "id": "satellite",
-   "time_ms": 3400,
+   "time_ms": 10000,
    "ingredients": {
     "accumulator": 67,
-    "low-density-structure": 200,
-    "processing-unit": 50,
-    "radar": 5,
-    "rocket-fuel": 25,
-    "productivity-module-2": 20
+    "low-density-structure": 67,
+    "processing-unit": 200,
+    "radar": 3,
+    "rocket-fuel": 50,
+    "productivity-module-2": 4
    },
    "products": {
     "satellite": 1
@@ -3051,7 +3114,7 @@
    "time_ms": 4000,
    "ingredients": {
     "transport-belt": 2,
-    "pipe": 3
+    "stone": 4
    },
    "products": {
     "logistic-science-pack": 1
@@ -3062,11 +3125,11 @@
   },
   {
    "id": "military-science-pack",
-   "time_ms": 6700,
+   "time_ms": 20000,
    "ingredients": {
     "grenade": 2,
     "piercing-rounds-magazine": 1,
-    "stone-wall": 3
+    "stone-wall": 1
    },
    "products": {
     "military-science-pack": 3
@@ -3077,10 +3140,10 @@
   },
   {
    "id": "chemical-science-pack",
-   "time_ms": 24000,
+   "time_ms": 16100,
    "ingredients": {
-    "advanced-circuit": 2,
-    "engine-unit": 4,
+    "advanced-circuit": 6,
+    "engine-unit": 1,
     "sulfur": 2
    },
    "products": {
@@ -3092,11 +3155,11 @@
   },
   {
    "id": "production-science-pack",
-   "time_ms": 42000,
+   "time_ms": 21000,
    "ingredients": {
     "electric-furnace": 2,
-    "productivity-module": 2,
-    "rail": 30
+    "productivity-module": 1,
+    "rail": 45
    },
    "products": {
     "production-science-pack": 4
@@ -3107,11 +3170,11 @@
   },
   {
    "id": "utility-science-pack",
-   "time_ms": 14100,
+   "time_ms": 10500,
    "ingredients": {
-    "flying-robot-frame": 1,
-    "processing-unit": 1,
-    "sulfur": 114
+    "flying-robot-frame": 2,
+    "low-density-structure": 2,
+    "processing-unit": 2
    },
    "products": {
     "utility-science-pack": 4
@@ -3136,9 +3199,9 @@
    "id": "gun-turret",
    "time_ms": 16000,
    "ingredients": {
-    "copper-plate": 15,
-    "iron-gear-wheel": 5,
-    "iron-plate": 13
+    "copper-plate": 7,
+    "iron-gear-wheel": 7,
+    "iron-plate": 20
    },
    "products": {
     "gun-turret": 1
@@ -3148,11 +3211,11 @@
   },
   {
    "id": "radar",
-   "time_ms": 800,
+   "time_ms": 500,
    "ingredients": {
     "electronic-circuit": 5,
-    "iron-gear-wheel": 8,
-    "iron-plate": 15
+    "iron-gear-wheel": 3,
+    "stone": 16
    },
    "products": {
     "radar": 1
@@ -3162,10 +3225,10 @@
   },
   {
    "id": "pistol",
-   "time_ms": 7500,
+   "time_ms": 2500,
    "ingredients": {
-    "iron-plate": 10,
-    "stone-furnace": 1
+    "iron-plate": 2,
+    "stone": 12
    },
    "products": {
     "pistol": 1
@@ -3175,10 +3238,10 @@
   },
   {
    "id": "repair-pack",
-   "time_ms": 500,
+   "time_ms": 800,
    "ingredients": {
     "electronic-circuit": 2,
-    "iron-gear-wheel": 3
+    "iron-gear-wheel": 2
    },
    "products": {
     "repair-pack": 1
@@ -3188,11 +3251,11 @@
   },
   {
    "id": "submachine-gun",
-   "time_ms": 20000,
+   "time_ms": 5000,
    "ingredients": {
-    "copper-plate": 8,
-    "iron-gear-wheel": 7,
-    "iron-plate": 7
+    "copper-plate": 2,
+    "iron-gear-wheel": 15,
+    "iron-plate": 5
    },
    "products": {
     "submachine-gun": 1
@@ -3202,9 +3265,9 @@
   },
   {
    "id": "firearm-magazine",
-   "time_ms": 1500,
+   "time_ms": 500,
    "ingredients": {
-    "stone-furnace": 1
+    "copper-ore": 7
    },
    "products": {
     "firearm-magazine": 1
@@ -3228,10 +3291,10 @@
   },
   {
    "id": "grenade",
-   "time_ms": 8000,
+   "time_ms": 16000,
    "ingredients": {
-    "iron-plate": 10,
-    "stone-brick": 2
+    "coal": 7,
+    "iron-ore": 12
    },
    "products": {
     "grenade": 1
@@ -3368,7 +3431,7 @@
    "mine_ms": 100,
    "cycle": 24,
    "range": 1,
-   "power_w": 168000,
+   "power_w": 169000,
    "drain_w": 1000,
    "hand": 2
   },
@@ -3527,7 +3590,7 @@
    "w": 2,
    "h": 2,
    "mine_ms": 300,
-   "speed_pm": 400,
+   "speed_pm": 200,
    "area": 2,
    "power_w": 150000,
    "burner": true
@@ -3538,7 +3601,7 @@
    "w": 3,
    "h": 3,
    "mine_ms": 300,
-   "speed_pm": 600,
+   "speed_pm": 750,
    "area": 5,
    "power_w": 90000,
    "modules": 3
@@ -3559,7 +3622,7 @@
    "w": 2,
    "h": 2,
    "mine_ms": 200,
-   "speed_pm": 1500,
+   "speed_pm": 650,
    "power_w": 90000,
    "burner": true,
    "crafts": [
@@ -3572,7 +3635,7 @@
    "w": 2,
    "h": 2,
    "mine_ms": 200,
-   "speed_pm": 3000,
+   "speed_pm": 1600,
    "power_w": 90000,
    "burner": true,
    "crafts": [
@@ -3585,7 +3648,7 @@
    "w": 3,
    "h": 3,
    "mine_ms": 200,
-   "speed_pm": 1350,
+   "speed_pm": 3000,
    "power_w": 180000,
    "drain_w": 6000,
    "modules": 2,
@@ -3599,7 +3662,7 @@
    "w": 3,
    "h": 3,
    "mine_ms": 200,
-   "speed_pm": 750,
+   "speed_pm": 500,
    "power_w": 75000,
    "drain_w": 2500,
    "crafts": [
@@ -3613,7 +3676,7 @@
    "w": 3,
    "h": 3,
    "mine_ms": 200,
-   "speed_pm": 600,
+   "speed_pm": 950,
    "power_w": 150000,
    "drain_w": 5000,
    "modules": 2,
@@ -3659,7 +3722,7 @@
    "w": 3,
    "h": 3,
    "mine_ms": 100,
-   "speed_pm": 650,
+   "speed_pm": 1500,
    "power_w": 210000,
    "drain_w": 7000,
    "modules": 3,
@@ -3673,7 +3736,7 @@
    "w": 3,
    "h": 3,
    "mine_ms": 200,
-   "speed_pm": 650,
+   "speed_pm": 1500,
    "power_w": 60000,
    "modules": 2
   },
@@ -3701,6 +3764,14 @@
    "crafts": [
     "rocket"
    ]
+  },
+  {
+   "id": "cargo-landing-pad",
+   "type": "pad",
+   "w": 8,
+   "h": 8,
+   "mine_ms": 1000,
+   "slots": 80
   },
   {
    "id": "stone-wall",
@@ -4139,7 +4210,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 240,
+   "count": 245,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4159,7 +4230,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 335,
+   "count": 360,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -4179,7 +4250,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 445,
+   "count": 480,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -4217,7 +4288,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 240,
+   "count": 245,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4236,7 +4307,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 335,
+   "count": 360,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -4255,7 +4326,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 445,
+   "count": 480,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -4357,7 +4428,7 @@
     "fast-splitter"
    ],
    "trigger": null,
-   "count": 240,
+   "count": 245,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4453,7 +4524,7 @@
     "plastic-bar"
    ],
    "trigger": null,
-   "count": 240,
+   "count": 245,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4490,7 +4561,7 @@
     "advanced-circuit"
    ],
    "trigger": null,
-   "count": 240,
+   "count": 245,
    "unit_ms": 15000,
    "packs": [
     "automation-science-pack",
@@ -4543,7 +4614,7 @@
     "solar-panel"
    ],
    "trigger": null,
-   "count": 295,
+   "count": 305,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4578,10 +4649,12 @@
     "automation-2"
    ],
    "unlocks": [
-    "concrete"
+    "concrete",
+    "refined-concrete",
+    "iron-stick"
    ],
    "trigger": null,
-   "count": 295,
+   "count": 305,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4725,7 +4798,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 240,
+   "count": 245,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4743,7 +4816,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 295,
+   "count": 305,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4762,7 +4835,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 295,
+   "count": 305,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -4798,7 +4871,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 240,
+   "count": 245,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4841,7 +4914,7 @@
     "solid-fuel-from-light-oil"
    ],
    "trigger": null,
-   "count": 80,
+   "count": 75,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4860,7 +4933,7 @@
     "lubricant"
    ],
    "trigger": null,
-   "count": 55,
+   "count": 50,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4879,7 +4952,7 @@
     "electric-engine-unit"
    ],
    "trigger": null,
-   "count": 55,
+   "count": 50,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4899,7 +4972,7 @@
     "flying-robot-frame"
    ],
    "trigger": null,
-   "count": 80,
+   "count": 75,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4919,7 +4992,7 @@
     "low-density-structure"
    ],
    "trigger": null,
-   "count": 330,
+   "count": 295,
    "unit_ms": 45000,
    "packs": [
     "automation-science-pack",
@@ -4939,7 +5012,7 @@
     "rocket-fuel"
    ],
    "trigger": null,
-   "count": 330,
+   "count": 295,
    "unit_ms": 45000,
    "packs": [
     "automation-science-pack",
@@ -4958,7 +5031,7 @@
     "processing-unit"
    ],
    "trigger": null,
-   "count": 330,
+   "count": 295,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4978,7 +5051,7 @@
     "electric-furnace"
    ],
    "trigger": null,
-   "count": 275,
+   "count": 250,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -4998,7 +5071,7 @@
     "substation"
    ],
    "trigger": null,
-   "count": 110,
+   "count": 100,
    "unit_ms": 45000,
    "packs": [
     "automation-science-pack",
@@ -5018,7 +5091,7 @@
     "speed-module-2"
    ],
    "trigger": null,
-   "count": 80,
+   "count": 75,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5038,7 +5111,7 @@
     "productivity-module-2"
    ],
    "trigger": null,
-   "count": 80,
+   "count": 75,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5058,7 +5131,7 @@
     "efficiency-module-2"
    ],
    "trigger": null,
-   "count": 80,
+   "count": 75,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5076,7 +5149,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 275,
+   "count": 250,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5096,7 +5169,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 550,
+   "count": 495,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -5116,7 +5189,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 275,
+   "count": 250,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5135,7 +5208,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 550,
+   "count": 495,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5158,7 +5231,7 @@
     "production-science-pack"
    ],
    "trigger": null,
-   "count": 110,
+   "count": 100,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5179,7 +5252,7 @@
     "utility-science-pack"
    ],
    "trigger": null,
-   "count": 110,
+   "count": 100,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5200,7 +5273,7 @@
     "assembling-machine-3"
    ],
    "trigger": null,
-   "count": 140,
+   "count": 125,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -5214,7 +5287,6 @@
    "id": "logistics-3",
    "name": "Logistics 3",
    "prereqs": [
-    "logistics-2",
     "lubricant",
     "production-science-pack"
    ],
@@ -5224,7 +5296,7 @@
     "express-splitter"
    ],
    "trigger": null,
-   "count": 280,
+   "count": 250,
    "unit_ms": 15000,
    "packs": [
     "automation-science-pack",
@@ -5233,6 +5305,49 @@
     "production-science-pack"
    ],
    "bonus": {}
+  },
+  {
+   "id": "lab-research-speed-5",
+   "name": "Lab research speed 5",
+   "prereqs": [
+    "lab-research-speed-4",
+    "production-science-pack"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 415,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack"
+   ],
+   "bonus": {
+    "lab_speed_pct": 50
+   }
+  },
+  {
+   "id": "lab-research-speed-6",
+   "name": "Lab research speed 6",
+   "prereqs": [
+    "lab-research-speed-5",
+    "utility-science-pack"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 465,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "lab_speed_pct": 60
+   }
   },
   {
    "id": "effect-transmission",
@@ -5245,7 +5360,7 @@
     "beacon"
    ],
    "trigger": null,
-   "count": 70,
+   "count": 60,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5264,7 +5379,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 235,
+   "count": 205,
    "unit_ms": 30000,
    "packs": [
     "automation-science-pack",
@@ -5274,6 +5389,69 @@
    ],
    "bonus": {
     "bulk_hand": 1
+   }
+  },
+  {
+   "id": "inserter-capacity-bonus-5",
+   "name": "Inserter capacity bonus 5",
+   "prereqs": [
+    "inserter-capacity-bonus-4"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 250,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack"
+   ],
+   "bonus": {
+    "bulk_hand": 2
+   }
+  },
+  {
+   "id": "inserter-capacity-bonus-6",
+   "name": "Inserter capacity bonus 6",
+   "prereqs": [
+    "inserter-capacity-bonus-5"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 330,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack"
+   ],
+   "bonus": {
+    "bulk_hand": 2
+   }
+  },
+  {
+   "id": "inserter-capacity-bonus-7",
+   "name": "Inserter capacity bonus 7",
+   "prereqs": [
+    "inserter-capacity-bonus-6",
+    "utility-science-pack"
+   ],
+   "unlocks": [],
+   "trigger": null,
+   "count": 560,
+   "unit_ms": 30000,
+   "packs": [
+    "automation-science-pack",
+    "logistic-science-pack",
+    "chemical-science-pack",
+    "production-science-pack",
+    "utility-science-pack"
+   ],
+   "bonus": {
+    "hand": 1,
+    "bulk_hand": 2
    }
   },
   {
@@ -5287,7 +5465,7 @@
     "speed-module-3"
    ],
    "trigger": null,
-   "count": 280,
+   "count": 250,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -5308,7 +5486,7 @@
     "productivity-module-3"
    ],
    "trigger": null,
-   "count": 280,
+   "count": 250,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -5329,7 +5507,7 @@
     "efficiency-module-3"
    ],
    "trigger": null,
-   "count": 280,
+   "count": 250,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -5355,10 +5533,11 @@
    "unlocks": [
     "rocket-silo",
     "rocket-part",
-    "satellite"
+    "satellite",
+    "cargo-landing-pad"
    ],
    "trigger": null,
-   "count": 1020,
+   "count": 930,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
@@ -5379,7 +5558,7 @@
    ],
    "unlocks": [],
    "trigger": null,
-   "count": 1020,
+   "count": 930,
    "unit_ms": 60000,
    "packs": [
     "automation-science-pack",
