@@ -41,7 +41,7 @@ fn belts_at_rest_change_nothing() {
             a.run(1); b.run(1);
             if t % 300 == 0 { assert!(a.save() == b.save(), "tick {t}"); }
         }
-        assert!(a.save() == b.save());
         assert!(a.g.layout.awake.contains(&false), "some belts rest");
+        assert!(a.save() == b.save());
     }
 }

@@ -23,7 +23,7 @@ struct RawEnt {
 #[derive(Deserialize, Clone)]
 pub struct Character { pub mining_speed_pm: i64, pub walk: i32, pub reach: i32, pub resource_reach_x10: i32, pub inventory_slots: usize }
 #[derive(Deserialize)]
-struct Raw { name: String, #[serde(default)] modules: HashMap<String, Effect>, start_items: BTreeMap<String, u32>, character: Character, items: Vec<RawItem>, recipes: Vec<RawRecipe>, entities: Vec<RawEnt>, technologies: Vec<RawTech> }
+struct Raw { name: String, #[serde(default)] modules: HashMap<String, Effect>, start_items: BTreeMap<String, u32>, character: Character, items: Vec<RawItem>, recipes: Vec<RawRecipe>, entities: Vec<RawEnt>, technologies: Vec<RawTech>, #[serde(default)] combat: crate::combat::Rules }
 
 /// What modules do to a machine, in percent.
 #[derive(Deserialize, Clone, Copy, Default, Debug, PartialEq)]
@@ -48,8 +48,8 @@ impl Recipe {
     pub fn has_fluid(&self) -> bool { !self.fluid_in.is_empty() || !self.fluid_out.is_empty() }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Tank, Mover, Pump, Boiler, Engine, Solar, Accumulator, Lamp, Drill, Pumpjack, Furnace, Assembler, Lab, Beacon, Silo, Wall, Turret, Radar, Tree, Rock }
-impl Kind { pub fn wild(&self) -> bool { matches!(self, Kind::Tree | Kind::Rock) } }
+pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Tank, Mover, Pump, Boiler, Engine, Solar, Accumulator, Lamp, Drill, Pumpjack, Furnace, Assembler, Lab, Beacon, Silo, Wall, Turret, Radar, Tree, Rock, Nest, Worm }
+impl Kind { pub fn wild(&self) -> bool { matches!(self, Kind::Tree | Kind::Rock | Kind::Nest | Kind::Worm) } }
 pub struct EntP {
     pub id: String, pub name: String, pub kind: Kind, pub w: i32, pub h: i32, pub mine_ticks: i64, pub speed: i32, pub range: i32, pub cycle: i32,
     /// Joules per tick.
@@ -63,7 +63,7 @@ pub struct Tech { pub id: String, pub name: String, pub prereqs: Vec<usize>, ///
 
 pub struct Protos {
     pub name: String, pub items: Vec<Item>, pub recipes: Vec<Recipe>, pub ents: Vec<EntP>, pub techs: Vec<Tech>, pub character: Character,
-    pub start_items: Vec<(Id, u32)>, pub price: Vec<i64>, pub water: Id, pub steam: Id, pub crude: Id, pub packs: Vec<Id>, item_ix: HashMap<String, Id>, ent_ix: HashMap<String, Id>,
+    pub start_items: Vec<(Id, u32)>, pub price: Vec<i64>, pub combat: crate::combat::Rules, pub water: Id, pub steam: Id, pub crude: Id, pub packs: Vec<Id>, item_ix: HashMap<String, Id>, ent_ix: HashMap<String, Id>,
 }
 
 fn hex(s: &str) -> [u8; 3] { let v = u32::from_str_radix(&s[1..], 16).expect("colour"); [(v >> 16) as u8, (v >> 8) as u8, v as u8] }
@@ -110,10 +110,10 @@ impl Protos {
                 "belt" => Belt, "underground" => Underground, "splitter" => Splitter, "inserter" => Inserter, "chest" => Chest, "pole" => Pole,
                 "pipe" => Pipe, "pipe_ground" => PipeGround, "pump" => Pump, "boiler" => Boiler, "engine" => Engine, "drill" => Drill,
                 "furnace" => Furnace, "assembler" => Assembler, "lab" => Lab, "tank" => Tank, "mover" => Mover, "solar" => Solar, "accumulator" => Accumulator, "lamp" => Lamp, "pumpjack" => Pumpjack, "beacon" => Beacon, "silo" => Silo,
-                "wall" => Wall, "turret" => Turret, "radar" => Radar, "tree" => Tree, "rock" => Rock, k => return Err(format!("unknown entity type {k}")),
+                "wall" => Wall, "turret" => Turret, "radar" => Radar, "tree" => Tree, "rock" => Rock, "nest" => Nest, "worm" => Worm, k => return Err(format!("unknown entity type {k}")),
             };
             let item = items.iter().position(|t| t.place == Some(i as Id)).map(|p| p as Id);
-            let name = item.map(|p| items[p as usize].name.clone()).unwrap_or(if kind == Tree { "Tree".into() } else { "Rock".into() });
+            let name = item.map(|p| items[p as usize].name.clone()).unwrap_or_else(|| raw.combat.name(&x.id).unwrap_or(if kind == Tree { "Tree" } else { "Rock" }).into());
             ents.push(EntP {
                 id: x.id.clone(), name, kind, w: x.w, h: x.h, mine_ticks: x.mine_ms * 60 / 1000, speed: x.speed, range: x.range, cycle: x.cycle,
                 power: x.power_w / 60, drain: x.drain_w / 60, burner: x.burner, slots: x.slots, wire_x10: x.wire_x10, supply: x.supply, fluid: x.fluid,
@@ -133,7 +133,8 @@ impl Protos {
         let find = |s: &str| item_ix.get(s).copied().unwrap_or(Id::MAX);
         let (water, steam, crude) = (find("water"), find("steam"), find("crude-oil"));
         let packs: Vec<Id> = (0..items.len() as Id).filter(|i| techs.iter().any(|t: &Tech| t.packs.contains(i))).collect();
-        let mut p = Protos { water, steam, crude, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix };
+        let mut combat = raw.combat; combat.index(&ents, &items)?;
+        let mut p = Protos { combat, water, steam, crude, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix };
         p.set_prices();
         Ok(p)
     }
