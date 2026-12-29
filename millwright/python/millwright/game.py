@@ -8,14 +8,17 @@ BINARY = Path(__file__).resolve().parents[2] / "target" / "release" / "millwrigh
 
 
 class Game:
-    """One running game. It advances only when told to, so nothing happens while a model thinks."""
+    """One running game. It advances only when told to, so nothing happens while a model thinks.
 
-    def __init__(self, seed=1, rules=None, load=None, binary=BINARY):
+    `rules` and `plan` are JSON files: the rules of the world, and what stands in it already and what will change on the way.
+    """
+
+    def __init__(self, seed=1, rules=None, load=None, plan=None, binary=BINARY):
         self.p = subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         if load:
             self._send({"cmd": "load", "path": str(load)})
         else:
-            self._send({"cmd": "new", "seed": seed, **({"rules": str(rules)} if rules else {})})
+            self._send({"cmd": "new", "seed": seed, **({"rules": str(rules)} if rules else {}), **({"plan": str(plan)} if plan else {})})
 
     def _send(self, cmd):
         self.p.stdin.write((json.dumps(cmd) + "\n").encode())
@@ -37,6 +40,10 @@ class Game:
     def report(self):
         """Production, research and firsts, for the harness only."""
         return self._send({"cmd": "report"})
+
+    def census(self):
+        """The state of every machine, the player's place and the latest messages, for the harness only."""
+        return self._send({"cmd": "census"})
 
     def save(self, path):
         self._send({"cmd": "save", "path": str(path)})

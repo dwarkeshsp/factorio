@@ -41,14 +41,22 @@ def score(report, minutes, window):
     return {"score": (totals[-1] - before) / window, "minutes_played": minutes, "total_value": totals[-1]}
 
 
-def play(out, player, cfg, rules=None):
+def start(out, cfg):
+    """The game a folder describes, at its first tick."""
+    have = {k: out / f"{k}.json" for k in ("rules", "plan") if (out / f"{k}.json").exists()}
+    return Game(cfg["seed"], **have)
+
+
+def play(out, player, cfg, rules=None, plan=None):
     out = Path(out)
     (out / "frames").mkdir(parents=True, exist_ok=False)
     (out / "config.json").write_text(json.dumps(cfg, indent=1))
     if rules:
         (out / "rules.json").write_text(Path(rules).read_text())
+    if plan:
+        (out / "plan.json").write_text(Path(plan).read_text())
     end, tick, turn, silent, why = cfg["minutes"] * MINUTE, 0, 0, 0, "time"
-    with Game(cfg["seed"], rules=out / "rules.json" if rules else None) as g, open(out / "log.jsonl", "w", buffering=1) as log:
+    with start(out, cfg) as g, open(out / "log.jsonl", "w", buffering=1) as log:
         shot = png(g)
         (out / "frames" / "0000.png").write_bytes(shot)
         player.show(f"The game begins. Game time 0:00 of {cfg['minutes']}:00.", shot)
@@ -122,7 +130,7 @@ def cut(events, ticks):
 def replay(out):
     out = Path(out)
     cfg, old = json.loads((out / "config.json").read_text()), json.loads((out / "summary.json").read_text())
-    with Game(cfg["seed"], rules=out / "rules.json" if (out / "rules.json").exists() else None) as g:
+    with start(out, cfg) as g:
         for line in open(out / "log.jsonl"):
             e = json.loads(line).get("events")
             if e:
@@ -138,7 +146,8 @@ def main():
     a.add_argument("--think", type=float, default=0, help="with --script, pretend seconds of thought a turn")
     a.add_argument("--replay", action="store_true")
     a.add_argument("--seed", type=int, default=1)
-    a.add_argument("--rules")
+    a.add_argument("--rules", help="a rules file; the normal game without it")
+    a.add_argument("--plan", help="a plan file: what already stands in the world, and what changes during the game")
     a.add_argument("--minutes", type=int, default=60)
     a.add_argument("--window", type=int, default=10, help="final minutes that count")
     a.add_argument("--speed", type=float, default=0, help="how fast the game runs while the model thinks: 0 stops it, 1 is real time")
@@ -154,13 +163,13 @@ def main():
     if a.model and a.usd <= 0:
         sys.exit("a model costs money: set a limit with --usd")
     window = min(a.window, a.minutes)
-    cfg = {"model": a.model or "script", "effort": a.effort, "seed": a.seed, "rules": Path(a.rules).stem if a.rules else "base", "minutes": a.minutes,
+    cfg = {"model": a.model or "script", "effort": a.effort, "seed": a.seed, "rules": Path(a.rules).stem if a.rules else "base", "plan": Path(a.plan).stem if a.plan else None, "minutes": a.minutes,
            "window": window, "speed": a.speed, "usd": a.usd or 1e9, "prompt": prompts.VERSION}
     if a.model:
         player = make(a.model, prompts.system(a.minutes, window, a.speed), effort=a.effort)
     else:
         player = Script(json.loads(Path(a.script).read_text()), a.think)
-    s = play(a.out, player, cfg, a.rules)
+    s = play(a.out, player, cfg, a.rules, a.plan)
     print(json.dumps({k: v for k, v in s.items() if k != "report"}))
 
 

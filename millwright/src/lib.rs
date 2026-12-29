@@ -8,6 +8,7 @@ pub mod layout;
 pub mod pack;
 pub mod player;
 pub mod proto;
+pub mod scenario;
 pub mod session;
 pub mod sim;
 pub mod ui;

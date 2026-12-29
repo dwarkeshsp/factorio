@@ -1,0 +1,28 @@
+//! Prepared worlds and shifts that arrive during play.
+use millwright::{session::Session, world::*};
+const RULES: &str = include_str!("../data/base.json");
+const LINE: &str = r#"{"do":"clear","x":200,"y":200,"w":60,"h":40},{"do":"ore","item":"iron-ore","x":210,"y":210,"w":4,"h":4,"n":500},
+ {"do":"place","id":"burner-mining-drill","x":211,"y":211,"dir":1,"fill":{"coal":20}},{"do":"place","id":"transport-belt","x":213,"y":211,"dir":1},{"do":"place","id":"transport-belt","x":214,"y":211,"dir":1},{"do":"place","id":"wooden-chest","x":215,"y":211}"#;
+
+#[test]
+fn a_prepared_factory_runs_and_its_past_does_not_count() {
+    let s = Session::planned(RULES, 1, &format!(r#"{{"setup":[{LINE},{{"do":"run","ticks":1200}},{{"do":"reset_stats"}}]}}"#)).unwrap();
+    assert_eq!((s.g.s.world.tick, s.g.s.stats.value), (0, 0));
+    assert!(s.g.s.world.at(213, 211).unwrap().tracks[0].lanes.iter().any(|l| !l.is_empty()));
+    assert!(Session::planned(RULES, 1, r#"{"setup":[{"do":"place","id":"lab","x":0,"y":0},{"do":"place","id":"lab","x":1,"y":0}]}"#).is_err());
+}
+#[test]
+fn shifts_arrive_once_and_survive_a_save() {
+    let plan = format!(r#"{{"setup":[{LINE}],"shifts":[
+      {{"name":"dry","when":{{"machine_made":{{"item":"iron-ore","n":2}}}},"after":60,"change":{{"do":"exhaust","item":"iron-ore","leave":0}}}},
+      {{"name":"cable","when":{{"tick":300}},"change":{{"do":"rules","patch":{{"recipes":{{"copper-cable":{{"count":3}}}}}}}},"say":"x"}},
+      {{"name":"gap","when":{{"tick":900}},"change":{{"do":"gap"}}}}]}}"#);
+    let mut a = Session::planned(RULES, 1, &plan).unwrap();
+    a.run(200);
+    let mut b = Session::load(&a.save()).unwrap();
+    a.run(1000); b.run(1000);
+    assert_eq!(a.report().to_string(), b.report().to_string());
+    assert!(a.shifts.iter().all(|s| s.done.is_some()), "{:?}", a.shifts);
+    assert_eq!(a.g.s.stats.machine_made[a.g.p.item("iron-ore") as usize], 2);
+    assert_eq!(a.g.p.recipes[a.g.p.recipe_for(a.g.p.item("copper-cable")).unwrap()].count, 3);
+}

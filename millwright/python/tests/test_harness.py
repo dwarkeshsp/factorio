@@ -35,6 +35,13 @@ def test_game_ends_on_time_and_is_scored(tmp_path):
     assert s["ended"] == "time" and s["report"]["tick"] == 7200 and s["score"] == 0
 
 
+def test_a_planned_world_replays(tmp_path):
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({"shifts": [{"name": "x", "when": {"tick": 60}, "change": {"do": "rules", "patch": {"recipes": {"copper-cable": {"count": 3}}}}}]}))
+    s = run.play(tmp_path / "g", Script([WALK] * 2), BASE, plan=plan)
+    assert s["report"]["shifts"][0]["done"] == 60 and run.replay(tmp_path / "g")
+
+
 def test_score_uses_only_the_last_minutes():
     r = {"machine_value_by_minute": [5, 10, 30, 60]}
     assert run.score(r, 4, 2)["score"] == 25
