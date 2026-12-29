@@ -5,6 +5,7 @@ use crate::proto::*;
 use crate::sim::Game;
 use crate::ui::*;
 use crate::view::Sprites;
+use crate::windows::art_of;
 use crate::world::*;
 
 pub const PANEL: C = rgb(0x262c33);
@@ -17,9 +18,9 @@ pub fn short(n: u64) -> String { if n >= 10_000_000 { format!("{}M", n / 1_000_0
 pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[Elem]) {
     let p = &*g.p;
     // Research box and quickbar backs.
-    for e in scene { if let Elem::Area { r, act } = e { if *act == Act::OpenTech || (*act == Act::Panel && r.y > 300) { cv.rect(r.x, r.y, r.w, r.h, a(PANEL, 235)); cv.frame(r.x, r.y, r.w, r.h, 1, EDGE); } } }
+    for e in scene { if let Elem::Area { r, act } = e { if *act == Act::OpenTech || (*act == Act::Panel && r.y > 600) { cv.rect(r.x, r.y, r.w, r.h, a(PANEL, 235)); cv.frame(r.x, r.y, r.w, r.h, 1, EDGE); } } }
     hover_panel(cv, sp, g, ui);
-    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 300).take(5).enumerate() { cv.text_o(12, ui.h - 84 - i as i32 * 20, &m.0, 13, rgb(0xffe9b0)); }
+    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 300).take(5).enumerate() { cv.text_o(12, ui.h - 112 - i as i32 * 20, &m.0, 13, rgb(0xffe9b0)); }
     for e in scene {
         match e {
             Elem::Panel { r, title } => { cv.rect(r.x - 2, r.y - 2, r.w + 4, r.h + 4, EDGE); cv.rect(r.x, r.y, r.w, r.h, PANEL); cv.rect(r.x, r.y, r.w, 32, PANEL_HI); cv.rect(r.x, r.y + 32, r.w, 2, ACCENT); cv.text(r.x + 12, r.y + 7, title, 14, true, TEXT); }
@@ -35,33 +36,107 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
             Elem::Line { x0, y0, x1, y1, c } => { cv.line(*x0 as f32, *y0 as f32, *x1 as f32, *y1 as f32, 2.0, *c); }
             Elem::TechCard { r, t, sel } => {
                 let tech = &p.techs[*t];
-                let c = if g.s.research.done[*t] { rgb(0x2c5a43) } else if g.can_research(*t) || (tech.trigger.is_some() && tech.prereqs.iter().all(|q| g.s.research.done[*q])) { rgb(0x5a512c) } else { rgb(0x4a2f33) };
+                let c = if g.s.research.done[*t] { rgb(0x2c5a43) } else if g.can_research(*t) || g.can_queue(*t) || (tech.trigger.is_some() && tech.prereqs.iter().all(|q| g.s.research.done[*q])) { rgb(0x5a512c) } else { rgb(0x4a2f33) };
                 cv.rect(r.x - 2, r.y - 2, r.w + 4, r.h + 4, if *sel { ACCENT } else { EDGE }); cv.rect(r.x, r.y, r.w, r.h, if r.has(ui.mouse) { mix(c, TEXT, 15) } else { c });
-                let ic = tech.unlocks.first().map(|r| p.recipes[*r].item).or(tech.packs.last().copied());
+                let ic = art_of(p, *t);
                 if let Some(i) = ic { let s = sp.icon(p, i, 34); cv.blit(&s, r.x + 6, r.y + 30); }
                 // Names that do not fit on one line go onto two.
                 let (mut a0, mut b0) = (String::new(), String::new());
                 for word in tech.name.split(' ') { if b0.is_empty() && cv.text_width(&format!("{a0} {word}"), 11, true) < r.w - 12 { if !a0.is_empty() { a0.push(' '); } a0 += word; } else { if !b0.is_empty() { b0.push(' '); } b0 += word; } }
                 cv.text(r.x + 6, r.y + 2, &a0, 11, true, TEXT); cv.text(r.x + 6, r.y + 15, &b0, 11, true, TEXT);
-                let st = if g.s.research.done[*t] { "Researched" } else if g.s.research.current == Some(*t) { "In progress" } else if tech.trigger.is_some() { "Make items" } else if g.can_research(*t) { "Available" } else { "Locked" };
-                cv.text(r.x + 48, r.y + 48, st, 11, false, SOFT);
+                let st = if g.s.research.done[*t] { "Researched" } else if g.s.research.current == Some(*t) { "In progress" } else if g.s.player.plans.queue.contains(t) { "Queued" } else if tech.trigger.is_some() { "Make items" } else if g.can_research(*t) { "Available" } else { "Locked" };
+                cv.text(r.x + 48, r.y + 32, st, 11, false, SOFT);
+                let step = (102 / tech.packs.len().max(1) as i32).min(18);
+                for (k, i) in tech.packs.iter().enumerate() { let s = sp.icon(p, *i, 18); cv.blit(&s, r.x + 48 + k as i32 * step, r.y + 50); }
             }
             Elem::Area { .. } => {}
+            Elem::Box { r, c } => cv.rect(r.x, r.y, r.w, r.h, *c),
+            Elem::Icon { r, item } => { let s = sp.icon(p, *item, r.w.min(r.h)); cv.blit(&s, r.x, r.y); }
+            Elem::Clip(c) => cv.clip = c.map_or((0, 0, cv.w, cv.h), |c| (c.x, c.y, c.x + c.w, c.y + c.h)),
+            Elem::Tab { r, text, on, .. } => { let hot = r.has(ui.mouse); cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if *on { rgb(0x2f6f68) } else if hot { rgb(0x4a5660) } else { rgb(0x343d46) }); let tw = cv.text_width(text, 12, true); cv.text(r.x + (r.w - tw) / 2, r.y + (r.h - 17) / 2, text, 12, true, if *on { TEXT } else { SOFT }); }
+            Elem::Field { r, text, hint, on, .. } => {
+                cv.rect(r.x, r.y, r.w, r.h, if *on { ACCENT } else { EDGE }); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, rgb(0x15191d));
+                let w = if text.is_empty() && !*on { cv.text(r.x + 7, r.y + (r.h - 17) / 2, hint, 12, false, rgb(0x74828b)); 0 } else { cv.text(r.x + 7, r.y + (r.h - 17) / 2, text, 12, false, TEXT) };
+                if *on { cv.rect(r.x + 8 + w, r.y + 5, 1, r.h - 10, TEXT); }
+            }
+            Elem::Glyph { r, g: k, on, .. } => {
+                let hot = r.has(ui.mouse);
+                cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if *on { rgb(0x2f6f68) } else if hot { rgb(0x5a6a76) } else { SLOT });
+                glyph(cv, *k, r.x + r.w / 2, r.y + r.h / 2, r.w.min(r.h) as f32 * 0.72);
+            }
+            Elem::Paper { r, icons, mark, .. } => {
+                let hot = r.has(ui.mouse);
+                cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if hot { rgb(0x3f7fb8) } else if *mark { rgb(0x2f6f68) } else { rgb(0x2a5f91) });
+                for k in 1..4 { let d = r.w * k / 4; cv.rect(r.x + d, r.y + 1, 1, r.h - 2, [255, 255, 255, 28]); cv.rect(r.x + 1, r.y + d, r.w - 2, 1, [255, 255, 255, 28]); }
+                let n = if icons.len() < 2 { 1 } else { 2 }; let k = (r.w - 6) / n;
+                for (j, i) in icons.iter().take(4).enumerate() { let s = sp.icon(p, *i, k - 2); cv.blit(&s, r.x + 4 + j as i32 % n * k, r.y + 4 + j as i32 / n * k); }
+            }
+            Elem::Plan { r, print } => {
+                cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, rgb(0x234b70));
+                let z = ((r.w - 20) / print.w.max(1)).min((r.h - 20) / print.h.max(1)).clamp(2, 48);
+                let (x0, y0) = (r.x + (r.w - print.w * z) / 2, r.y + (r.h - print.h * z) / 2);
+                cv.clip = (r.x + 1, r.y + 1, r.x + r.w - 1, r.y + r.h - 1);
+                for i in 0..=print.w { cv.rect(x0 + i * z, y0, 1, print.h * z, [255, 255, 255, 18]); } for j in 0..=print.h { cv.rect(x0, y0 + j * z, print.w * z, 1, [255, 255, 255, 18]); }
+                crate::overlay::parts(cv, sp, p, &print.parts, x0, y0, z, &|_| (255, None));
+                cv.clip = (0, 0, cv.w, cv.h);
+            }
+            Elem::Graph { r, lines, top, unit } => {
+                cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, rgb(0x15191d));
+                for k in 1..4 { cv.rect(r.x + 1, r.y + r.h * k / 4, r.w - 2, 1, rgb(0x2a323a)); }
+                let (w, h) = ((r.w - 8) as f32, (r.h - 26) as f32);
+                for (c, pts) in lines.iter().rev() {
+                    let n = pts.len(); let at = |k: usize| (r.x as f32 + 4.0 + w * (crate::history::POINTS - n + k) as f32 / (crate::history::POINTS - 1) as f32, r.y as f32 + 20.0 + h * (1.0 - pts[k] as f32 / (*top).max(1) as f32));
+                    for k in 1..n { let (a0, b0) = (at(k - 1), at(k)); cv.line(a0.0, a0.1, b0.0, b0.1, 2.0, *c); }
+                }
+                if *top > 0 { cv.text_o(r.x + 6, r.y + 3, unit, 11, SOFT); }
+            }
         }
     }
     // Tooltip for the slot under the pointer.
     let tip = scene.iter().rev().find_map(|e| match e { Elem::Slot { r, item: Some(i), act, .. } if r.has(ui.mouse) => Some((*i, *act)), _ => None });
+    let word = scene.iter().rev().find_map(|e| match e { Elem::Glyph { r, tip, .. } if r.has(ui.mouse) => Some(tip.to_string()), Elem::Paper { r, name, .. } if r.has(ui.mouse) => Some(name.clone()), _ => None }).filter(|t| !t.is_empty());
+    if let Some(t) = word { let tw = cv.text_width(&t, 12, true) + 16; let (x, y) = ((ui.mouse.0 + 16).min(ui.w - tw - 4), (ui.mouse.1 - 30).max(4)); cv.rect(x - 1, y - 1, tw + 2, 26, ACCENT); cv.rect(x, y, tw, 24, rgb(0x1b2025)); cv.text(x + 8, y + 3, &t, 12, true, TEXT); }
     if let Some((i, act)) = tip { tooltip(cv, sp, g, ui, i, act); }
     // The pointer, with what is in the hand beside it.
     let (mx, my) = ui.mouse;
     if let Some(i) = g.s.player.hand.get() { let s = sp.icon(p, i, 28); cv.blit(&s, mx + 12, my + 12); let t = g.s.player.hand.n.to_string(); cv.text_o(mx + 30, my + 28, &t, 12, TEXT); }
+    match g.s.player.tool {
+        crate::plans::Tool::None => {}
+        crate::plans::Tool::Ghost(i) => { let s = sp.icon(p, i, 28); cv.blit_a(&s, mx + 12, my + 12, 150, Some(rgb(0x6fb7ff))); }
+        t => { use crate::plans::Tool::*; let k = match t { Copy => Glyph::Copy, Cut => Glyph::Cut, Paste => Glyph::Paste, Decon => Glyph::Decon, Upgrade => Glyph::Upgrade, _ => Glyph::Print }; cv.rect(mx + 12, my + 12, 26, 26, [20, 24, 28, 210]); glyph(cv, k, mx + 25, my + 25, 22.0); }
+    }
     for (c, o) in [(EDGE, 1), (rgb(0xffffff), 0)] { for k in 0..14 { let len = if k < 11 { k * 7 / 10 + 1 } else { (13 - k).max(1) }; cv.rect(mx - o, my + k - o, len + 2 * o, 1 + 2 * o, c); } }
+}
+
+/// The drawings on shortcut buttons, `s` pixels across, around a point.
+fn glyph(cv: &mut Canvas, g: Glyph, x: i32, y: i32, s: f32) {
+    let (x, y) = (x as f32, y as f32);
+    let w = (s / 11.0).max(1.6);
+    let white = rgb(0xe8ecef); let (blue, red, green, gold) = (rgb(0x7cc4ff), rgb(0xf0786a), rgb(0x7fd98f), rgb(0xffd75a));
+    let mut l = |pts: &[(f32, f32)], c: C| for k in pts.windows(2) { cv.line(x + k[0].0 * s, y + k[0].1 * s, x + k[1].0 * s, y + k[1].1 * s, w, c); };
+    let sheet = |l: &mut dyn FnMut(&[(f32, f32)], C), dx: f32, dy: f32, c: C| l(&[(dx - 0.2, dy - 0.28), (dx + 0.2, dy - 0.28), (dx + 0.2, dy + 0.28), (dx - 0.2, dy + 0.28), (dx - 0.2, dy - 0.28)], c);
+    match g {
+        Glyph::Undo | Glyph::Redo => { let m = if g == Glyph::Undo { 1.0 } else { -1.0 }; l(&[(-0.4 * m, -0.12), (0.15 * m, -0.12), (0.36 * m, 0.0), (0.36 * m, 0.2), (0.15 * m, 0.32), (-0.2 * m, 0.32)], white); l(&[(-0.18 * m, -0.34), (-0.4 * m, -0.12), (-0.18 * m, 0.1)], white); }
+        Glyph::Copy => { sheet(&mut l, -0.12, -0.1, white); sheet(&mut l, 0.14, 0.12, blue); }
+        Glyph::Cut => { l(&[(-0.28, -0.4), (0.16, 0.24)], white); l(&[(0.28, -0.4), (-0.16, 0.24)], white); for m in [-1.0f32, 1.0] { l(&[(0.12 * m, 0.24), (0.3 * m, 0.18), (0.34 * m, 0.36), (0.18 * m, 0.42), (0.12 * m, 0.24)], red); } }
+        Glyph::Paste => { l(&[(-0.32, -0.32), (0.32, -0.32), (0.32, 0.4), (-0.32, 0.4), (-0.32, -0.32)], white); l(&[(-0.14, -0.4), (0.14, -0.4)], gold); l(&[(-0.16, -0.05), (0.16, -0.05)], blue); l(&[(-0.16, 0.15), (0.16, 0.15)], blue); }
+        Glyph::Info => { l(&[(-0.4, 0.0), (-0.2, -0.22), (0.2, -0.22), (0.4, 0.0), (0.2, 0.22), (-0.2, 0.22), (-0.4, 0.0)], white); l(&[(-0.03, 0.0), (0.03, 0.0)], gold); l(&[(0.0, -0.05), (0.0, 0.05)], gold); }
+        Glyph::Print => { l(&[(-0.4, -0.34), (0.4, -0.34), (0.4, 0.34), (-0.4, 0.34), (-0.4, -0.34)], blue); l(&[(-0.2, 0.12), (-0.2, -0.12), (0.05, -0.12), (0.05, 0.12), (-0.2, 0.12)], white); l(&[(0.05, 0.0), (0.24, 0.0)], white); }
+        Glyph::Decon => { l(&[(-0.36, -0.36), (0.36, -0.36), (0.36, 0.36), (-0.36, 0.36), (-0.36, -0.36)], red); l(&[(-0.18, -0.18), (0.18, 0.18)], red); l(&[(0.18, -0.18), (-0.18, 0.18)], red); }
+        Glyph::Upgrade => { l(&[(-0.36, -0.36), (0.36, -0.36), (0.36, 0.36), (-0.36, 0.36), (-0.36, -0.36)], green); l(&[(0.0, 0.22), (0.0, -0.2)], green); l(&[(-0.17, -0.03), (0.0, -0.22), (0.17, -0.03)], green); }
+        Glyph::Library => { l(&[(0.0, -0.22), (-0.38, -0.32), (-0.38, 0.26), (0.0, 0.36), (0.38, 0.26), (0.38, -0.32), (0.0, -0.22), (0.0, 0.36)], blue); }
+        Glyph::Tech => { l(&[(-0.12, -0.4), (-0.12, -0.1), (-0.34, 0.34), (0.34, 0.34), (0.12, -0.1), (0.12, -0.4)], white); l(&[(-0.2, -0.4), (0.2, -0.4)], white); l(&[(-0.2, 0.18), (0.2, 0.18)], red); }
+        Glyph::Stats => { l(&[(-0.4, -0.36), (-0.4, 0.36), (0.42, 0.36)], white); l(&[(-0.28, 0.2), (-0.08, -0.06), (0.1, 0.08), (0.36, -0.28)], gold); }
+        Glyph::Map => { l(&[(-0.42, -0.24), (-0.14, -0.36), (0.14, -0.24), (0.42, -0.36), (0.42, 0.24), (0.14, 0.36), (-0.14, 0.24), (-0.42, 0.36), (-0.42, -0.24)], white); l(&[(-0.14, -0.36), (-0.14, 0.24)], green); l(&[(0.14, -0.24), (0.14, 0.36)], green); }
+        Glyph::Help => { l(&[(-0.18, -0.2), (-0.12, -0.36), (0.12, -0.36), (0.2, -0.2), (0.12, -0.06), (0.0, 0.02), (0.0, 0.14)], white); l(&[(0.0, 0.3), (0.0, 0.34)], white); }
+        Glyph::Trash => { l(&[(-0.24, -0.2), (-0.18, 0.38), (0.18, 0.38), (0.24, -0.2)], red); l(&[(-0.34, -0.24), (0.34, -0.24)], red); }
+    }
 }
 
 fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: Act) {
     let p = &*g.p;
     let it = &p.items[item as usize];
-    let recipe = match act { Act::Recipe(r) | Act::Pick(r) => Some(r), Act::Panel | Act::Quick(_) => p.recipe_for(item), _ => None };
+    let recipe = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) => Some(r), Act::Panel | Act::Quick(_) | Act::Choose(_) => p.recipe_for(item), _ => None };
     let mut lines: Vec<(Option<Id>, String, C)> = vec![];
     if let Some(r) = recipe {
         let rec = &p.recipes[r];
@@ -103,9 +178,15 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let mut lines: Vec<(Option<Id>, String, C)> = vec![];
     let title;
     if !g.s.world.is_charted(tx, ty) { return; }
-    if let Some(e) = g.s.world.get(g.entity_under(wx, wy)) {
+    if let (0, Some((_, o))) = (g.entity_under(wx, wy), g.s.player.plans.ghost_at(tx, ty)) {
+        title = format!("Ghost: {}", p.ents[o.p as usize].name.to_lowercase());
+        lines.push((p.ents[o.p as usize].item, "Build it here to fill in".into(), SOFT));
+        if let Some(r) = o.set.recipe { let i = p.recipes[r as usize].item; lines.push((Some(i), format!("Will make {}", p.items[i as usize].name.to_lowercase()), TEXT)); }
+    } else if let Some(e) = g.s.world.get(g.entity_under(wx, wy)) {
         let q = &p.ents[e.p as usize];
         title = q.name.clone();
+        if g.s.player.plans.decon.contains_key(&e.id) { lines.push((None, "Marked for removal".into(), BAD)); }
+        if let Some(m) = g.s.player.plans.upgrade.get(&e.id) { lines.push((p.ents[m.3 as usize].item, "Marked for upgrade".into(), rgb(0xffd75a))); }
         if !matches!(q.kind, Kind::Tree | Kind::Rock | Kind::Chest | Kind::Pole | Kind::Pipe | Kind::PipeGround | Kind::Tank | Kind::Wall) && !is_belt(q.kind) { lines.push((None, e.status.text().into(), if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT })); }
         if let Some(r) = e.recipe { if q.kind == Kind::Assembler { let r = &p.recipes[r as usize]; lines.push((Some(r.item), format!("Makes {}", r.name.to_lowercase()), TEXT)); } }
         let mut held: Vec<(Id, u32)> = vec![];
@@ -122,7 +203,7 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         title = p.items[o.item as usize].name.clone();
         lines.push((Some(o.item), if o.item == p.crude { format!("Yield {}%. Needs a pumpjack", o.n / 300) } else { format!("{} in this tile", o.n) }, TEXT));
     }
-    let (x, y, w, h) = (ui.w - 214, 270, 206, 32 + lines.len() as i32 * 21);
+    let (x, y, w, h) = (ui.w - 214, 300, 206, 32 + lines.len() as i32 * 21);
     cv.rect(x, y, w, h, a(PANEL, 235)); cv.frame(x, y, w, h, 1, EDGE);
     cv.text(x + 10, y + 5, &title, 13, true, TEXT);
     for (k, (ic, t, c)) in lines.iter().enumerate() { let yy = y + 28 + k as i32 * 21; let mut xx = x + 10; if let Some(i) = ic { let s = sp.icon(p, *i, 18); cv.blit(&s, xx, yy); xx += 23; } cv.text(xx, yy, t, 11, false, *c); }

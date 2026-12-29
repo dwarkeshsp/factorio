@@ -2,11 +2,11 @@
 use crate::solid::*;
 use std::f32::consts::{PI, TAU};
 
-pub struct Job { pub key: String, pub w: f32, pub h: f32, pub top: f32, pub s: Solid, pub shadow: bool }
+pub struct Job { pub key: String, pub w: f32, pub h: f32, pub top: f32, pub s: Solid, pub shadow: bool, pub scale: f32 }
 type Jobs = Vec<Job>;
 const F: u32 = 8;
 
-fn put(j: &mut Jobs, key: String, w: f32, h: f32, top: f32, s: Solid) { j.push(Job { key, w, h, top, s, shadow: true }); }
+fn put(j: &mut Jobs, key: String, w: f32, h: f32, top: f32, s: Solid) { j.push(Job { key, w, h, top, s, shadow: true, scale: 1.0 }); }
 fn turned(j: &mut Jobs, name: &str, w: f32, h: f32, top: f32, dirs: u8, f: u32, state: &str, s: &Solid) {
     for d in 0..dirs { let (tw, th) = if d % 2 == 1 { (h, w) } else { (w, h) }; put(j, format!("{name}/{d}/{f}{state}"), tw, th, top, s.quarter(w, h, d)); }
 }
@@ -357,17 +357,90 @@ fn person(dir: u32, f: Option<u32>) -> Solid {
     s.ball([0.02, 0.0, 1.34 + b], 0.19, plate).ell([0.1, 0.0, 1.34 + b], [0.14, 0.145, 0.11], skin).ball([-0.05, 0.0, 1.5 + b], 0.05, p.yellow);
     let mut t = Solid::new(); t.join(&s, [0.5, 0.5, 0.0]); t.spin(0.5, 0.5, dir as f32 / 8.0 * TAU - PI / 2.0)
 }
+/// Creatures are modelled in a one by one square; `size` in the job makes the larger ones larger.
 fn biter(dir: u32, f: u32, tier: usize) -> Solid {
-    let mut s = Solid::new(); let g = [0.75, 1.05, 1.4][tier]; let t = f as f32 / 8.0 * TAU;
-    let (c, d, claw) = (mat([0x8a7a4a, 0xa0473a, 0x4a6a9a][tier], 0.15), mat(0x5a4a38, 0.1), mat(0xd8cfb8, 0.2));
+    let mut s = Solid::new(); let t = f as f32 / 8.0 * TAU;
+    let (c, d, claw) = (mat([0x8a7a4a, 0xa0473a, 0x4a6a9a, 0x5c8a3e][tier], 0.15), mat([0x5a4a38, 0x5a4a38, 0x2f3a52, 0x33452a][tier], 0.1), mat(0xd8cfb8, 0.2));
     s.ell([-0.2, 0.0, 0.34], [0.42, 0.3, 0.27], c).ell([0.16, 0.0, 0.33], [0.26, 0.23, 0.2], c).melt(0.1).ell([0.4, 0.0, 0.28], [0.17, 0.17, 0.14], d).melt(0.05);
     for i in 0..4 { s.ell([-0.48 + i as f32 * 0.17, 0.0, 0.5 + 0.05 * (i as f32 - 1.5).abs() * -1.0], [0.07, 0.24, 0.13], d); }
-    for y in [-1.0, 1.0] { s.rod([0.46, y * 0.1, 0.24], [0.68, y * 0.17, 0.2], 0.055, 0.035, claw).rod([0.68, y * 0.17, 0.2], [0.78, y * 0.05, 0.18], 0.035, 0.012, claw).ball([0.45, y * 0.09, 0.38], 0.03, mat(0xff5030, 0.0).clean().glow(0.8));
-        for (i, x) in [-0.36, -0.08, 0.18].iter().enumerate() { let a = t + i as f32 * 2.1 + if y > 0.0 { PI } else { 0.0 }; let sw = a.sin() * 0.14; let k = [x + sw * 0.5, y * 0.42, 0.36]; s.rod([*x, y * 0.2, 0.28], k, 0.06, 0.045, d).rod(k, [x + sw, y * 0.6, (a.cos() * 0.1).max(0.0)], 0.045, 0.02, d); } }
-    let mut o = Solid::new(); o.join(&s, [0.5, 0.5, 0.0]); let _ = g; o.spin(0.5, 0.5, dir as f32 / 8.0 * TAU - PI / 2.0)
+    if tier > 1 { for i in 0..5 { let x = -0.46 + i as f32 * 0.16; for y in [-0.12, 0.12] { s.rod([x, y, 0.54], [x - 0.07, y * 1.6, 0.72], 0.035, 0.008, claw); } } }
+    for y in [-1.0, 1.0] { s.rod([0.46, y * 0.1, 0.24], [0.68, y * 0.17, 0.2], 0.055, 0.035, claw).rod([0.68, y * 0.17, 0.2], [0.78, y * 0.05, 0.18], 0.035, 0.012, claw).ball([0.45, y * 0.09, 0.38], 0.03, mat(0xff5030, 0.0).clean().glow(0.8)); legs(&mut s, y, t, d); }
+    face(&s, dir)
 }
-fn nest(f: u32) -> Solid {
-    let mut s = Solid::new(); let (c, d) = (mat(0x8a6a52, 0.1), mat(0x5c2f3c, 0.3)); let w = (f as f32 / 8.0 * TAU).sin() * 0.05;
+fn legs(s: &mut Solid, y: f32, t: f32, d: Mat) { for (i, x) in [-0.36, -0.08, 0.18].iter().enumerate() { let a = t + i as f32 * 2.1 + if y > 0.0 { PI } else { 0.0 }; let sw = a.sin() * 0.14; let k = [x + sw * 0.5, y * 0.42, 0.36]; s.rod([*x, y * 0.2, 0.28], k, 0.06, 0.045, d).rod(k, [x + sw, y * 0.6, (a.cos() * 0.1).max(0.0)], 0.045, 0.02, d); } }
+fn face(s: &Solid, dir: u32) -> Solid { let mut o = Solid::new(); o.join(s, [0.5, 0.5, 0.0]); o.spin(0.5, 0.5, dir as f32 / 8.0 * TAU - PI / 2.0) }
+fn spitter(dir: u32, f: u32, tier: usize) -> Solid {
+    let mut s = Solid::new(); let t = f as f32 / 8.0 * TAU;
+    let (c, d, sac) = (mat([0x9a8a5a, 0xa8583f, 0x55759c, 0x6a9446][tier], 0.15), mat(0x4a4034, 0.1), mat([0xc9b23a, 0xd08a2a, 0x9ac84a, 0xb8e04a][tier], 0.4).clean().glow(0.18));
+    s.ell([-0.26, 0.0, 0.36], [0.34, 0.27, 0.27], c).ell([0.1, 0.0, 0.42], [0.22, 0.17, 0.16], c).melt(0.12).ell([0.36, 0.0, 0.5], [0.2, 0.12, 0.11], c).melt(0.08);
+    s.ell([-0.4, 0.0, 0.52], [0.2, 0.18, 0.17], sac).cone([0.5, 0.0, 0.48], 0.07, 0.1, 0.14, d).along(0);
+    for y in [-1.0, 1.0] { s.ell([-0.12, y * 0.17, 0.52], [0.13, 0.09, 0.1], sac).ball([0.4, y * 0.09, 0.6], 0.03, mat(0xff5030, 0.0).clean().glow(0.8)).rod([0.42, y * 0.07, 0.42], [0.58, y * 0.13, 0.36], 0.035, 0.012, mat(0xd8cfb8, 0.2)); legs(&mut s, y, t, d); }
+    face(&s, dir)
+}
+/// A worm out of the ground, its neck swaying over `f` of 4 frames.
+fn worm(dir: u32, f: u32) -> Solid {
+    let mut s = Solid::new(); let w = (f as f32 / 4.0 * TAU).sin() * 0.06; let (c, d) = (mat(0x8a5a48, 0.15), mat(0x4a2a2c, 0.2));
+    s.ell([0.0, 0.0, 0.0], [0.42, 0.4, 0.14], mat(0x6a5545, 0.0));
+    let q: Vec<[f32; 3]> = (0..7).map(|i| { let k = i as f32 / 6.0; [-0.06 + 0.42 * k * k, w * k * 2.0, 0.05 + 0.95 * (k * PI * 0.62).sin()] }).collect();
+    for i in 0..6 { s.rod(q[i], q[i + 1], 0.2 - i as f32 * 0.012, 0.19 - i as f32 * 0.012, c).melt(0.03); s.ring(q[i], 0.17 - i as f32 * 0.01, 0.05, d); }
+    let h = q[6]; s.ell([h[0] + 0.06, h[1], h[2]], [0.2, 0.17, 0.16], c).melt(0.05).ell([h[0] + 0.2, h[1], h[2] - 0.03], [0.1, 0.11, 0.1], mat(0x7a2438, 0.3).glow(0.2));
+    for i in 0..5 { let a = i as f32 / 5.0 * TAU; s.rod([h[0] + 0.14, h[1] + a.cos() * 0.13, h[2] + a.sin() * 0.12], [h[0] + 0.33, h[1] + a.cos() * 0.07, h[2] + a.sin() * 0.06], 0.035, 0.008, mat(0xd8cfb8, 0.2)); }
+    face(&s, dir)
+}
+fn dead(tier: usize) -> Solid {
+    let mut s = Solid::new(); let (c, d) = (mat([0x6f633f, 0x7d3d33, 0x40587c, 0x4c7035][tier], 0.1), mat(0x4a3f32, 0.0));
+    s.ell([0.5, 0.52, 0.0], [0.5, 0.36, 0.035], mat(0x5a2a22, 0.35)).ell([0.42, 0.5, 0.1], [0.38, 0.28, 0.17], c).ell([0.74, 0.55, 0.08], [0.15, 0.15, 0.11], d);
+    for i in 0..6 { let a = i as f32 * 1.05 + 0.4; s.rod([0.45 + a.cos() * 0.22, 0.5 + a.sin() * 0.18, 0.18], [0.45 + a.cos() * 0.5, 0.5 + a.sin() * 0.4, 0.06], 0.04, 0.016, d); } s
+}
+fn fallen() -> Solid {
+    let mut s = Solid::new(); let p = pal(); let (suit, plate) = (mat(0x4b4a3c, 0.1), mat(0xb86a2a, 0.3));
+    s.rod([0.36, 0.5, 0.14], [0.68, 0.48, 0.14], 0.16, 0.19, suit).rod([0.46, 0.5, 0.2], [0.64, 0.49, 0.2], 0.14, 0.16, plate).ball([0.95, 0.46, 0.16], 0.18, plate).ell([1.02, 0.46, 0.2], [0.13, 0.14, 0.11], mat(0x3f7f9a, 0.8).clean());
+    for (y, e) in [(0.42, 0.28), (0.58, 0.72)] { s.rod([0.36, y, 0.1], [0.02, e, 0.08], 0.09, 0.08, suit).rod([0.02, e, 0.08], [-0.22, e + 0.05, 0.08], 0.08, 0.07, p.rubber).rod([0.72, y + (y - 0.5) * 1.2, 0.12], [0.6, y + (y - 0.5) * 4.0, 0.07], 0.07, 0.06, suit); } s
+}
+/// The rocket, standing on (x, y) with its base at height z.
+fn rocket(s: &mut Solid, x: f32, y: f32, z: f32, k: f32, fire: bool) {
+    let p = pal(); let (white, red) = (mat(0xd5d6d0, 0.35), mat(0xb8452e, 0.3));
+    s.cyl([x, y, z], 0.72 * k, 3.0 * k, 0.05, white).cone([x, y, z + 3.0 * k], 0.72 * k, 0.12 * k, 1.25 * k, white).ball([x, y, z + 4.25 * k], 0.13 * k, red);
+    for h in [0.5, 1.7, 2.8] { s.ring([x, y, z + h * k], 0.72 * k, 0.05 * k, p.dark); } s.cyl([x, y, z + 1.95 * k], 0.735 * k, 0.4 * k, 0.0, red);
+    for i in 0..4 { let a = i as f32 * PI / 2.0 + 0.6; let (c, n) = (a.cos(), a.sin()); s.rod([x + c * 0.66 * k, y + n * 0.66 * k, z + 1.2 * k], [x + c * 1.2 * k, y + n * 1.2 * k, z + 0.02], 0.09 * k, 0.12 * k, red).rod([x + c * 0.62 * k, y + n * 0.62 * k, z + 0.25 * k], [x + c * 1.15 * k, y + n * 1.15 * k, z + 0.05], 0.09 * k, 0.1 * k, red); }
+    s.cone([x, y, z - 0.3 * k], 0.5 * k, 0.3 * k, 0.34 * k, p.dark);
+    if fire { s.cone([x, y, z - 2.6 * k], 0.06 * k, 0.5 * k, 2.4 * k, p.fire).cone([x, y, z - 1.5 * k], 0.04 * k, 0.28 * k, 1.3 * k, mat(0xfff0b0, 0.0).clean().glow(1.6)); }
+}
+/// Nine by nine: a ring of concrete and machinery around a shaft. `open` 0 is shut, 1 shows the rocket standing in it.
+fn silo(open: bool) -> Solid {
+    let p = pal(); let mut s = Solid::new(); let (con, trim, teal) = (mat(0x8d8b82, 0.0), mat(0x6a675d, 0.3), mat(0x4c7f78, 0.45)); let c = 4.5;
+    s.bx([0.12, 0.12, 0.0], [8.76, 8.76, 0.3], 0.1, con).bx([0.55, 0.55, 0.2], [7.9, 7.9, 0.5], 0.14, trim);
+    s.cyl([c, c, 0.4], 3.05, 0.75, 0.08, con).cyl([c, c, 0.4], 2.45, 1.5, 0.02, p.black).cut();
+    for i in 0..24 { let a = i as f32 / 24.0 * TAU; s.bx([c + a.cos() * 2.75 - 0.16, c + a.sin() * 2.75 - 0.1, 1.08], [0.32, 0.2, 0.09], 0.02, if i % 2 == 0 { p.yellow } else { p.black }).yaw(a); }
+    if open { s.cyl([c, c, 0.0], 2.5, 0.43, 0.0, p.black); s.ring([c, c, 0.95], 2.4, 0.1, p.iron); rocket(&mut s, c, c, 0.35, 1.25, false); for i in 0..4 { let a = i as f32 * PI / 2.0 + PI / 4.0; s.rod([c + a.cos() * 2.5, c + a.sin() * 2.5, 1.2], [c + a.cos() * 1.05, c + a.sin() * 1.05, 2.0], 0.13, 0.1, p.yellow); } }
+    else { s.cyl([c, c, 0.55], 2.44, 0.42, 0.04, p.iron); for i in 0..6 { let a = i as f32 / 6.0 * TAU; s.rod([c, c, 0.97], [c + a.cos() * 2.4, c + a.sin() * 2.4, 0.97], 0.05, 0.05, p.black); } s.cyl([c, c, 0.9], 0.5, 0.2, 0.04, p.dark).hex([c, c, 1.05], 0.3, 0.12, p.yellow); }
+    // Corner blocks: tanks, a crane, cabinets.
+    for (x, y) in [(1.35, 1.35), (7.65, 1.35), (1.35, 7.65), (7.65, 7.65)] { s.bx([x - 0.75, y - 0.75, 0.3], [1.5, 1.5, 0.75], 0.1, teal); rivets(&mut s, x - 0.6, y + 0.66, x + 0.6, y + 0.66, 0.95, 6, p.bright); }
+    s.cyl([1.35, 1.35, 1.0], 0.55, 1.15, 0.12, p.copper).cyl([1.35, 1.35, 2.1], 0.2, 0.2, 0.03, p.dark).cyl([7.65, 1.35, 1.0], 0.55, 1.15, 0.12, p.bright).cyl([7.65, 1.35, 2.1], 0.2, 0.2, 0.03, p.dark);
+    s.bx([0.95, 7.25, 1.0], [0.8, 0.8, 0.7], 0.06, p.dark).bx([1.05, 8.0, 1.15], [0.6, 0.08, 0.4], 0.01, mat(0x3fb8c8, 0.0).clean().glow(0.6));
+    for i in 0..3 { s.bx([7.05 + i as f32 * 0.42, 7.1, 1.0], [0.32, 1.1, 0.5], 0.04, p.iron); }
+    for (a, b) in [([2.2, 0.95, 0.75], [6.8, 0.95, 0.75]), ([0.95, 2.2, 0.75], [0.95, 6.8, 0.75]), ([8.05, 2.2, 0.75], [8.05, 6.8, 0.75])] { s.tube(a, b, 0.17, p.copper); }
+    for i in 0..4 { s.bx([2.5 + i as f32, 8.12, 0.6], [0.7, 0.4, 0.3], 0.03, if i % 2 == 0 { p.yellow } else { p.dark }); }
+    s
+}
+fn beacon(f: u32) -> Solid {
+    let p = pal(); let mut s = Solid::new(); let t = f as f32 / F as f32; let g = 0.5 + 0.5 * (t * TAU).sin(); let c = mat(0x5d6470, 0.5);
+    s.bx([0.14, 0.14, 0.0], [2.72, 2.72, 0.26], 0.07, p.dark).hex([1.5, 1.5, 0.2], 1.12, 0.55, c);
+    for (x, y) in [(0.4, 0.4), (2.6, 0.4), (0.4, 2.6), (2.6, 2.6)] { s.cyl([x, y, 0.1], 0.2, 0.62, 0.04, p.iron).rod([x, y, 0.65], [1.5 + (x - 1.5) * 0.2, 1.5 + (y - 1.5) * 0.2, 1.75], 0.07, 0.06, p.iron); }
+    s.cyl([1.5, 1.5, 0.7], 0.42, 1.0, 0.05, p.dark);
+    for i in 0..4 { s.ring([1.5, 1.5, 0.95 + i as f32 * 0.22], 0.44, 0.06, p.copper); }
+    s.cyl([1.5, 1.5, 1.7], 0.3, 0.2, 0.03, p.bright).ball([1.5, 1.5, 2.1], 0.27, mat(0x5fc8ff, 0.2).clean().glow(0.4 + 0.8 * g)).ring([1.5, 1.5, 2.1], 0.4, 0.045, p.brass);
+    for x in [0.95, 1.75] { s.bx([x, 2.42, 0.3], [0.3, 0.2, 0.32], 0.02, mat(0x3d8fd6, 0.2).clean().glow(0.2)); } s
+}
+/// A pool of oil with crude welling up: `l` is how rich it looks.
+fn well(l: u32, v: u32) -> Solid {
+    let mut s = Solid::new(); let (oil, mud) = (mat(0x0f0d0c, 0.9).clean(), mat(0x3a2f24, 0.1)); let r = 0.4 + l as f32 * 0.07; let a0 = v as f32 * 1.7;
+    s.ell([0.5, 0.5, 0.0], [r * 1.3, r * 1.12, 0.05], mud).ell([0.5, 0.5, 0.02], [r, r * 0.86, 0.06], oil);
+    for i in 0..7u32 { let a = a0 + i as f32 * 0.9; let q = r * (0.75 + 0.5 * rnd(i, v)); s.ell([0.5 + a.cos() * q, 0.5 + a.sin() * q * 0.85, 0.0], [0.16 + 0.12 * rnd(i, v + 4), 0.14, 0.065], oil).melt(0.06); let b = a + 0.5; lump(&mut s, 0.5 + b.cos() * r * 1.18, 0.5 + b.sin() * r * 1.0, 0.03, 0.07 + 0.05 * rnd(i, v + 8), i + v * 9, mat(0x5a4d3e, 0.0)); }
+    s.ball([0.5, 0.5, 0.05], 0.13, oil).melt(0.08).ball([0.66, 0.42, 0.04], 0.08, oil).melt(0.05); s
+}
+fn nest(f: u32, green: bool) -> Solid {
+    let mut s = Solid::new(); let (c, d) = if green { (mat(0x7a7a48, 0.1), mat(0x4a5a24, 0.3)) } else { (mat(0x8a6a52, 0.1), mat(0x5c2f3c, 0.3)) }; let w = (f as f32 / 8.0 * TAU).sin() * 0.05;
     s.ell([2.5, 2.4, 0.0], [2.1, 1.9, 0.6], mat(0x6a5545, 0.05)); for (i, (x, y, r, h)) in [(1.6, 1.7, 0.75, 1.5), (3.2, 1.6, 0.85, 1.9), (2.4, 2.8, 0.95, 1.3), (3.8, 2.9, 0.6, 1.1), (1.1, 3.0, 0.6, 0.9), (2.5, 1.1, 0.5, 1.2)].iter().enumerate() { let k = 1.0 + w * if i % 2 == 0 { 1.0 } else { -1.0 }; s.cone([*x, *y, 0.0], r * 1.1, r * 0.62 * k, *h, c).melt(0.35).ring([*x, *y, *h], r * 0.6 * k, 0.13, c).melt(0.12).cyl([*x, *y, h - 0.35], r * 0.5 * k, 0.8, 0.02, d).cut(); s.cyl([*x, *y, h - 0.42], r * 0.52, 0.1, 0.02, mat(0x7a2438, 0.3).glow(0.3)); }
     for i in 0..14 { let a = i as f32 * 0.449; let q = 1.75 + 0.3 * rnd(i, 3); s.rod([2.5 + a.cos() * 1.4, 2.4 + a.sin() * 1.3, 0.35], [2.5 + a.cos() * q * 1.2, 2.4 + a.sin() * q * 1.1, 0.02], 0.16, 0.07, c).melt(0.15); } s
 }
@@ -393,6 +466,16 @@ fn item(kind: &str, c: u32) -> Option<Solid> {
         "grenade" => { s.ell([0.5, 0.58, 0.26], [0.24, 0.24, 0.28], m(0.3)); for z in [0.14, 0.27, 0.4] { s.ring([0.5, 0.58, z], 0.235, 0.02, p.black); } s.cyl([0.5, 0.58, 0.5], 0.08, 0.14, 0.02, p.iron).ring([0.64, 0.6, 0.6], 0.07, 0.02, p.bright); }
         "gun" => { s.tube([0.06, 0.4, 0.2], [0.7, 0.4, 0.2], 0.055, p.dark).bx([0.42, 0.33, 0.1], [0.46, 0.14, 0.2], 0.03, p.dark).rod([0.76, 0.4, 0.1], [0.84, 0.72, 0.08], 0.07, 0.07, mat(0x7a5230, 0.0)); }
         "cube" => { s.bx([0.18, 0.3, 0.0], [0.64, 0.56, 0.5], 0.04, m(0.0)); }
+        "concrete" => { for (i, (x, y)) in [(0.06, 0.52), (0.5, 0.52), (0.06, 0.18), (0.5, 0.18)].iter().enumerate() { s.bx([*x, *y, 0.0], [0.42, 0.32, 0.12 + 0.02 * (i % 2) as f32], 0.015, m(0.0)); } s.bx([0.28, 0.36, 0.13], [0.44, 0.34, 0.12], 0.015, m(0.0)); }
+        "module1" | "module2" | "module3" => { let n = kind.as_bytes()[6] - b'0'; s.bx([0.1, 0.18, 0.02], [0.8, 0.7, 0.1], 0.03, p.dark).bx([0.18, 0.26, 0.1], [0.64, 0.54, 0.16], 0.04, m(0.3).clean().glow(0.12)); for i in 0..n { s.bx([0.27 + i as f32 * 0.17, 0.36, 0.24], [0.11, 0.34, 0.06], 0.01, mat(0xf4f1e2, 0.0).clean().glow(0.8)); } for i in 0..5 { s.bx([0.18 + i as f32 * 0.14, 0.86, 0.03], [0.07, 0.08, 0.06], 0.0, p.brass); } }
+        "motor" => { s.cyl([0.5, 0.56, 0.32], 0.3, 0.56, 0.04, m(0.6)).along(0); for i in 0..4 { s.cyl([0.32 + i as f32 * 0.12, 0.56, 0.32], 0.33, 0.04, 0.01, p.dark).along(0); } s.tube([0.75, 0.56, 0.32], [0.98, 0.56, 0.32], 0.07, p.bright).bx([0.3, 0.4, 0.55], [0.36, 0.3, 0.12], 0.02, p.copper); }
+        "robot" => { s.ell([0.5, 0.55, 0.4], [0.24, 0.24, 0.2], m(0.6)).ell([0.5, 0.74, 0.42], [0.12, 0.1, 0.09], p.glass); for (x, y) in [(0.16, 0.3), (0.84, 0.3), (0.16, 0.82), (0.84, 0.82)] { s.rod([0.5, 0.55, 0.42], [x, y, 0.45], 0.045, 0.04, p.dark).ring([x, y, 0.48], 0.13, 0.03, p.yellow).cyl([x, y, 0.44], 0.1, 0.03, 0.0, p.iron); } }
+        "lattice" => { for i in 0..3 { let o = 0.16 + i as f32 * 0.32; s.rod([o, 0.18, 0.12], [o, 0.88, 0.12], 0.045, 0.045, m(0.7)).rod([0.12, 0.22 + i as f32 * 0.31, 0.12], [0.88, 0.22 + i as f32 * 0.31, 0.12], 0.045, 0.045, m(0.7)).rod([o, 0.18, 0.4], [o, 0.88, 0.4], 0.045, 0.045, m(0.7)); } for i in 0..2 { for k in 0..2 { let (x, y) = (0.16 + i as f32 * 0.32, 0.22 + k as f32 * 0.31); s.rod([x, y, 0.12], [x + 0.32, y + 0.31, 0.4], 0.035, 0.035, p.bright).rod([x + 0.32, y, 0.12], [x, y + 0.31, 0.4], 0.035, 0.035, p.bright); } } }
+        "rail" => { for i in 0..4 { s.bx([0.06 + i as f32 * 0.24, 0.16, 0.0], [0.14, 0.74, 0.08], 0.01, mat(0x6a4a30, 0.0)); } for y in [0.28, 0.7] { s.bx([0.0, y, 0.07], [1.0, 0.09, 0.14], 0.02, m(0.85)); } }
+        "canister" => { s.cyl([0.5, 0.58, 0.0], 0.27, 0.68, 0.08, m(0.4)).cyl([0.5, 0.58, 0.2], 0.28, 0.1, 0.0, mat(0xe8dcc0, 0.2)).cyl([0.5, 0.58, 0.66], 0.1, 0.14, 0.02, p.dark).ring([0.5, 0.58, 0.84], 0.1, 0.03, p.bright); }
+        "rocket" => { rocket(&mut s, 0.5, 0.6, 0.12, 0.26, false); }
+        "satellite" => { s.bx([0.38, 0.44, 0.24], [0.24, 0.26, 0.36], 0.03, m(0.8)).cone([0.5, 0.57, 0.6], 0.04, 0.17, 0.12, p.bright); for x in [0.0, 0.68] { s.bx([x, 0.42, 0.38], [0.32, 0.3, 0.03], 0.0, mat(0x2c4f9a, 0.6).clean()); } s.tube([0.3, 0.57, 0.4], [0.7, 0.57, 0.4], 0.03, p.iron); }
+        "wrench" => { s.rod([0.2, 0.84, 0.1], [0.68, 0.36, 0.1], 0.075, 0.075, p.bright).cyl([0.74, 0.3, 0.02], 0.2, 0.16, 0.02, p.bright).bx([0.7, 0.04, -0.1], [0.14, 0.26, 0.5], 0.0, p.black).yaw(0.78).cut().bx([0.1, 0.24, 0.0], [0.4, 0.26, 0.2], 0.03, m(0.2)); }
         "drop" => { s.ell([0.5, 0.6, 0.3], [0.3, 0.3, 0.32], m(0.5).clean().glow(0.12)).cone([0.5, 0.6, 0.45], 0.24, 0.01, 0.52, m(0.5).clean().glow(0.12)).melt(0.1); }
         _ => return None,
     }
@@ -448,10 +531,19 @@ pub fn all(icons: &[(String, String, u32)]) -> Jobs {
     for k in 0..4 { put(&mut j, format!("rock/{k}/0"), 2.0, 2.0, 1.1, rock(k)); }
     for (n, c) in [("iron-ore", 0x51758f), ("copper-ore", 0xb2602f), ("coal", 0x2a2826), ("stone", 0xa8977a)] { for l in 0..4 { for v in 0..4 { put(&mut j, format!("ore:{n}/{l}/{v}"), 1.0, 1.0, 0.3, ore(c, l, v)); } } }
     for d in 0..8 { put(&mut j, format!("person/{d}/idle"), 1.0, 1.0, 1.65, person(d, None)); for f in 0..8 { put(&mut j, format!("person/{d}/{f}"), 1.0, 1.0, 1.65, person(d, Some(f))); for (t, n) in ["small-biter", "medium-biter"].iter().enumerate() { put(&mut j, format!("{n}/{d}/{f}"), 1.0, 1.0, 0.8, biter(d, f, t)); } } }
-    for f in 0..F { put(&mut j, format!("biter-spawner/0/{f}"), 5.0, 5.0, 2.2, nest(f)); }
-    for (n, c) in ARMS { j.push(Job { key: format!("item:{n}"), w: 2.5, h: 1.0, top: 1.4, s: inserter_icon(c, if n.starts_with("long") { 1.7 } else { 1.05 }), shadow: false }); }
-    for (t, n) in ["transport-belt", "fast-transport-belt", "express-transport-belt"].iter().enumerate() { j.push(Job { key: format!("item:{n}"), w: 1.5, h: 1.0, top: 0.4, s: belt_icon(t), shadow: false }); }
+    for f in 0..F { put(&mut j, format!("biter-spawner/0/{f}"), 5.0, 5.0, 2.2, nest(f, false)); put(&mut j, format!("spitter-spawner/0/{f}"), 5.0, 5.0, 2.2, nest(f, true)); }
+    for (n, c) in ARMS { j.push(Job { key: format!("item:{n}"), w: 2.5, h: 1.0, top: 1.4, s: inserter_icon(c, if n.starts_with("long") { 1.7 } else { 1.05 }), shadow: false, scale: 1.0 }); }
+    for (t, n) in ["transport-belt", "fast-transport-belt", "express-transport-belt"].iter().enumerate() { j.push(Job { key: format!("item:{n}"), w: 1.5, h: 1.0, top: 0.4, s: belt_icon(t), shadow: false, scale: 1.0 }); }
+    put(&mut j, "rocket-silo/0/0".into(), 9.0, 9.0, 2.5, silo(false)); put(&mut j, "rocket-silo/1/0".into(), 9.0, 9.0, 6.4, silo(true));
+    { let mut r = Solid::new(); rocket(&mut r, 1.5, 1.5, 3.4, 1.25, true); j.push(Job { key: "rocket".into(), w: 3.0, h: 3.0, top: 9.2, s: r, shadow: false, scale: 1.0 }); }
+    for f in 0..F { put(&mut j, format!("beacon/0/{f}"), 3.0, 3.0, 2.5, beacon(f)); }
+    for l in 0..4 { for v in 0..4 { put(&mut j, format!("ore:crude-oil/{l}/{v}"), 1.0, 1.0, 0.3, well(l, v)); } }
+    // Large creatures: `scale` tiles across, four steps to a stride.
+    let mut beast = |key: String, scale: f32, top: f32, s: Solid| j.push(Job { key, w: 1.0, h: 1.0, top, s, shadow: true, scale });
+    for d in 0..8 { for f in 0..8 { beast(format!("small-spitter/{d}/{f}"), 1.0, 0.9, spitter(d, f, 0)); } for f in (0..8).step_by(2) { beast(format!("medium-spitter/{d}/{f}"), 1.3, 0.9, spitter(d, f, 1)); beast(format!("big-spitter/{d}/{f}"), 1.8, 0.9, spitter(d, f, 2)); beast(format!("behemoth-spitter/{d}/{f}"), 2.5, 0.9, spitter(d, f, 3)); beast(format!("big-biter/{d}/{f}"), 1.8, 0.95, biter(d, f, 2)); beast(format!("behemoth-biter/{d}/{f}"), 2.5, 0.95, biter(d, f, 3)); }
+        for f in 0..4 { beast(format!("worm/{d}/{f}"), 2.0, 1.4, worm(d, f)); } }
+    for (t, n) in ["small", "medium", "big", "behemoth"].iter().enumerate() { beast(format!("{n}-dead"), [1.0, 1.0, 1.8, 2.5][t], 0.4, dead(t)); } beast("fallen".into(), 1.0, 0.5, fallen());
     for k in 0..8 { put(&mut j, format!("decal:{k}"), 1.0, 1.0, 0.6, decal(k)); }
-    for (id, kind, c) in icons { if let Some(s) = item(kind, *c) { j.push(Job { key: format!("item:{id}"), w: 1.0, h: 1.0, top: 1.0, s, shadow: false }); } }
+    for (id, kind, c) in icons { if let Some(s) = item(kind, *c) { j.push(Job { key: format!("item:{id}"), w: 1.0, h: 1.0, top: 1.0, s, shadow: false, scale: 1.0 }); } }
     j
 }

@@ -8,11 +8,11 @@ It is an independent homage to [Factorio](https://factorio.com) by Wube Software
 
 One deterministic program holds the world, the interface and the drawing. So a game can stop while a model thinks, run slower or faster than real time, resume from any moment, replay exactly from its input log, and start from changed rules or a changed map.
 
-## What is in this first version
+## What is in it
 
-Walking, mining, hand-crafting, belts (corners, side-loading, undergrounds, splitters), four inserters, burner and electric drills, furnaces, assemblers, chests, pipes, steam power, poles, labs, red and green science, 16 technologies, map, production screen and tooltips.
+The path from an empty hand to a rocket launch: mining and hand-crafting; three tiers of belts, undergrounds and splitters; five inserters; drills, furnaces, assemblers and labs; steam, solar and accumulator power; oil, refineries and chemistry with pipes, tanks and pumps; modules and beacons; seven science packs, about 80 technologies and the rocket silo. Belts, inserters, machines, power, yields and working stocks are checked against the published numbers in `tests/rates.rs`.
 
-Not in yet: oil, trains, circuits, robots, enemies, blueprints and later science. Mid-game surprises are not in yet either.
+Left out on purpose or for now: trains, circuit networks, robots, nuclear power, and research past the rocket.
 
 ## Run it
 
