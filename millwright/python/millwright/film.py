@@ -2,7 +2,7 @@
 
     python -m millwright.film OUT [--fps 15]
 
-Writes OUT/film.mp4 and OUT/film.json. Every turn gets between one and a half and five seconds, so walking and building
+Writes OUT/film.mp4 and OUT/film.json. Every turn gets one and a half to five seconds, or less in a very long game, so walking and building
 run at a few times real speed and long waits are squeezed. film.json holds one entry for each turn: the second of the film
 at which it begins, the game time, the score so far, what the player said or thought, and any notes it wrote. Needs ffmpeg.
 """
@@ -23,6 +23,7 @@ def film(out, fps=15, crf=34):
     enc = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "1280x720", "-r", str(fps), "-i", "-",
                             "-c:v", "libx264", "-preset", "medium", "-crf", str(crf), "-g", str(fps * 5), "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out / "film.mp4")], stdin=subprocess.PIPE)
     turns, shown, tick, usd = [], 0, 0, 0
+    least = min(1.5, 540 / len(lines))
     with start(out, cfg) as g:
         for x in lines:
             usd += x.get("usd", 0)
@@ -34,7 +35,7 @@ def film(out, fps=15, crf=34):
             ticks = sum(e.get("ticks", 0) for e in x["events"])
             if not x["events"]:
                 continue
-            frames = round(fps * min(5, max(1.5, ticks / 240)))
+            frames = round(fps * min(least * 10 / 3, max(least, ticks / 240)))
             every = max(1, math.ceil(ticks / frames))
             for part in pieces(x["events"], tick, every):
                 if part:
@@ -43,7 +44,7 @@ def film(out, fps=15, crf=34):
                     shown += 1
             # A short turn holds its last picture, so that there is time to see what it did.
             last = g.frame().tobytes()
-            for _ in range(shown, round(turns[-1]["at"] * fps) + round(fps * 1.5)):
+            for _ in range(shown, round(turns[-1]["at"] * fps) + round(fps * least)):
                 enc.stdin.write(last)
                 shown += 1
             turns[-1]["score"] = round(g.report()["score"], 1)
