@@ -85,6 +85,7 @@ impl Game {
                 "hand" => self.s.research.hand += v, "bulk_hand" => self.s.research.bulk_hand += v,
                 "drill_productivity_pct" => self.s.research.drill_productivity_pct += v,
                 "bullet_damage_pct" => self.s.combat.bullet_pct += v, "turret_damage_pct" => self.s.combat.turret_pct += v, "shooting_speed_pct" => self.s.combat.rate_pct += v,
+                "laser_damage_pct" => self.s.combat.laser_pct += v, "laser_speed_pct" => self.s.combat.laser_rate_pct += v, "fire_damage_pct" => self.s.combat.fire_pct += v, "grenade_damage_pct" => self.s.combat.grenade_pct += v,
                 _ => {}
             }
         }
@@ -120,7 +121,7 @@ impl Game {
                 (q.kind == Kind::Silo && p.items[item as usize].id == "satellite").then_some((SlotAt::Slot(r.solid.len()), 1))
             }
             Kind::Lab => { let i = p.packs.iter().position(|x| *x == item)?; let t = self.s.research.current.map_or(600, |t| p.techs[t].unit_ticks); Some((SlotAt::Slot(i), crafts(t * 100 / self.s.research.lab_speed_pct))) }
-            Kind::Turret => p.combat.ammo_of[item as usize].is_some().then_some((SlotAt::Slot(0), p.combat.turret.magazines)),
+            Kind::Turret => p.combat.ammo_of[item as usize].map_or(false, |a| !a.shell).then_some((SlotAt::Slot(0), p.combat.turret.magazines)),
             Kind::Drill | Kind::Boiler | Kind::Inserter => (q.burner && fuel).then_some((SlotAt::Fuel, 5)),
             _ => None,
         }
@@ -242,7 +243,7 @@ impl Game {
             match self.p.ents[q].kind {
                 Kind::Inserter => self.inserter(id, s), Kind::Pump => self.pump(id), Kind::Boiler => self.boiler(id), Kind::Drill => self.drill(id, s),
                 Kind::Furnace => self.furnace(id, s), Kind::Assembler => self.assembler(id, s), Kind::Lab => self.lab(id, s), Kind::Pumpjack => self.pumpjack(id, s), Kind::Mover => self.mover(id, s), Kind::Silo => self.silo(id, s),
-                Kind::Radar => { self.steady(id, s); self.radar(id, s); } Kind::Beacon | Kind::Lamp => self.steady(id, s), _ => {}
+                Kind::Radar => { self.steady(id, s); self.radar(id, s); } Kind::Beacon | Kind::Lamp => self.steady(id, s), Kind::Laser => self.charge(id, s), _ => {}
             }
         }
         belts::step(&mut self.s.world, &mut self.layout);
@@ -261,7 +262,7 @@ impl Game {
         if q.burner { return 0; }
         match q.kind {
             Kind::Inserter | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo => q.drain + if e.active { q.power * (100 + self.fx(e.id).power) / 100 } else { 0 },
-            Kind::Beacon => q.drain, Kind::Radar => q.power, Kind::Lamp => if daylight(self.s.world.tick) < 500 { q.power } else { 0 },
+            Kind::Beacon => q.drain, Kind::Radar => q.power, Kind::Laser => q.drain + self.laser_draw(e), Kind::Lamp => if daylight(self.s.world.tick) < 500 { q.power } else { 0 },
             _ => 0,
         }
     }

@@ -60,13 +60,17 @@ it('rocket-part', 'Rocket part', 5, 'rocket', '#d5d8da')
 it('satellite', 'Satellite', 1, 'satellite', '#d8c070')
 for id, n, c in [('automation', 'Automation', '#e23b35'), ('logistic', 'Logistic', '#43b649'), ('military', 'Military', '#5a5f66'), ('chemical', 'Chemical', '#46b8d8'), ('production', 'Production', '#a14fc4'), ('utility', 'Utility', '#e6c23a'), ('space', 'Space', '#e9edf0')]:
     it(f'{id}-science-pack', f'{n} science pack', 2000 if id == 'space' else 200, 'flask', c)
-things('combat', ('stone-wall', 'Wall', 100), ('gun-turret', 'Gun turret', 50), ('radar', 'Radar', 50))
+things('combat', ('stone-wall', 'Wall', 100), ('gun-turret', 'Gun turret', 50), ('laser-turret', 'Laser turret', 50), ('flamethrower-turret', 'Flamethrower turret', 50), ('radar', 'Radar', 50))
 it('pistol', 'Pistol', 5, 'gun', '#5c5a55', 'combat')
 it('repair-pack', 'Repair pack', 100, 'wrench', '#c9a23c', 'combat')
 it('submachine-gun', 'Submachine gun', 5, 'smg', '#4a4a48', 'combat')
 it('firearm-magazine', 'Firearm magazine', 100, 'bullets', '#d0a040', 'combat')
 it('piercing-rounds-magazine', 'Piercing rounds magazine', 100, 'bullets', '#c04a3a', 'combat')
 it('grenade', 'Grenade', 100, 'grenade', '#5a6b46', 'combat')
+it('shotgun', 'Shotgun', 5, 'shotgun', '#6a4a30', 'combat')
+it('shotgun-shell', 'Shotgun shells', 100, 'shells', '#b8402f', 'combat')
+it('light-armor', 'Light armor', 1, 'armor', '#8f8266', 'combat')
+it('heavy-armor', 'Heavy armor', 1, 'armor', '#a8653a', 'combat')
 fluid('water', 'Water', '#3b80a4'); fluid('steam', 'Steam', '#d3dadd'); fluid('crude-oil', 'Crude oil', '#2a2420'); fluid('heavy-oil', 'Heavy oil', '#a2481c'); fluid('light-oil', 'Light oil', '#d59a2e')
 fluid('petroleum-gas', 'Petroleum gas', '#7a4f9c'); fluid('sulfuric-acid', 'Sulfuric acid', '#c9c52c'); fluid('lubricant', 'Lubricant', '#3f8a45')
 
@@ -114,7 +118,10 @@ r('satellite', 5, {'accumulator': 100, 'low-density-structure': 100, 'processing
 r('automation-science-pack', 5, {'copper-plate': 1, 'iron-gear-wheel': 1}, **P); r('logistic-science-pack', 6, {'inserter': 1, 'transport-belt': 1}, **P); r('military-science-pack', 10, {'grenade': 1, 'piercing-rounds-magazine': 1, 'stone-wall': 2}, 2, **P)
 r('chemical-science-pack', 24, {'advanced-circuit': 3, 'engine-unit': 2, 'sulfur': 1}, 2, **P); r('production-science-pack', 21, {'electric-furnace': 1, 'productivity-module': 1, 'rail': 30}, 3, **P); r('utility-science-pack', 21, {'flying-robot-frame': 1, 'low-density-structure': 3, 'processing-unit': 2}, 3, **P)
 r('stone-wall', .5, {'stone-brick': 5}); r('gun-turret', 8, {'copper-plate': 10, 'iron-gear-wheel': 10, 'iron-plate': 20}); r('radar', .5, {'electronic-circuit': 5, 'iron-gear-wheel': 5, 'iron-plate': 10})
-r('pistol', 5, {'copper-plate': 5, 'iron-plate': 5}, start=S); r('repair-pack', .5, {'electronic-circuit': 2, 'iron-gear-wheel': 2}); r('submachine-gun', 10, {'copper-plate': 5, 'iron-gear-wheel': 10, 'iron-plate': 10}); r('firearm-magazine', 1, {'iron-plate': 4}, start=S); r('piercing-rounds-magazine', 6, {'copper-plate': 2, 'firearm-magazine': 2, 'steel-plate': 1}, 2); r('grenade', 8, {'coal': 10, 'iron-plate': 5})
+r('light-armor', 3, {'iron-plate': 40}, start=S); r('heavy-armor', 8, {'copper-plate': 100, 'steel-plate': 50})
+r('shotgun', 10, {'copper-plate': 10, 'iron-gear-wheel': 5, 'iron-plate': 15, 'wood': 5}); r('shotgun-shell', 3, {'copper-plate': 2, 'iron-plate': 2})
+r('laser-turret', 20, {'battery': 12, 'electronic-circuit': 20, 'steel-plate': 20}); r('flamethrower-turret', 20, {'engine-unit': 5, 'iron-gear-wheel': 15, 'pipe': 10, 'steel-plate': 30})
+r('repair-pack', .5, {'electronic-circuit': 2, 'iron-gear-wheel': 2}); r('submachine-gun', 10, {'copper-plate': 5, 'iron-gear-wheel': 10, 'iron-plate': 10}); r('firearm-magazine', 1, {'iron-plate': 4}, start=S); r('piercing-rounds-magazine', 6, {'copper-plate': 2, 'firearm-magazine': 2, 'steel-plate': 1}, 2); r('grenade', 8, {'coal': 10, 'iron-plate': 5})
 
 # ---- everything that stands in the world ----
 E = []
@@ -137,12 +144,12 @@ e('stone-furnace', 'furnace', 2, 2, speed_pm=1000, power_w=90000, burner=True, c
 e('assembling-machine-1', 'assembler', 3, 3, speed_pm=500, power_w=75000, drain_w=2500, crafts=['craft', 'assemble']); e('assembling-machine-2', 'assembler', 3, 3, speed_pm=750, power_w=150000, drain_w=5000, modules=2, crafts=['craft', 'assemble', 'mix']); e('assembling-machine-3', 'assembler', 3, 3, speed_pm=1250, power_w=375000, drain_w=12500, modules=4, crafts=['craft', 'assemble', 'mix'])
 e('oil-refinery', 'assembler', 5, 5, speed_pm=1000, power_w=420000, drain_w=14000, modules=3, crafts=['oil']); e('chemical-plant', 'assembler', 3, 3, .1, speed_pm=1000, power_w=210000, drain_w=7000, modules=3, crafts=['chem'])
 e('lab', 'lab', 3, 3, speed_pm=1000, power_w=60000, modules=2); e('beacon', 'beacon', 3, 3, .2, power_w=0, drain_w=480000, modules=2, area=9); e('rocket-silo', 'silo', 9, 9, 1, speed_pm=1000, power_w=4000000, drain_w=133000, modules=4, crafts=['rocket'])
-e('stone-wall', 'wall', 1, 1); e('gun-turret', 'turret', 2, 2, .5); e('radar', 'radar', 3, 3, .1, power_w=300000)
+e('stone-wall', 'wall', 1, 1); e('gun-turret', 'turret', 2, 2, .5); e('laser-turret', 'laser', 2, 2, .5, power_w=1200000, drain_w=24000, store_kj=801); e('flamethrower-turret', 'flame', 2, 3, .5, fluid=100); e('radar', 'radar', 3, 3, .1, power_w=300000)
 e('tree', 'tree', 1, 1, .55, drops={'wood': 4}); e('rock', 'rock', 2, 2, 2, drops={'stone': 20})
 
 # ---- what modules do, in percent ----
 M = {}
-for k, t, v in [('speed', 1, dict(speed=20, power=50)), ('speed', 2, dict(speed=30, power=60)), ('speed', 3, dict(speed=50, power=70)), ('productivity', 1, dict(productivity=4, speed=-5, power=40)), ('productivity', 2, dict(productivity=6, speed=-10, power=60)), ('productivity', 3, dict(productivity=10, speed=-15, power=80)),
+for k, t, v in [('speed', 1, dict(speed=20, power=50)), ('speed', 2, dict(speed=30, power=60)), ('speed', 3, dict(speed=50, power=70)), ('productivity', 1, dict(productivity=4, pollution=5, speed=-5, power=40)), ('productivity', 2, dict(productivity=6, pollution=7, speed=-10, power=60)), ('productivity', 3, dict(productivity=10, pollution=10, speed=-15, power=80)),
                 ('efficiency', 1, dict(power=-30)), ('efficiency', 2, dict(power=-40)), ('efficiency', 3, dict(power=-50))]:
     M[f'{k}-module' + ('' if t == 1 else f'-{t}')] = v
 
@@ -164,7 +171,7 @@ t('logistic-science-pack', 'Logistic science pack', A, ['logistic-science-pack']
 t('lamp', 'Lamp', A, ['small-lamp'], n=10, sec=15, packs='R')
 t('stone-wall', 'Stone wall', A, ['stone-wall'], n=10, sec=10, packs='R')
 t('gun-turret', 'Gun turret', A, ['gun-turret'], n=10, sec=10, packs='R')
-t('military', 'Military', A, ['submachine-gun'], n=10, sec=15, packs='R')
+t('military', 'Military', A, ['submachine-gun', 'shotgun', 'shotgun-shell'], n=10, sec=15, packs='R')
 t('radar', 'Radar', A, ['radar'], n=20, sec=10, packs='R')
 t('repair-pack', 'Repair pack', A, ['repair-pack'], n=25, sec=10, packs='R')
 t('steel-axe', 'Steel axe', ['steel-processing'], [], {'item': 'steel-plate', 'count': 50}, mining_speed_pct=100)
@@ -226,6 +233,21 @@ t('inserter-capacity-bonus-4', 'Inserter capacity bonus 4', ['inserter-capacity-
 for k, n in [('speed', 'Speed'), ('productivity', 'Productivity'), ('efficiency', 'Efficiency')]: t(f'{k}-module-3', f'{n} module 3', [f'{k}-module-2', 'production-science-pack'], [f'{k}-module-3'], n=300, sec=60, packs='RGBP')
 t('rocket-silo', 'Rocket silo', ['concrete', 'electric-energy-accumulators', 'productivity-module-3', 'radar', 'rocket-fuel', 'solar-energy', 'speed-module-3', 'utility-science-pack'], ['rocket-silo', 'rocket-part', 'satellite'], n=1000, sec=60, packs='RGBPY')
 t('mining-productivity-3', 'Mining productivity 3', ['mining-productivity-2', 'production-science-pack', 'utility-science-pack'], [], n=1000, sec=60, packs='RGBPY', drill_productivity_pct=10)
+
+# ---- defence ----
+MIL = ['military-science-pack']; U = ['utility-science-pack']
+def levels(id, name, key, first, rows):
+    for i, (n, sec, packs, more, v) in enumerate(rows): t(f'{id}-{i + first}', f'{name} {i + first}', more + ([f'{id}-{i + first - 1}'] if i + first > 1 else []), [], n=n, sec=sec, packs=packs, **{k: v for k in key})
+t('heavy-armor', 'Heavy armor', ['military', 'steel-processing'], ['heavy-armor'], n=30, sec=30, packs='R')
+levels('physical-projectile-damage', 'Physical projectile damage', ['bullet_damage_pct', 'turret_damage_pct'], 5, [(500, 60, 'RGMB', C, 20), (600, 60, 'RGMBY', U, 40)])
+levels('weapon-shooting-speed', 'Weapon shooting speed', ['shooting_speed_pct'], 5, [(500, 60, 'RGMB', C, 30), (600, 60, 'RGMBY', U, 40)])
+levels('stronger-explosives', 'Stronger explosives', ['grenade_damage_pct'], 1, [(100, 30, 'RG', ['military-2'], 25), (200, 30, 'RGM', MIL, 20)])
+t('flamethrower', 'Flamethrower', ['flammables'] + MIL, ['flamethrower-turret'], n=50, sec=30, packs='RGM')
+levels('refined-flammables', 'Refined flammables', ['fire_damage_pct'], 1, [(100, 30, 'RGM', ['flamethrower'], 20), (200, 30, 'RGM', [], 20), (300, 60, 'RGMB', C, 20)])
+t('laser', 'Laser', ['battery'] + C, [], n=100, sec=30, packs='RGB')
+t('laser-turret', 'Laser turret', ['laser'] + MIL, ['laser-turret'], n=150, sec=30, packs='RGMB')
+levels('laser-weapons-damage', 'Laser weapons damage', ['laser_damage_pct'], 1, [(100, 30, 'RGMB', ['laser'] + MIL, 20), (200, 30, 'RGMB', [], 20), (300, 60, 'RGMB', [], 30), (400, 60, 'RGMB', [], 40), (500, 60, 'RGMBY', U, 50), (600, 60, 'RGMBY', [], 70)])
+levels('laser-shooting-speed', 'Laser shooting speed', ['laser_speed_pct'], 1, [(50, 30, 'RGMB', ['laser'] + MIL, 10), (100, 30, 'RGMB', [], 20), (200, 60, 'RGMB', [], 30), (200, 60, 'RGMB', [], 30), (200, 60, 'RGMBY', U, 40), (350, 60, 'RGMBY', [], 40), (450, 60, 'RGMBY', [], 50)])
 
 
 # ---- enemies and fighting ----

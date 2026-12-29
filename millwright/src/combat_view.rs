@@ -105,6 +105,20 @@ pub fn floor(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     } }
 }
 
+/// Which of the seven ways, 0 to 6, a flamethrower turret's nozzle points; 3 is straight ahead.
+pub fn sweep(e: &Ent) -> u8 { let k = (e.phase - 12 - 4 * e.dir as i32).rem_euclid(16); (if k > 8 { k - 16 } else { k }.clamp(-3, 3) + 3) as u8 }
+/// Tenths of what is counted in thousandths, without a needless ".0".
+pub fn tenths(v: i64) -> String { if v % 1000 < 100 { format!("{}", v / 1000) } else { format!("{}.{}", v / 1000, v % 1000 / 100) } }
+/// A flickering fire standing on a point.
+fn flame(cv: &mut Canvas, c: (f32, f32), u: f32, seed: i32, t: u64, size: f32) {
+    disc(cv, c.0, c.1, 0.5 * size * u, [255, 110, 20, 60]);
+    for i in 0..5 {
+        let h = hash(53, seed, i); let age = ((t as u32 + h % 40) % 30) as f32 / 30.0;
+        let x = c.0 + ((h % 100) as f32 / 100.0 - 0.5) * 0.7 * size * u; let y = c.1 + ((h / 100 % 100) as f32 / 100.0 - 0.5) * 0.4 * size * u - age * 0.75 * size * u;
+        disc(cv, x, y, (0.24 - 0.17 * age) * size * u, [240, 100 - (50.0 * age) as u8, 20, (190.0 * (1.0 - age)) as u8]); disc(cv, x, y + 0.05 * u, (0.13 - 0.1 * age) * size * u, [255, 214, 110, (220.0 * (1.0 - age)) as u8]);
+    }
+}
+
 /// What flies and flashes, and how much health is left.
 pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
     let z = ui.scale(); let u = z as f32; let t = g.s.world.tick;
@@ -120,6 +134,11 @@ pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
                 if age < 2.0 { disc(cv, from.0, from.1, 0.2 * u, [255, 214, 110, 220]); disc(cv, from.0, from.1, 0.1 * u, [255, 250, 225, 255]); disc(cv, b.0, b.1, 0.09 * u, [255, 226, 140, 230]); }
                 let k = (age / 4.0).min(0.7); cv.line(from.0 + (b.0 - from.0) * k, from.1 + (b.1 - from.1) * k, from.0 + (b.0 - from.0) * (k + 0.3), from.1 + (b.1 - from.1) * (k + 0.3), (0.05 * u).max(1.0), [255, 232, 150, 210]);
             }
+            Show::Beam { x: bx, y: by } => {
+                let b = at(*bx, *by); let k = 1.0 - age / 14.0; let from = (a.0, a.1 - 0.75 * u);
+                cv.line(from.0, from.1, b.0, b.1, 0.2 * u, [255, 60, 40, (70.0 * k) as u8]); cv.line(from.0, from.1, b.0, b.1, (0.09 * u).max(1.0), [255, 90, 60, (220.0 * k) as u8]); cv.line(from.0, from.1, b.0, b.1, (0.03 * u).max(1.0), [255, 225, 205, (255.0 * k) as u8]);
+                disc(cv, b.0, b.1, 0.16 * u, [255, 150, 110, (200.0 * k) as u8]);
+            }
             Show::Burst { r } => {
                 let r = *r as f32 / T as f32 * u; let k = age / 26.0; let f = 1.0 - k;
                 disc(cv, a.0, a.1, r * (0.35 + 0.6 * k), [70, 62, 56, (130.0 * f) as u8]);
@@ -133,12 +152,21 @@ pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
         let k = (t - s.start) as f32 / (s.land - s.start).max(1) as f32;
         let (a, b) = (at(s.from.0, s.from.1), at(s.to.0, s.to.1));
         let high = 4.0 * k * (1.0 - k) * 1.6 * u; let p = |k: f32, h: f32| (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k - h);
+        if s.fuel > 0 {
+            // A stream of burning oil, wider and redder towards its end.
+            let high = 4.0 * k * (1.0 - k) * 1.1 * u + 0.7 * u * (1.0 - k); let c = p(k, high); if !seen(c) { continue; }
+            let h = hash(61, s.start as i32, s.to.0); let j = ((h % 100) as f32 / 100.0 - 0.5) * 0.3 * k * u;
+            disc(cv, c.0 + j, c.1 - j, (0.09 + 0.24 * k) * u, [236, 96, 22, 110]); disc(cv, c.0 + j, c.1 - j, (0.05 + 0.13 * k) * u, [255, 206, 96, 170]);
+            continue;
+        }
         let c = p(k, high); if !seen(c) { continue; }
         let g0 = p(k, 0.0); disc(cv, g0.0, g0.1, 0.12 * u, [0, 0, 0, 70]);
         if s.by.is_none() { disc(cv, c.0, c.1, 0.14 * u, rgb(0x23271c)); disc(cv, c.0 - 0.02 * u, c.1 - 0.03 * u, 0.09 * u, rgb(0x5f6b3c)); continue; }
         for i in (0..5).rev() { let kk = (k - i as f32 * 0.035).max(0.0); let q = p(kk, 4.0 * kk * (1.0 - kk) * 1.6 * u); disc(cv, q.0, q.1, (0.2 - i as f32 * 0.03) * u, [150 + i * 8, 190, 50, 230 - i * 36]); }
         disc(cv, c.0 - 0.04 * u, c.1 - 0.05 * u, 0.07 * u, [232, 248, 160, 230]);
     }
+    for f in &g.s.combat.fires { let c = at(f.x * T + T / 2, f.y * T + T / 2); if seen(c) && g.s.world.is_charted(f.x, f.y) { flame(cv, c, u, (f.x * 31 + f.y * 17) as i32, t, 0.55 + 0.45 * ((f.until - t).min(60) as f32 / 60.0) * (f.heat as f32 / 3000.0).min(1.3)); } }
+    for v in &g.s.combat.units { if v.burning.0 > t { let c = at(v.x, v.y); if seen(c) && g.s.world.is_charted(v.x / T, v.y / T) { flame(cv, (c.0, c.1 - 0.1 * u), u, v.id as i32, t, 0.5 * g.p.combat.units[v.kind as usize].scale as f32 / 100.0); } } }
     // Health, shown only where some is missing.
     let bar = |cv: &mut Canvas, cx: f32, top: f32, w: f32, now: i64, most: i64| { let w = w.max(12.0) as i32; let h = (z / 9).clamp(3, 6); let (x, y) = (cx as i32 - w / 2, top as i32); let k = (now * 100 / most.max(1)) as i32; cv.rect(x - 1, y - 1, w + 2, h + 2, rgb(0x14110f)); cv.rect(x, y, (w * k / 100).max(1), h, if k > 60 { rgb(0x4fc25a) } else if k > 30 { rgb(0xe0b036) } else { RED }); };
     if z >= 12 {
@@ -146,10 +174,23 @@ pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
         for v in &g.s.combat.units { let q = &g.p.combat.units[v.kind as usize]; if v.health < q.health { let c = at(v.x, v.y); if seen(c) && g.s.world.is_charted(v.x / T, v.y / T) { bar(cv, c.0, c.1 + 0.42 * u * q.scale as f32 / 100.0, 0.7 * u * q.scale as f32 / 100.0, v.health.max(0), q.health); } } }
     }
     // Where a turret about to be built, or under the pointer, reaches.
-    let r = g.p.combat.turret.range as f32 * u;
     if g.s.player.aim_world {
-        if let Some((e, x, y, d)) = g.ghost() { if g.p.ents[e as usize].kind == Kind::Turret { let (w, h) = World::dims(&g.p, e, d); let c = at(x * T + w * T / 2, y * T + h * T / 2); ring(cv, c.0, c.1, r, 1.5, [255, 214, 120, 190]); } }
-        else if let Some(e) = g.s.world.get(g.entity_under(g.s.player.aim.0, g.s.player.aim.1)) { if g.p.ents[e.p as usize].kind == Kind::Turret { let c = at(e.cx2() * T / 2, e.cy2() * T / 2); ring(cv, c.0, c.1, r, 1.5, [255, 214, 120, 190]); } }
+        let c: C = [255, 214, 120, 190];
+        let mut reach = |k: Kind, x2: i32, y2: i32, dir: u8| {
+            let o = at(x2 * T / 2, y2 * T / 2); let rules = &g.p.combat;
+            match k {
+                Kind::Turret => ring(cv, o.0, o.1, rules.turret.range as f32 * u, 1.5, c), Kind::Laser => ring(cv, o.0, o.1, rules.laser.range as f32 * u, 1.5, c),
+                Kind::Flame => {
+                    let mid = (dir as f32 - 1.0) * std::f32::consts::FRAC_PI_2; let w = std::f32::consts::PI / 3.0; let (r0, r1) = (rules.flame.near as f32 * u, rules.flame.range as f32 * u);
+                    let p = |a: f32, r: f32| (o.0 + a.cos() * r, o.1 + a.sin() * r);
+                    for r in [r0, r1] { for i in 0..32 { let (a, b) = (p(mid - w + w * i as f32 / 16.0, r), p(mid - w + w * (i + 1) as f32 / 16.0, r)); cv.line(a.0, a.1, b.0, b.1, 1.5, c); } }
+                    for s in [-w, w] { let (a, b) = (p(mid + s, r0), p(mid + s, r1)); cv.line(a.0, a.1, b.0, b.1, 1.5, c); }
+                }
+                _ => {}
+            }
+        };
+        if let Some((e, x, y, d)) = g.ghost() { let (w, h) = World::dims(&g.p, e, d); reach(g.p.ents[e as usize].kind, 2 * x + w, 2 * y + h, d); }
+        else if let Some(e) = g.s.world.get(g.entity_under(g.s.player.aim.0, g.s.player.aim.1)) { reach(g.p.ents[e.p as usize].kind, e.cx2(), e.cy2(), e.dir); }
         if g.s.player.hand.get().is_some() && g.s.player.hand.get() == g.p.combat.grenade_item {
             let (a, b) = (g.p.combat.grenade.range as f32 * u, g.p.combat.grenade.radius_x100 as f32 * u / 100.0); let c = at(g.s.player.aim.0, g.s.player.aim.1); let ok = g.dist_to(g.s.player.aim.0, g.s.player.aim.1) <= g.p.combat.grenade.range * T;
             ring(cv, ui.w as f32 / 2.0, ui.h as f32 / 2.0, a, 1.5, [255, 214, 120, 130]); ring(cv, c.0, c.1, b, 1.5, if ok { [255, 214, 120, 210] } else { [240, 90, 70, 210] });
@@ -166,7 +207,7 @@ pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
 
 /// How pollution colours the map.
 pub fn haze(g: &Game, x: i32, y: i32, c: C) -> C { let s = g.s.combat.smog(x, y) / UNIT; if s < 1 { c } else { mix(c, rgb(0xd8301c), (8 + isqrt(s * 4)).min(52) as i32) } }
-pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm => rgb(0xff2a1e), Kind::Turret => rgb(0xd6b02a), Kind::Wall => rgb(0xd2dcd0), Kind::Radar => rgb(0x2f8fc0), _ => return None }) }
+pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm => rgb(0xff2a1e), Kind::Turret => rgb(0xd6b02a), Kind::Laser => rgb(0xe05a4a), Kind::Flame => rgb(0xe08a2a), Kind::Wall => rgb(0xd2dcd0), Kind::Radar => rgb(0x2f8fc0), _ => return None }) }
 /// Creatures in sight of the player or a radar, bodies with things in them, and flashing alarms, as (tile, colour, size).
 pub fn dots(g: &Game) -> Vec<((i32, i32), C, i32)> {
     let (px, py) = g.s.player.tile();
@@ -186,7 +227,8 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
     let pl = &g.s.player;
     // To the right of the quickbars and the shortcut bar.
     let (x, y) = (ui.w / 2 + 10 * (S + 2) + 32, ui.h - 2 * (S + 2) - 6);
-    v.push(Elem::Area { r: R::new(x - 6, y - 6, 3 * (S + 2) + 10, 2 * (S + 2) + 12), act: Act::Rack });
+    v.push(Elem::Area { r: R::new(x - 6, y - 6, 4 * (S + 2) + 14, 2 * (S + 2) + 12), act: Act::Rack });
+    v.push(Elem::Slot { r: R::new(x + 3 * (S + 2) + 4, y + (S + 2) / 2, S, S), item: pl.armor.get(), n: 0, act: Act::Armor, dim: false, mark: false });
     for i in 0..3 {
         let r = |k: i32| R::new(x + i as i32 * (S + 2), y + k * (S + 2), S, S);
         v.push(Elem::Slot { r: r(0), item: pl.guns[i].get(), n: 0, act: Act::Gun(i), dim: false, mark: i == pl.gun && pl.guns[i].n > 0 });
@@ -203,7 +245,7 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
         v.push(Elem::Label { x: 42, y: 36, size: 13, bold: true, text: "Your smog has reached a nest: expect attacks".into(), c: rgb(0xffd75a) });
         row = 1;
     }
-    for (a, one, many) in [(Alarm::Destroyed, "Building destroyed", "Buildings destroyed"), (Alarm::Attacked, "Building under attack", "Buildings under attack"), (Alarm::NoAmmo, "Turret out of ammunition", "Turrets out of ammunition")] {
+    for (a, one, many) in [(Alarm::Destroyed, "Building destroyed", "Buildings destroyed"), (Alarm::Attacked, "Building under attack", "Buildings under attack"), (Alarm::NoAmmo, "Turret is empty", "Turrets are empty")] {
         let n = g.s.combat.alarms.iter().filter(|x| x.3 == a && t - x.2 < 600).count();
         if n == 0 { continue; }
         v.push(Elem::Area { r: R::new(10, 32 + row * 30, 250, 26), act: Act::Alarm });
@@ -239,9 +281,21 @@ pub fn describe(g: &Game, x: i32, y: i32) -> Option<(String, Vec<(Option<Id>, St
 pub fn facts(g: &Game, e: &Ent, f: &mut Vec<String>) {
     let q = &g.p.ents[e.p as usize];
     let (now, most) = (g.health(e), g.max_health(e));
-    if now < most || matches!(q.kind, Kind::Nest | Kind::Worm | Kind::Turret | Kind::Wall) { f.push(format!("Health {} of {}", (now + 999) / 1000, most / 1000)); }
+    if now < most || matches!(q.kind, Kind::Nest | Kind::Worm | Kind::Turret | Kind::Laser | Kind::Flame | Kind::Wall) { f.push(format!("Health {} of {}", (now + 999) / 1000, most / 1000)); }
+    let c = &g.s.combat;
+    if g.p.combat.smoke[e.p as usize] > 0 {
+        let fx = g.fx(e.id); let k = g.p.combat.smoke[e.p as usize] * 3600 / BEAT / (UNIT / 1000) * (100 + fx.power) / 100 * (100 + fx.pollution) / 100;
+        f.push(format!("Smokes {}.{} a minute at work", k / 1000, k % 1000 / 100));
+    }
+    if q.kind == Kind::Laser {
+        let r = &g.p.combat.laser; let d = r.damage * (100 + c.laser_pct) / 100;
+        f.push(format!("Damage {}.{} a shot", d / 1000, d % 1000 / 100));
+        f.push(format!("Range {}, {} shots a second", r.range, tenths(r.per_second * (100 + c.laser_rate_pct) / 100)));
+        f.push(format!("Stored {} of {} kJ, {} a shot", e.energy / 1000, q.store / 1000, r.shot_kj));
+    }
+    if q.kind == Kind::Flame { let r = &g.p.combat.flame; f.push(format!("Range {} to {}, only ahead of it", r.near, r.range)); if c.fire_pct > 0 { f.push(format!("Fire damage +{}%", c.fire_pct)); } }
     if q.kind == Kind::Turret {
-        let c = &g.s.combat; let r = &g.p.combat.turret;
+        let r = &g.p.combat.turret;
         if let Some(a) = e.held.get().or(e.slots[0].get()).and_then(|i| g.p.combat.ammo_of[i as usize]) { let d = a.damage * (100 + c.bullet_pct) / 100 * (100 + c.turret_pct) / 100; f.push(format!("Damage {}.{} a shot", d / 1000, d % 1000 / 100)); }
         f.push(format!("Range {}, {} shots a second", r.range, r.per_second * (100 + c.rate_pct) / 100));
         if e.held.n > 0 { f.push(format!("{} shots left in the open magazine", e.held.n)); }

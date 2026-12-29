@@ -34,7 +34,7 @@ WORMS = [  # `from_evolution` is when an expansion party may leave one; `from_ti
 ]
 # Which creatures a nest makes: weight of each at points along the evolution factor, straight lines between.
 BITERS = {
-    "small-biter": rng([(0, .3), (.6, .3), (.7, .1), (.8, 0)]),
+    "small-biter": rng([(0, .3), (.6, 0)]),
     "medium-biter": rng([(.2, 0), (.6, .3), (.7, .1)]),
     "big-biter": rng([(.5, 0), (1, .4)]),
     "behemoth-biter": rng([(.9, 0), (1, .3)]),
@@ -60,15 +60,15 @@ HEALTH = {
     "stone-furnace": 200, "steel-furnace": 300, "electric-furnace": 350,
     "assembling-machine-1": 300, "assembling-machine-2": 350, "assembling-machine-3": 400,
     "chemical-plant": 300, "oil-refinery": 350, "lab": 150, "beacon": 200, "rocket-silo": 5000,
-    "gun-turret": 400, "stone-wall": 350, "radar": 250, "tree": 50, "rock": 500,
+    "gun-turret": 400, "laser-turret": 1000, "flamethrower-turret": 1400, "stone-wall": 350, "radar": 250, "tree": 50, "rock": 500,
 }
 _fire = lambda p: {"fire": [0, p]}
 RESIST = {
     "stone-wall": {"physical": [3, 20], "explosion": [10, 30], "fire": [0, 100], "acid": [0, 80], "laser": [0, 70]},
-    "radar": _fire(70), "transport-belt": _fire(50), "fast-transport-belt": _fire(50), "express-transport-belt": _fire(50), "underground-belt": _fire(60), "fast-underground-belt": _fire(60), "express-underground-belt": _fire(60),
+    "radar": _fire(70), "transport-belt": _fire(90), "fast-transport-belt": _fire(50), "express-transport-belt": _fire(50), "underground-belt": _fire(60), "fast-underground-belt": _fire(60), "express-underground-belt": _fire(60),
     "splitter": _fire(60), "fast-splitter": _fire(60), "express-splitter": _fire(60), "burner-inserter": _fire(90), "inserter": _fire(90), "long-handed-inserter": _fire(90), "fast-inserter": _fire(90), "bulk-inserter": _fire(90),
     "iron-chest": _fire(80), "steel-chest": _fire(90), "medium-electric-pole": _fire(100), "big-electric-pole": _fire(100), "substation": _fire(90),
-    "pipe": _fire(80), "pipe-to-ground": _fire(80), "pump": _fire(80), "boiler": _fire(90), "steam-engine": _fire(70), "stone-furnace": _fire(80), "steel-furnace": _fire(100), "electric-furnace": _fire(80),
+    "pipe": _fire(80), "pipe-to-ground": _fire(80), "pump": _fire(80), "boiler": {"fire": [0, 90], "explosion": [0, 30]}, "steam-engine": _fire(70), "stone-furnace": {"fire": [0, 90], "explosion": [0, 30]}, "steel-furnace": _fire(100), "electric-furnace": _fire(80),
     "assembling-machine-1": _fire(70), "assembling-machine-2": _fire(70), "assembling-machine-3": _fire(70),
 }
 POLLUTION = {  # units a minute while working
@@ -85,17 +85,24 @@ def combat():
         "units": UNITS, "worms": WORMS,
         "nests": [
             {"id": "biter-spawner", "name": "Biter nest", "health": 350, "regen": 1.2, "resist": _nest, "most": 7, "makes": BITERS},
-            {"id": "spitter-spawner", "name": "Spitter nest", "health": 350, "regen": 1.2, "resist": _nest, "most": 5, "makes": SPITTERS},
+            {"id": "spitter-spawner", "name": "Spitter nest", "health": 350, "regen": 1.2, "resist": _nest, "most": 7, "makes": SPITTERS},
         ],
         "nest_cooldown": [360, 150],
-        "ammo": {"firearm-magazine": {"damage": 5, "shots": 10}, "piercing-rounds-magazine": {"damage": 8, "shots": 10}, "uranium-rounds-magazine": {"damage": 24, "shots": 10}},
-        "guns": {"pistol": {"range": 15, "per_second": 4}, "submachine-gun": {"range": 18, "per_second": 10}},
+        "ammo": {"firearm-magazine": {"damage": 5, "shots": 10}, "piercing-rounds-magazine": {"damage": 8, "shots": 10}, "uranium-rounds-magazine": {"damage": 24, "shots": 10}, "shotgun-shell": {"damage": 8, "shots": 10, "pellets": 12, "shell": True}},
+        "guns": {"pistol": {"range": 15, "per_second": 4}, "submachine-gun": {"range": 18, "per_second": 10}, "shotgun": {"range": 15, "per_second": 1.5, "shell": True}},
         "turret": {"range": 18, "per_second": 10, "magazines": 10},
+        "armors": {
+            "light-armor": {"physical": [3, 20], "acid": [0, 20], "explosion": [2, 20], "fire": [0, 10]},
+            "heavy-armor": {"physical": [6, 30], "acid": [0, 40], "explosion": [20, 30], "fire": [0, 30]},
+        },
+        "laser": {"range": 24, "per_second": 1.5, "damage": 20, "shot_kj": 800},
+        # Fire in units a second; a patch of burning ground grows up to six times as hot and lasts two to thirty seconds.
+        "flame": {"range": 30, "near": 6, "use": 3, "touch": 3, "burn": 100, "burn_ticks": 1800, "ground": 13, "ground_ticks": [120, 1800], "hotter": 6, "fuels": {"crude-oil": 100, "heavy-oil": 105, "light-oil": 110}},
         "grenade": {"range": 15, "radius_x100": 650, "damage": 35},
         "repair": {"per_pack": 600, "per_tick": 2},
         "player": {"health": 250, "regen": 9, "regen_after": 600, "respawn": 600, "kit": {"pistol": 1, "firearm-magazine": 10}},
         "groups": {"gather": [3600, 36000], "late": 7200, "most": 200, "start": 5, "step": 3, "groups": 30, "vision": 30},
-        "expansion": {"first": 216000, "keep": 2, "wait": [36000, 216000], "size": [5, 10], "chunks": [3, 5]},
+        "expansion": {"first": 216000, "keep": 2, "wait": [36000, 216000], "size": [5, 20], "chunks": [3, 5]},
         "map": {"clear": 150, "cell": 72, "chance_pct": 70, "nests": [2, 7]},
     }
 

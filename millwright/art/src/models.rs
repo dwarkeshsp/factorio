@@ -310,6 +310,32 @@ fn turret(k: u32) -> Solid {
     h.rod([1.0, 0.8, 0.95], [1.0, 1.2, 0.95], 0.26, 0.26, c).rod([0.8, 1.0, 0.95], [1.2, 1.0, 0.95], 0.24, 0.2, c).rod([1.25, 0.9, 0.98], [1.95, 0.9, 0.98], 0.055, 0.05, p.dark).rod([1.25, 1.1, 0.98], [1.95, 1.1, 0.98], 0.055, 0.05, p.dark).rod([0.62, 1.0, 1.0], [0.72, 1.0, 1.0], 0.2, 0.2, p.brass);
     s.join(&h.spin(1.0, 1.0, k as f32 / 16.0 * TAU), [0.0; 3]); s
 }
+/// A laser turret: a squat white housing with a ringed barrel and a lens at its end.
+fn laser_turret(k: u32) -> Solid {
+    let p = pal(); let mut s = Solid::new(); let (c, lens) = (mat(0x9a9c98, 0.55), mat(0xff4a34, 0.0).clean().glow(1.3));
+    s.bx([0.14, 0.14, 0.0], [1.72, 1.72, 0.24], 0.07, p.dark).cyl([1.0, 1.0, 0.2], 0.68, 0.22, 0.05, c).cyl([1.0, 1.0, 0.4], 0.5, 0.2, 0.04, p.dark);
+    for (x, y) in [(0.32, 0.32), (1.68, 0.32), (0.32, 1.68), (1.68, 1.68)] { s.cyl([x, y, 0.2], 0.12, 0.26, 0.03, p.copper).cyl([x, y, 0.45], 0.07, 0.06, 0.02, p.bright); }
+    let mut h = Solid::new();
+    h.ell([0.9, 1.0, 0.9], [0.46, 0.42, 0.4], c).bx([0.52, 0.8, 0.98], [0.5, 0.4, 0.36], 0.08, c);
+    h.tube([1.2, 1.0, 0.98], [1.86, 1.0, 0.98], 0.15, p.dark).tube([1.74, 1.0, 0.98], [1.92, 1.0, 0.98], 0.19, c).tube([1.88, 1.0, 0.98], [1.96, 1.0, 0.98], 0.12, lens);
+    for i in 0..3 { let x = 1.34 + i as f32 * 0.14; h.tube([x, 1.0, 0.98], [x + 0.05, 1.0, 0.98], 0.2, p.copper); }
+    for y in [0.62, 1.38] { h.rod([0.6, y, 0.8], [1.1, y, 0.86], 0.1, 0.08, p.dark); }
+    h.bx([0.6, 0.94, 1.3], [0.34, 0.12, 0.08], 0.02, lens);
+    s.join(&h.spin(1.0, 1.0, k as f32 / 16.0 * TAU), [0.0; 3]); s
+}
+/// A flamethrower turret facing north: pipes in at the back, a tank, and a nozzle that swings `k` - 3 sixteenths off straight ahead.
+fn flame_turret(k: u32) -> Solid {
+    let p = pal(); let mut s = Solid::new(); let (c, red) = (mat(0x7f7d68, 0.45), mat(0xa8482c, 0.45));
+    s.bx([0.16, 0.16, 0.0], [1.68, 2.68, 0.24], 0.07, p.dark);
+    flange(&mut s, 0.0, 2.5, 3, &p); flange(&mut s, 2.0, 2.5, 1, &p);
+    s.bx([0.42, 2.12, 0.18], [1.16, 0.62, 0.42], 0.08, c).tube([0.52, 2.42, 0.74], [1.48, 2.42, 0.74], 0.27, red);
+    for x in [0.7, 1.3] { s.tube([x - 0.03, 2.42, 0.74], [x + 0.03, 2.42, 0.74], 0.29, p.iron); }
+    s.cyl([1.0, 1.1, 0.2], 0.66, 0.28, 0.05, c).cyl([1.0, 1.1, 0.44], 0.46, 0.2, 0.04, p.dark).rod([1.0, 2.2, 0.66], [1.0, 1.4, 0.66], 0.09, 0.09, p.copper);
+    let mut h = Solid::new();
+    h.bx([0.66, 0.86, 0.62], [0.68, 0.72, 0.42], 0.1, c).tube([1.0, 1.0, 0.92], [1.0, 0.1, 0.92], 0.12, p.dark).tube([1.0, 0.26, 0.92], [1.0, -0.02, 0.92], 0.18, p.iron).tube([1.0, 0.1, 0.92], [1.0, -0.08, 0.92], 0.11, p.black);
+    h.rod([1.2, 0.9, 0.84], [1.13, 0.12, 0.8], 0.045, 0.045, p.copper).ball([1.14, 0.02, 0.8], 0.06, p.ember).cyl([0.8, 1.38, 0.95], 0.13, 0.26, 0.04, red).cyl([1.2, 1.38, 0.95], 0.13, 0.26, 0.04, red);
+    s.join(&h.spin(1.0, 1.1, (k as f32 - 3.0) / 16.0 * TAU), [0.0; 3]); s
+}
 fn wall(mask: u32) -> Solid {
     let mut s = Solid::new(); let (a, b) = (mat(0x8d8573, 0.0), mat(0x777061, 0.0));
     s.bx([0.2, 0.2, 0.0], [0.6, 0.6, 0.78], 0.07, a);
@@ -465,6 +491,9 @@ fn item(kind: &str, c: u32) -> Option<Solid> {
         "bullets" => { s.bx([0.16, 0.36, 0.0], [0.68, 0.42, 0.34], 0.03, mat(0x5a5a42, 0.3)); for i in 0..5 { s.cyl([0.24 + i as f32 * 0.13, 0.57, 0.28], 0.05, 0.22, 0.01, p.brass).cone([0.24 + i as f32 * 0.13, 0.57, 0.5], 0.045, 0.008, 0.14, m(0.8)); } }
         "grenade" => { s.ell([0.5, 0.58, 0.26], [0.24, 0.24, 0.28], m(0.3)); for z in [0.14, 0.27, 0.4] { s.ring([0.5, 0.58, z], 0.235, 0.02, p.black); } s.cyl([0.5, 0.58, 0.5], 0.08, 0.14, 0.02, p.iron).ring([0.64, 0.6, 0.6], 0.07, 0.02, p.bright); }
         "gun" => { s.tube([0.06, 0.4, 0.2], [0.7, 0.4, 0.2], 0.055, p.dark).bx([0.42, 0.33, 0.1], [0.46, 0.14, 0.2], 0.03, p.dark).rod([0.76, 0.4, 0.1], [0.84, 0.72, 0.08], 0.07, 0.07, mat(0x7a5230, 0.0)); }
+        "shotgun" => { let wood = mat(0x7a5230, 0.0); s.tube([0.0, 0.4, 0.22], [0.62, 0.4, 0.22], 0.05, p.dark).tube([0.0, 0.5, 0.2], [0.56, 0.5, 0.2], 0.045, p.iron).rod([0.2, 0.52, 0.2], [0.42, 0.52, 0.2], 0.075, 0.075, wood).bx([0.54, 0.35, 0.12], [0.22, 0.2, 0.2], 0.04, p.dark).rod([0.76, 0.46, 0.2], [0.98, 0.64, 0.17], 0.06, 0.1, wood); }
+        "shells" => { for (x, y) in [(0.24, 0.4), (0.5, 0.4), (0.76, 0.4), (0.37, 0.66), (0.63, 0.66)] { s.cyl([x, y, 0.0], 0.11, 0.12, 0.02, p.brass).cyl([x, y, 0.1], 0.1, 0.34, 0.03, m(0.1).clean()); } }
+        "armor" => { let c = m(0.5); s.bx([0.26, 0.26, 0.0], [0.48, 0.56, 0.24], 0.1, c).bx([0.4, 0.2, 0.06], [0.2, 0.16, 0.3], 0.04, p.black).cut(); for x in [0.2, 0.8] { s.ell([x, 0.34, 0.14], [0.17, 0.15, 0.15], c).ring([x, 0.34, 0.2], 0.13, 0.02, p.dark); } s.bx([0.3, 0.6, 0.2], [0.4, 0.04, 0.07], 0.01, p.dark).bx([0.3, 0.7, 0.2], [0.4, 0.04, 0.07], 0.01, p.dark).bx([0.485, 0.38, 0.2], [0.03, 0.2, 0.07], 0.01, p.dark); for (x, y) in [(0.34, 0.44), (0.66, 0.44)] { s.ball([x, y, 0.24], 0.03, p.brass); } }
         "smg" => { let wood = mat(0x7a5230, 0.0); s.tube([0.0, 0.42, 0.24], [0.42, 0.42, 0.24], 0.045, p.bright).bx([0.3, 0.34, 0.14], [0.46, 0.17, 0.22], 0.03, p.dark).cyl([0.45, 0.62, 0.12], 0.17, 0.16, 0.03, p.iron).ring([0.45, 0.62, 0.29], 0.1, 0.02, p.dark).rod([0.24, 0.48, 0.2], [0.2, 0.7, 0.18], 0.055, 0.05, wood).rod([0.68, 0.46, 0.2], [0.74, 0.72, 0.18], 0.055, 0.05, wood).bx([0.76, 0.38, 0.16], [0.24, 0.2, 0.14], 0.04, wood); }
         "cube" => { s.bx([0.18, 0.3, 0.0], [0.64, 0.56, 0.5], 0.04, m(0.0)); }
         "concrete" => { for (i, (x, y)) in [(0.06, 0.52), (0.5, 0.52), (0.06, 0.18), (0.5, 0.18)].iter().enumerate() { s.bx([*x, *y, 0.0], [0.42, 0.32, 0.12 + 0.02 * (i % 2) as f32], 0.015, m(0.0)); } s.bx([0.28, 0.36, 0.13], [0.44, 0.34, 0.12], 0.015, m(0.0)); }
@@ -527,7 +556,8 @@ pub fn all(icons: &[(String, String, u32)]) -> Jobs {
     turned(&mut j, "chemical-plant", 3.0, 3.0, 2.2, 4, 0, "off", &chem(0, false));
     put(&mut j, "solar-panel/0/0".into(), 3.0, 3.0, 0.35, solar()); put(&mut j, "accumulator/0/0".into(), 2.0, 2.0, 1.5, accumulator(true)); put(&mut j, "accumulator/0/0off".into(), 2.0, 2.0, 1.5, accumulator(false));
     put(&mut j, "small-lamp/0/0".into(), 1.0, 1.0, 0.62, lamp(true)); put(&mut j, "small-lamp/0/0off".into(), 1.0, 1.0, 0.62, lamp(false));
-    for f in 0..16 { put(&mut j, format!("radar/0/{f}"), 3.0, 3.0, 2.2, radar(f)); put(&mut j, format!("gun-turret/{f}/0"), 2.0, 2.0, 1.3, turret(f)); }
+    for f in 0..16 { put(&mut j, format!("radar/0/{f}"), 3.0, 3.0, 2.2, radar(f)); put(&mut j, format!("gun-turret/{f}/0"), 2.0, 2.0, 1.3, turret(f)); put(&mut j, format!("laser-turret/{f}/0"), 2.0, 2.0, 1.5, laser_turret(f)); }
+    for k in 0..7 { turned(&mut j, "flamethrower-turret", 2.0, 3.0, 1.4, 4, k, "", &flame_turret(k)); }
     for k in 0..8 { let (s, t) = tree(k); put(&mut j, format!("tree/{k}/0"), 1.0, 1.0, t, s); }
     for k in 0..4 { put(&mut j, format!("rock/{k}/0"), 2.0, 2.0, 1.1, rock(k)); }
     for (n, c) in [("iron-ore", 0x51758f), ("copper-ore", 0xb2602f), ("coal", 0x2a2826), ("stone", 0xa8977a)] { for l in 0..4 { for v in 0..4 { put(&mut j, format!("ore:{n}/{l}/{v}"), 1.0, 1.0, 0.3, ore(c, l, v)); } } }

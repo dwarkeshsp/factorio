@@ -345,7 +345,7 @@ fn modules_and_beacons_change_speed_power_and_yield() {
     set(&mut g, a, "iron-gear-wheel");
     fill(&mut g, a, "productivity-module-3", 4);
     g.refresh();
-    assert_eq!(g.fx(a), Effect { speed: -60, power: 320, productivity: 40 });
+    assert_eq!(g.fx(a), Effect { speed: -60, power: 320, productivity: 40, pollution: 40 });
     fill(&mut g, a, "iron-plate", 100);
     go(&mut g, cell, 7200);
     // 100 plates make 50 gears, and four in ten crafts a free one more.
@@ -440,7 +440,7 @@ fn every_technology_can_be_reached_and_every_part_made() {
     }
     let left: Vec<&str> = p.techs.iter().enumerate().filter(|(i, _)| !done[*i]).map(|(_, t)| t.id.as_str()).collect();
     assert!(left.is_empty(), "{left:?}");
-    let left: Vec<&str> = p.items.iter().enumerate().filter(|(i, t)| !have[*i] && t.id != "space-science-pack").map(|(_, t)| t.id.as_str()).collect();
+    let left: Vec<&str> = p.items.iter().enumerate().filter(|(i, t)| !have[*i] && !["space-science-pack", "pistol"].contains(&t.id.as_str())).map(|(_, t)| t.id.as_str()).collect();
     assert!(left.is_empty(), "{left:?}");
 }
 

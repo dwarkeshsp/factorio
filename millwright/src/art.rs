@@ -84,7 +84,7 @@ fn key(id: &str, pose: u8, frame: u8, on: bool) -> String {
     for s in [st, ""] { for d in [pose, pose % 2, 0] { for f in fs { let k = format!("{id}/{d}/{f}{s}"); if pack::has(&k) { return k; } } } }
     "wooden-chest/0/0".into()
 }
-pub fn entity(p: &Protos, id: Id, pose: u8, frame: u8, on: bool, z: i32) -> (Sprite, Shade) { pack::load(&key(&p.ents[id as usize].id, pose, frame, on), z).expect("picture") }
+pub fn entity(p: &Protos, id: Id, pose: u8, frame: u8, on: bool, z: i32) -> (Sprite, Shade) { pack::load(&key(&p.ents[id as usize].id, pose, frame, on), z).or_else(|| pack::load(&format!("gun-turret/{}/0", pose % 16), z)).expect("picture") }
 pub fn inserter_color(name: &str) -> C { match name { "burner-inserter" => rgb(0x9a9284), "long-handed-inserter" => rgb(0xc9483f), "fast-inserter" => rgb(0x3f82c4), "bulk-inserter" => rgb(0x5fa64e), _ => rgb(0xdea732) } }
 
 /// An item's picture on a square of `px` pixels.

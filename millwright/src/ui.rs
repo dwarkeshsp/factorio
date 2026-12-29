@@ -27,7 +27,7 @@ pub enum Glyph { Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Libr
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, TechArea,
-    Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Rack, Alarm, Gun(usize), Ammo(usize), TechBar(bool), ListBar(usize),
+    Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Rack, Alarm, Armor, Gun(usize), Ammo(usize), TechBar(bool), ListBar(usize),
     /// Settings of the open machine: a filter slot, filter meaning, preferred side, chest limit, and hand size.
     Sieve(usize), Except(bool), Side(usize, i8), Limit, Hand(i8),
 }
@@ -112,7 +112,7 @@ pub const S: i32 = 40;
 
 /// Tabs of the crafting window, in order.
 pub const TABS: [(&str, &str); 5] = [("logistics", "Logistics"), ("production", "Production"), ("intermediate", "Products"), ("combat", "Combat"), ("fluid", "Fluids")];
-pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter | Kind::Turret) }
+pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter | Kind::Laser | Kind::Flame | Kind::Turret) }
 
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
@@ -296,7 +296,7 @@ impl Ui {
             }
             Kind::Engine => f.push(format!("Output {} of {}", kw(e.prog), kw(q.power * 60))),
             Kind::Pole if net >= 0 => { let (need, can) = g.s.power.get(net as usize).copied().unwrap_or((0, 0)); f.push(format!("Demand {}", kw(need))); f.push(format!("Supply {}", kw(can))); }
-            Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Boiler | Kind::Tank => for b in 0..e.fl.len() { if let Some(s) = g.layout.seg_of.get(&(e.id, b)) {
+            Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Boiler | Kind::Tank | Kind::Flame => for b in 0..e.fl.len() { if let Some(s) = g.layout.seg_of.get(&(e.id, b)) {
                 let s = &g.layout.segs[s];
                 // A tank tells its own share, everything else the whole network it is part of.
                 let k = if q.kind == Kind::Tank { q.fluid * 1000 } else { s.cap };
@@ -321,7 +321,7 @@ impl Ui {
         }
         if q.kind == Kind::Inserter { f.push(format!("Moves {}.{:02} a second", 60 * g.hand_size(q) as i32 / q.cycle, 6000 * g.hand_size(q) as i32 / q.cycle % 100)); }
         if matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter) { f.push(format!("Carries {} a second", q.speed * 15 / 8)); }
-        for (n, t) in [(fx.speed, "speed"), (fx.power, "energy"), (fx.productivity, "productivity")] { if n != 0 { f.push(format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t)); } }
+        for (n, t) in [(fx.speed, "speed"), (fx.power, "energy"), (fx.productivity, "productivity"), (fx.pollution, "pollution")] { if n != 0 { f.push(format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t)); } }
         if q.kind == Kind::Beacon { f.push(format!("Uses {}", kw(q.drain * 60))); }
         if q.power > 0 && !matches!(q.kind, Kind::Engine | Kind::Solar | Kind::Accumulator) { f.push(format!("Uses {}{}", kw(q.power * (100 + fx.power) / 100 * 60), if q.burner { " of fuel" } else { "" })); }
         crate::combat_view::facts(g, e, &mut f);
@@ -452,6 +452,7 @@ impl Ui {
         let p = g.p.clone();
         match act {
             Act::Panel | Act::Look(_) | Act::Rack | Act::Alarm => {}
+            Act::Armor => g.armor_click(self.shift || self.ctrl),
             Act::Gun(i) | Act::Ammo(i) => g.rack_click(i, matches!(act, Act::Gun(_)), self.shift || self.ctrl),
             Act::Title => self.moving = Some(self.mouse),
             Act::Close => if self.pick.is_some() { self.pick = None; self.search.clear(); } else { self.show(Open::None); },
@@ -739,7 +740,7 @@ fn shelf(p: &Protos, i: Id) -> u32 {
     match it.place.map(|e| p.ents[e as usize].kind) {
         Some(Kind::Chest | Kind::Tank) => 0, Some(Kind::Belt | Kind::Underground | Kind::Splitter) => 1, Some(Kind::Inserter) => 2, Some(Kind::Pole) => 3, Some(Kind::Pipe | Kind::PipeGround | Kind::Mover) => 4, Some(Kind::Lamp) => 5,
         Some(Kind::Pump | Kind::Boiler | Kind::Engine | Kind::Solar | Kind::Accumulator) => 10, Some(Kind::Drill | Kind::Pumpjack) => 11, Some(Kind::Furnace) => 12, Some(Kind::Assembler | Kind::Lab) => 13, Some(Kind::Beacon | Kind::Silo) => 14,
-        Some(Kind::Wall | Kind::Turret | Kind::Radar) => 33, Some(_) => 16,
+        Some(Kind::Wall | Kind::Turret | Kind::Laser | Kind::Flame | Kind::Radar) => 33, Some(_) => 16,
         None => match it.id.as_str() {
             _ if it.module.is_some() => 15,
             "wood" | "coal" | "stone" | "iron-ore" | "copper-ore" => 20, "solid-fuel" | "iron-plate" | "copper-plate" | "steel-plate" | "stone-brick" | "plastic-bar" | "sulfur" | "battery" => 21,

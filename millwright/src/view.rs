@@ -113,9 +113,10 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let pose = match q.kind {
             Kind::Pipe => { let mut m = 0; for d in 0..4 { if let Some(o) = w.at(e.x + DX[d], e.y + DY[d]) { if layout::ports(p, o).iter().any(|t| (t.1, t.2) == (e.x + DX[d], e.y + DY[d]) && t.3 as usize == (d + 2) % 4) { m |= 1 << d; } } } m }
             Kind::Wall => (0..4).fold(0, |m, d| if w.at(e.x + DX[d], e.y + DY[d]).map_or(false, |o| o.p == e.p) { m | 1 << d } else { m }),
-            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.status == Status::Ready) as u8, Kind::Turret => e.phase as u8, _ => e.dir,
+            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.status == Status::Ready) as u8, Kind::Turret | Kind::Laser => e.phase as u8, _ => e.dir,
         };
-        (e, sp.entity(p, e.p, pose, if on { ph } else { 0 }, on, z))
+        let frame = if q.kind == Kind::Flame { combat_view::sweep(e) } else if on && q.kind != Kind::Laser { ph } else { 0 };
+        (e, sp.entity(p, e.p, pose, frame, on || q.kind.guard(), z))
     }).collect();
     solid.sort_by_key(|(e, _)| (e.y + e.h, e.x));
     for (e, s) in &solid { let (sx, sy) = at(e.x, e.y); cv.cast(&s.1, sx, sy); }
@@ -198,17 +199,19 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             let show = match q.kind { Kind::Assembler => e.recipe.map(|r| p.recipes[r as usize].item), Kind::Furnace => e.out[0].get().or(if e.active { e.recipe.map(|r| p.recipes[r as usize].item) } else { None }), _ => e.slots.iter().filter(|s| s.n > 0).max_by_key(|s| s.n).map(|s| s.item) };
             if let Some(i) = show { let k = if q.kind == Kind::Assembler { z * 5 / 4 } else { z * 5 / 8 }; cv.rect(c.0 - k / 2 - 1, c.1 - k / 2 - 1, k + 2, k + 2, [20, 24, 28, 170]); let s = sp.icon(p, i, k); cv.blit(&s, c.0 - k / 2, c.1 - k / 2); }
         }
-        if e.status.bad() && z >= 12 {
+        // A flamethrower turret without oil is as useless as a gun turret without bullets.
+        let dry = q.kind == Kind::Flame && e.status == Status::NoFluid;
+        if (e.status.bad() || dry) && z >= 12 {
             let k = (z * 3 / 4).max(12);
             let (x, y) = (c.0 - k / 2, c.1 - k / 2);
-            let fuel = e.status == Status::NoFuel;
+            let fuel = e.status == Status::NoFuel || dry;
             cv.rect(x - 2, y - 2, k + 4, k + 4, art::INK);
             cv.rect(x, y, k, k, if e.status == Status::LowPower { rgb(0xd9a52f) } else { rgb(0xd0453c) });
             let u = k as f32;
             let l = |cv: &mut Canvas, a0: f32, b0: f32, a1: f32, b1: f32, t: f32| cv.line(x as f32 + a0 * u, y as f32 + b0 * u, x as f32 + a1 * u, y as f32 + b1 * u, t * u, rgb(0xffffff));
             if fuel { l(cv, 0.5, 0.3, 0.5, 0.72, 0.3); l(cv, 0.5, 0.14, 0.5, 0.3, 0.12); }
             else if e.status == Status::NoAmmo { for a in [0.24, 0.5, 0.76] { l(cv, a, 0.42, a, 0.78, 0.17); l(cv, a, 0.2, a, 0.42, 0.09); } }
-            else if e.status == Status::NoResources { l(cv, 0.24, 0.24, 0.76, 0.76, 0.14); l(cv, 0.76, 0.24, 0.24, 0.76, 0.14); }
+            else if matches!(e.status, Status::NoResources | Status::WrongFluid) { l(cv, 0.24, 0.24, 0.76, 0.76, 0.14); l(cv, 0.76, 0.24, 0.24, 0.76, 0.14); }
             else { l(cv, 0.6, 0.12, 0.36, 0.52, 0.12); l(cv, 0.36, 0.52, 0.64, 0.5, 0.12); l(cv, 0.64, 0.5, 0.4, 0.9, 0.12); }
         }
     }
