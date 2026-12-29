@@ -28,7 +28,7 @@ p{max-width:70ch;color:var(--soft);margin:12px 0}b{color:var(--ink)}
 <label>Clock<select id="speed"><option value="1">Normal speed</option><option value="0.25">Quarter speed</option><option value="2">Double speed</option><option value="4">Four times</option><option value="act">Only while I act</option></select></label>
 <button id="pause" class="go">Pause</button></header>
 <main><div id="box"><canvas id="c" width="1280" height="720" tabindex="0" aria-label="Game screen"></canvas><div id="msg">Loading</div></div>
-<p><b>WASD</b> walks, <b>hold right click</b> mines, <b>left click</b> builds or opens, <b>E</b> is inventory and crafting, <b>T</b> technologies, <b>M</b> map, <b>R</b> turns, <b>Q</b> empties your hand, <b>H</b> lists every control. A mouse and keyboard are needed. The game is saved in this browser once a minute and whenever you pause.</p>
+<p><b>WASD</b> walks, <b>hold right click</b> mines, <b>left click</b> builds or opens, <b>E</b> is inventory and crafting, <b>T</b> technologies, <b>M</b> map, <b>R</b> turns, <b>Q</b> empties your hand, <b>Esc</b> lists every control. A mouse and keyboard are needed. The game is saved in this browser once a minute and whenever you pause.</p>
 <p>An independent homage to Factorio by Wube Software, with its own code and art. Not affiliated with or endorsed by Wube.</p></main>
 <script>{
 const $=i=>document.getElementById(i),cv=$('c'),cx=cv.getContext('2d'),W=1280,H=720;
@@ -47,15 +47,15 @@ function loop(t){requestAnimationFrame(loop);if(!ready)return;const dt=Math.min(
   const v=$('speed').value,sp=v==='act'?(held.size||t<actUntil?1:0):+v;owed+=dt*.06*sp;const n=Math.floor(owed);owed-=n;if(n)g.run(n);draw();
   if(t-lastSave>60000)save()}}
 const ev=e=>{if(paused)return;q.push(e);if(e.t!=='move')actUntil=performance.now()+150};
-const key=e=>{const c=e.code;if(/^Key/.test(c))return c.slice(3).toLowerCase();if(/^Digit/.test(c))return c.slice(5);return{ShiftLeft:'shift',ShiftRight:'shift',ControlLeft:'ctrl',ControlRight:'ctrl',MetaLeft:'ctrl',MetaRight:'ctrl',AltLeft:'alt',AltRight:'alt',Escape:'escape',Space:'space'}[c]};
+const key=e=>{const c=e.code;if(/^Key/.test(c))return c.slice(3).toLowerCase();if(/^Digit/.test(c))return c.slice(5);return{ShiftLeft:'shift',ShiftRight:'shift',ControlLeft:'ctrl',ControlRight:'ctrl',MetaLeft:'ctrl',MetaRight:'ctrl',AltLeft:'alt',AltRight:'alt',Escape:'escape',Space:'space',Tab:'tab',Enter:'enter',NumpadEnter:'enter',Backspace:'backspace',Delete:'backspace',Minus:'-'}[c]};
 const at=e=>{const r=cv.getBoundingClientRect();return{t:'move',x:Math.max(0,Math.min(W-1,Math.round((e.clientX-r.left)*W/r.width))),y:Math.max(0,Math.min(H-1,Math.round((e.clientY-r.top)*H/r.height))),ticks:0}};
 const up=()=>{for(const k of held)q.push(k[0]==='@'?{t:'up',button:k.slice(1)}:{t:'key_up',key:k});held.clear()};
 cv.addEventListener('keydown',e=>{const k=key(e);if(!k)return;e.preventDefault();if(e.repeat)return;held.add(k);ev({t:'key_down',key:k})});
 cv.addEventListener('keyup',e=>{const k=key(e);if(!k)return;e.preventDefault();if(/^Meta/.test(e.code)){up();return}held.delete(k);ev({t:'key_up',key:k})});
 cv.addEventListener('pointermove',e=>ev(at(e)));
 cv.addEventListener('pointerdown',e=>{cv.focus({preventScroll:true});if(paused){pause(false);return}cv.setPointerCapture(e.pointerId);ev(at(e))});
-cv.addEventListener('mousedown',e=>{e.preventDefault();const b=e.button===2?'right':'left';if(e.button===1||paused)return;held.add('@'+b);ev({t:'down',button:b})});
-cv.addEventListener('mouseup',e=>{const b=e.button===2?'right':'left';if(!held.delete('@'+b))return;ev({t:'up',button:b})});
+cv.addEventListener('mousedown',e=>{e.preventDefault();const b=['left','middle','right'][e.button];if(!b||paused)return;held.add('@'+b);ev({t:'down',button:b})});
+cv.addEventListener('mouseup',e=>{const b=['left','middle','right'][e.button];if(!held.delete('@'+b))return;ev({t:'up',button:b})});
 cv.addEventListener('contextmenu',e=>e.preventDefault());
 let wheel=0;cv.addEventListener('wheel',e=>{e.preventDefault();wheel+=e.deltaY;if(Math.abs(wheel)>=40){ev({t:'scroll',up:wheel<0});wheel=0}},{passive:false});
 cv.addEventListener('blur',up);addEventListener('blur',up);document.addEventListener('visibilitychange',()=>{if(document.hidden&&ready&&!paused)pause(true)});

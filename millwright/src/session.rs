@@ -4,7 +4,7 @@ use crate::proto::Protos;
 use crate::scenario::{self, Shift};
 use crate::score::Score;
 use crate::sim::{Game, State};
-use crate::ui::Ui;
+use crate::ui::{Mouse, Ui};
 use crate::view::{draw, Sprites};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,8 @@ struct Save { rules: String, state: State, ui: Ui, #[serde(default)] shifts: Vec
 
 pub struct Session { pub g: Game, pub ui: Ui, pub cv: Canvas, sp: Sprites, pub rules: String, pub shifts: Vec<Shift>, pub score: Score }
 
+fn which(b: &str) -> Mouse { match b { "right" => Mouse::Right, "middle" => Mouse::Middle, _ => Mouse::Left } }
+
 impl Session {
     pub fn new(rules: &str, seed: u64) -> Result<Session, String> {
         let p = Protos::parse(rules)?;
@@ -46,9 +48,9 @@ impl Session {
                 for k in 1..=*ticks as i32 { let n = *ticks as i32; self.ui.mouse_move(&mut self.g, from.0 + (x - from.0) * k / n, from.1 + (y - from.1) * k / n); self.tick(); }
                 self.ui.mouse_move(&mut self.g, *x, *y);
             }
-            Event::Down { button } => ui.mouse_down(g, button == "right"), Event::Up { button } => ui.mouse_up(g, button == "right"),
+            Event::Down { button } => ui.mouse_down(g, which(button)), Event::Up { button } => ui.mouse_up(g, which(button)),
             Event::KeyDown { key } => ui.key_down(g, key), Event::KeyUp { key } => ui.key_up(g, key),
-            Event::Scroll { up } => { ui.scroll(*up); ui.aim(g); }
+            Event::Scroll { up } => { ui.scroll(g, *up); ui.aim(g); }
             Event::Wait { ticks } => self.run(*ticks),
         }
     }

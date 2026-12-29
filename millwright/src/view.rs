@@ -14,14 +14,14 @@ use crate::ground::Ground;
 use crate::pack::{self, Shade};
 use std::rc::Rc;
 
-type Pic = Rc<(Sprite, Shade)>;
+pub type Pic = Rc<(Sprite, Shade)>;
 #[derive(Default)]
 pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)> }
 
 impl Sprites {
     pub fn icon(&mut self, p: &Protos, i: Id, px: i32) -> Rc<Sprite> { self.icons.entry((i, px)).or_insert_with(|| Rc::new(art::icon(p, i, px))).clone() }
-    fn entity(&mut self, p: &Protos, id: Id, pose: u8, frame: u8, on: bool, z: i32) -> Pic { self.map.entry((id, pose as u16 | (frame as u16) << 5 | (on as u16) << 10, z)).or_insert_with(|| Rc::new(art::entity(p, id, pose, frame, on, z))).clone() }
-    fn belt(&mut self, dir: u8, bend: Option<u8>, frame: u8, tier: usize, part: u8, z: i32) -> Rc<Sprite> {
+    pub fn entity(&mut self, p: &Protos, id: Id, pose: u8, frame: u8, on: bool, z: i32) -> Pic { self.map.entry((id, pose as u16 | (frame as u16) << 5 | (on as u16) << 10, z)).or_insert_with(|| Rc::new(art::entity(p, id, pose, frame, on, z))).clone() }
+    pub fn belt(&mut self, dir: u8, bend: Option<u8>, frame: u8, tier: usize, part: u8, z: i32) -> Rc<Sprite> {
         self.belts.entry((dir as u16 | bend.map_or(7, |b| b as u16) << 2 | (frame as u16) << 5 | (tier as u16) << 9 | (part as u16) << 11, z)).or_insert_with(|| Rc::new(art::belt(dir, bend, frame, tier, part, z))).clone()
     }
     fn person(&mut self, face: u8, step: u8, z: i32) -> Pic { self.people.entry((face, step, z)).or_insert_with(|| Rc::new(pack::load(&if step > 7 { format!("person/{face}/idle") } else { format!("person/{face}/{step}") }, z).unwrap())).clone() }
@@ -203,6 +203,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             else { l(cv, 0.6, 0.12, 0.36, 0.52, 0.12); l(cv, 0.36, 0.52, 0.64, 0.5, 0.12); l(cv, 0.64, 0.5, 0.4, 0.9, 0.12); }
         }
     }
+    crate::overlay::plans(cv, sp, g, ui);
     let over_world = g.s.player.aim_world;
     // The hand: an outline of what would be built.
     if let (Some((e, x, y, dir)), true) = (g.ghost(), over_world) {
