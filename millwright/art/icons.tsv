@@ -25,6 +25,7 @@ pipe-to-ground	entity	#ffffff
 pump	entity	#ffffff
 small-lamp	entity	#ffffff
 concrete	concrete	#8f908c
+refined-concrete	concrete	#b3b6b6
 landfill	powder	#7a6243
 offshore-pump	entity	#ffffff
 boiler	entity	#ffffff
@@ -45,6 +46,7 @@ chemical-plant	entity	#ffffff
 lab	entity	#ffffff
 beacon	entity	#ffffff
 rocket-silo	entity	#ffffff
+cargo-landing-pad	entity	#ffffff
 speed-module	module1	#3d8fd6
 speed-module-2	module2	#3d8fd6
 speed-module-3	module3	#3d8fd6

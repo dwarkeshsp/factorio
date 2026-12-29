@@ -166,7 +166,7 @@ pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
 
 /// How pollution colours the map.
 pub fn haze(g: &Game, x: i32, y: i32, c: C) -> C { let s = g.s.combat.smog(x, y) / UNIT; if s < 1 { c } else { mix(c, rgb(0xd8301c), (8 + isqrt(s * 4)).min(52) as i32) } }
-pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm => rgb(0xff2a1e), Kind::Turret => rgb(0xd6b02a), Kind::Wall => rgb(0xd2dcd0), Kind::Radar => rgb(0x2f8fc0), _ => return None }) }
+pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm => rgb(0xff2a1e), Kind::Turret => rgb(0xd6b02a), Kind::Pad => rgb(0x60b2e8), Kind::Wall => rgb(0xd2dcd0), Kind::Radar => rgb(0x2f8fc0), _ => return None }) }
 /// Creatures in sight of the player or a radar, bodies with things in them, and flashing alarms, as (tile, colour, size).
 pub fn dots(g: &Game) -> Vec<((i32, i32), C, i32)> {
     let (px, py) = g.s.player.tile();

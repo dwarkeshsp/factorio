@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 pub type Id = u16;
 
 #[derive(Deserialize)]
-struct RawItem { id: String, name: String, stack: u32, icon: String, color: String, #[serde(default)] fuel_kj: i64, #[serde(default)] place: Option<String>, #[serde(default)] fluid: bool, #[serde(default)] tab: String }
+struct RawItem { id: String, name: String, stack: u32, icon: String, color: String, #[serde(default)] fuel_kj: i64, #[serde(default)] place: Option<String>, #[serde(default)] fluid: bool, #[serde(default)] tab: String, #[serde(default)] tile: i32, #[serde(default)] fills: bool }
 #[derive(Deserialize)]
 struct RawRecipe { id: String, time_ms: i64, ingredients: BTreeMap<String, u32>, products: BTreeMap<String, u32>, category: String, enabled: bool, #[serde(default)] name: Option<String>, #[serde(default)] boxes: BTreeMap<String, usize>, #[serde(default)] productivity: bool }
 #[derive(Deserialize)]
@@ -28,7 +28,9 @@ struct Raw { name: String, #[serde(default)] modules: HashMap<String, Effect>, s
 /// What modules do to a machine, in percent.
 #[derive(Deserialize, Clone, Copy, Default, Debug, PartialEq)]
 pub struct Effect { #[serde(default)] pub speed: i64, #[serde(default)] pub power: i64, #[serde(default)] pub productivity: i64 }
-pub struct Item { pub id: String, pub name: String, pub stack: u32, pub icon: String, pub color: [u8; 3], pub fuel_j: i64, pub place: Option<Id>, pub fluid: bool, pub tab: String, pub module: Option<Effect> }
+pub struct Item { pub id: String, pub name: String, pub stack: u32, pub icon: String, pub color: [u8; 3], pub fuel_j: i64, pub place: Option<Id>, pub fluid: bool, pub tab: String, pub module: Option<Effect>,
+    /// Laid as a floor, the walking speed it gives in percent (0: not a floor); and whether it turns water into land.
+    pub floor: i32, pub fills: bool }
 #[derive(Clone)]
 pub struct Recipe {
     pub id: String, pub name: String,
@@ -48,7 +50,7 @@ impl Recipe {
     pub fn has_fluid(&self) -> bool { !self.fluid_in.is_empty() || !self.fluid_out.is_empty() }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Tank, Mover, Pump, Boiler, Engine, Solar, Accumulator, Lamp, Drill, Pumpjack, Furnace, Assembler, Lab, Beacon, Silo, Wall, Turret, Radar, Tree, Rock, Nest, Worm }
+pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Tank, Mover, Pump, Boiler, Engine, Solar, Accumulator, Lamp, Drill, Pumpjack, Furnace, Assembler, Lab, Beacon, Silo, Pad, Wall, Turret, Radar, Tree, Rock, Nest, Worm }
 impl Kind { pub fn wild(&self) -> bool { matches!(self, Kind::Tree | Kind::Rock | Kind::Nest | Kind::Worm) } }
 pub struct EntP {
     pub id: String, pub name: String, pub kind: Kind, pub w: i32, pub h: i32, pub mine_ticks: i64, pub speed: i32, pub range: i32, pub cycle: i32,
@@ -81,7 +83,7 @@ impl Protos {
         let mut items = vec![];
         for x in &raw.items {
             let place = match &x.place { Some(p) => Some(*ent_ix.get(p).ok_or(format!("unknown entity {p}"))?), None => None };
-            items.push(Item { id: x.id.clone(), name: x.name.clone(), stack: x.stack, icon: x.icon.clone(), color: hex(&x.color), fuel_j: x.fuel_kj * 1000, place, fluid: x.fluid, tab: x.tab.clone(), module: raw.modules.get(&x.id).copied() });
+            items.push(Item { id: x.id.clone(), name: x.name.clone(), stack: x.stack, icon: x.icon.clone(), color: hex(&x.color), fuel_j: x.fuel_kj * 1000, place, fluid: x.fluid, tab: x.tab.clone(), floor: x.tile, fills: x.fills, module: raw.modules.get(&x.id).copied() });
         }
         let mut recipes = vec![];
         for x in &raw.recipes {
@@ -109,7 +111,7 @@ impl Protos {
             let kind = match x.kind.as_str() {
                 "belt" => Belt, "underground" => Underground, "splitter" => Splitter, "inserter" => Inserter, "chest" => Chest, "pole" => Pole,
                 "pipe" => Pipe, "pipe_ground" => PipeGround, "pump" => Pump, "boiler" => Boiler, "engine" => Engine, "drill" => Drill,
-                "furnace" => Furnace, "assembler" => Assembler, "lab" => Lab, "tank" => Tank, "mover" => Mover, "solar" => Solar, "accumulator" => Accumulator, "lamp" => Lamp, "pumpjack" => Pumpjack, "beacon" => Beacon, "silo" => Silo,
+                "furnace" => Furnace, "assembler" => Assembler, "lab" => Lab, "tank" => Tank, "mover" => Mover, "solar" => Solar, "accumulator" => Accumulator, "lamp" => Lamp, "pumpjack" => Pumpjack, "beacon" => Beacon, "silo" => Silo, "pad" => Pad,
                 "wall" => Wall, "turret" => Turret, "radar" => Radar, "tree" => Tree, "rock" => Rock, "nest" => Nest, "worm" => Worm, k => return Err(format!("unknown entity type {k}")),
             };
             let item = items.iter().position(|t| t.place == Some(i as Id)).map(|p| p as Id);

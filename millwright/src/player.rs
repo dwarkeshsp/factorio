@@ -19,7 +19,9 @@ pub enum Link { Item(Id), Tool(Tool) }
 pub struct Player {
     /// Position of the character's feet, in 1/256 of a tile.
     pub x: i32, pub y: i32, pub face: u8, pub walking: bool,
-    pub inv: Vec<Stack>, pub hand: Stack, pub hand_dir: u8, /// Ten quickbars of ten slots.
+    pub inv: Vec<Stack>, pub hand: Stack, pub hand_dir: u8, #[serde(default)] pub hand_flip: bool,
+    /// Tiles across that a floor or landfill in hand covers, less two.
+    #[serde(default)] pub brush: i32, /// Ten quickbars of ten slots.
     pub quick: Vec<Option<Link>>,
     pub jobs: Vec<Job>,
     /// What is being mined and how far along, in tick-thousandths.
@@ -44,7 +46,7 @@ impl std::ops::DerefMut for Player { fn deref_mut(&mut self) -> &mut crate::weap
 
 impl Player {
     pub fn new(p: &Protos, start: (i32, i32)) -> Player {
-        let mut pl = Player { x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0,
+        let mut pl = Player { x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
             quick: vec![None; 100], jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), f: Default::default() };
         for (i, n) in &p.start_items { pl.add(p, *i, *n); }
         pl
@@ -78,6 +80,8 @@ impl Player {
 /// How far an entity's solid part sits inside its tiles; None if it can be walked over.
 fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Belt | Kind::Underground | Kind::Splitter => None, Kind::Pole | Kind::Inserter => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
 const HALF: i32 = 51;
+/// Whether the player must move for something to be built, and where to.
+enum Aside { Stay, To(i32, i32), Stuck }
 
 /// Assembling machines have pipe openings only once their recipe needs them.
 pub fn layout_free(p: &Protos, e: Id) -> bool { p.ents[e as usize].crafts.iter().any(|c| c == "craft") }
@@ -107,7 +111,9 @@ impl Game {
         // Walking.
         let k = self.s.player.keys;
         let (mut dx, mut dy) = (k[1] as i32 - k[3] as i32, k[2] as i32 - k[0] as i32);
-        let sp = self.p.character.walk * self.s.player.slow.0 as i32 / 100;
+        let at = self.s.player.tile();
+        let floor = self.s.world.floor.get(&at).map_or(100, |i| self.p.items[*i as usize].floor.max(100));
+        let sp = self.p.character.walk * self.s.player.slow.0 as i32 / 100 * floor / 100;
         self.s.player.walking = dx != 0 || dy != 0;
         if self.s.player.walking {
             self.s.player.face = [[7, 0, 1], [6, self.s.player.face, 2], [5, 4, 3]][(dy.signum() + 1) as usize][(dx.signum() + 1) as usize];
@@ -140,6 +146,7 @@ impl Game {
             self.s.player.mining = None; self.s.player.mine_prog = 0; return;
         }
         if self.loot() { return; }
+        if self.paving().is_some() { self.unpave(); return; }
         let pl = &self.s.player;
         let (tx, ty) = (pl.aim.0.div_euclid(T), pl.aim.1.div_euclid(T));
         let id = self.entity_under(pl.aim.0, pl.aim.1);
@@ -206,15 +213,62 @@ impl Game {
         if self.dist_to(x * T + w * T / 2, y * T + h * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
         if self.replaceable(e, x, y, dir) { return None; }
         if let Some(b) = self.s.world.blocked(&self.p, e, x, y, dir) { return Some(b); }
-        let mut e2 = Ent { p: e, x, y, w, h, dir, ..Ent::default() }; e2.fl = vec![(0, 0); 2];
+        let mut e2 = Ent { p: e, x, y, w, h, dir, ..Ent::default() }; e2.fl = vec![(0, 0); 2]; e2.flip = self.flip_for(e);
         if let Some((a, b)) = would_mix(&self.s.world, &self.p, &self.layout, &e2) { let _ = (a, b); return Some("That would join pipes holding different fluids"); }
         // Not on top of the character, unless it can be walked over.
-        if let Some(i) = inset(self.p.ents[e as usize].kind, w) {
-            let (px, py) = (self.s.player.x, self.s.player.y);
-            if px + HALF > x * T + i && px - HALF < (x + w) * T - i && py + HALF > y * T + i && py - HALF < (y + h) * T - i { return Some("You are standing in the way"); }
-        }
+        if matches!(self.aside(e, x, y, w, h), Aside::Stuck) { return Some("You are standing in the way"); }
         if self.s.combat.units.iter().any(|u| u.x + HALF > x * T && u.x - HALF < (x + w) * T && u.y + HALF > y * T && u.y - HALF < (y + h) * T) && inset(self.p.ents[e as usize].kind, w).is_some() { return Some("A creature is in the way"); }
         None
+    }
+    pub fn flip_for(&self, e: Id) -> bool { self.s.player.hand_flip && crate::layout::mirrors(&self.p, e) }
+    /// Where the player steps for a building to go here.
+    fn aside(&self, e: Id, x: i32, y: i32, w: i32, h: i32) -> Aside {
+        let Some(i) = inset(self.p.ents[e as usize].kind, w) else { return Aside::Stay };
+        let (px, py) = (self.s.player.x, self.s.player.y);
+        let (x0, y0, x1, y1) = (x * T + i - HALF, y * T + i - HALF, (x + w) * T - i + HALF, (y + h) * T - i + HALF);
+        if px <= x0 || px >= x1 || py <= y0 || py >= y1 { return Aside::Stay; }
+        [(x0, py), (x1, py), (px, y0), (px, y1)].into_iter().filter(|q| !self.solid(q.0, q.1)).min_by_key(|q| (q.0 - px).abs() + (q.1 - py).abs()).map_or(Aside::Stuck, |q| Aside::To(q.0, q.1))
+    }
+    /// The floor or landfill in hand, if that is what is in hand.
+    pub fn paving(&self) -> Option<Id> { if self.s.player.tool != Tool::None { return None; } self.s.player.hand.get().filter(|i| { let k = &self.p.items[*i as usize]; k.floor > 0 || k.fills }) }
+    /// The tiles under the brush: top left corner and size.
+    pub fn brush(&self) -> (i32, i32, i32) {
+        let n = (self.s.player.brush + 2).clamp(1, 5);
+        let f = |a: i32| if n % 2 == 1 { a.div_euclid(T) - n / 2 } else { (a + T / 2).div_euclid(T) - n / 2 };
+        (f(self.s.player.aim.0), f(self.s.player.aim.1), n)
+    }
+    /// Why nothing under the brush can be paved, or None.
+    pub fn paving_problem(&self) -> Option<&'static str> {
+        let i = self.paving()?;
+        let (x, y, n) = self.brush();
+        if self.dist_to(x * T + n * T / 2, y * T + n * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
+        if (y..y + n).any(|ty| (x..x + n).any(|tx| self.can_pave(i, tx, ty))) { return None; }
+        Some(if self.p.items[i as usize].fills { "Goes only on water" } else if (y..y + n).all(|ty| (x..x + n).all(|tx| self.s.world.is_water(tx, ty))) { "Cannot build on water" } else { return None })
+    }
+    fn can_pave(&self, i: Id, x: i32, y: i32) -> bool {
+        let w = &self.s.world;
+        if World::ix(x, y).is_none() { return false; }
+        if self.p.items[i as usize].fills { w.is_water(x, y) && w.id_at(x, y) == 0 } else { !w.is_water(x, y) && w.floor.get(&(x, y)) != Some(&i) }
+    }
+    fn pave(&mut self) {
+        let Some(i) = self.paving() else { return };
+        if let Some(why) = self.paving_problem() { if !self.s.player.same_press { self.say(why); } return; }
+        let p = self.p.clone();
+        let (x, y, n) = self.brush();
+        for ty in y..y + n { for tx in x..x + n {
+            if self.s.player.hand.n == 0 || !self.can_pave(i, tx, ty) { continue; }
+            if p.items[i as usize].fills { self.s.world.water[World::ix(tx, ty).unwrap()] = false; self.s.world.version += 1; }
+            else if let Some(old) = self.s.world.floor.insert((tx, ty), i) { self.s.player.add(&p, old, 1); }
+            self.s.player.hand.n -= 1;
+            if self.s.player.hand.n == 0 { let k = self.s.player.take(i, p.stack(i)); self.s.player.hand = Stack::new(i, k); }
+        } }
+    }
+    /// Take up the floor under the brush.
+    fn unpave(&mut self) {
+        let p = self.p.clone();
+        let (x, y, n) = self.brush();
+        if self.dist_to(x * T + n * T / 2, y * T + n * T / 2) > p.character.reach * T { return; }
+        for ty in y..y + n { for tx in x..x + n { if let Some(i) = self.s.world.floor.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 0 { self.say("Inventory is full"); return; } self.s.world.floor.remove(&(tx, ty)); } } }
     }
     /// Belts over belts, inserters over inserters and so on are swapped in place.
     fn replaceable(&self, e: Id, x: i32, y: i32, dir: u8) -> bool {
@@ -226,6 +280,7 @@ impl Game {
 
     pub fn drag_build(&mut self) { self.build_at_aim(); }
     fn build_at_aim(&mut self) {
+        if self.paving().is_some() { self.pave(); return; }
         let Some((e, x, y, _)) = self.ghost() else { return };
         if self.s.player.last_built == Some((x, y)) { return; }
         if let Some(f) = self.s.player.planning { self.plan_at_aim(f); return; }
@@ -288,7 +343,7 @@ impl Game {
         self.s.player.last_built = Some((x, y));
         if self.p.ents[e as usize].kind == Kind::Belt && self.s.player.line.is_none() { self.s.player.line = Some((x, y)); }
         let entrance = self.goes_down(e, x, y, dir);
-        self.place_ghost(Ghost { p: e, x, y, dir, entrance, set: Settings::default() }, force)
+        self.place_ghost(Ghost { p: e, x, y, dir, entrance, set: Settings::default(), flip: self.flip_for(e) }, force)
     }
     /// The second end of an underground belt comes out if the first is in line behind it.
     fn goes_down(&self, e: Id, x: i32, y: i32, dir: u8) -> bool {
@@ -325,8 +380,11 @@ impl Game {
             if let Some(i) = p.ents[old.p as usize].item { self.s.player.add(&p, i, 1); }
         } else {
             let entrance = self.goes_down(e, x, y, dir);
+            let step = { let (w, h) = World::dims(&p, e, dir); self.aside(e, x, y, w, h) };
+            let flip = self.flip_for(e);
             let id = self.s.world.place_raw(&p, e, x, y, dir);
-            self.s.world.get_mut(id).unwrap().entrance = entrance;
+            { let n = self.s.world.get_mut(id).unwrap(); n.entrance = entrance; n.flip = flip; }
+            if let Aside::To(px, py) = step { self.s.player.x = px; self.s.player.y = py; }
             if kind == Kind::Pole { self.s.world.wire_up(&p, id); }
             if kind == Kind::PipeGround { dir = (dir + 2) % 4; self.s.player.hand_dir = dir; }
             // Items lying where it stands are picked up.

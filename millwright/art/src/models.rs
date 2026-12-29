@@ -505,6 +505,28 @@ fn decal(k: u32) -> Solid {
     s
 }
 
+/// The same thing mirrored: poses 4 to 7.
+fn mirrored(j: &mut Jobs, name: &str, w: f32, top: f32, f: u32, state: &str, s: &Solid) { let m = s.mirror(w); for d in 0..4 { put(j, format!("{name}/{}/{f}{state}", d + 4), w, w, top, m.quarter(w, w, d)); } }
+/// A wide deck for things to land on, with a ring of lights and hatches at the sides.
+fn pad() -> Solid {
+    let p = pal(); let mut s = Solid::new(); let (con, deck, blue) = (mat(0x8d8b82, 0.0), mat(0x5d6063, 0.35), mat(0x3f7fa6, 0.4)); let c = 4.0;
+    s.bx([0.1, 0.1, 0.0], [7.8, 7.8, 0.3], 0.1, con).bx([0.5, 0.5, 0.2], [7.0, 7.0, 0.4], 0.12, deck);
+    s.cyl([c, c, 0.4], 2.9, 0.42, 0.06, con).cyl([c, c, 0.6], 2.55, 0.28, 0.03, deck);
+    s.ring([c, c, 0.88], 2.25, 0.07, p.yellow).ring([c, c, 0.88], 1.1, 0.06, p.yellow);
+    for i in 0..4 { let a = i as f32 * PI / 2.0; s.bx([c + a.cos() * 1.68 - 0.42, c + a.sin() * 1.68 - 0.07, 0.84], [0.84, 0.14, 0.07], 0.01, p.yellow).yaw(a); }
+    for i in 0..16 { let a = i as f32 / 16.0 * TAU; s.ball([c + a.cos() * 2.73, c + a.sin() * 2.73, 0.86], 0.08, if i % 2 == 0 { mat(0xffb040, 0.0).clean().glow(1.1) } else { p.dark }); }
+    for i in 0..12 { let a = i as f32 / 12.0 * TAU; s.rod([c + a.cos() * 1.2, c + a.sin() * 1.2, 0.87], [c + a.cos() * 2.15, c + a.sin() * 2.15, 0.87], 0.018, 0.018, p.black); }
+    // Three hatches, a stack of crates and a mast at the corners.
+    for (x, y) in [(1.2, 1.2), (6.8, 1.2), (6.8, 6.8)] { s.bx([x - 0.72, y - 0.72, 0.4], [1.44, 1.44, 0.7], 0.1, blue).bx([x - 0.5, y - 0.5, 1.02], [1.0, 1.0, 0.16], 0.04, p.dark).rod([x, y - 0.45, 1.19], [x, y + 0.45, 1.19], 0.04, 0.04, p.bright); rivets(&mut s, x - 0.58, y + 0.7, x + 0.58, y + 0.7, 0.85, 5, p.bright); }
+    s.bx([0.5, 6.1, 0.4], [1.4, 1.4, 0.5], 0.08, blue).cyl([1.2, 6.8, 0.85], 0.32, 0.4, 0.05, p.dark).rod([1.2, 6.8, 1.2], [1.2, 6.8, 2.5], 0.07, 0.05, p.iron).ball([1.2, 6.8, 2.55], 0.1, mat(0xff5040, 0.0).clean().glow(1.2));
+    for i in 0..7 { let r = 0.42 - i as f32 * 0.06; let _ = r; let y = -0.42 + i as f32 * 0.14; s.rod([1.2 + 0.36 - y * y, 6.8 + y, 1.75], [1.2 + 0.5 - y * y, 6.8 + y, 2.15], 0.07, 0.06, p.bright); }
+    for i in 0..4 { s.bx([2.35 + i as f32 * 0.86, 7.3, 0.42], [0.6, 0.36, 0.26], 0.03, if i % 2 == 0 { p.yellow } else { p.dark }); }
+    for (a, b) in [([2.1, 0.8, 0.62], [5.9, 0.8, 0.62]), ([0.8, 2.1, 0.62], [0.8, 5.9, 0.62]), ([7.2, 2.1, 0.62], [7.2, 5.9, 0.62])] { s.tube(a, b, 0.14, p.copper); }
+    s
+}
+/// A pipe stub on the edge of a machine, on a tile of its own.
+fn nozzle() -> Solid { let p = pal(); let mut s = Solid::new(); flange(&mut s, 0.5, 0.0, 0, &p); s.bx([0.18, 0.06, 0.05], [0.64, 0.3, 0.5], 0.06, p.dark); s }
+
 /// Everything there is to render. `icons` lists (item id, icon kind, colour) from the rules.
 pub fn all(icons: &[(String, String, u32)]) -> Jobs {
     let mut j: Jobs = vec![];
@@ -535,6 +557,10 @@ pub fn all(icons: &[(String, String, u32)]) -> Jobs {
     for f in 0..F { put(&mut j, format!("biter-spawner/0/{f}"), 5.0, 5.0, 2.2, nest(f, false)); put(&mut j, format!("spitter-spawner/0/{f}"), 5.0, 5.0, 2.2, nest(f, true)); }
     for (n, c) in ARMS { j.push(Job { key: format!("item:{n}"), w: 2.5, h: 1.0, top: 1.4, s: inserter_icon(c, if n.starts_with("long") { 1.7 } else { 1.05 }), shadow: false, scale: 1.0 }); }
     for (t, n) in ["transport-belt", "fast-transport-belt", "express-transport-belt"].iter().enumerate() { j.push(Job { key: format!("item:{n}"), w: 1.5, h: 1.0, top: 0.4, s: belt_icon(t), shadow: false, scale: 1.0 }); }
+    put(&mut j, "cargo-landing-pad/0/0".into(), 8.0, 8.0, 2.9, pad()); turned(&mut j, "nozzle", 1.0, 1.0, 0.8, 4, 0, "", &nozzle());
+    for f in (0..F).step_by(2) { mirrored(&mut j, "oil-refinery", 5.0, 4.95, f, "", &refinery(f, true)); } mirrored(&mut j, "oil-refinery", 5.0, 4.95, 0, "off", &refinery(0, false));
+    for f in 0..F { mirrored(&mut j, "chemical-plant", 3.0, 2.2, f, "", &chem(f, true)); } mirrored(&mut j, "chemical-plant", 3.0, 2.2, 0, "off", &chem(0, false));
+    for f in 0..F { for d in 0..4u8 { let q = [0, 3, 2, 1][d as usize]; put(&mut j, format!("pumpjack/{}/{f}", d + 4), 3.0, 3.0, 2.2, pumpjack(f, true, q).mirror(3.0)); } }
     put(&mut j, "rocket-silo/0/0".into(), 9.0, 9.0, 2.5, silo(false)); put(&mut j, "rocket-silo/1/0".into(), 9.0, 9.0, 6.4, silo(true));
     { let mut r = Solid::new(); rocket(&mut r, 1.5, 1.5, 3.4, 1.25, true); j.push(Job { key: "rocket".into(), w: 3.0, h: 3.0, top: 9.2, s: r, shadow: false, scale: 1.0 }); }
     for f in 0..F { put(&mut j, format!("beacon/0/{f}"), 3.0, 3.0, 2.5, beacon(f)); }

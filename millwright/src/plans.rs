@@ -12,7 +12,7 @@ pub struct Settings { pub recipe: Option<u16>, #[serde(default, skip_serializing
 
 /// Something planned: where it goes, or in a blueprint where it stands from the top left corner.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
-pub struct Ghost { pub p: Id, pub x: i32, pub y: i32, pub dir: u8, pub entrance: bool, pub set: Settings }
+pub struct Ghost { pub p: Id, pub x: i32, pub y: i32, pub dir: u8, pub entrance: bool, pub set: Settings, #[serde(default, skip_serializing_if = "no")] pub flip: bool }
 
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
 pub struct Print { pub name: String, pub icons: Vec<Id>, pub parts: Vec<Ghost>, pub w: i32, pub h: i32 }
@@ -46,7 +46,7 @@ pub struct Plans {
 pub enum Fit { Free, Same, Swap, Turn, Wild, Blocked }
 
 /// Does it matter which way this faces?
-pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Wall | Kind::Turret | Kind::Radar | Kind::Tree | Kind::Rock) }
+pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Pad | Kind::Wall | Kind::Turret | Kind::Radar | Kind::Tree | Kind::Rock) }
 /// The same for a planned thing: an ordinary assembling machine has a front only when its recipe needs pipes.
 fn faces(p: &Protos, g: &Ghost) -> bool { let k = p.ents[g.p as usize].kind; turns(k) && !(k == Kind::Assembler && crate::player::layout_free(p, g.p) && !g.set.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid())) }
 fn tile(x: i32, y: i32) -> u32 { (y * SIZE + x) as u32 }
@@ -76,14 +76,13 @@ impl Print {
         for g in &mut self.parts {
             let (w, h) = World::dims(p, g.p, g.dir);
             if vertical { g.y = self.h - g.y - h; } else { g.x = self.w - g.x - w; }
-            if faces(p, g) { g.dir = flipped(g.dir, vertical); }
+            if faces(p, g) { (g.dir, g.flip) = crate::layout::mirrored(p, g.p, g.dir, g.flip, vertical); }
             for k in &mut g.set.setup.prio { *k = -*k; }
         }
     }
     /// Parts by kind, most numerous first.
     pub fn count(&self) -> Vec<(Id, u32)> { let mut m: BTreeMap<Id, u32> = BTreeMap::new(); for g in &self.parts { *m.entry(g.p).or_insert(0) += 1; } let mut v: Vec<_> = m.into_iter().collect(); v.sort_by_key(|x| (std::cmp::Reverse(x.1), x.0)); v }
 }
-pub fn flipped(dir: u8, vertical: bool) -> u8 { if (dir % 2 == 0) == vertical { (dir + 2) % 4 } else { dir } }
 
 /// Things of one family can be swapped for each other: belts with belts, inserters with inserters.
 pub fn family(p: &Protos, a: Id, b: Id) -> bool { let (a, b) = (&p.ents[a as usize], &p.ents[b as usize]); a.item.is_some() && b.item.is_some() && a.kind == b.kind && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler) && (a.w, a.h) == (b.w, b.h) && a.burner == b.burner | matches!(a.kind, Kind::Inserter | Kind::Furnace) }
@@ -104,7 +103,7 @@ pub fn wild(k: Kind) -> bool { k.wild() }
 
 impl Game {
     pub fn settings(&self, e: &Ent) -> Settings { Settings { recipe: if self.p.ents[e.p as usize].kind == Kind::Assembler { e.recipe } else { None }, setup: e.setup.clone() } }
-    pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e) } }
+    pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e), flip: e.flip } }
     /// Give an entity settings copied elsewhere, as far as they fit it.
     pub fn apply(&mut self, id: u32, s: &Settings) {
         let Some(e) = self.s.world.get(id) else { return };
@@ -144,8 +143,8 @@ impl Game {
         let (w, h) = World::dims(p, g.p, g.dir);
         if let Some(o) = self.s.world.at(g.x, g.y) {
             if (o.x, o.y, o.w, o.h) == (g.x, g.y, w, h) && !self.s.player.plans.decon.contains_key(&o.id) {
-                if o.p == g.p && o.dir == g.dir { return Fit::Same; }
-                if (o.p == g.p || family(p, o.p, g.p)) && p.ents[o.p as usize].kind != Kind::Underground { return if o.dir == g.dir { Fit::Swap } else { Fit::Turn }; }
+                if o.p == g.p && (o.dir, o.flip) == (g.dir, g.flip) { return Fit::Same; }
+                if (o.p == g.p || family(p, o.p, g.p)) && p.ents[o.p as usize].kind != Kind::Underground { return if (o.dir, o.flip) == (g.dir, g.flip) { Fit::Swap } else { Fit::Turn }; }
             }
         }
         let mut worst = Fit::Free;
@@ -197,8 +196,8 @@ impl Game {
                 Fit::Same => { let o = self.s.world.at(g.x, g.y).unwrap(); let (id, from) = (o.id, self.settings(o)); if g.set != Settings::default() && from != g.set { self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } }
                 Fit::Turn | Fit::Blocked if force < 2 => {}
                 Fit::Swap | Fit::Turn => {
-                    let o = self.s.world.at(g.x, g.y).unwrap(); let (id, op, od) = (o.id, o.p, o.dir);
-                    if od != g.dir { let mut e = self.as_ghost(self.s.world.get(id).unwrap()); steps.push(Step::Del(e.clone())); self.s.world.get_mut(id).unwrap().dir = g.dir; self.s.world.version += 1; e.dir = g.dir; steps.push(Step::Add(e)); }
+                    let o = self.s.world.at(g.x, g.y).unwrap(); let (id, op, od) = (o.id, o.p, (o.dir, o.flip));
+                    if od != (g.dir, g.flip) { let mut e = self.as_ghost(self.s.world.get(id).unwrap()); steps.push(Step::Del(e.clone())); { let o = self.s.world.get_mut(id).unwrap(); o.dir = g.dir; o.flip = g.flip; } self.s.world.version += 1; e.dir = g.dir; e.flip = g.flip; steps.push(Step::Add(e)); }
                     if op != g.p { self.plan_upgrade(id, g.p); steps.push(Step::Upgrade { x: g.x, y: g.y, to: g.p }); }
                     if g.set != Settings::default() { self.apply(id, &g.set); }
                 }
