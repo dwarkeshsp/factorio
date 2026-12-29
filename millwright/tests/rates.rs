@@ -5,8 +5,10 @@ fn flat() -> Game {
     let mut g = Game::new(Protos::base(), 1);
     let n = (SIZE * SIZE) as usize;
     let v = g.s.world.version;
-    g.s.world.ents = vec![None]; g.s.world.free.clear(); g.s.world.grid = vec![0; n]; g.s.world.water = vec![false; n]; g.s.world.ore = vec![Ore::default(); n]; g.s.world.version = v + 1;
+    g.s.world.ents = vec![None]; g.s.world.built.clear(); g.s.world.free.clear(); g.s.world.grid = vec![0; n]; g.s.world.water = vec![false; n]; g.s.world.ore = vec![Ore::default(); n]; g.s.world.version = v + 1;
     for t in 0..g.p.techs.len() { g.finish_tech(t); }
+    // Everything known, without the research that speeds things up.
+    g.s.research.drill_productivity_pct = 0; g.s.research.hand = 0; g.s.research.bulk_hand = 0; g.s.research.lab_speed_pct = 100;
     g
 }
 fn put(g: &mut Game, e: &str, x: i32, y: i32, dir: u8) -> u32 {
@@ -58,6 +60,7 @@ fn inserters_move_at_the_published_rates() {
         let i = put(&mut g, kind, 99, 20, 1);
         let a = put(&mut g, "iron-chest", 99 - r, 20, 0);
         let b = put(&mut g, "iron-chest", 99 + r, 20, 0);
+        g.s.research.hand = 0;
         fill(&mut g, a, "iron-plate", 1000);
         fill(&mut g, i, "coal", 5);
         run(&mut g, 600);
@@ -221,9 +224,235 @@ fn every_seed_offers_a_start() {
         let g = Game::new(Protos::base(), seed);
         for ore in ["iron-ore", "copper-ore", "coal", "stone"] {
             let i = g.p.item(ore);
-            let near: u64 = (0..SIZE * SIZE).filter(|k| { let (x, y) = (k % SIZE - 256, k / SIZE - 256); x.abs() < 70 && y.abs() < 70 }).map(|k| g.s.world.ore[k as usize]).filter(|o| o.n > 0 && o.item == i).map(|o| o.n as u64).sum();
+            let near: u64 = (0..SIZE * SIZE).filter(|k| { let (x, y) = (k % SIZE - SIZE / 2, k / SIZE - SIZE / 2); x.abs() < 70 && y.abs() < 70 }).map(|k| g.s.world.ore[k as usize]).filter(|o| o.n > 0 && o.item == i).map(|o| o.n as u64).sum();
             assert!(near > 20_000, "seed {seed}: {near} {ore}");
         }
-        assert!((0..SIZE * SIZE).any(|k| { let (x, y) = (k % SIZE - 256, k / SIZE - 256); x.abs() < 80 && y.abs() < 80 && g.s.world.water[k as usize] }), "seed {seed} has no water nearby");
+        assert!((0..SIZE * SIZE).any(|k| { let (x, y) = (k % SIZE - SIZE / 2, k / SIZE - SIZE / 2); x.abs() < 80 && y.abs() < 80 && g.s.world.water[k as usize] }), "seed {seed} has no water nearby");
     }
+}
+
+/// Full power anywhere, day and night: a charged accumulator topped up by the test itself.
+fn grid(g: &mut Game, x: i32, y: i32) -> u32 { put(g, "substation", x, y, 0); put(g, "accumulator", x + 2, y, 0) }
+fn go(g: &mut Game, cell: u32, ticks: u32) { for _ in 0..ticks { let k = g.s.world.built.iter().copied().filter(|i| g.s.world.get(*i).unwrap().p == g.s.world.get(cell).unwrap().p).collect::<Vec<_>>(); for i in k { g.s.world.get_mut(i).unwrap().energy = 5_000_000; } g.tick(); } }
+fn many(g: &mut Game, x: i32, y: i32, n: i32) { for k in 0..n { put(g, "accumulator", x + k % 3 * 2, y - k / 3 * 2, 0); } }
+fn set(g: &mut Game, id: u32, r: &str) { let r = g.p.recipe(r); millwright::ui::set_recipe(g, id, r); }
+fn amount(g: &mut Game, id: u32, b: usize) -> i64 { g.refresh(); g.layout.segs[g.layout.seg_of[&(id, b)]].amount / 1000 }
+/// Put fluid into the network a pipe or tank belongs to.
+fn pour(g: &mut Game, id: u32, fluid: &str, n: i64) { g.refresh(); let f = g.p.item(fluid); let s = g.layout.seg_of[&(id, 0)]; let q = &mut g.layout.segs[s]; q.fluid = Some(f); q.amount = (n * 1000).min(q.cap); }
+
+#[test]
+fn oil_runs_from_the_well_to_plastic() {
+    let mut g = flat();
+    let p = g.p.clone();
+    let cell = grid(&mut g, 100, 100);
+    many(&mut g, 104, 100, 4);
+    // Four wells at full yield feed one refinery's 20 a second twice over.
+    for k in 0..4 { g.s.world.ore[World::ix(92 + k * 4, 107).unwrap()] = Ore { item: p.crude, n: 300 * 100 }; put(&mut g, "pumpjack", 91 + k * 4, 106, 2); }
+    let jack = g.s.world.id_at(91, 106);
+    // Facing south, a pumpjack's outlet is at the south-west.
+    for x in 91..=104 { put(&mut g, "pipe", x, 109, 0); }
+    let r = put(&mut g, "oil-refinery", 99, 110, 2);
+    set(&mut g, r, "basic-oil-processing");
+    // Turned about, its inputs are on the north side; petroleum leaves at the south-west.
+    let c = put(&mut g, "chemical-plant", 97, 116, 0);
+    set(&mut g, c, "plastic-bar");
+    put(&mut g, "pipe", 99, 115, 0); put(&mut g, "pipe", 98, 115, 0); put(&mut g, "pipe", 97, 115, 0);
+    fill(&mut g, c, "coal", 50);
+    put(&mut g, "substation", 95, 116, 0); put(&mut g, "substation", 105, 113, 0);
+    for id in [g.s.world.id_at(95, 116), g.s.world.id_at(105, 113)] { g.s.world.wire_up(&p, id); }
+    go(&mut g, cell, 1800);
+    assert_eq!(g.s.world.get(jack).unwrap().status, Status::Working);
+    assert_eq!(g.s.world.get(r).unwrap().status, Status::Working);
+    let (made, crude) = (g.s.stats.machine_made[p.item("petroleum-gas") as usize], g.s.stats.machine_made[p.crude as usize]);
+    go(&mut g, cell, 3000);
+    // One basic craft every 5 s makes 45 petroleum; four jacks make 40 crude a second.
+    assert_eq!(g.s.stats.machine_made[p.item("petroleum-gas") as usize] - made, 450);
+    assert!((g.s.stats.machine_made[p.crude as usize] - crude).abs_diff(2000) <= 40);
+    assert!(held(&g, c, "plastic-bar") >= 20);
+    assert!(g.s.stats.firsts.contains_key("made:plastic-bar"));
+}
+
+#[test]
+fn advanced_oil_makes_three_fluids_and_stops_when_one_backs_up() {
+    let mut g = flat();
+    let p = g.p.clone();
+    let cell = grid(&mut g, 100, 96);
+    many(&mut g, 104, 96, 3);
+    let r = put(&mut g, "oil-refinery", 100, 100, 0);
+    set(&mut g, r, "advanced-oil-processing");
+    let water = put(&mut g, "storage-tank", 99, 105, 0); // its top-left opening faces north under x = 99
+    let _ = water;
+    let e = g.s.world.get(r).unwrap().clone();
+    let at: Vec<_> = millwright::layout::ports(&p, &e);
+    // Inputs at the south: water, then crude. Outputs at the north: heavy, light, petroleum.
+    assert_eq!(at, vec![(0, 101, 104, 2), (1, 103, 104, 2), (2, 100, 100, 0), (3, 102, 100, 0), (4, 104, 100, 0)]);
+    for (id, f) in [(0usize, "water"), (1, "crude-oil")] { g.s.world.get_mut(r).unwrap().fl[id] = (p.item(f), 200_000); }
+    go(&mut g, cell, 310);
+    let e = g.s.world.get(r).unwrap();
+    assert_eq!((e.fl[2].1, e.fl[3].1, e.fl[4].1), (25_000, 45_000, 55_000));
+    go(&mut g, cell, 900);
+    // With nowhere to go, a second craft is the last.
+    let e = g.s.world.get(r).unwrap();
+    assert_eq!((e.fl[2].1, e.status), (50_000, Status::OutputFull));
+}
+
+#[test]
+fn pipes_never_mix_two_fluids() {
+    let mut g = flat();
+    let a = put(&mut g, "storage-tank", 100, 100, 0);
+    let b = put(&mut g, "storage-tank", 106, 100, 0);
+    pour(&mut g, a, "water", 1000);
+    pour(&mut g, b, "crude-oil", 1000);
+    // A pipe run from the first tank's south-east opening to just short of the second tank.
+    for x in 103..105 { put(&mut g, "pipe", x, 102, 0); }
+    g.refresh();
+    let p = g.p.clone();
+    let probe = |x, y| Ent { p: p.ent("pipe"), x, y, w: 1, h: 1, fl: vec![(0, 0)], ..Ent::default() };
+    assert!(millwright::layout::would_mix(&g.s.world, &p, &g.layout, &probe(105, 102)).is_none());
+    for y in 100..102 { put(&mut g, "pipe", 105, y, 0); }
+    g.refresh();
+    assert!(millwright::layout::would_mix(&g.s.world, &p, &g.layout, &probe(105, 102)).is_some());
+    let left = (amount(&mut g, a, 0), amount(&mut g, b, 0));
+    assert!(left.0 >= 999 && left.1 >= 999, "{left:?}");
+}
+
+#[test]
+fn a_solar_plant_carries_its_load_through_the_night() {
+    let mut g = flat();
+    // Published ratio: 25 panels and 21 accumulators for a steady 1 MW or so (42 kW a panel).
+    for k in 0..4 { put(&mut g, "substation", 100 + k * 17, 100, 0); let i = g.s.world.id_at(100 + k * 17, 100); let p = g.p.clone(); g.s.world.wire_up(&p, i); }
+    for k in 0..25 { put(&mut g, "solar-panel", 94 + (k % 13) * 3, 103 + k / 13 * 3, 0); }
+    for k in 0..21 { put(&mut g, "accumulator", 94 + k * 2, 97, 0); }
+    // Three radars and two lamps' worth: 0.9 MW, then up to just over what the panels average.
+    for k in 0..3 { put(&mut g, "radar", 94 + k * 3, 93, 0); }
+    run(&mut g, DAY as u32);
+    let mut worst = 1000;
+    for _ in 0..DAY { g.tick(); let (need, can) = g.s.power[0]; worst = worst.min(can * 1000 / need); }
+    assert!(worst >= 1000, "{worst}");
+    // One radar more than the panels can carry on average drains the accumulators before dawn.
+    put(&mut g, "radar", 94 + 9, 93, 0);
+    for _ in 0..DAY { g.tick(); let (need, can) = g.s.power[0]; worst = worst.min(can * 1000 / need); }
+    assert!(worst < 1000, "{worst}");
+}
+
+#[test]
+fn modules_and_beacons_change_speed_power_and_yield() {
+    let mut g = flat();
+    let p = g.p.clone();
+    let cell = grid(&mut g, 100, 96);
+    many(&mut g, 104, 96, 8);
+    let a = put(&mut g, "assembling-machine-3", 100, 100, 0);
+    set(&mut g, a, "iron-gear-wheel");
+    fill(&mut g, a, "productivity-module-3", 4);
+    g.refresh();
+    assert_eq!(g.fx(a), Effect { speed: -60, power: 320, productivity: 40 });
+    fill(&mut g, a, "iron-plate", 100);
+    go(&mut g, cell, 7200);
+    // 100 plates make 50 gears, and four in ten crafts a free one more.
+    assert_eq!(g.s.stats.machine_made[p.item("iron-gear-wheel") as usize], 70);
+    let b = put(&mut g, "beacon", 96, 100, 0);
+    let s = p.item("speed-module-3");
+    g.insert(b, s, 2, true);
+    g.refresh();
+    assert_eq!(g.fx(a).speed, -60 + 150);
+    assert_eq!(g.insert(b, p.item("productivity-module"), 1, true), 0);
+    // Not for things that are not parts of something else.
+    set(&mut g, a, "iron-chest");
+    assert!(g.s.world.get(a).unwrap().mods.iter().all(|m| m.n == 0));
+}
+
+#[test]
+fn inserters_stock_a_machine_as_the_real_ones_do() {
+    let mut g = flat();
+    let cell = grid(&mut g, 100, 96);
+    many(&mut g, 104, 96, 3);
+    let a = put(&mut g, "assembling-machine-1", 100, 100, 0);
+    set(&mut g, a, "automation-science-pack"); // 5 s: the least stock, two crafts
+    let c = put(&mut g, "iron-chest", 98, 101, 0);
+    put(&mut g, "inserter", 99, 101, 1);
+    fill(&mut g, c, "copper-plate", 100);
+    go(&mut g, cell, 1200);
+    assert_eq!(held(&g, a, "copper-plate"), 2);
+    let b = put(&mut g, "assembling-machine-3", 108, 100, 0);
+    set(&mut g, b, "copper-cable"); // 0.5 s at 1.25: three finish within a swing, so four in stock
+    let c = put(&mut g, "iron-chest", 106, 101, 0);
+    put(&mut g, "bulk-inserter", 107, 101, 1);
+    fill(&mut g, c, "copper-plate", 400);
+    g.s.research.bulk_hand = 0;
+    for _ in 0..600 { go(&mut g, cell, 1); assert!(held(&g, b, "copper-plate") <= 5); }
+}
+
+#[test]
+fn bulk_inserters_move_whole_handfuls() {
+    let mut g = flat();
+    let cell = grid(&mut g, 100, 96);
+    let a = put(&mut g, "steel-chest", 100, 100, 0);
+    let i = put(&mut g, "bulk-inserter", 101, 100, 1);
+    let b = put(&mut g, "steel-chest", 102, 100, 0);
+    fill(&mut g, a, "iron-plate", 4800);
+    g.s.research.bulk_hand = 10;
+    go(&mut g, cell, 600);
+    let n = held(&g, b, "iron-plate");
+    assert_eq!(g.hand_size(&g.p.ents[g.s.world.get(i).unwrap().p as usize]), 12);
+    go(&mut g, cell, 2400);
+    let rate = (held(&g, b, "iron-plate") - n) as f64 / 40.0;
+    assert!((27.0..=30.5).contains(&rate), "{rate}/s"); // the wiki measures 27.7
+}
+
+#[test]
+fn a_rocket_can_be_built_and_launched() {
+    let mut g = flat();
+    let cell = grid(&mut g, 100, 96);
+    many(&mut g, 104, 96, 12);
+    let near = put(&mut g, "substation", 110, 107, 0);
+    many(&mut g, 112, 107, 9);
+    let q = g.p.clone(); g.s.world.wire_up(&q, near);
+    let s = put(&mut g, "rocket-silo", 100, 100, 0);
+    let p = g.p.clone();
+    assert!(!g.launch(s));
+    for _ in 0..100 { for i in ["low-density-structure", "processing-unit", "rocket-fuel"] { let k = p.item(i); let e = held(&g, s, i); if e < 20 { g.insert(s, k, 20 - e, true); } } go(&mut g, cell, 190); }
+    assert_eq!(g.s.world.get(s).unwrap().status, Status::Ready);
+    fill(&mut g, s, "satellite", 1);
+    assert!(g.launch(s));
+    assert_eq!((g.s.stats.rockets, held(&g, s, "space-science-pack")), (1, 1000));
+    assert!(g.s.stats.firsts.contains_key("rocket"));
+}
+
+#[test]
+fn every_technology_can_be_reached_and_every_part_made() {
+    let p = Protos::base();
+    let mut known: Vec<bool> = p.recipes.iter().map(|r| r.enabled).collect();
+    let mut done = vec![false; p.techs.len()];
+    let mut have: Vec<bool> = p.items.iter().map(|i| ["wood", "coal", "stone", "iron-ore", "copper-ore", "crude-oil", "water", "steam"].contains(&i.id.as_str())).collect();
+    loop {
+        let mut more = false;
+        for (i, r) in p.recipes.iter().enumerate() {
+            // Something that can make it must itself be made.
+            let maker = r.hand || p.ents.iter().any(|e| e.crafts.contains(&r.cat) && e.item.map_or(false, |x| have[x as usize]));
+            if known[i] && maker && r.ingr.iter().all(|x| have[x.0 as usize]) { for x in &r.products { if !have[x.0 as usize] { have[x.0 as usize] = true; more = true; } } }
+        }
+        let lab = have[p.item("lab") as usize];
+        for (i, t) in p.techs.iter().enumerate() {
+            let paid = match t.trigger { Some((k, _)) => have[k as usize], None => lab && t.packs.iter().all(|k| have[*k as usize]) };
+            if !done[i] && paid && t.prereqs.iter().all(|q| done[*q]) { done[i] = true; more = true; for u in &t.unlocks { known[*u] = true; } }
+        }
+        if !more { break; }
+    }
+    let left: Vec<&str> = p.techs.iter().enumerate().filter(|(i, _)| !done[*i]).map(|(_, t)| t.id.as_str()).collect();
+    assert!(left.is_empty(), "{left:?}");
+    let left: Vec<&str> = p.items.iter().enumerate().filter(|(i, t)| !have[*i] && t.id != "space-science-pack").map(|(_, t)| t.id.as_str()).collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[test]
+fn a_save_with_things_on_the_ground_loads() {
+    let mut s = millwright::session::Session::new(include_str!("../data/base.json"), 3).unwrap();
+    let at = s.g.s.world.start;
+    let coal = s.g.p.item("coal");
+    s.g.s.world.ground.insert(at, coal);
+    let text = s.save();
+    let mut t = millwright::session::Session::load(&text).unwrap();
+    assert_eq!(t.g.s.world.ground.get(&at), Some(&coal));
+    s.run(100); t.run(100);
+    assert!(s.save() == t.save());
 }

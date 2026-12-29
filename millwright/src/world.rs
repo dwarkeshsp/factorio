@@ -3,7 +3,11 @@ use crate::proto::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const SIZE: i32 = 512;
+pub const SIZE: i32 = 1024;
+/// A day is this many ticks; a game begins at noon.
+pub const DAY: u64 = 25_000;
+/// How bright the sun is, 0 to 1000: full for half the day, dark for a tenth of it, with a fifth each for dusk and dawn.
+pub fn daylight(tick: u64) -> i64 { let t = (tick % DAY) as i64; let dusk = (11_250 - t) / 5; let dawn = (t - 13_750) / 5; dusk.max(dawn).clamp(0, 1000) }
 /// Sub-tile positions are in 1/256 of a tile.
 pub const T: i32 = 256;
 pub const DX: [i32; 4] = [0, 1, 0, -1];
@@ -20,8 +24,8 @@ impl Stack {
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
 pub struct Track { pub lanes: [Vec<(Id, i32)>; 2] }
 
-#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]
-pub enum Status { Idle, Working, NoFuel, NoPower, LowPower, NoIngredients, OutputFull, NoRecipe, NoResources, NoWater, NoSteam, NoScience, NoResearch }
+#[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Debug)]
+pub enum Status { #[default] Idle, Working, NoFuel, NoPower, LowPower, NoIngredients, OutputFull, NoRecipe, NoResources, NoWater, NoSteam, NoScience, NoResearch, NoFluid, WrongFluid, Ready }
 impl Status {
     pub fn text(&self) -> &'static str {
         use Status::*;
@@ -29,13 +33,14 @@ impl Status {
             Idle => "Idle", Working => "Working", NoFuel => "No fuel", NoPower => "No power: not connected", LowPower => "Low power", NoIngredients => "Waiting for ingredients",
             OutputFull => "Output full", NoRecipe => "No recipe set", NoResources => "No minable resources", NoWater => "No water", NoSteam => "No steam",
             NoScience => "Missing science packs", NoResearch => "No research selected",
+            NoFluid => "Waiting for fluid", WrongFluid => "Wrong fluid in the pipe", Ready => "Rocket ready to launch",
         }
     }
-    pub fn bad(&self) -> bool { matches!(self, Status::NoFuel | Status::NoPower | Status::LowPower | Status::NoResources) }
+    pub fn bad(&self) -> bool { matches!(self, Status::NoFuel | Status::NoPower | Status::LowPower | Status::NoResources | Status::WrongFluid) }
 }
 
 /// Everything an entity remembers. Fields a kind does not use stay empty.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Ent {
     pub id: u32, pub p: Id, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub dir: u8,
     pub status: Status,
@@ -48,8 +53,11 @@ pub struct Ent {
     pub phase: i32, pub held: Stack,
     pub wires: Vec<u32>,
     pub cursor: u32,
-    /// Fluid held by each of the entity's fluid boxes, in thousandths of a unit, and whether it is steam.
-    pub fl: [i64; 2], pub steam: bool,
+    /// What each fluid box holds: the fluid and its amount in thousandths of a unit. A crafting machine has one box for each
+    /// fluid of its recipe, inputs first. Pipes and tanks show their share of the pipe network as it was when last rebuilt.
+    pub fl: Vec<(Id, i64)>,
+    /// Modules in place, and progress towards the next free product, in ten-thousandths.
+    pub mods: Vec<Stack>, pub bonus: i64,
 }
 impl Ent {
     pub fn cx2(&self) -> i32 { self.x * 2 + self.w }
@@ -61,6 +69,7 @@ impl Ent {
 pub struct Ore { pub item: Id, pub n: u32 }
 
 #[derive(Clone, Serialize, Deserialize)]
+#[serde(from = "Saved", into = "Saved")]
 pub struct World {
     pub seed: u64, pub tick: u64,
     pub water: Vec<bool>, pub ore: Vec<Ore>, pub grid: Vec<u32>, pub ents: Vec<Option<Ent>>, pub free: Vec<u32>,
@@ -69,6 +78,34 @@ pub struct World {
     pub start: (i32, i32),
     /// Bumped whenever something is built or removed, so cached layouts know to refresh.
     pub version: u64,
+    /// Everything standing that is not a tree or a rock, in order of id.
+    pub built: Vec<u32>,
+}
+
+/// A world as it is written to a save: long runs of the same thing are counted, and trees and rocks keep only what they need.
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    seed: u64, tick: u64, water: Vec<(u32, bool)>, ore: Vec<(u32, Id, u32)>, count: u32, ents: Vec<Ent>, wild: Vec<(u32, Id, i32, i32, i32)>, free: Vec<u32>,
+    ground: Vec<(i32, i32, Id)>, charted: Vec<(u32, bool)>, start: (i32, i32), version: u64,
+}
+fn runs<T: Copy + PartialEq>(v: &[T]) -> Vec<(u32, T)> { let mut o: Vec<(u32, T)> = vec![]; for x in v { match o.last_mut() { Some(l) if l.1 == *x => l.0 += 1, _ => o.push((1, *x)) } } o }
+fn unrun<T: Copy>(v: &[(u32, T)]) -> Vec<T> { v.iter().flat_map(|x| std::iter::repeat(x.1).take(x.0 as usize)).collect() }
+impl From<World> for Saved {
+    fn from(w: World) -> Saved {
+        let is_built: std::collections::HashSet<u32> = w.built.iter().copied().collect();
+        Saved { seed: w.seed, tick: w.tick, water: runs(&w.water), ore: runs(&w.ore.iter().map(|o| (o.item, o.n)).collect::<Vec<_>>()).into_iter().map(|x| (x.0, x.1 .0, x.1 .1)).collect(), count: w.ents.len() as u32,
+            wild: w.ents.iter().flatten().filter(|e| !is_built.contains(&e.id)).map(|e| (e.id, e.p, e.x, e.y, e.w)).collect(), ents: w.built.iter().filter_map(|i| w.get(*i).cloned()).collect(), free: w.free,
+            ground: w.ground.iter().map(|(k, v)| (k.0, k.1, *v)).collect(), charted: runs(&w.charted), start: w.start, version: w.version }
+    }
+}
+impl From<Saved> for World {
+    fn from(s: Saved) -> World {
+        let mut w = World { seed: s.seed, tick: s.tick, water: unrun(&s.water), ore: s.ore.iter().flat_map(|x| std::iter::repeat(Ore { item: x.1, n: x.2 }).take(x.0 as usize)).collect(), grid: vec![0; (SIZE * SIZE) as usize], ents: vec![None; s.count as usize], free: s.free,
+            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect() };
+        let wild = s.wild.into_iter().map(|(id, p, x, y, n)| Ent { id, p, x, y, w: n, h: n, ..Ent::default() });
+        for e in s.ents.into_iter().chain(wild) { for y in e.y..e.y + e.h { for x in e.x..e.x + e.w { w.grid[(y * SIZE + x) as usize] = e.id; } } let i = e.id as usize; w.ents[i] = Some(e); }
+        w
+    }
 }
 
 pub fn hash(seed: u64, x: i32, y: i32) -> u32 {
@@ -96,13 +133,21 @@ impl World {
     pub fn id_at(&self, x: i32, y: i32) -> u32 { World::ix(x, y).map_or(0, |i| self.grid[i]) }
     pub fn get(&self, id: u32) -> Option<&Ent> { if id == 0 { None } else { self.ents.get(id as usize).and_then(|e| e.as_ref()) } }
     pub fn get_mut(&mut self, id: u32) -> Option<&mut Ent> { if id == 0 { None } else { self.ents.get_mut(id as usize).and_then(|e| e.as_mut()) } }
-    pub fn iter(&self) -> impl Iterator<Item = &Ent> { self.ents.iter().filter_map(|e| e.as_ref()) }
+    /// Everything built, in order of id. Trees and rocks are left out.
+    pub fn iter(&self) -> impl Iterator<Item = &Ent> { self.built.iter().filter_map(|i| self.ents[*i as usize].as_ref()) }
+    /// Everything standing in a box of tiles, trees included, each once.
+    pub fn within(&self, x0: i32, y0: i32, x1: i32, y1: i32) -> Vec<&Ent> {
+        let (x0, y0, x1, y1) = (x0.max(0), y0.max(0), x1.min(SIZE - 1), y1.min(SIZE - 1));
+        let mut v = vec![];
+        for y in y0..=y1 { for x in x0..=x1 { let i = self.grid[(y * SIZE + x) as usize]; if i != 0 { let e = self.ents[i as usize].as_ref().unwrap(); if (x, y) == (e.x.max(x0), e.y.max(y0)) { v.push(e); } } } }
+        v
+    }
 
     pub fn generate(p: &Protos, seed: u64) -> World {
         let n = (SIZE * SIZE) as usize;
         let c = SIZE / 2;
         let mut w = World { seed, tick: 0, water: vec![false; n], ore: vec![Ore::default(); n], grid: vec![0; n], ents: vec![None], free: vec![], ground: BTreeMap::new(),
-            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1 };
+            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1, built: vec![] };
         // Eight compass points, shuffled by the seed, hold the starting lake and the starting ore fields.
         let mut spots: Vec<usize> = (0..8).collect();
         for i in (1..8).rev() { spots.swap(i, hash(seed ^ 77, i as i32, 3) as usize % (i + 1)); }
@@ -118,10 +163,12 @@ impl World {
         } }
         let ores = [(p.item("iron-ore"), 1, 34, 14, 420u32), (p.item("copper-ore"), 2, 40, 12, 380), (p.item("coal"), 3, 38, 12, 380), (p.item("stone"), 4, 44, 9, 300)];
         let mut fields: Vec<(Id, i32, i32, i32, u32)> = ores.iter().map(|&(it, k, r, rad, rich)| { let s = spot(k, r); (it, s.0, s.1, rad, rich) }).collect();
-        for k in 0..36 {
+        // Fields further out are larger and richer.
+        for k in 0..150 {
             let (x, y) = ((hash(seed ^ 21, k, 0) % SIZE as u32) as i32, (hash(seed ^ 21, k, 1) % SIZE as u32) as i32);
-            if (x - c).abs().max((y - c).abs()) < 95 { continue; }
-            fields.push((ores[[0usize, 0, 1, 2, 3][k as usize % 5]].0, x, y, 11 + (hash(seed ^ 21, k, 2) % 9) as i32, 900 + hash(seed ^ 21, k, 3) % 1200));
+            let far = (x - c).abs().max((y - c).abs());
+            if far < 95 { continue; }
+            fields.push((ores[[0usize, 0, 1, 2, 3][k as usize % 5]].0, x, y, 11 + (hash(seed ^ 21, k, 2) % 9) as i32 + far / 80, (900 + hash(seed ^ 21, k, 3) % 1200) * (100 + far as u32) / 200));
         }
         for (it, fx, fy, rad, rich) in fields {
             for y in fy - rad - 4..fy + rad + 5 { for x in fx - rad - 4..fx + rad + 5 {
@@ -131,9 +178,25 @@ impl World {
                 }
             } }
         }
+        // Oil: groups of wells, the nearest a walk away from the start. A well's number is its yield, 300 to the percent.
+        if p.crude != Id::MAX { for k in 0..14 {
+            let (mut ox, mut oy) = ((hash(seed ^ 41, k, 0) % (SIZE as u32 - 60)) as i32 + 30, (hash(seed ^ 41, k, 1) % (SIZE as u32 - 60)) as i32 + 30);
+            if k < 2 { let d = DIRS[hash(seed ^ 41, k, 2) as usize % 8]; let r = 135 + k * 70; ox = c + d.0 * r / 10; oy = c + d.1 * r / 10; }
+            else if (ox - c).abs().max((oy - c).abs()) < 150 { continue; }
+            let mut wells: Vec<(i32, i32)> = vec![];
+            for j in 0..60 {
+                if wells.len() >= 4 + (hash(seed ^ 42, k, 0) % 4) as usize { break; }
+                let (x, y) = (ox + (hash(seed ^ 43, k, j) % 23) as i32 - 11, oy + (hash(seed ^ 44, k, j) % 23) as i32 - 11);
+                let clear = (-1..=1).all(|dy| (-1..=1).all(|dx| !w.is_water(x + dx, y + dy) && w.ore[World::ix(x + dx, y + dy).unwrap()].n == 0));
+                if !clear || wells.iter().any(|q| (q.0 - x).abs() < 5 && (q.1 - y).abs() < 5) { continue; }
+                wells.push((x, y));
+                let far = (x - c).abs().max((y - c).abs()) as u32;
+                w.ore[World::ix(x, y).unwrap()] = Ore { item: p.crude, n: 300 * (70 + hash(seed ^ 45, k, j) % 120) * (150 + far) / 300 };
+            }
+        } }
         for y in 1..SIZE - 2 { for x in 1..SIZE - 2 {
             let i = (y * SIZE + x) as usize;
-            if w.water[i] || w.ore[i].n > 0 || w.grid[i] != 0 { continue; }
+            if w.water[i] || w.grid[i] != 0 || (-1..=1).any(|dy| (-1..=1).any(|dx| { let o = w.ore[World::ix(x + dx, y + dy).unwrap()]; o.n > 0 && (o.item == p.crude || (dx, dy) == (0, 0)) })) { continue; }
             let near = (x - c).abs().max((y - c).abs());
             if near < 7 { continue; }
             let f = noise(seed ^ 31, x, y, 24);
@@ -150,6 +213,7 @@ impl World {
         let k = SIZE / 32;
         for cy in y / 32 - 2..=y / 32 + 2 { for cx in x / 32 - 2..=x / 32 + 2 { if cx >= 0 && cy >= 0 && cx < k && cy < k { self.charted[(cy * k + cx) as usize] = true; } } }
     }
+    pub fn chart_one(&mut self, cx: i32, cy: i32) { let k = SIZE / 32; if cx >= 0 && cy >= 0 && cx < k && cy < k { self.charted[(cy * k + cx) as usize] = true; } }
     pub fn is_charted(&self, x: i32, y: i32) -> bool { World::ix(x, y).is_some() && self.charted[(y / 32 * (SIZE / 32) + x / 32) as usize] }
 
     pub fn dims(p: &Protos, e: Id, dir: u8) -> (i32, i32) { let q = &p.ents[e as usize]; if dir % 2 == 1 { (q.h, q.w) } else { (q.w, q.h) } }
@@ -159,14 +223,16 @@ impl World {
         let q = &p.ents[e as usize];
         let id = match self.free.pop() { Some(i) => i, None => { self.ents.push(None); self.ents.len() as u32 - 1 } };
         let (slots, out, tracks) = match q.kind {
-            Kind::Chest => (q.slots, 0, 0), Kind::Furnace => (1, 1, 0), Kind::Assembler => (0, 1, 0), Kind::Lab => (lab_packs(p).len(), 0, 0),
-            Kind::Belt | Kind::Underground => (0, 0, 1), Kind::Splitter => (0, 0, 2), Kind::Boiler | Kind::Engine => (0, 0, 0), _ => (0, 0, 0),
+            Kind::Chest => (q.slots, 0, 0), Kind::Furnace => (1, 1, 0), Kind::Assembler => (0, 1, 0), Kind::Lab => (p.packs.len(), 0, 0), Kind::Silo => (0, 1, 0),
+            Kind::Belt | Kind::Underground => (0, 0, 1), Kind::Splitter => (0, 0, 2), _ => (0, 0, 0),
         };
-        let ent = Ent { id, p: e, x, y, w, h, dir, status: Status::Idle, energy: 0, energy_max: 0, fuel: Stack::default(), slots: vec![Stack::default(); slots], out: vec![Stack::default(); out],
-            recipe: None, prog: 0, active: false, tracks: vec![Track::default(); tracks], toggle: [0; 2], entrance: true, pair: 0, phase: 0, held: Stack::default(), wires: vec![], cursor: 0, fl: [0; 2], steam: false };
+        let boxes = match q.kind { Kind::Boiler => 2, Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Engine | Kind::Tank | Kind::Mover | Kind::Pumpjack => 1, _ => 0 };
+        let mut ent = Ent { id, p: e, x, y, w, h, dir, slots: vec![Stack::default(); slots], out: vec![Stack::default(); out], tracks: vec![Track::default(); tracks], entrance: true, fl: vec![(0, 0); boxes], mods: vec![Stack::default(); q.modules], ..Ent::default() };
+        // A silo makes one thing only, and has a slot more for what the rocket carries.
+        if q.kind == Kind::Silo { if let Some(r) = (0..p.recipes.len()).find(|r| p.makes(e, *r)) { ent.recipe = Some(r as u16); ent.slots = vec![Stack::default(); p.recipes[r].solid.len() + 1]; } }
         for ty in y..y + h { for tx in x..x + w { self.grid[(ty * SIZE + tx) as usize] = id; } }
         self.ents[id as usize] = Some(ent);
-        self.version += 1;
+        if !q.kind.wild() { if let Err(i) = self.built.binary_search(&id) { self.built.insert(i, id); } self.version += 1; }
         id
     }
 
@@ -175,7 +241,7 @@ impl World {
         for ty in e.y..e.y + e.h { for tx in e.x..e.x + e.w { self.grid[(ty * SIZE + tx) as usize] = 0; } }
         for w in &e.wires { if let Some(o) = self.get_mut(*w) { o.wires.retain(|k| *k != id); } }
         self.free.push(id);
-        self.version += 1;
+        if let Ok(i) = self.built.binary_search(&id) { self.built.remove(i); self.version += 1; }
         Some(e)
     }
 
@@ -195,6 +261,8 @@ impl World {
             return None;
         }
         for ty in y..y + h { for tx in x..x + w { if self.is_water(tx, ty) { return Some("Cannot build on water"); } } }
+        if kind == Kind::Pumpjack { let o = self.ore[World::ix(x + 1, y + 1).unwrap()]; if o.n == 0 || o.item != p.crude { return Some("Must be placed on the middle of an oil well"); } }
+        if kind == Kind::Drill { let q = &p.ents[e as usize]; let k = (q.area - q.w) / 2; if !(y - k..y - k + q.area).any(|ty| (x - k..x - k + q.area).any(|tx| World::ix(tx, ty).map_or(false, |i| self.ore[i].n > 0 && self.ore[i].item != p.crude))) { return Some("No ore here to mine"); } }
         None
     }
 
@@ -217,6 +285,5 @@ impl World {
     }
 }
 
-pub fn lab_packs(p: &Protos) -> Vec<Id> { let mut v = vec![]; for t in &p.techs { for k in &t.packs { if !v.contains(k) { v.push(*k); } } } v }
 /// The land tile of an offshore pump.
 pub fn pump_outlet(x: i32, y: i32, dir: u8) -> (i32, i32) { match dir { 0 => (x, y), 1 => (x + 1, y), 2 => (x, y + 1), _ => (x, y) } }

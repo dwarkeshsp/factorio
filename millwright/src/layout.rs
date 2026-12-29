@@ -9,7 +9,8 @@ pub enum Join { End, Straight, Side { lane: usize } }
 #[derive(Clone, Copy, Debug)]
 pub struct Link { pub id: u32, pub track: usize, pub next: u32, pub next_track: usize, pub join: Join, pub len: [i32; 2], pub speed: i32 }
 
-pub struct Segment { pub steam: bool, pub amount: i64, pub cap: i64, pub members: Vec<(u32, usize, i64)> }
+/// Joined pipes and tanks, sharing what they hold.
+pub struct Segment { pub fluid: Option<Id>, pub amount: i64, pub cap: i64, pub members: Vec<(u32, usize, i64)> }
 
 #[derive(Default)]
 pub struct Layout {
@@ -18,10 +19,13 @@ pub struct Layout {
     pub links: Vec<Link>,
     pub link_ix: BTreeMap<(u32, usize), usize>,
     pub segs: Vec<Segment>,
+    /// The segment each fluid box is part of or, for machines that keep their own fluids, opens onto.
     pub seg_of: BTreeMap<(u32, usize), usize>,
     /// Electric network of each entity, or -1.
     pub net: Vec<i32>,
     pub nets: usize,
+    /// What modules and beacons do to each entity, in percent added.
+    pub fx: Vec<Effect>,
 }
 
 pub fn is_belt(k: Kind) -> bool { matches!(k, Kind::Belt | Kind::Underground | Kind::Splitter) }
@@ -40,7 +44,11 @@ pub fn track_tile(p: &Protos, e: &Ent, t: usize) -> (i32, i32) {
     match (e.dir, t) { (0, 0) | (1, 0) => (e.x, e.y), (0, _) => (e.x + 1, e.y), (1, _) => (e.x, e.y + 1), (2, 0) => (e.x + 1, e.y), (2, _) => (e.x, e.y), (_, 0) => (e.x, e.y + 1), _ => (e.x, e.y) }
 }
 
-/// Fluid openings: (box, tile, direction it faces).
+/// Does this kind keep its fluids to itself, rather than share them with the pipes it touches?
+pub fn keeps(k: Kind) -> bool { matches!(k, Kind::Assembler | Kind::Pumpjack | Kind::Mover) }
+
+/// Fluid openings: (box, tile, direction it faces). An opening the machine's recipe has no use for has box `NONE`.
+pub const NONE: usize = usize::MAX;
 pub fn ports(p: &Protos, e: &Ent) -> Vec<(usize, i32, i32, u8)> {
     let q = &p.ents[e.p as usize];
     let at = |b: usize, lx: i32, ly: i32, d: u8| { let (rx, ry) = rot(lx, ly, q.w, q.h, e.dir); (b, e.x + rx, e.y + ry, (d + e.dir) % 4) };
@@ -50,8 +58,48 @@ pub fn ports(p: &Protos, e: &Ent) -> Vec<(usize, i32, i32, u8)> {
         Kind::Pump => { let (x, y) = pump_outlet(e.x, e.y, e.dir); vec![(0, x, y, e.dir)] }
         Kind::Boiler => vec![at(0, 0, 1, 3), at(0, 2, 1, 1), at(1, 1, 0, 0)],
         Kind::Engine => vec![at(0, 1, 0, 0), at(0, 1, 4, 2)],
+        Kind::Tank => vec![at(0, 0, 0, 0), at(0, 0, 0, 3), at(0, 2, 2, 2), at(0, 2, 2, 1)],
+        Kind::Mover => vec![at(0, 0, 1, 2), at(1, 0, 0, 0)],
+        Kind::Pumpjack => vec![at(0, 2, 0, 0)],
+        Kind::Assembler => {
+            let rec = e.recipe.map(|r| &p.recipes[r as usize]);
+            let (ins, outs): (&[(i32, i32, u8)], &[(i32, i32, u8)]) = if q.w == 5 { (&[(1, 4, 2), (3, 4, 2)], &[(0, 0, 0), (2, 0, 0), (4, 0, 0)]) }
+                else if q.crafts.iter().any(|c| c == "chem") { (&[(0, 0, 0), (2, 0, 0)], &[(0, 2, 2), (2, 2, 2)]) }
+                else if rec.map_or(false, |r| r.has_fluid()) { (&[(1, 0, 0)], &[(1, 2, 2)]) } else { (&[], &[]) };
+            let (fi, fo): (&[_], &[_]) = rec.map_or((&[], &[]), |r| (&r.fluid_in, &r.fluid_out));
+            let find = |v: &[(usize, Id, u32)], k: usize, base: usize| v.iter().position(|f| f.0 == k).map_or(NONE, |i| i + base);
+            let mut v: Vec<_> = ins.iter().enumerate().map(|(k, o)| at(find(fi, k, 0), o.0, o.1, o.2)).collect();
+            v.extend(outs.iter().enumerate().map(|(k, o)| at(find(fo, k, fi.len()), o.0, o.1, o.2)));
+            // Assembling machines show only the openings they use.
+            if q.w == 3 && !q.crafts.iter().any(|c| c == "chem") { v.retain(|o| o.0 != NONE); }
+            v
+        }
         _ => vec![],
     }
+}
+/// The fluid a box can hold, if it is fixed, and whether it gives fluid out.
+fn meant(p: &Protos, e: &Ent, b: usize) -> (Option<Id>, bool) {
+    match p.ents[e.p as usize].kind {
+        Kind::Pump => (Some(p.water), true), Kind::Boiler => if b == 0 { (Some(p.water), false) } else { (Some(p.steam), true) }, Kind::Engine => (Some(p.steam), false), Kind::Pumpjack => (Some(p.crude), true),
+        Kind::Assembler => match e.recipe { Some(r) => { let r = &p.recipes[r as usize]; match r.fluid_in.get(b) { Some(f) => (Some(f.1), false), None => (r.fluid_out.get(b.wrapping_sub(r.fluid_in.len())).map(|f| f.1), true) } } None => (None, false) },
+        Kind::Mover => (if e.fl[0].1 > 0 { Some(e.fl[0].0) } else { None }, b == 1),
+        _ => (None, false),
+    }
+}
+/// Would putting this down join pipes that hold different fluids?
+pub fn would_mix(w: &World, p: &Protos, l: &Layout, e: &Ent) -> Option<(Id, Id)> {
+    let mut seen: BTreeMap<usize, Id> = BTreeMap::new();
+    for (b, x, y, d) in ports(p, e) {
+        if b == NONE { continue; }
+        if let (None, Some(f)) = (seen.get(&b), meant(p, e, b).0) { seen.insert(b, f); }
+        let (nx, ny) = (x + DX[d as usize], y + DY[d as usize]);
+        let Some(o) = w.at(nx, ny) else { continue };
+        for (ob, ox, oy, od) in ports(p, o) { if (ox, oy) == (nx, ny) && od == (d + 2) % 4 && ob != NONE {
+            let f = if keeps(p.ents[o.p as usize].kind) { meant(p, o, ob).0 } else { l.seg_of.get(&(o.id, ob)).and_then(|s| l.segs[*s].fluid) };
+            if let Some(f) = f { match seen.get(&b) { Some(k) if *k != f => return Some((*k, f)), _ => { seen.insert(b, f); } } }
+        } }
+    }
+    None
 }
 
 /// The belt a tile feeds: does the belt-like thing at `from` push items into tile (x, y)?
@@ -72,12 +120,16 @@ pub fn bend(w: &World, p: &Protos, e: &Ent) -> Option<u8> {
 impl Layout {
     pub fn rebuild(w: &mut World, p: &Protos, old: &Layout) -> Layout {
         // Put segment contents back into the entities before regrouping them.
-        for s in &old.segs { for (id, b, cap) in &s.members { let share = if s.cap > 0 { s.amount * cap / s.cap } else { 0 }; if let Some(e) = w.get_mut(*id) { if *b < 2 { e.fl[*b] = share; if *b == 0 { e.steam = s.steam; } } } } }
+        for s in &old.segs { for (id, b, cap) in &s.members {
+            let share = if s.cap > 0 { s.amount * cap / s.cap } else { 0 };
+            if let Some(e) = w.get_mut(*id) { if let Some(q) = e.fl.get_mut(*b) { if keeps(p.ents[e.p as usize].kind) { q.1 += share; } else { *q = (s.fluid.unwrap_or(0), share); } } }
+        } }
         let mut l = Layout { version: w.version, ..Default::default() };
         l.pair_undergrounds(w, p);
         l.belts(w, p);
         l.fluids(w, p);
         l.power(w, p);
+        l.effects(w, p);
         l
     }
 
@@ -149,44 +201,77 @@ impl Layout {
     fn fluids(&mut self, w: &mut World, p: &Protos) {
         let mut nodes: Vec<(u32, usize)> = vec![];
         let mut ix: BTreeMap<(u32, usize), usize> = BTreeMap::new();
+        // Openings of machines that keep their own fluids: (entity, box, node it opens onto).
+        let mut taps: Vec<(u32, usize, usize)> = vec![];
         for e in w.iter() {
-            let n = match p.ents[e.p as usize].kind { Kind::Boiler => 2, Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Engine => 1, _ => 0 };
-            for b in 0..n { ix.insert((e.id, b), nodes.len()); nodes.push((e.id, b)); }
+            let k = p.ents[e.p as usize].kind;
+            if !keeps(k) { for b in 0..e.fl.len() { ix.insert((e.id, b), nodes.len()); nodes.push((e.id, b)); } }
         }
         let mut parent: Vec<usize> = (0..nodes.len()).collect();
         fn root(par: &mut Vec<usize>, mut a: usize) -> usize { while par[a] != a { par[a] = par[par[a]]; a = par[a]; } a }
-        for i in 0..nodes.len() {
-            let e = w.get(nodes[i].0).unwrap();
+        for e in w.iter() {
+            let own = keeps(p.ents[e.p as usize].kind);
             for (b, x, y, d) in ports(p, e) {
-                if b != nodes[i].1 { continue; }
+                if b == NONE { continue; }
                 let (nx, ny) = (x + DX[d as usize], y + DY[d as usize]);
-                if let Some(o) = w.at(nx, ny) { for (ob, ox, oy, od) in ports(p, o) { if (ox, oy) == (nx, ny) && od == (d + 2) % 4 {
-                    let (a, c) = (root(&mut parent, i), root(&mut parent, ix[&(o.id, ob)])); parent[a.max(c)] = a.min(c);
-                } } }
+                let Some(o) = w.at(nx, ny) else { continue };
+                for (ob, ox, oy, od) in ports(p, o) { if (ox, oy) == (nx, ny) && od == (d + 2) % 4 && ob != NONE {
+                    let theirs = keeps(p.ents[o.p as usize].kind);
+                    if !own && !theirs { let (a, c) = (root(&mut parent, ix[&(e.id, b)]), root(&mut parent, ix[&(o.id, ob)])); parent[a.max(c)] = a.min(c); }
+                    else if own && !theirs { taps.push((e.id, b, ix[&(o.id, ob)])); }
+                    // Two machines back to back: a small joint of its own between the outlet and the inlet.
+                    else if own && theirs && meant(p, e, b).1 && !meant(p, o, ob).1 { let n = nodes.len(); nodes.push((e.id, b)); parent.push(n); taps.push((e.id, b, n)); taps.push((o.id, ob, n)); }
+                } }
             }
-            if e.pair != 0 && p.ents[e.p as usize].kind == Kind::PipeGround { let (a, c) = (root(&mut parent, i), root(&mut parent, ix[&(e.pair, 0)])); parent[a.max(c)] = a.min(c); }
+            if e.pair != 0 && p.ents[e.p as usize].kind == Kind::PipeGround { let (a, c) = (root(&mut parent, ix[&(e.id, 0)]), root(&mut parent, ix[&(e.pair, 0)])); parent[a.max(c)] = a.min(c); }
         }
         let mut seg_ix: BTreeMap<usize, usize> = BTreeMap::new();
-        let mut holds: Vec<[i64; 2]> = vec![]; // water, steam
-        let mut forced: Vec<bool> = vec![];
+        let mut holds: Vec<BTreeMap<Id, i64>> = vec![];
+        let mut set: Vec<Option<Id>> = vec![];
         for i in 0..nodes.len() {
             let r = root(&mut parent, i);
-            let s = *seg_ix.entry(r).or_insert_with(|| { self.segs.push(Segment { steam: false, amount: 0, cap: 0, members: vec![] }); holds.push([0; 2]); forced.push(false); self.segs.len() - 1 });
+            let s = *seg_ix.entry(r).or_insert_with(|| { self.segs.push(Segment { fluid: None, amount: 0, cap: 0, members: vec![] }); holds.push(BTreeMap::new()); set.push(None); self.segs.len() - 1 });
             let (id, b) = nodes[i];
             let e = w.get(id).unwrap();
-            let q = &p.ents[e.p as usize];
-            let cap = q.fluid * 1000;
-            let steam = match q.kind { Kind::Boiler => b == 1, Kind::Engine => true, _ => e.steam };
-            holds[s][steam as usize] += e.fl[b];
-            if q.kind == Kind::Pump || (q.kind == Kind::Boiler && b == 0) { forced[s] = true; }
+            let joint = keeps(p.ents[e.p as usize].kind);
+            let cap = if joint { 100_000 } else { p.ents[e.p as usize].fluid * 1000 };
+            if !joint { if e.fl[b].1 > 0 { *holds[s].entry(e.fl[b].0).or_insert(0) += e.fl[b].1; } self.seg_of.insert((id, b), s); }
+            let (f, gives) = meant(p, e, b);
+            if gives || set[s].is_none() { set[s] = f.or(set[s]); }
             self.segs[s].cap += cap;
             self.segs[s].members.push((id, b, cap));
-            self.seg_of.insert((id, b), s);
         }
+        for (id, b, n) in taps { let r = root(&mut parent, n); self.seg_of.insert((id, b), seg_ix[&r]); }
         for (s, seg) in self.segs.iter_mut().enumerate() {
-            seg.steam = !forced[s] && (holds[s][1] > 0 || seg.members.iter().any(|(id, b, _)| { let k = p.ents[w.get(*id).unwrap().p as usize].kind; k == Kind::Engine || (k == Kind::Boiler && *b == 1) }));
-            seg.amount = holds[s][seg.steam as usize].min(seg.cap);
+            // Whatever there is most of wins; an empty pipe takes the fluid of the machines on it.
+            let most = holds[s].iter().max_by_key(|h| h.1).map(|h| *h.0);
+            seg.fluid = most.or(set[s]);
+            seg.amount = seg.fluid.and_then(|f| holds[s].get(&f).copied()).unwrap_or(0).min(seg.cap);
         }
+    }
+
+    /// Modules in each machine, and in the beacons that reach it.
+    fn effects(&mut self, w: &World, p: &Protos) {
+        self.fx = vec![Effect::default(); w.ents.len()];
+        let sum = |e: &Ent| e.mods.iter().filter(|m| m.n > 0).filter_map(|m| p.items[m.item as usize].module).fold(Effect::default(), |a, b| Effect { speed: a.speed + b.speed, power: a.power + b.power, productivity: a.productivity + b.productivity });
+        let mut far: BTreeMap<u32, (i64, Effect)> = BTreeMap::new();
+        for e in w.iter() {
+            let q = &p.ents[e.p as usize];
+            if q.kind != Kind::Beacon { if q.modules > 0 { self.fx[e.id as usize] = sum(e); } continue; }
+            if self.net[e.id as usize] < 0 { continue; }
+            let (s, k) = (sum(e), (q.area - q.w) / 2);
+            for o in w.within(e.x - k, e.y - k, e.x + e.w + k - 1, e.y + e.h + k - 1) {
+                let oq = &p.ents[o.p as usize];
+                if oq.modules == 0 || oq.kind == Kind::Beacon { continue; }
+                let f = far.entry(o.id).or_default(); f.0 += 1; f.1.speed += s.speed; f.1.power += s.power;
+            }
+        }
+        for (id, (n, s)) in far {
+            // Each beacon passes on 1.5 times its modules, divided by the root of how many reach the machine.
+            let root = isqrt(n * 1_000_000);
+            let f = &mut self.fx[id as usize]; f.speed += s.speed * 1500 / root; f.power += s.power * 1500 / root;
+        }
+        for f in &mut self.fx { f.speed = f.speed.max(-80); f.power = f.power.max(-80); }
     }
 
     fn power(&mut self, w: &World, p: &Protos) {

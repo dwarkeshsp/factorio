@@ -64,6 +64,6 @@ impl Session {
         let named = |v: &Vec<u64>| v.iter().enumerate().filter(|x| *x.1 > 0).map(|(i, n)| (g.p.items[i].id.clone(), *n)).collect::<std::collections::BTreeMap<_, _>>();
         serde_json::json!({ "tick": g.s.world.tick, "minutes": g.s.world.tick as f64 / 3600.0, "machine_value": st.value as f64 / 1000.0, "machine_value_by_minute": st.value_by_minute.iter().map(|v| *v as f64 / 1000.0).collect::<Vec<_>>(),
             "machine_made": named(&st.machine_made), "hand_made": named(&st.hand_made), "hand_mined": named(&st.hand_mined), "science_used": named(&st.science_used), "built": st.built, "firsts": st.firsts,
-            "technologies": g.p.techs.iter().enumerate().filter(|(i, _)| g.s.research.done[*i]).map(|(_, t)| t.id.clone()).collect::<Vec<_>>(), "power": g.s.power })
+            "technologies": g.p.techs.iter().enumerate().filter(|(i, _)| g.s.research.done[*i]).map(|(_, t)| t.id.clone()).collect::<Vec<_>>(), "power": g.s.power, "rockets": st.rockets })
     }
 }

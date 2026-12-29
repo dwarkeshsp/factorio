@@ -37,7 +37,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 let tech = &p.techs[*t];
                 let c = if g.s.research.done[*t] { rgb(0x2c5a43) } else if g.can_research(*t) || (tech.trigger.is_some() && tech.prereqs.iter().all(|q| g.s.research.done[*q])) { rgb(0x5a512c) } else { rgb(0x4a2f33) };
                 cv.rect(r.x - 2, r.y - 2, r.w + 4, r.h + 4, if *sel { ACCENT } else { EDGE }); cv.rect(r.x, r.y, r.w, r.h, if r.has(ui.mouse) { mix(c, TEXT, 15) } else { c });
-                let ic = tech.unlocks.first().or(tech.packs.last()).copied();
+                let ic = tech.unlocks.first().map(|r| p.recipes[*r].item).or(tech.packs.last().copied());
                 if let Some(i) = ic { let s = sp.icon(p, i, 34); cv.blit(&s, r.x + 6, r.y + 30); }
                 // Names that do not fit on one line go onto two.
                 let (mut a0, mut b0) = (String::new(), String::new());
@@ -61,15 +61,17 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
 fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: Act) {
     let p = &*g.p;
     let it = &p.items[item as usize];
-    let recipe = matches!(act, Act::Recipe(_) | Act::Pick(_) | Act::Panel | Act::Quick(_)).then(|| p.recipe_for(item)).flatten();
+    let recipe = match act { Act::Recipe(r) | Act::Pick(r) => Some(r), Act::Panel | Act::Quick(_) => p.recipe_for(item), _ => None };
     let mut lines: Vec<(Option<Id>, String, C)> = vec![];
     if let Some(r) = recipe {
         let rec = &p.recipes[r];
         lines.push((None, format!("Takes {}.{} s{}", rec.ticks / 60, rec.ticks % 60 / 6, if rec.count > 1 { format!(", makes {}", rec.count) } else { String::new() }), SOFT));
         let have = g.stock();
-        for (i, n) in &rec.ingr { let h = have[*i as usize]; lines.push((Some(*i), format!("{} x {}   (have {})", n, p.items[*i as usize].name, h), if h >= *n as i64 { TEXT } else { BAD })); }
+        for (i, n) in &rec.ingr { let h = have[*i as usize]; lines.push((Some(*i), format!("{} x {}   (have {})", n, p.items[*i as usize].name, h), if h >= *n as i64 || p.fluid(*i) { TEXT } else { BAD })); }
         if rec.smelt { lines.push((None, "Smelted in a furnace".into(), SOFT)); }
     }
+    if let Some(r) = recipe { let rec = &p.recipes[r]; if rec.products.len() > 1 { for (i, n) in &rec.products { lines.push((Some(*i), format!("makes {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); } } }
+    if let Some(m) = it.module { for (n, t) in [(m.speed, "speed"), (m.power, "energy use"), (m.productivity, "productivity")] { if n != 0 { lines.push((None, format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t), TEXT)); } } }
     if it.fuel_j > 0 { lines.push((None, format!("Fuel: {} MJ", it.fuel_j / 1_000_000), SOFT)); }
     if let Some(e) = it.place {
         let q = &p.ents[e as usize];
@@ -78,10 +80,11 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
             Kind::Drill => format!("Mines {}.{:02} ore a second from a {} by {} area", q.speed_pm / 1000, q.speed_pm % 1000 / 10, q.area, q.area), Kind::Inserter => format!("Moves {}.{:02} items a second, {} tile reach", 60 / q.cycle, 6000 / q.cycle % 100, q.range),
             Kind::Furnace | Kind::Assembler => format!("Crafting speed {}.{:02}", q.speed_pm / 1000, q.speed_pm % 1000 / 10), Kind::Belt | Kind::Splitter => format!("Carries {} items a second", q.speed * 15 / 8), Kind::Underground => format!("Runs up to {} tiles", q.range),
             Kind::Chest => format!("Holds {} stacks", q.slots), Kind::Pole => format!("Powers a {} by {} area, wire reach {}.{}", q.supply, q.supply, q.wire_x10 / 10, q.wire_x10 % 10), Kind::Engine => "Turns steam into 900 kW of electricity".into(),
-            Kind::Boiler => "Burns fuel to turn water into steam for two engines".into(), Kind::Pump => "Stands on a shore and pumps water".into(), Kind::Lab => "Uses science packs to research".into(), Kind::PipeGround => format!("Runs up to {} tiles underground", q.range), _ => String::new(),
+            Kind::Boiler => "Burns fuel to turn water into steam for two engines".into(), Kind::Pump => "Stands on a shore and pumps water".into(), Kind::Lab => "Uses science packs to research".into(), Kind::PipeGround => format!("Runs up to {} tiles underground", q.range), Kind::Tank => "Holds 25,000 units of a fluid".into(), Kind::Mover => "Pushes 1,200 units a second one way".into(), Kind::Solar => "Makes 60 kW in full sun".into(), Kind::Accumulator => "Stores 5 MJ for the night".into(), Kind::Pumpjack => "Stands on an oil well".into(),
+            Kind::Beacon => format!("Shares its modules with machines in a {} by {} area", q.area, q.area), Kind::Silo => "Builds and launches a rocket".into(), Kind::Radar => "Maps the land around it".into(), Kind::Lamp => "Lights up at night".into(), Kind::Wall => "Slows attackers".into(), Kind::Turret => "Shoots enemies; needs magazines".into(), _ => String::new(),
         };
         if !t.is_empty() { lines.push((None, t, SOFT)); }
-        if q.power > 0 && q.kind != Kind::Engine { lines.push((None, format!("Uses {} kW {}", q.power * 60 / 1000, if q.burner { "of fuel" } else { "of electricity" }), SOFT)); }
+        if q.power > 0 && !matches!(q.kind, Kind::Engine | Kind::Solar | Kind::Accumulator) { lines.push((None, format!("Uses {} kW {}", q.power * 60 / 1000, if q.burner { "of fuel" } else { "of electricity" }), SOFT)); }
     }
     let tw = lines.iter().map(|l| cv.text_width(&l.1, 12, false) + if l.0.is_some() { 26 } else { 0 }).max().unwrap_or(0).max(cv.text_width(&it.name, 14, true)) + 24;
     let th = 34 + lines.len() as i32 * 22;
@@ -103,8 +106,8 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     if let Some(e) = g.s.world.get(g.entity_under(wx, wy)) {
         let q = &p.ents[e.p as usize];
         title = q.name.clone();
-        if !matches!(q.kind, Kind::Tree | Kind::Rock | Kind::Chest | Kind::Pole | Kind::Pipe | Kind::PipeGround) && !is_belt(q.kind) { lines.push((None, e.status.text().into(), if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT })); }
-        if let Some(r) = e.recipe { if q.kind == Kind::Assembler { let r = &p.recipes[r as usize]; lines.push((Some(r.item), format!("Makes {}", p.items[r.item as usize].name.to_lowercase()), TEXT)); } }
+        if !matches!(q.kind, Kind::Tree | Kind::Rock | Kind::Chest | Kind::Pole | Kind::Pipe | Kind::PipeGround | Kind::Tank | Kind::Wall) && !is_belt(q.kind) { lines.push((None, e.status.text().into(), if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT })); }
+        if let Some(r) = e.recipe { if q.kind == Kind::Assembler { let r = &p.recipes[r as usize]; lines.push((Some(r.item), format!("Makes {}", r.name.to_lowercase()), TEXT)); } }
         let mut held: Vec<(Id, u32)> = vec![];
         for s in e.slots.iter().chain(&e.out) { if s.n > 0 { match held.iter_mut().find(|h| h.0 == s.item) { Some(h) => h.1 += s.n, None => held.push((s.item, s.n)) } } }
         for t in &e.tracks { for l in &t.lanes { for i in l { match held.iter_mut().find(|h| h.0 == i.0) { Some(h) => h.1 += 1, None => held.push((i.0, 1)) } } } }
@@ -117,7 +120,7 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let o = g.s.world.ore[i];
         if o.n == 0 { return; }
         title = p.items[o.item as usize].name.clone();
-        lines.push((Some(o.item), format!("{} in this tile", o.n), TEXT));
+        lines.push((Some(o.item), if o.item == p.crude { format!("Yield {}%. Needs a pumpjack", o.n / 300) } else { format!("{} in this tile", o.n) }, TEXT));
     }
     let (x, y, w, h) = (ui.w - 214, 270, 206, 32 + lines.len() as i32 * 21);
     cv.rect(x, y, w, h, a(PANEL, 235)); cv.frame(x, y, w, h, 1, EDGE);
