@@ -7,7 +7,7 @@ from types import SimpleNamespace as NS
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from millwright import prompts, run  # noqa: E402
 from millwright.actions import compile_until_error  # noqa: E402
-from millwright.players import Claude, OpenAI, Script, cost  # noqa: E402
+from millwright.players import Claude, Gemini, OpenAI, Script, cost  # noqa: E402
 
 BASE = {"model": "script", "effort": "", "seed": 1, "rules": "base", "minutes": 2, "speed": 0, "usd": 1e9, "prompt": "1"}
 WALK = [{"action": "hold", "keys": ["d"], "seconds": 5}]
@@ -121,6 +121,23 @@ def test_openai_conversation(tmp_path):
     assert "must be a list" in log(tmp_path / "g")[1]["notes"][0]
     outs = [i for i in sent[-1]["input"] if i.get("type") == "function_call_output"]
     assert len(outs) == len(sent) - 1 and outs[-1]["output"][-1]["type"] == "input_image"
+
+
+def test_gemini_conversation(tmp_path):
+    sent = []
+
+    def post(body):
+        sent.append(json.loads(json.dumps(body)))
+        call = {"functionCall": {"name": "act", "args": {"actions": WALK}, "id": f"c{len(sent)}"}, "thoughtSignature": "s"}
+        return {"finish": "STOP", "parts": [{"text": "why", "thought": True}, {"text": "ok"}] + ([call] if len(sent) != 2 else []),
+                "usage": {"promptTokenCount": 1000, "candidatesTokenCount": 40, "thoughtsTokenCount": 10, "cachedContentTokenCount": 900}}
+
+    s = run.play(tmp_path / "g", Gemini("gemini-4-neon", prompts.system(1, 0), post=post), {**BASE, "minutes": 1})
+    assert s["ended"] == "time" and s["usd"] == round(cost("gemini-4-neon", {"input": 100, "output": 50, "cache_write": 0, "cache_read": 900}) * len(sent), 4)
+    assert log(tmp_path / "g")[0]["thinking"] == "why" and log(tmp_path / "g")[1]["stop"] == "silent"
+    assert sent[1]["contents"][1]["parts"][-1]["thoughtSignature"] == "s"
+    assert sent[1]["contents"][2]["parts"][0]["functionResponse"]["id"] == "c1" and "inlineData" in sent[1]["contents"][2]["parts"][1]
+    assert '"@0001"' in (tmp_path / "g/chat.jsonl").read_text()
 
 
 def test_a_browser_recording_becomes_a_run_folder(tmp_path):

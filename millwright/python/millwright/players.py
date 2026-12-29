@@ -25,11 +25,12 @@ PRICES = {
     "claude-haiku-5-5": (0.10, 0.50, 0.125, 0.01),
     "gpt-6.3-astra": (8, 40, 10, 0.40),
     "gpt-6.1-sol": (2, 10, 2.5, 0.10),
+    "gemini-4-neon": (3, 15, 3, 0.30),  # caches by itself and charges nothing for writing
 }
 # Above this many prompt tokens the whole request costs more: (threshold, input factor, output factor).
 LONG = {"claude-haiku-5-5": (100_000, 5, 5), "gpt-6.3-astra": (272_000, 2, 1.5), "gpt-6.1-sol": (272_000, 2, 1.5)}
-PICTURE = re.compile(r'(data:image/jpeg;base64,|"data": ")/9j/[A-Za-z0-9+/=]+')  # a JPEG in either lab's format
-ABOUT = "Do things with the mouse and keyboard, then see the screen again."
+PICTURE = re.compile(r'(data:image/jpeg;base64,|"data": ")/9j/[A-Za-z0-9+/=]+')  # a JPEG in any lab's format
+ABOUT = "Do things with the mouse and keyboard, then see the screen again. Of several uses in one reply, only the last shows the screen."
 
 
 def cost(model, c):
@@ -237,6 +238,82 @@ class OpenAI(Player):
         return self._text(r), usd, tokens
 
 
+class Gemini(Player):
+    URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?alt=sse"
+    REFUSALS = ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "IMAGE_SAFETY")
+
+    def __init__(self, *a, post=None, **k):
+        super().__init__(*a, **k)
+        self.post = post or self._post
+        self.tools = [{"functionDeclarations": [{"name": "act", "description": ABOUT, "parametersJsonSchema": tool_schema()}]}]
+
+    _passing = staticmethod(OpenAI._passing)
+
+    def _post(self, body):
+        """One streamed request. Pieces of text are joined; a thought signature closes the part it comes on, and goes back with it."""
+        req = urllib.request.Request(self.URL.format(self.model), data=json.dumps(body).encode(), headers={
+            "x-goog-api-key": os.environ.get("GEMINI_API_KEY") or os.environ["GOOGLE_API_KEY"], "Content-Type": "application/json"})
+        parts, usage, finish = [], {}, None
+        with urllib.request.urlopen(req, timeout=900) as f:
+            for raw in f:
+                line = raw.decode(errors="replace").strip()
+                if not line.startswith("data: "):
+                    continue
+                c = json.loads(line[6:])
+                if c.get("error"):
+                    raise ConnectionError(str(c)[:500])
+                usage = c.get("usageMetadata") or usage
+                finish = (c.get("promptFeedback") or {}).get("blockReason") or finish
+                for x in c.get("candidates") or []:
+                    finish = x.get("finishReason") or finish
+                    for p in (x.get("content") or {}).get("parts") or []:
+                        last = parts[-1] if parts else {}
+                        if set(p) <= {"text", "thought", "thoughtSignature"} and "text" in last and "thoughtSignature" not in last and bool(p.get("thought")) == bool(last.get("thought")):
+                            last["text"] += p.get("text", "")
+                            last.update({k: v for k, v in p.items() if k == "thoughtSignature"})
+                        else:
+                            parts.append(dict(p))
+        if finish is None:
+            raise ConnectionError("the stream ended without an answer")
+        return {"parts": parts, "usage": usage, "finish": finish}
+
+    @staticmethod
+    def _image(jpg):
+        return {"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(jpg).decode()}}
+
+    def show(self, text, jpg):
+        self.history.append({"role": "user", "parts": [{"text": text}, self._image(jpg)]})
+
+    def results(self, calls, notes, jpg):
+        answers = [{"functionResponse": {"name": "act", "response": {"result": n}, **({"id": i} if i else {})}} for (i, _), n in zip(calls, notes)]
+        self.history.append({"role": "user", "parts": [*answers, self._image(jpg)]})
+
+    def _ask(self, items, **more):
+        body = {"systemInstruction": {"parts": [{"text": self.system}]}, "contents": items, "tools": self.tools,
+                "generationConfig": {"maxOutputTokens": 32000, "thinkingConfig": {"thinkingLevel": self.effort, "includeThoughts": True}}, **more}
+        r, seconds = self._timed(lambda: self.post(body))
+        u = r["usage"]
+        read = u.get("cachedContentTokenCount", 0)
+        tokens = {"input": u.get("promptTokenCount", 0) - read, "output": u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0), "cache_write": 0, "cache_read": read}
+        return r, seconds, tokens, self._charge(tokens)
+
+    @staticmethod
+    def _text(r, thought=False):
+        return " ".join(p["text"] for p in r["parts"] if "text" in p and bool(p.get("thought")) == thought).strip()
+
+    def step(self):
+        r, seconds, tokens, usd = self._ask(self.history)
+        self.screens += 1
+        self.history.append({"role": "model", "parts": r["parts"] or [{"text": "(nothing)"}]})
+        calls = [(p["functionCall"].get("id"), (p["functionCall"].get("args") or {}).get("actions")) for p in r["parts"] if "functionCall" in p]
+        stop = "refusal" if r["finish"] in self.REFUSALS else "cut_off" if r["finish"] == "MAX_TOKENS" else "act" if calls else "silent"
+        return Reply(calls, self._text(r), self._text(r, True), stop, seconds, usd, tokens)
+
+    def write_notes(self):
+        r, _, tokens, usd = self._ask([*self.history, {"role": "user", "parts": [{"text": NOTES}]}], toolConfig={"functionCallingConfig": {"mode": "NONE"}})
+        return self._text(r), usd, tokens
+
+
 class Script:
     """Plays a fixed list of action batches, for free. `seconds` stands in for thinking time."""
 
@@ -255,4 +332,4 @@ class Script:
 
 
 def make(model, system, **k):
-    return (Claude if model.startswith("claude-") else OpenAI)(model, system, **k)
+    return (Claude if model.startswith("claude-") else Gemini if model.startswith("gemini-") else OpenAI)(model, system, **k)
