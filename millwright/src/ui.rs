@@ -43,7 +43,7 @@ pub enum Elem {
     Paper { r: R, icons: Vec<Id>, act: Act, name: String, mark: bool },
     /// A blueprint laid out in full, scaled to fit.
     Plan { r: R, print: Print },
-    Field { r: R, text: String, hint: &'static str, field: Field, on: bool },
+    Field { r: R, text: String, hint: &'static str, field: Field, on: bool, all: bool },
     Graph { r: R, lines: Vec<(C, Vec<i64>)>, top: i64, unit: String },
     Icon { r: R, item: Id },
     /// A live picture of a machine.
@@ -93,6 +93,8 @@ pub struct Ui {
     pub draft: Option<Print>, pub draft_of: Option<usize>,
     /// The next click on a chest's slot says where machines stop filling it.
     pub limiting: bool,
+    /// Everything in the text box is selected, so the next letter replaces it.
+    #[serde(default)] pub all: bool,
     /// The technology window's scroll bar being dragged: down, or across.
     pub bar: Option<bool>,
     /// The technology card the button went down on, and where: a drag from there moves the tree, a click chooses the card.
@@ -113,7 +115,7 @@ pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Furnace | Kin
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
         Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, alt_down: false, alt_used: false, tech: 0, tech_pan: (0, 0), map_zoom: 3, map_pan: (0, 0), panning: None,
-            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, bar: None, card: None }
+            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, all: false, bar: None, card: None }
     }
     pub fn scale(&self) -> i32 { ZOOMS[self.zoom] }
     pub fn to_world(&self, g: &Game, m: (i32, i32)) -> (i32, i32) { let z = self.scale(); (g.s.player.x + (m.0 - self.w / 2) * T / z, g.s.player.y + (m.1 - self.h / 2) * T / z) }
@@ -167,7 +169,7 @@ impl Ui {
         // A tab with nothing on it is not shown; the first one with something stands in for it.
         let tab = if used.contains(&self.tab) { self.tab } else { used.first().copied().unwrap_or(0) };
         for (j, k) in used.iter().enumerate() { v.push(Elem::Tab { r: R::new(x + j as i32 * 82, y, 80, 28), text: TABS[*k].1.into(), act: Act::Tab(*k), on: !searching && *k == tab }); }
-        v.push(Elem::Field { r: R::new(x, y + 34, 200, 24), text: self.search.clone(), hint: "Search (Ctrl+F)", field: Field::Search, on: self.field == Some(Field::Search) });
+        v.push(Elem::Field { r: R::new(x, y + 34, 200, 24), text: self.search.clone(), hint: "Search (Ctrl+F)", field: Field::Search, on: self.field == Some(Field::Search), all: self.all });
         let words = self.search.to_lowercase();
         let (mut col, mut yy, mut last) = (0, y + 66, None);
         list.sort_by_key(|x| (tab_of(x.0), shelf(&g.p, x.0), x.0, x.1));
@@ -402,6 +404,7 @@ impl Ui {
         self.aim(g);
         g.s.player.same_press = false;
         let act = self.under(g);
+        self.all = false;
         if !matches!(act, Some(Act::Focus(_))) { self.field = None; }
         if self.bar_menu.is_some() && !matches!(act, Some(Act::SetBar(..) | Act::Bar(_))) { self.bar_menu = None; }
         if let Some(act) = act { self.press(g, act, b); return; }
@@ -433,7 +436,7 @@ impl Ui {
         if id != 0 && kind.map_or(false, openable) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
     }
     /// Open a window, or close them all.
-    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.search.clear(); self.bar_menu = None; self.only.clear(); self.limiting = false; }
+    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.limiting = false; }
 
     pub fn press(&mut self, g: &mut Game, act: Act, b: Mouse) {
         let right = b == Mouse::Right;
@@ -628,16 +631,17 @@ impl Ui {
         g.s.player.same_press = false;
         if self.field.is_some() && !self.ctrl && !self.alt_down {
             match k {
-                "enter" | "escape" | "tab" => self.field = None, "backspace" | "delete" => { self.text_mut().pop(); }
-                _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { k.to_uppercase() } else { k.to_string() }, _ => return }; let t = self.text_mut(); if t.len() < 40 { *t += &c; } }
+                "enter" | "escape" | "tab" => { self.field = None; self.all = false; }, "backspace" | "delete" => if std::mem::take(&mut self.all) { self.text_mut().clear(); } else { self.text_mut().pop(); },
+                _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { k.to_uppercase() } else { k.to_string() }, _ => return }; let all = std::mem::take(&mut self.all); let t = self.text_mut(); if all { t.clear(); } if t.len() < 40 { *t += &c; } }
             }
             return;
         }
         if self.ctrl {
             match k {
+                "a" if self.field.is_some() => { self.all = !self.text_mut().is_empty(); return; }
                 "c" => return self.shortcut(g, Glyph::Copy, false), "x" => return self.shortcut(g, Glyph::Cut, false), "v" => return self.shortcut(g, Glyph::Paste, false),
                 "z" => return if self.shift { g.redo() } else { g.undo() }, "y" => return g.redo(),
-                "f" => { if matches!(self.open, Open::Character | Open::Entity(_) | Open::Tech) || self.pick.is_some() { self.field = Some(Field::Search); } return; }
+                "f" => { if matches!(self.open, Open::Character | Open::Entity(_) | Open::Tech) || self.pick.is_some() { self.field = Some(Field::Search); self.all = !self.search.is_empty(); } return; }
                 _ => {}
             }
         }
