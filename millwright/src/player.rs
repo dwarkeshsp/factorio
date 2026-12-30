@@ -685,7 +685,7 @@ impl Game {
         self.s.world.remove(old.id);
         let id = self.s.world.place_raw(&p, e, old.x, old.y, dir);
         let n = self.s.world.get_mut(id).unwrap();
-        n.slots = old.slots; n.out = old.out; n.fuel = old.fuel; n.recipe = old.recipe; n.held = old.held; n.setup = old.setup;
+        n.slots = old.slots; n.out = old.out; n.fuel = old.fuel; n.recipe = old.recipe; n.held = old.held; n.setup = old.setup.by_hand();
         if n.tracks.len() == old.tracks.len() { n.tracks = old.tracks; }
         if p.ents[old.p as usize].kind == kind { n.entrance = old.entrance; } else if kind == Kind::Underground { n.entrance = down; }
         if kind == Kind::Chest { let k = p.ents[e as usize].slots; spare.extend(n.slots.drain(k.min(n.slots.len())..)); n.slots.resize(k, Stack::default()); }

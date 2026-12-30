@@ -221,7 +221,7 @@ fn interrupts_of_a_blueprint_are_known_once_it_is_placed() {
     let mut g = game();
     let d = trains(&g);
     assert!(g.s.trains.interrupts.is_empty());
-    g.place_coaches(&d, 0, 0, &mut vec![]);
+    g.place_coaches(&d, 0, 0, 0, &mut vec![]);
     assert!(g.s.trains.interrupts["Fuel"].inside);
 }
 

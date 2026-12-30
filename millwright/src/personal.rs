@@ -59,10 +59,14 @@ impl Setup {
     }
     /// What a chest asks for in all.
     pub fn wanted(&self) -> Vec<Ask> {
+        if let Some(t) = self.told.as_ref().filter(|t| !t.asks.is_empty()) {
+            let wires = Section { asks: t.asks.iter().map(|a| Ask { item: a.0, min: a.1, max: None }).collect(), ..Section::new() };
+            return together(self.sections().iter().chain([&wires]));
+        }
         if self.groups.is_empty() && self.caps.is_empty() { let mut v: Vec<Ask> = vec![]; for (i, n) in &self.asks { match v.iter_mut().find(|a| a.item == *i) { Some(a) => a.min += n, None => v.push(Ask { item: *i, min: *n, max: None }) } } return v; }
         together(self.sections().iter())
     }
-    pub fn asks_any(&self) -> bool { !self.asks.is_empty() || self.groups.iter().any(|s| s.on && !s.asks.is_empty()) }
+    pub fn asks_any(&self) -> bool { !self.asks.is_empty() || self.told.as_ref().map_or(false, |t| !t.asks.is_empty()) || self.groups.iter().any(|s| s.on && !s.asks.is_empty()) }
 }
 impl Logi {
     pub fn wanted(&self) -> Vec<Ask> { together(self.sections.iter()) }
@@ -221,7 +225,11 @@ impl Ui {
             ly += n / 10 * (S + 1) + 6;
             if self.more.section == k { if let Some(a) = self.asking.and_then(|i| s.asks.get(i)) { ly = self.one_ask(g, who, a, x, ly, v); } }
         }
-        if list.iter().all(|s| s.asks.is_empty()) { label(v, x + 12, ly, "Click a slot to choose what robots bring here"); ly += 20; }
+        if let Some(t) = g.s.world.get(who).and_then(|e| e.setup.told.as_ref()).filter(|t| !t.asks.is_empty()) {
+            label(v, x + 12, ly, "Asked for by the wires as well"); ly += 20;
+            for (i, a) in t.asks.iter().take(20).enumerate() { let i = i as i32; v.push(Elem::Slot { r: R::new(x + 11 + i % 10 * (S + 1), ly + i / 10 * (S + 1), S, S), item: Some(a.0), n: a.1, act: Act::Panel, dim: false, mark: false }); }
+            ly += (t.asks.len().min(20) as i32 + 9) / 10 * (S + 1) + 6;
+        } else if list.iter().all(|s| s.asks.is_empty()) { label(v, x + 12, ly, "Click a slot to choose what robots bring here"); ly += 20; }
         else if self.asking.is_none() { label(v, x + 12, ly, "Click a request to change it.  Right-click: take it off"); ly += 20; }
         v.push(Elem::Button { r: R::new(x + 11, ly, 120, 24), text: "Add a group".into(), act: Act::Own(Own::Add), on: true });
         ly + 30 - y
