@@ -137,15 +137,17 @@ impl Ui {
         let sx = qx + 10 * (S + 2) + 14;
         v.push(Elem::Area { r: R::new(sx - 4, qy - 6, 5 * (S + 2) + 6, 2 * (S + 2) + 12), act: Act::Panel });
         let t = pl.tool;
+        // Clear of the line about the tool in hand.
+        let lift = if t == Tool::None { 0 } else { 30 };
         let l = &pl.plans;
         for (k, (gl, on, tip)) in [(Glyph::Undo, !l.undo.is_empty(), "Undo  Ctrl+Z"), (Glyph::Redo, !l.redo.is_empty(), "Redo  Ctrl+Y"), (Glyph::Copy, t == Tool::Copy, "Copy an area  Ctrl+C"), (Glyph::Cut, t == Tool::Cut, "Cut an area  Ctrl+X"), (Glyph::Paste, t == Tool::Paste, "Paste  Ctrl+V"),
             (Glyph::Info, self.alt, "Show what machines make  Alt"), (Glyph::Print, t == Tool::NewPrint, "New blueprint  Alt+B"), (Glyph::Decon, t == Tool::Decon, "Mark for removal  Alt+D  (right-click: settings)"), (Glyph::Upgrade, t == Tool::Upgrade, "Mark for upgrade  Alt+U  (right-click: settings)"), (Glyph::Library, self.open == Open::Library, "Blueprint library  B"), (Glyph::Artillery, t == Tool::Artillery, "Artillery remote  Alt+T")].into_iter().enumerate() {
             // The remote shows once there is artillery, above the rest.
             if gl == Glyph::Artillery && !g.has_artillery() { continue; }
             let row = if k < 10 { k as i32 / 5 } else { -1 };
-            v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + row * (S + 2) - if row < 0 { 6 } else { 0 }, S, S), g: gl, act: Act::Do(gl), on, tip });
+            v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + row * (S + 2) - if row < 0 { 6 + lift } else { 0 }, S, S), g: gl, act: Act::Do(gl), on, tip });
         }
-        for (k, (gl, on, tip)) in self.vehicle_buttons(g).into_iter().enumerate() { let k = k as i32 + 1; v.push(Elem::Glyph { r: R::new(sx + k % 5 * (S + 2), qy - (S + 2) - 6 - k / 5 * (S + 2), S, S), g: gl, act: Act::Do(gl), on, tip }); }
+        for (k, (gl, on, tip)) in self.vehicle_buttons(g).into_iter().enumerate() { let k = k as i32 + 1; v.push(Elem::Glyph { r: R::new(sx + k % 5 * (S + 2), qy - (S + 2) - 6 - lift - k / 5 * (S + 2), S, S), g: gl, act: Act::Do(gl), on, tip }); }
         // What the buttons do with the tool in hand.
         let hint = match t {
             Tool::None => "",
@@ -154,7 +156,7 @@ impl Ui {
             Tool::NewPrint => "New blueprint: drag over buildings.  Q: stop", Tool::Print(_) => "Blueprint: click to plan it here.  R: turn.  H, V: flip.  Shift: build around obstacles.  Q: stop",
             Tool::Decon => "Mark for removal: drag over things.  Shift or right button: take marks off.  Q: stop", Tool::Upgrade => "Mark for upgrade: drag over things.  Shift or right button: take marks off.  Q: stop",
             Tool::Artillery => "Artillery remote: click a spot, here or on the map (M), for one shell.  Q or right button: stop",
-            Tool::Spider => "Spidertron remote: drag over spidertrons, then right-click where they go.  Shift: one place after another.  Q: stop",
+            Tool::Spider => "Spidertron remote: drag over spidertrons, right-click where to go.  Shift: add a stop.  Q: stop",
             Tool::Zap => "Discharge defense remote: right-click to set it off.  Q: stop",
             Tool::Ghost(_) => "You have none, so this places a ghost to fill in later.  R: turn.  Q: stop",
         };
