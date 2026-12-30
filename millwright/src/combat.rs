@@ -74,11 +74,11 @@ pub struct RepairP { #[serde(deserialize_with = "milli")] pub per_pack: i64, #[s
 #[derive(Deserialize, Clone, Default)]
 pub struct PlayerP { #[serde(deserialize_with = "milli")] pub health: i64, #[serde(deserialize_with = "milli")] pub regen: i64, pub regen_after: u64, pub respawn: u64, pub kit: BTreeMap<String, u32> }
 #[derive(Deserialize, Clone, Default)]
-pub struct GroupsP { pub gather: (u32, u32), pub late: u64, pub most: usize, /** The first attack's most, and how much each one before adds. */ pub start: usize, pub step: usize, pub groups: usize, pub vision: i32 }
+pub struct GroupsP { pub gather: (u32, u32), pub late: u64, pub most: usize, pub groups: usize, pub vision: i32 }
 #[derive(Deserialize, Clone, Default)]
 pub struct ExpansionP { /** Ticks before the first party. */ pub first: u64, /** Chunks kept clear around the player's buildings. */ pub keep: i32, pub wait: (u32, u32), pub size: (i64, i64), pub chunks: (i32, i32) }
 #[derive(Deserialize, Clone, Default)]
-pub struct MapP { pub clear: i32, pub cell: i32, pub chance_pct: u32, pub nests: (i32, i32) }
+pub struct MapP { pub clear: i32, pub cell: i32, /** Bases for every ten million tiles at the start, and how many more for every hundred tiles away from it. */ #[serde(default)] pub bases: (i64, i64), /** Two bases always stand this far from the start. */ #[serde(default)] pub two: (i32, i32), /** The most nests in a base near the start and far away. */ pub nests: (i32, i32) }
 
 /// The "combat" section. Without one there is no fighting at all and nothing can be hurt.
 #[derive(Deserialize, Clone, Default)]
@@ -204,29 +204,48 @@ pub fn place_nests(w: &mut World, p: &Protos) {
     let nest = |k: usize| p.ents.iter().position(|e| e.id == r.nests[k].id).map(|i| i as Id);
     let worm = |k: usize| p.ents.iter().position(|e| e.id == r.worms[k].id).map(|i| i as Id);
     let (sx, sy) = w.start;
-    for cy in 0..SIZE / cell { for cx in 0..SIZE / cell {
-        let h = |k: i32| hash(seed, cx * 1000 + k, cy);
-        if h(0) % 100 >= r.map.chance_pct { continue; }
-        let (bx, by) = (cx * cell + (h(1) % cell as u32) as i32, cy * cell + (h(2) % cell as u32) as i32);
-        let far = isqrt(((bx - sx) as i64).pow(2) + ((by - sy) as i64).pow(2)) as i32;
-        if far < r.map.clear { continue; }
-        let grow = ((far - r.map.clear) * 100 / (SIZE / 2)).min(100);
+    let away = |x: i32, y: i32| isqrt(((x - sx) as i64).pow(2) + ((y - sy) as i64).pow(2)) as i32;
+    // One base around a point: nests first, then worms. `key` tells bases apart. Gives the number of nests that found room.
+    let base = |w: &mut World, bx: i32, by: i32, key: (i32, i32)| {
+        let far = away(bx, by);
+        let grow = ((far - r.map.clear) * 100 / (SIZE / 2)).clamp(0, 100);
         let most = r.map.nests.0 + (r.map.nests.1 - r.map.nests.0) * grow / 100;
-        let n = 1 + (h(3) % most.max(1) as u32) as i32;
-        let worms = 1 + (h(4) % (n as u32 + 1)) as i32;
+        let n = 1 + (hash(seed, key.0 + 3, key.1) % most.max(1) as u32) as i32;
+        let worms = 1 + (hash(seed, key.0 + 4, key.1) % (n as u32 + 1)) as i32;
         let spread = 6 + 3 * n;
+        let mut stood = 0;
         for k in 0..n + worms {
             for attempt in 0..6 {
-                let q = |j: i32| hash(seed ^ 77, cx * 1000 + k * 20 + attempt, cy * 10 + j);
+                let q = |j: i32| hash(seed ^ 77, key.0 + k * 20 + attempt, key.1 * 10 + j);
                 let (x, y) = (bx + (q(0) % (2 * spread as u32 + 1)) as i32 - spread, by + (q(1) % (2 * spread as u32 + 1)) as i32 - spread);
-                if isqrt(((x - sx) as i64).pow(2) + ((y - sy) as i64).pow(2)) < r.map.clear as i64 { continue; }
+                if away(x, y) < r.map.clear { continue; }
                 let e = if k < n { nest((q(2) % 100 < 40) as usize % r.nests.len()) } else {
                     let ok: Vec<usize> = (0..r.worms.len()).filter(|i| r.worms[*i].from_tiles <= far).collect();
                     if ok.is_empty() { None } else { worm(ok[q(2) as usize % ok.len()]) }
                 };
-                if let Some(e) = e { if settle(w, p, e, x, y) != 0 { break; } }
+                if let Some(e) = e { if settle(w, p, e, x, y) != 0 { stood += (k < n) as i32; break; } }
             }
         }
+        stood
+    };
+    // Every map has two bases at much the same distance, on different sides, so that no start is much safer than another.
+    let (from, edge) = r.map.two;
+    let mut first: Option<(i32, i32)> = None;
+    let (mut tries, mut stand) = (0, 0);
+    while edge > 0 && stand < 2 && tries < 400 {
+        tries += 1;
+        let h = |j: i32| (hash(seed ^ 91, tries, j) % (2 * edge as u32 + 1)) as i32 - edge;
+        let (dx, dy) = (h(0), h(1));
+        if !(from..edge).contains(&(isqrt((dx * dx + dy * dy) as i64) as i32)) || first.map_or(false, |f| f.0 * dx + f.1 * dy > 0) { continue; }
+        if base(w, sx + dx, sy + dy, (-1000 * tries, -1)) > 0 { stand += 1; first = Some((dx, dy)); }
+    }
+    for cy in 0..SIZE / cell { for cx in 0..SIZE / cell {
+        let h = |k: i32| hash(seed, cx * 1000 + k, cy);
+        let (bx, by) = (cx * cell + (h(1) % cell as u32) as i32, cy * cell + (h(2) % cell as u32) as i32);
+        let far = away(bx, by);
+        if far < edge.max(r.map.clear - 30) + 30 { continue; }
+        let odds = (r.map.bases.0 + r.map.bases.1 * far as i64 / 100) * (cell as i64 * cell as i64) / 1000;
+        if h(0) as i64 % 10_000 < odds { base(w, bx, by, (cx * 1000, cy)); }
     } }
 }
 /// Stand a nest or worm somewhere, clearing trees and rocks. Returns 0 if it does not fit.
@@ -409,11 +428,9 @@ impl Game {
     }
 
     /// The attack group gathering near a nest, or a new one.
-    /// The first attacks are small ones, sent off as soon as they are full; each one makes room for more in the next.
-    fn band(&self) -> usize { let r = &self.p.combat.groups; r.most.min(r.start + r.step * self.s.combat.attacks as usize) }
     fn muster(&mut self, x: i32, y: i32) -> Option<u32> {
         let r = self.p.combat.groups.clone();
-        let most = self.band();
+        let most = r.most;
         let c = &self.s.combat;
         let waiting = |g: &&Group| !g.marching && !g.settle;
         let near = c.groups.iter().filter(waiting).filter(|g| (g.x - x).abs().max((g.y - y).abs()) < 64 && self.s.world.tick < g.leave).find(|g| c.units.iter().filter(|u| u.group == g.id).count() < most);
@@ -440,8 +457,7 @@ impl Game {
                 continue;
             }
             if members.is_empty() { continue; }
-            if t < g.leave { if g.settle || members.len() < self.band() { continue; } self.s.combat.groups[i].leave = t; }
-            let g = self.s.combat.groups[i].clone();
+            if t < g.leave { continue; }
             let here = |g: &Game, k: usize| { let u = &g.s.combat.units[k]; (u.x / T - g.s.combat.groups[i].x).abs().max((u.y / T - g.s.combat.groups[i].y).abs()) <= 8 };
             let (come, missing): (Vec<usize>, Vec<usize>) = members.iter().partition(|k| here(self, **k));
             if !missing.is_empty() && t < g.leave + late { continue; }
