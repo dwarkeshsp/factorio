@@ -87,11 +87,14 @@ impl Game {
         let mut fit = Fit::Free;
         for h in self.hits(g.x, g.y, g.heading, make, 0) { match h {
             Hit::Unit(_) => {}
+            Hit::Ent(id) if self.s.player.plans.decon.contains_key(&id) => {}
             Hit::Ent(id) if self.s.world.get(id).map_or(false, |e| self.clears(self.p.ents[e.p as usize].kind)) => fit = Fit::Wild,
             _ => return Fit::Blocked,
         } }
         fit
     }
+    /// Whether a planned vehicle can be set down now: what was marked has gone.
+    fn car_ready(&self, g: &CarPlan) -> bool { self.fit_car(g) == Fit::Free && (self.make(g.item) == Some(Make::Spider) || !self.hits(g.x, g.y, g.heading, self.make(g.item).unwrap(), 0).iter().any(|h| matches!(h, Hit::Ent(_)))) }
     fn add_car_ghost(&mut self, g: CarPlan) {
         // One ghost of a kind to a place.
         if let Some(id) = self.car_ghost_at(g.x, g.y, Some(g.item)) { self.s.garage.ghosts.remove(&id); }
@@ -231,7 +234,7 @@ impl Game {
         let mut v = vec![];
         let cargo = self.robot_cargo();
         for id in &g.marked { if let Some(c) = self.car(*id) { if g.riding != Some(*id) && g.pilot != Some(*id) { let n: u32 = c.trunk.iter().chain(&c.logi.trash).filter(|s| s.n > 0).map(|s| s.n.div_ceil(cargo)).sum(); v.push((Task::Remove(*id | CAR), None, n.max(1), c.at())); } } }
-        for (id, c) in &g.ghosts { if self.fit_car(c) == Fit::Free { v.push((Task::Build(*id | CAR), Some(c.item), 1, (c.x, c.y))); } }
+        for (id, c) in &g.ghosts { if self.car_ready(c) { v.push((Task::Build(*id | CAR), Some(c.item), 1, (c.x, c.y))); } }
         for id in g.gaps.keys() { if let Some(c) = self.car(*id).filter(|_| !g.marked.contains(id)) { let l = self.gear_wanted(*id); if let Some(k) = l.first() { v.push((Task::Fill(*id | CAR), Some(k.0), l.iter().filter(|o| o.0 == k.0).count() as u32, c.at())); } } }
         v
     }
@@ -263,7 +266,7 @@ impl Game {
                 let k = k ^ CAR;
                 let Some(g) = self.s.garage.ghosts.get(&k).cloned() else { return };
                 let Some(s) = r.load.first().copied().filter(|s| self.p.base_of(s.item) == g.item) else { return };
-                if self.fit_car(&g) != Fit::Free { return; }
+                if !self.car_ready(&g) { return; }
                 r.load.clear();
                 let id = self.add_car(s.item, g.x, g.y, g.heading);
                 self.car_mut(id).unwrap().harm = s.hurt as i64;

@@ -433,18 +433,21 @@ impl World {
     }
 
     /// Why an entity cannot go here, or None if it can.
-    pub fn blocked(&self, p: &Protos, e: Id, x: i32, y: i32, dir: u8) -> Option<&'static str> {
+    pub fn blocked(&self, p: &Protos, e: Id, x: i32, y: i32, dir: u8) -> Option<&'static str> { self.blocked_but(p, e, x, y, dir, &|_| false) }
+    /// The same with some of what stands there left out of account.
+    pub fn blocked_but(&self, p: &Protos, e: Id, x: i32, y: i32, dir: u8, gone: &dyn Fn(u32) -> bool) -> Option<&'static str> {
         let (w, h) = World::dims(p, e, dir);
         let kind = p.ents[e as usize].kind;
-        if kind == Kind::Rail { return self.rail_blocked(p, dir, x, y, crate::rails::Over::Free); }
+        if kind == Kind::Rail { return self.rail_blocked_but(p, dir, x, y, crate::rails::Over::Free, gone); }
         for ty in y..y + h { for tx in x..x + w {
             if World::ix(tx, ty).is_none() { return Some("Outside the map"); }
-            if self.id_at(tx, ty) != 0 || !self.rails_on(tx, ty).is_empty() && !(kind == Kind::Gate && self.level_crossing(tx, ty, dir)) { return Some("Something is in the way"); }
+            let (id, track) = (self.id_at(tx, ty), self.rails_on(tx, ty));
+            if id != 0 && !gone(id) || !track.iter().all(|i| gone(*i)) && !(kind == Kind::Gate && self.level_crossing(tx, ty, dir)) { return Some("Something is in the way"); }
         } }
         // A mine lying across the edge of the next tile.
         for ty in y - 1..=y + h { for tx in x - 1..=x + w {
             if (y..y + h).contains(&ty) && (x..x + w).contains(&tx) { continue; }
-            if let Some(o) = self.at(tx, ty).filter(|o| o.setup.nudge != (0, 0) && p.ents[o.p as usize].kind == Kind::Mine) { if kind != Kind::Mine && juts(o.mid(), (x, y, w, h)) { return Some("Something is in the way"); } }
+            if let Some(o) = self.at(tx, ty).filter(|o| o.setup.nudge != (0, 0) && p.ents[o.p as usize].kind == Kind::Mine && !gone(o.id)) { if kind != Kind::Mine && juts(o.mid(), (x, y, w, h)) { return Some("Something is in the way"); } }
         } }
         if kind == Kind::Pump {
             // The outlet end stands on the shore, the other end in the water.
@@ -454,7 +457,7 @@ impl World {
             return None;
         }
         for ty in y..y + h { for tx in x..x + w { if self.is_water(tx, ty) { return Some("Cannot build on water"); } } }
-        if kind == Kind::Pad && self.pad(p).is_some() { return Some("There can be only one landing pad"); }
+        if kind == Kind::Pad && self.pad(p).map_or(false, |o| !gone(o)) { return Some("There can be only one landing pad"); }
         if kind == Kind::Pumpjack { let o = self.ore[World::ix(x + 1, y + 1).unwrap()]; if o.n == 0 || o.item != p.crude { return Some("Must be placed on the middle of an oil well"); } }
         if kind == Kind::Drill { let q = &p.ents[e as usize]; let k = (q.area - q.w) / 2; if !(y - k..y - k + q.area).any(|ty| (x - k..x - k + q.area).any(|tx| World::ix(tx, ty).map_or(false, |i| self.ore[i].n > 0 && p.drills(e, self.ore[i].item)))) { return Some("No ore here to mine"); } }
         None

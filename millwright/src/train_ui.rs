@@ -318,17 +318,19 @@ impl Ui {
             return;
         }
         if let Menu::Signal(..) | Menu::Sieve(_) | Menu::NameIcon | Menu::Answer(_) = m {
+            // A recipe that is asked for is one its machines can make.
+            let makes = if let Menu::Answer(k) = m { self.more.asking.as_ref().and_then(|a| if let crate::plans::Asked::Item(i) = a.print.params.get(k)?.what { a.print.makeable(&g.p, i) } else { None }) } else { None };
             let (x, y) = ((self.w - 432) / 2, 90);
-            v.push(Elem::Panel { r: R::new(x, y, 432, 480), title: match m { Menu::Sieve(_) => "What to keep this slot for", _ => "Choose a signal" }.into() });
-            let signs = !matches!(m, Menu::Sieve(_)) && !matches!(self.wanted(g), Some((false, _)));
+            v.push(Elem::Panel { r: R::new(x, y, 432, 480), title: match m { Menu::Sieve(_) => "What to keep this slot for", _ if makes.is_some() => "Choose a recipe", _ => "Choose a signal" }.into() });
+            let signs = makes.is_none() && !matches!(m, Menu::Sieve(_)) && !matches!(self.wanted(g), Some((false, _)));
             if signs { for (k, (n, on)) in [("Items and fluids", false), ("Signals", true)].into_iter().enumerate() { v.push(Elem::Tab { r: R::new(x + 11 + k as i32 * 142, y + 40, 140, 26), text: n.into(), act: if self.rail().signs == on { Act::Panel } else { act(Rail::Signs) }, on: self.rail().signs == on }); } }
             if signs && self.rail().signs {
                 let wild = self.rail().editing.is_some();
                 for (n, k) in (0..VIRTUAL.len()).filter(|k| wild || !VIRTUAL[*k].0.ends_with("-parameter")).enumerate() { self.sign(v, R::new(x + 11 + (n as i32 % 14) * 29, y + 76 + (n as i32 / 14) * 29, 28, 28), Some(Sig::Virt(k as u8)), Rail::Sign(Sig::Virt(k as u8))); }
             } else {
                 let only = self.wanted(g).map(|w| w.1);
-                let list: Vec<(Id, usize)> = (0..g.p.raw_items as Id).filter(|i| { let it = &g.p.items[*i as usize]; match only { Some(5) => !it.fluid, Some(6) => it.fluid, Some(8 | 9) => it.fuel_j > 0 && it.fuel_kind != "nuclear", _ => !matches!(m, Menu::Sieve(_)) || !it.fluid } }).map(|i| (i, i as usize)).collect();
-                self.shelves(g, x + 11, y + 74, 370, v, list, &|i| g.p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: act(Rail::Sign(Sig::Item(i))), dim: false, mark: false }));
+                let list: Vec<(Id, usize)> = (0..g.p.raw_items as Id).filter(|i| { let it = &g.p.items[*i as usize]; if let Some(l) = &makes { return l.contains(i); } match only { Some(5) => !it.fluid, Some(6) => it.fluid, Some(8 | 9) => it.fuel_j > 0 && it.fuel_kind != "nuclear", _ => !matches!(m, Menu::Sieve(_)) || !it.fluid } }).map(|i| (i, i as usize)).collect();
+                self.shelves(g, x + 11, y + 74, 336, v, list, &|i| g.p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: act(Rail::Sign(Sig::Item(i))), dim: false, mark: false }));
                 // The four signs that stand for whatever there is.
                 if self.rail().editing.is_some() { if let Some(k) = match only { Some(5) => Some(0), Some(6) => Some(2), Some(8 | 9) => Some(1), _ => None } { let s = Sig::virt(WILD[k]); self.sign(v, R::new(x + 232, y + 108, 24, 24), Some(s), Rail::Sign(s)); v.push(Elem::Label { x: x + 262, y: y + 111, size: 12, bold: false, text: "Whichever there is".into(), c: SOFT }); } }
             }
@@ -647,6 +649,7 @@ impl Ui {
         if h.n > 0 {
             let k = g.load_coach(id, h.item, some(h.n), true);
             g.s.player.hand.n -= k;
+            g.refill_hand(h.item);
             g.s.player.spent = (g.s.player.hand.n == 0).then_some((g.s.player.aim, g.s.world.tick));
             let item = p.items[h.item as usize].name.to_lowercase();
             g.say(if k > 0 { format!("Put {k} {item} in the {name}, {} left", g.s.player.hand.n + g.s.player.count(h.item)) } else { format!("The {name} has no room for {item}") });

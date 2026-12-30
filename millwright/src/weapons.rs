@@ -405,7 +405,7 @@ impl Game {
         self.s.combat.shots.push(Shot { from, to: (x, y), start: t, land: t + (d / 70 + 15) as u64, by: None, fuel: 0, what: Some(i), pct: 100, foe: None, dry: false });
         true
     }
-    fn refill_hand(&mut self, i: Id) { if self.s.player.hand.n == 0 { self.s.player.hand = self.s.player.draw(i, self.p.stack(i)); } }
+    pub fn refill_hand(&mut self, i: Id) { if self.s.player.hand.n == 0 { self.s.player.hand = self.s.player.draw(i, self.p.stack(i)); } }
 
     /// Holding a repair pack on something damaged mends it, using the pack up.
     fn repair_tick(&mut self) {

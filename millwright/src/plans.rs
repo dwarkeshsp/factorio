@@ -31,7 +31,7 @@ pub struct Print { pub name: String, pub icons: Vec<Id>, pub parts: Vec<Ghost>, 
 pub struct Grid { pub w: i32, pub h: i32, pub ox: i32, pub oy: i32, pub fixed: bool, pub dx: i32, pub dy: i32 }
 /// What a blueprint may ask for: an item, a number or another signal that its buildings are set to.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Debug)]
-pub enum Asked { Item(Id), Count(i64), /** A signal that is no item. */ Virt(u8) }
+pub enum Asked { Item(Id), Count(i64), /** A signal that is no item. */ Virt(u8), /** No answer: what was set is taken away. */ Nothing }
 /// One such question. An item can follow from another: the nth ingredient of what was answered there. A number can have a name, for the formulas of later ones, or follow from a formula itself.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 pub struct Param { pub what: Asked, pub name: String, #[serde(default)] pub of: Option<(usize, usize)>, #[serde(default)] pub var: String, #[serde(default)] pub formula: String }
@@ -125,16 +125,16 @@ impl Plans {
         self.ghosts.insert(self.next, g);
     }
     pub fn drop_ghost(&mut self, id: u32) -> Option<Ghost> { let g = self.ghosts.remove(&id)?; self.tiles.retain(|_, v| *v != id); self.rails.retain(|_, v| { v.retain(|i| *i != id); !v.is_empty() }); Some(g) }
-    /// Drop the plans that cannot stand together with this one. Tracks may cross tracks, and gates stand on them.
-    fn clear(&mut self, p: &Protos, g: &Ghost) -> Vec<Ghost> {
-        let mut out = vec![];
+    /// The plans that cannot stand together with this one. Tracks may cross tracks, and gates stand on them.
+    fn clash(&self, p: &Protos, g: &Ghost) -> BTreeSet<u32> {
         let kind = |g: &Ghost| p.ents[g.p as usize].kind;
-        for (x, y) in cover(p, g) { for id in self.ghosts_at(x, y) {
-            let Some(o) = self.ghosts.get(&id) else { continue };
-            let both = match (kind(g), kind(o)) { (Kind::Rail, Kind::Rail) => (g.x, g.y, g.dir) != (o.x, o.y, o.dir), (Kind::Rail, Kind::Gate) | (Kind::Gate, Kind::Rail) => true, _ => false };
-            if !both { out.extend(self.drop_ghost(id)); }
-        } }
-        out
+        cover(p, g).into_iter().flat_map(|(x, y)| self.ghosts_at(x, y)).filter(|id| self.ghosts.get(id).map_or(false, |o| !match (kind(g), kind(o)) { (Kind::Rail, Kind::Rail) => (g.x, g.y, g.dir) != (o.x, o.y, o.dir), (Kind::Rail, Kind::Gate) | (Kind::Gate, Kind::Rail) => true, _ => false })).collect()
+    }
+    fn clear(&mut self, p: &Protos, g: &Ghost) -> Vec<Ghost> { self.clash(p, g).into_iter().filter_map(|id| self.drop_ghost(id)).collect() }
+    /// Whether the place is taken by a plan that this one is no other version of.
+    pub fn taken(&self, p: &Protos, g: &Ghost) -> bool {
+        let belt = |e: Id| crate::layout::is_belt(p.ents[e as usize].kind);
+        self.clash(p, g).into_iter().any(|id| { let o = &self.ghosts[&id]; !(belt(o.p) && belt(g.p) || (o.p == g.p || family(p, o.p, g.p)) && (o.x, o.y) == (g.x, g.y) && World::dims(p, o.p, o.dir) == World::dims(p, g.p, g.dir)) })
     }
 }
 
@@ -313,7 +313,7 @@ impl Game {
         l.fish.retain(|t, _| { let q = untile(*t); f.as_ref().map_or(false, |f| f.binary_search_by_key(&(q.1, q.0), |h| (h.1, h.0)).is_ok()) });
     }
 
-    /// How a planned thing fits where it is meant to go. Other ghosts never stand in the way.
+    /// How a planned thing fits among what stands where it is meant to go.
     pub fn fit(&self, g: &Ghost) -> Fit {
         let p = &self.p;
         if p.ents[g.p as usize].kind == Kind::Rail { return self.fit_rail(g); }
@@ -324,21 +324,19 @@ impl Game {
                 if (o.p == g.p || p.ents[o.p as usize].kind == p.ents[g.p as usize].kind && family(p, o.p, g.p)) && p.ents[o.p as usize].kind != Kind::Underground { return if (o.dir, o.flip) == (g.dir, g.flip) { Fit::Swap } else { Fit::Turn }; }
             }
         }
-        let mut worst = Fit::Free;
+        // What is marked for removal does not count, and trees and rocks can go.
+        let gone = |id: u32| self.s.player.plans.decon.contains_key(&id);
+        let wild = |id: u32| self.s.world.get(id).map_or(false, |o| self.clears(p.ents[o.p as usize].kind));
         if p.ents[g.p as usize].kind != Kind::Pump && (g.y..g.y + h).any(|y| (g.x..g.x + w).any(|x| World::ix(x, y).is_some() && self.s.world.is_water(x, y))) {
-            let clear = (g.y..g.y + h).all(|y| (g.x..g.x + w).all(|x| World::ix(x, y).is_some() && self.s.world.is_charted(x, y) && self.s.world.at(x, y).map_or(true, |o| self.clears(p.ents[o.p as usize].kind))));
+            let clear = (g.y..g.y + h).all(|y| (g.x..g.x + w).all(|x| World::ix(x, y).is_some() && self.s.world.is_charted(x, y) && self.s.world.at(x, y).map_or(true, |o| gone(o.id) || wild(o.id))));
             return if clear && self.landfill().is_some() { Fit::Fill } else { Fit::Blocked };
         }
-        for y in g.y..g.y + h { for x in g.x..g.x + w {
-            if World::ix(x, y).is_none() || !self.s.world.is_charted(x, y) { return Fit::Blocked; }
-            if !self.s.world.rails_on(x, y).is_empty() && !(p.ents[g.p as usize].kind == Kind::Gate && self.s.world.level_crossing(x, y, g.dir)) { return Fit::Blocked; }
-            match self.s.world.at(x, y) { Some(o) if self.clears(p.ents[o.p as usize].kind) => worst = Fit::Wild, Some(_) => return Fit::Blocked, None => {} }
-        } }
-        // The shore and water rules, asked as if the trees were gone.
-        if worst == Fit::Free { if self.s.world.blocked(p, g.p, g.x, g.y, g.dir).is_some() { return Fit::Blocked; } }
-        else { for y in g.y..g.y + h { for x in g.x..g.x + w { if self.s.world.is_water(x, y) { return Fit::Blocked; } } } }
-        worst
+        if (g.y..g.y + h).any(|y| (g.x..g.x + w).any(|x| World::ix(x, y).is_none() || !self.s.world.is_charted(x, y))) { return Fit::Blocked; }
+        if self.s.world.blocked_but(p, g.p, g.x, g.y, g.dir, &gone).is_none() { return Fit::Free; }
+        if self.s.world.blocked_but(p, g.p, g.x, g.y, g.dir, &|i| gone(i) || wild(i)).is_none() { Fit::Wild } else { Fit::Blocked }
     }
+    /// The same, with the plans made before: one of another kind keeps its place, unless `force` is 2.
+    pub fn fit_plan(&self, g: &Ghost, force: u8) -> Fit { match self.fit(g) { Fit::Same => Fit::Same, _ if force < 2 && self.s.player.plans.taken(&self.p, g) => Fit::Blocked, f => f } }
 
     /// What water is filled in with, once that is known.
     pub fn landfill(&self) -> Option<Id> { (0..self.p.items.len()).find(|i| self.p.items[*i].fills).filter(|i| self.p.recipes.iter().enumerate().any(|(r, q)| q.item as usize == *i && self.s.research.enabled[r])).map(|i| i as Id) }
@@ -414,9 +412,10 @@ impl Game {
     pub fn place_print(&mut self, pr: &Print, tx: i32, ty: i32, force: u8, verb: &str) -> bool {
         let p = self.p.clone();
         let parts: Vec<Ghost> = pr.parts.iter().map(|g| g.moved(tx, ty)).collect();
-        let fits: Vec<Fit> = parts.iter().map(|g| self.fit(g)).collect();
+        let fits: Vec<Fit> = parts.iter().map(|g| self.fit_plan(g, force)).collect();
         let floors: Vec<(i32, i32, Id, Fit)> = pr.tiles.iter().map(|t| (t.0 + tx, t.1 + ty, t.2, self.fit_floor(t.2, t.0 + tx, t.1 + ty))).collect();
         if force == 0 && floors.iter().any(|t| t.3 == Fit::Blocked) { self.say("Some of the floor cannot go there. Hold Shift to lay the rest"); return false; }
+        if force == 0 && parts.iter().any(|g| self.fit(g) != Fit::Same && self.s.player.plans.taken(&p, g)) { self.say("Another plan is in the way. Hold Shift to build around it, or Ctrl+Shift to replace it"); return false; }
         if force == 0 && fits.iter().any(|f| matches!(f, Fit::Wild | Fit::Turn | Fit::Blocked | Fit::Fill)) { self.say("Something is in the way. Hold Shift to build around it"); return false; }
         let cars: Vec<CarPlan> = pr.cars.iter().map(|c| c.moved(tx, ty)).collect();
         if force == 0 && cars.iter().any(|c| matches!(self.fit_car(c), Fit::Wild | Fit::Blocked)) { self.say("A vehicle cannot stand there. Hold Shift to build around it"); return false; }
@@ -461,7 +460,7 @@ impl Game {
             for o in self.s.player.plans.clear(&p, &g) { steps.push(Step::Del(o)); }
             self.s.player.plans.add(&p, g.clone()); steps.push(Step::Add(g));
         }
-        self.place_coaches(pr, tx, ty, &mut steps);
+        self.place_coaches(pr, tx, ty, force, &mut steps);
         self.place_car_plans(cars, force, &mut steps);
         if steps.is_empty() { return false; }
         let n = steps.len();

@@ -1,40 +1,42 @@
 //! What a blueprint can ask for each time it is placed: every item, signal and number its buildings are set to, and the pictures in their texts.
 use crate::circuits::{Cond, Op, Part, Select, Sig, Value, VIRTUAL};
-use crate::plans::{Asked, Print, Settings};
+use crate::plans::{Asked, Param, Print, Settings};
 use crate::proto::*;
 use std::collections::BTreeMap;
 
-/// Goes over the settings of a building: each is shown to `f`, with a word on where it stands, and becomes what `f` gives back.
+/// Goes over the settings of a building: each is shown to `f`, with a word on where it stands, and becomes what `f` gives back. Those that say whether something is left answer no when it became nothing.
 struct Walk<'a> { p: &'a Protos, f: &'a mut dyn FnMut(Asked, &'static str) -> Asked }
 impl Walk<'_> {
-    fn item(&mut self, i: &mut Id, at: &'static str) { if let Asked::Item(j) = (self.f)(Asked::Item(*i), at) { *i = j; } }
-    fn sig(&mut self, s: &mut Sig, at: &'static str) {
-        if s.logic() { return; }
-        match (self.f)(match *s { Sig::Item(i) => Asked::Item(i), Sig::Virt(v) => Asked::Virt(v) }, at) { Asked::Item(i) => *s = Sig::Item(i), Asked::Virt(v) => *s = Sig::Virt(v), _ => {} }
+    fn item(&mut self, i: &mut Id, at: &'static str) -> bool { match (self.f)(Asked::Item(*i), at) { Asked::Item(j) => *i = j, Asked::Nothing => return false, _ => {} } true }
+    fn sig(&mut self, s: &mut Sig, at: &'static str) -> bool {
+        if s.logic() { return true; }
+        match (self.f)(match *s { Sig::Item(i) => Asked::Item(i), Sig::Virt(v) => Asked::Virt(v) }, at) { Asked::Item(i) => *s = Sig::Item(i), Asked::Virt(v) => *s = Sig::Virt(v), Asked::Nothing => return false, _ => {} }
+        true
     }
-    fn sigs<'b>(&mut self, l: impl IntoIterator<Item = &'b mut Option<Sig>>, at: &'static str) { for s in l.into_iter().flatten() { self.sig(s, at); } }
+    fn sigs<'b>(&mut self, l: impl IntoIterator<Item = &'b mut Option<Sig>>, at: &'static str) { for o in l { if let Some(s) = o { if !self.sig(s, at) { *o = None; } } } }
     fn num(&mut self, n: i64, most: i64, at: &'static str) -> i64 { if let Asked::Count(m) = (self.f)(Asked::Count(n), at) { m.clamp(if most > i32::MAX as i64 { 0 } else { -most - 1 }, most) } else { n } }
     fn whole(&mut self, n: &mut i32, at: &'static str) { *n = self.num(*n as i64, i32::MAX as i64, at) as i32; }
     fn count(&mut self, n: &mut u32, at: &'static str) { *n = self.num(*n as i64, u32::MAX as i64, at) as u32; }
-    fn value(&mut self, v: &mut Value, at: &'static str) { match v { Value::Sig(s) => self.sig(s, at), Value::Num(n) => self.whole(n, at) } }
-    fn cond(&mut self, c: &mut Cond, at: &'static str) { if let Some(s) = &mut c.left { self.sig(s, at); self.value(&mut c.right, at); } }
+    fn value(&mut self, v: &mut Value, at: &'static str) { match v { Value::Sig(s) => if !self.sig(s, at) { *v = Value::Num(0); }, Value::Num(n) => self.whole(n, at) } }
+    fn cond(&mut self, c: &mut Cond, at: &'static str) { if let Some(s) = &mut c.left { let left = self.sig(s, at); self.value(&mut c.right, at); if !left { c.left = None; } } }
     /// The pictures in a text.
     fn text(&mut self, t: &mut String, at: &'static str) {
         if !t.contains('[') { return; }
         let l = crate::train_ui::bits(self.p, t);
         if !l.iter().any(|b| matches!(b, crate::train_ui::Bit::Sign(_))) { return; }
-        *t = l.into_iter().map(|b| match b { crate::train_ui::Bit::Text(t) => t, crate::train_ui::Bit::Sign(mut s) => { self.sig(&mut s, at); crate::train_ui::token(self.p, s) } }).collect();
+        *t = l.into_iter().map(|b| match b { crate::train_ui::Bit::Text(t) => t, crate::train_ui::Bit::Sign(mut s) => if self.sig(&mut s, at) { crate::train_ui::token(self.p, s) } else { String::new() } }).collect();
     }
     /// A vehicle's filters and requests.
     fn car(&mut self, t: &mut crate::motorpool::Trim) {
-        for i in t.only.values_mut() { self.item(i, "a filter"); }
-        for a in t.asks.iter_mut().flat_map(|s| &mut s.asks) { self.item(&mut a.item, "a request"); self.count(&mut a.min, "a request"); if let Some(m) = &mut a.max { self.count(m, "the most of a request"); } }
+        t.only.retain(|_, i| self.item(i, "a filter"));
+        for s in &mut t.asks { self.requests(&mut s.asks); }
     }
+    fn requests(&mut self, l: &mut Vec<crate::personal::Ask>) { l.retain_mut(|a| { let left = self.item(&mut a.item, "a request"); self.count(&mut a.min, "a request"); if let Some(m) = &mut a.max { self.count(m, "the most of a request"); } left }); }
     /// The filters of a wagon, the fuel of a locomotive and the stations and conditions of its schedule.
     fn coach(&mut self, c: &mut crate::train_plans::CoachPlan) {
         use crate::dispatch::{Place, What};
-        for i in c.set.sieve.iter_mut().flatten() { self.item(i, "a filter"); }
-        for f in &mut c.fuel { self.item(&mut f.0, "the fuel of a train"); self.count(&mut f.1, "the fuel of a train"); }
+        for o in &mut c.set.sieve { if let Some(i) = o { if !self.item(i, "a filter") { *o = None; } } }
+        c.fuel.retain_mut(|f| { let left = self.item(&mut f.0, "the fuel of a train"); self.count(&mut f.1, "the fuel of a train"); left });
         for o in &mut c.set.plan.orders {
             if let Place::Named(n) = &mut o.to { self.text(n, "a station of a schedule"); }
             for t in &mut o.waits { match &mut t.what {
@@ -47,14 +49,14 @@ impl Walk<'_> {
     fn building(&mut self, ent: Id, set: &mut Settings) {
         if let Some(r) = set.recipe {
             let was = self.p.recipes[r as usize].item; let mut to = was;
-            self.item(&mut to, "a recipe");
-            if to != was { set.recipe = (0..self.p.recipes.len()).find(|k| self.p.recipes[*k].item == to && self.p.makes(ent, *k)).map(|k| k as u16); }
+            if !self.item(&mut to, "a recipe") { set.recipe = None; }
+            else if to != was { set.recipe = (0..self.p.recipes.len()).find(|k| self.p.recipes[*k].item == to && self.p.makes(ent, *k)).map(|k| k as u16); }
         }
         let s = &mut set.setup;
-        for i in &mut s.filters { self.item(i, "a filter"); }
-        for a in &mut s.asks { self.item(&mut a.0, "a request"); self.count(&mut a.1, "a request"); }
-        for c in &mut s.caps { self.item(&mut c.0, "a request"); self.count(&mut c.1, "the most of a request"); }
-        for l in &mut s.groups { for a in &mut l.asks { self.item(&mut a.item, "a request"); self.count(&mut a.min, "a request"); if let Some(m) = &mut a.max { self.count(m, "the most of a request"); } } }
+        s.filters.retain_mut(|i| self.item(i, "a filter"));
+        s.asks.retain_mut(|a| { let left = self.item(&mut a.0, "a request"); self.count(&mut a.1, "a request"); left });
+        s.caps.retain_mut(|c| { let left = self.item(&mut c.0, "a request"); self.count(&mut c.1, "the most of a request"); left });
+        for l in &mut s.groups { self.requests(&mut l.asks); }
         if s.hand > 0 { s.hand = self.num(s.hand as i64, i32::MAX as i64, "the hand of an inserter").clamp(1, 255) as u8; }
         if let Some(l) = &mut s.limit { *l = self.num(*l as i64, u32::MAX as i64, "the limit of a chest").min(u16::MAX as i64) as u16; }
         if let Some(h) = &mut s.stop {
@@ -73,9 +75,9 @@ impl Walk<'_> {
             Part::Arith(a) => { self.value(&mut a.a, "an arithmetic combinator"); self.value(&mut a.b, "an arithmetic combinator"); self.sigs([&mut a.out], "the output of a combinator"); }
             Part::Decide(d) => {
                 for k in &mut d.when { self.cond(&mut k.cond, "a decider's condition"); }
-                for o in d.then.iter_mut().chain(&mut d.other) { if let Some(s) = &mut o.sig { self.sig(s, "the output of a combinator"); if !o.count { self.whole(&mut o.value, "the output of a combinator"); } } }
+                for o in d.then.iter_mut().chain(&mut d.other) { if let Some(s) = &mut o.sig { let left = self.sig(s, "the output of a combinator"); if !o.count { self.whole(&mut o.value, "the output of a combinator"); } if !left { o.sig = None; } } }
             }
-            Part::Constant { groups, .. } => for (s, n) in groups.iter_mut().flat_map(|g| g.rows.iter_mut().flatten()) { self.sig(s, "a constant combinator"); self.whole(n, "a constant combinator"); },
+            Part::Constant { groups, .. } => for o in groups.iter_mut().flat_map(|g| g.rows.iter_mut()) { if let Some((s, n)) = o { let left = self.sig(s, "a constant combinator"); self.whole(n, "a constant combinator"); if !left { *o = None; } } },
             Part::Selector(q) => match q.mode {
                 Select::Input => self.value(&mut q.index, "a selector"), Select::Count => self.sigs([&mut q.count], "a selector"), Select::Random => self.whole(&mut q.every, "a selector"),
                 Select::Time => self.sigs(&mut q.time, "a selector"), Select::Stack => {}
@@ -99,6 +101,11 @@ impl Print {
         for c in &self.coaches { Walk { p, f: &mut f }.coach(&mut c.clone()); }
         m
     }
+    /// What a machine could be told to make in place of an item: whatever all the machines set to it can make. None if no recipe is asked for.
+    pub fn makeable(&self, p: &Protos, i: Id) -> Option<Vec<Id>> {
+        let on: std::collections::BTreeSet<Id> = self.parts.iter().filter(|g| g.set.recipe.map_or(false, |r| p.recipes[r as usize].item == i)).map(|g| g.p).collect();
+        (!on.is_empty()).then(|| (0..p.items.len() as Id).filter(|j| on.iter().all(|e| (0..p.recipes.len()).any(|r| p.recipes[r].item == *j && p.makes(*e, r)))).collect())
+    }
     pub fn askable(&self, p: &Protos) -> Vec<Asked> { self.asks(p).into_keys().collect() }
     /// The same print with its questions answered.
     pub fn answered(&self, p: &Protos, said: &[Asked]) -> Print {
@@ -108,8 +115,26 @@ impl Print {
         for g in &mut d.parts { Walk { p, f: &mut f }.building(g.p, &mut g.set); }
         for c in &mut d.cars { Walk { p, f: &mut f }.car(&mut c.trim); }
         for c in &mut d.coaches { Walk { p, f: &mut f }.coach(c); }
-        for i in &mut d.icons { Walk { p, f: &mut f }.item(i, ""); }
+        d.icons.retain_mut(|i| Walk { p, f: &mut f }.item(i, ""));
         d
+    }
+}
+/// The questions in a new order: `to` says where each goes, or that it is gone. What follows from another goes on following it, if that still comes first.
+pub fn renumber(l: &mut Vec<Param>, to: &dyn Fn(usize) -> Option<usize>) {
+    let old = std::mem::take(l);
+    let mut new: Vec<(usize, Param)> = old.into_iter().enumerate().filter_map(|(k, q)| to(k).map(|t| (t, q))).collect();
+    new.sort_by_key(|x| x.0);
+    for (k, mut q) in new {
+        q.of = q.of.and_then(|(o, n)| to(o).filter(|t| *t < k).map(|t| (t, n)));
+        // The stack size of a question's item goes by its number.
+        let mut out = String::new(); let mut word = String::new();
+        for c in q.formula.chars().map(Some).chain([None]) {
+            if let Some(c) = c.filter(|c| c.is_alphanumeric() || *c == '_') { word.push(c); continue; }
+            match word.to_lowercase().strip_prefix('p').and_then(|w| w.strip_suffix("_s")).and_then(|w| w.parse::<usize>().ok()) { Some(o) => out += &to(o).map_or("p_s".to_string(), |t| format!("p{t}_s")), None => out += &word }
+            word.clear(); out.extend(c);
+        }
+        q.formula = out;
+        l.push(q);
     }
 }
 impl Asked {
