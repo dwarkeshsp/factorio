@@ -1,7 +1,9 @@
 //! Usage: millwright-art <icons.tsv> <out.bin> [only-these-prefixes...]
 //! Renders on every core. With prefixes, writes <out>.d/*.ppm-like raw files for looking at instead of the packed file.
 mod ground;
+mod items;
 mod models;
+mod nuclear;
 mod solid;
 mod weapons;
 use solid::*;
@@ -22,6 +24,24 @@ fn filter(img: &Img, planes: &[usize], out: &mut Vec<u8>) {
     } } }
 }
 
+/// Render, or take the pictures from an earlier run if ART_CACHE names a folder and nothing about the model has changed.
+/// Empty the folder after a change to how `solid.rs` renders.
+fn kept(j: &models::Job) -> (Img, Img) {
+    let draw = || render(&j.s, j.w, j.h, j.top, PX * j.scale, 3, j.shadow);
+    let Ok(dir) = std::env::var("ART_CACHE") else { return draw() };
+    let mut h = 0xcbf29ce484222325u64; let mut g = 0x9E3779B97F4A7C15u64;
+    for b in format!("{:?}", (&j.s, j.w, j.h, j.top, j.scale, j.shadow)).bytes() { h = (h ^ b as u64).wrapping_mul(0x100000001b3); g = (g.rotate_left(5) ^ b as u64).wrapping_mul(0x517cc1b727220a95); }
+    let file = format!("{dir}/{h:016x}{g:016x}");
+    if let Ok(d) = std::fs::read(&file) {
+        let mut at = 0; let mut next = || { let v: Vec<i32> = (0..4).map(|k| i32::from_le_bytes(d[at + 4 * k..at + 4 * k + 4].try_into().unwrap())).collect(); at += 16; let n = (v[0] * v[1]) as usize; let px = (0..n).map(|k| d[at + 4 * k..at + 4 * k + 4].try_into().unwrap()).collect(); at += 4 * n; Img { w: v[0], h: v[1], ox: v[2], oy: v[3], px } };
+        let c = next(); return (c, next());
+    }
+    let (c, s) = draw(); let mut d = vec![];
+    for m in [&c, &s] { for v in [m.w, m.h, m.ox, m.oy] { d.extend(v.to_le_bytes()); } d.extend(m.px.concat()); }
+    std::fs::create_dir_all(&dir).unwrap(); std::fs::write(&file, d).unwrap();
+    (c, s)
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let icons: Vec<(String, String, u32)> = std::fs::read_to_string(&a[1]).unwrap().lines().map(|l| { let v: Vec<&str> = l.split('\t').collect(); (v[0].into(), v[1].into(), u32::from_str_radix(&v[2][1..], 16).unwrap()) }).collect();
@@ -32,7 +52,7 @@ fn main() {
     std::thread::scope(|s| for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) { s.spawn(|| loop {
         let i = next.fetch_add(1, Ordering::Relaxed);
         let Some(j) = jobs.get(i) else { break };
-        let (mut c, sh) = render(&j.s, j.w, j.h, j.top, PX * j.scale, 3, j.shadow);
+        let (mut c, sh) = kept(j);
         for p in c.px.iter_mut() { for k in 0..3 { p[k] = (p[k] & 0xfc) | (p[k] >> 6); } if p[3] > 250 { p[3] = 255; } }
         done.lock().unwrap().push((i, c, sh));
     }); });
