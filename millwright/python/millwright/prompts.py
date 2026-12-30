@@ -8,7 +8,7 @@ Use the act tool to play. Give it one or more actions; they are done in order, a
 
 {clock}
 
-Your goal is to launch a rocket. That takes every technology on the way to the rocket silo, then the silo, the 100 parts of a rocket, a satellite for it to carry, and a cargo landing pad. The game lasts {minutes} minutes of its own time, so you may not get that far. Your score is how much of the way you covered, from 0 to 10,000 points for a launched rocket. Each step counts for the raw materials and machine time that go into it, and a step you have only begun counts for the part that is done. Technologies that are not needed for the rocket do not count, and neither does anything you only make or store.
+Your goal is to launch a rocket. That takes every technology on the way to the rocket silo, then the silo, the 100 parts of a rocket, a satellite for it to carry, and a cargo landing pad. The game lasts {minutes} minutes of its own time, so you may not get that far. Your score is how much of the way you covered, from 0 to 10,000 points for a launched rocket. Each step counts for the raw materials and machine time that go into it, and a step you have only begun counts for the part that is done. Technologies that are not needed for the rocket do not count, and neither does anything you only make or store.{beyond}
 {inherited}
 Your older messages and pictures will be replaced from time to time by notes that you write yourself, so say plainly, as you go, what you will need later: where things are, what you plan, and what you have learned.
 
@@ -16,6 +16,8 @@ Keep acting until you are told that the game is over."""
 
 INHERITED = "\nYou are taking over a factory that somebody else built and that is running now. {notes}Only what is achieved from now on counts, and your score will be compared with what this factory reaches when nobody touches it.\n"
 HANDOVER = "These are the notes its builder left you:\n\n<notes>\n{notes}\n</notes>\n\n"
+
+BEYOND = " The game goes on after the launch until the time is up, and so does the score, without a limit: each further rocket counts for the materials and machine time in its parts and its satellite, and the parts of a rocket still being built count as they are made."
 
 PAUSED = "The game stands still while you think. Time passes only while your actions are being done: holding a key for two seconds takes two seconds."
 CHARGED = "The game does not wait for you. While you think, it runs on at {speed}, so what you see next includes everything that happened meanwhile. Your actions take time as well."
@@ -34,6 +36,6 @@ def lessons(score, curve, inherited):
     return LESSONS.format(score=score, step=step, curve=", ".join(f"{x:,.0f}" for x in curve[step - 1::step]), factory=" and with another factory to take over" if inherited else "")
 
 
-def system(minutes, speed, inherited=False, before=None, handover=None):
+def system(minutes, speed, inherited=False, before=None, handover=None, play_on=False):
     pace = {1: "normal speed", 0.5: "half speed", 0.25: "quarter speed"}.get(speed, f"{speed:g} times normal speed")
-    return SYSTEM.format(clock=CHARGED.format(speed=pace) if speed else PAUSED, minutes=minutes, inherited=(INHERITED.format(notes=HANDOVER.format(notes=handover) if handover else "Nobody left notes about it. ") if inherited else "") + (BEFORE.format(notes=before) if before else ""))
+    return SYSTEM.format(clock=CHARGED.format(speed=pace) if speed else PAUSED, minutes=minutes, beyond=BEYOND if play_on else "", inherited=(INHERITED.format(notes=HANDOVER.format(notes=handover) if handover else "Nobody left notes about it. ") if inherited else "") + (BEFORE.format(notes=before) if before else ""))

@@ -35,6 +35,8 @@ def test_game_ends_with_a_launch(tmp_path, monkeypatch):
     monkeypatch.setattr(run.Game, "report", lambda g: {**(r := report(g)), "rockets": int(r["tick"] >= 600)})
     s = run.play(tmp_path / "g", Script([WALK] * 9), BASE)
     assert s["ended"] == "launched" and s["game_time"] == "0:10" and s["whole"]
+    s = run.play(tmp_path / "on", Script([WALK] * 30), {**BASE, "play_on": True})
+    assert s["ended"] == "time" and s["report"]["tick"] == 7200
 
 
 def test_game_ends_on_time_and_is_scored(tmp_path):

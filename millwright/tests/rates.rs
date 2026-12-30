@@ -422,7 +422,13 @@ fn a_rocket_can_be_built_and_launched() {
     for _ in 0..10 { for i in ["low-density-structure", "processing-unit", "rocket-fuel"] { let k = p.item(i); let e = held(&g, s, i); if e < 20 { g.insert(s, k, 20 - e, true); } } go(&mut g, cell, 190); }
     let more = g.s.world.get(s).unwrap().phase;
     assert!(more > 105, "{more}");
+    let score = millwright::score::Score::new(&p);
+    assert!(score.now(&g) < 10_000.0);
     assert!(g.launch(s));
+    // The score goes on past the first rocket, by the parts of the next.
+    let (one, made) = (score.now(&g), g.s.stats.machine_made[p.item("rocket-part") as usize]);
+    println!("a part is worth {:.2} points, a satellite {:.0}", (one - 10_000.0) / (made - 100) as f64, { g.s.stats.rockets = 2; let x = score.now(&g); g.s.stats.rockets = 1; x - 10_000.0 - (one - 10_000.0) / (made - 100) as f64 * 100.0 });
+    assert!(one > 10_000.0 && made > 100);
     assert_eq!((g.s.stats.rockets, g.s.world.get(s).unwrap().phase), (1, more - 100));
     go(&mut g, cell, Game::BACK - 60);
     assert_eq!(held(&g, pad, "space-science-pack"), 0);
