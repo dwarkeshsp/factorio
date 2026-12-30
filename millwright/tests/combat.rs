@@ -168,25 +168,30 @@ fn every_start_is_clear_of_nests() {
         let s = g.s.world.start;
         let near = g.s.combat.nests.iter().filter_map(|i| g.s.world.get(*i)).map(|e| isqrt(((e.x - s.0) as i64).pow(2) + ((e.y - s.1) as i64).pow(2))).min().unwrap();
         assert!(near >= 140 && near < 330, "seed {seed}: nearest nest {near} tiles away");
-        assert!(g.s.combat.nests.len() > 40, "seed {seed}: {}", g.s.combat.nests.len());
+        assert!(g.s.combat.nests.len() > 25, "seed {seed}: {}", g.s.combat.nests.len());
     }
 }
 
 #[test]
-fn first_attacks_are_small_and_announced() {
-    let mut g = flat();
-    nest(&mut g, C + 60, C);
-    put(&mut g, "stone-furnace", C - 10, C);
-    g.s.player.x = 20 * T;
-    for a in g.s.combat.areas.iter_mut() { a.smog = 2000 * UNIT; }
-    run(&mut g, 64);
-    assert!(g.s.combat.reached_at.is_some());
-    let first = loop {
-        g.tick();
-        if let Some(q) = g.s.combat.groups.iter().find(|q| q.marching) { break g.s.combat.units.iter().filter(|u| u.group == q.id).count(); }
-        assert!(g.s.world.tick < 60_000, "no attack");
+fn an_attack_is_announced_and_grows_with_the_smog_that_reaches_the_nest() {
+    let first = |a_minute: i64| {
+        let mut g = flat();
+        nest(&mut g, C + 60, C);
+        put(&mut g, "stone-furnace", C - 10, C);
+        g.s.player.x = 20 * T;
+        let i = ((C / 32) * (SIZE / 32) + (C + 62) / 32) as usize;
+        loop {
+            if g.s.world.tick % 600 == 0 { g.s.combat.areas[i].smog += a_minute * UNIT / 6; }
+            g.tick();
+            if g.s.world.tick == 1300 { assert!(g.s.combat.reached_at.is_some()); }
+            if let Some(q) = g.s.combat.groups.iter().find(|q| q.marching) { break g.s.combat.units.iter().filter(|u| u.group == q.id).count(); }
+            assert!(g.s.world.tick < 90_000, "no attack");
+        }
     };
-    assert!((1..=6).contains(&first), "{first}");
+    let (thin, thick) = (first(6), first(200));
+    // Six a minute pays for 1.5 small biters a minute, for ten minutes at most.
+    assert!((1..=16).contains(&thin), "{thin}");
+    assert!(thick > 2 * thin, "{thin}, then {thick}");
 }
 
 #[test]
@@ -394,5 +399,42 @@ fn the_warning_names_the_side_the_nest_is_on() {
         let mut v = vec![];
         millwright::combat_view::scene(&g, &millwright::ui::Ui::new(1280, 720), &mut v);
         assert!(v.iter().any(|e| matches!(e, millwright::ui::Elem::Label { text, .. } if text.contains(side))), "{side}");
+    }
+}
+
+#[test]
+fn every_map_has_a_few_nests_at_a_similar_distance_and_quiet_sides() {
+    for seed in 1..=12 {
+        let g = Game::new(Protos::base(), seed);
+        let (sx, sy) = g.s.world.start;
+        let near: Vec<(i32, i32)> = g.s.combat.nests.iter().map(|i| { let e = g.s.world.get(*i).unwrap(); (e.x - sx, e.y - sy) }).filter(|d| d.0 * d.0 + d.1 * d.1 < 240 * 240).collect();
+        assert!((1..=14).contains(&near.len()), "seed {seed}: {} nests within 240 tiles", near.len());
+    }
+}
+
+#[test]
+fn a_group_waits_out_its_time_even_when_many_have_come() {
+    let mut g = flat();
+    nest(&mut g, C + 60, C);
+    g.s.player.x = 20 * T;
+    let f = put(&mut g, "stone-furnace", C - 10, C);
+    let coal = g.p.item("coal");
+    g.s.world.get_mut(f).unwrap().fuel = Stack::new(coal, 50);
+    let k = kind(&g, "small-biter");
+    let t = g.s.world.tick;
+    g.s.combat.last_id = 900;
+    g.s.combat.groups.push(Group { id: 900, x: C + 50, y: C, leave: t + 3600, marching: false, settle: false, path: vec![], rear: 0, next_settler: 0 });
+    for i in 0..12 { g.hatch(k, C + 48 + i % 4, C + i / 4, 0); let u = g.s.combat.units.last_mut().unwrap(); u.group = 900; u.mode = Mode::Join; }
+    run(&mut g, 3500);
+    assert_eq!(g.s.combat.attacks, 0);
+    run(&mut g, 200);
+    assert_eq!(g.s.combat.attacks, 1);
+}
+
+#[test]
+fn the_made_up_worlds_have_nests_too() {
+    for n in 1..=2 {
+        let rules = std::fs::read_to_string(format!("data/worlds/made-up-{n}.json")).unwrap();
+        assert!(Game::new(Protos::parse(&rules).unwrap(), 1).s.combat.nests.len() > 25, "world {n}");
     }
 }
