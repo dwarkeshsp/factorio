@@ -42,6 +42,7 @@ pub mod remote;
 pub mod finder;
 pub mod orders;
 pub mod robots;
+pub mod rounds;
 pub mod scenario;
 pub mod score;
 pub mod session;

@@ -217,6 +217,7 @@ pub fn about(g: &Game, item: Id, act: Act) -> Vec<(Option<Id>, String, C)> {
     let recipe = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) | Act::Pedia(Topic::Recipe(r)) => Some(r), Act::Panel | Act::Quick(_) | Act::Choose(_) => p.recipe_for(item), _ => None };
     let mut lines: Vec<(Option<Id>, String, C)> = vec![];
     if act == Act::Followers { for (k, h) in p.combat.helpers.iter().enumerate().filter(|h| h.1.follows) { let n = g.s.combat.helpers.iter().filter(|q| q.kind as usize == k).count(); if n > 0 { lines.push((None, format!("{n} x {}", h.name), TEXT)); } } lines.push((None, format!("{} of {} robots", g.followers(), g.most_followers()), SOFT)); }
+    if let Act::Inv(i) = act { if let Some(s) = g.s.player.inv.get(i).filter(|s| s.n > 0 && s.hurt > 0 && p.shots(s.item) > 0) { let most = p.shots(s.item); lines.push((None, format!("The first has {} of {most} shots left", most - s.fired(most)), rgb(0xe0b030))); } }
     if let Act::Inv(i) = act { if let (Some(s), Some(e)) = (g.s.player.inv.get(i).filter(|s| s.hurt > 0), it.place) { let most = p.combat.hp[e as usize] / 1000; lines.push((None, format!("Damaged: health {} of {most}", most - (s.hurt as i64 + 999) / 1000), rgb(0xe0b030))); } }
     if let Some(r) = recipe {
         let rec = &p.recipes[r];

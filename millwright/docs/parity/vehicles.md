@@ -20,6 +20,9 @@ Base game 2.0, one player. "Same" follows the wiki page named; "simplified" and 
 | Trunk: red limit on slots, for machines and robots, not by hand | same for car and tank; a spidertron has none | `the_red_limit_closes_the_trunk_to_machines_only` |
 | They fill their tank from the trunk when it is empty | same; the wiki does not say which fuel first: here the first in the trunk | `cars_and_tanks_refuel_from_their_trunk` |
 | Driving by heading or by steering, a setting | same; the wiki does not say how it gets away from a wall: here it backs off for a moment | `driving_by_heading_goes_the_way_of_the_key`, `driving_by_heading_gets_away_from_a_wall` |
+| Braked to a stop, it stays until the key is pressed again | same, from memory | `a_key_pressed_again_in_the_same_instant_sets_off` |
+| The hand fills up again after one is set down | same | `the_hand_fills_up_again_after_a_vehicle` |
+| A begun magazine keeps the shots left in it when a vehicle or turret is taken up, on dying, and on changing guns; two begun ones make up whole ones in the bag | same; on a belt or in an inserter it counts as whole | `a_begun_magazine_is_kept_with_the_shots_left_in_it` |
 | Snapping to the eight main directions | same; "a few degrees" is taken as four | `steering_falls_into_the_main_directions` |
 | Picking one up gives you what is in it and keeps grid, name, colour, requests, filters and limit; damage stays | same | `mining_a_car_keeps_what_was_in_it`, `the_settings_of_a_vehicle_stay_with_it_when_it_is_picked_up`, `a_damaged_car_is_still_damaged_when_it_is_set_down_again` |
 | Any number of armors and vehicles carried with equipment in them | same | `any_number_of_armors_keep_their_equipment` |
@@ -41,6 +44,8 @@ Base game 2.0, one player. "Same" follows the wiki page named; "simplified" and 
 | 57, 68, 85 km/h and so on with exoskeletons | same rate of increase; checked for 2 | `exoskeletons_speed_a_spidertron_up` |
 | Four launchers one after the other; shoots by itself with and without a driver, as set | same | `a_spidertron_goes_where_it_is_sent_and_shoots_alone` |
 | Remote: Alt+A, drag to connect, right-click to send, Shift to add a stop or follow, on the map too, routes drawn | same | the same test, and by hand |
+| Shift+right-click on the player, a vehicle, a train, a building or a creature: follow it. Each spidertron walks beside it at a place of its own | same; the place is drawn by lot, three to six tiles off (its size is a guess) | `spidertrons_that_follow_keep_apart`, `spidertrons_follow_trains_creatures_and_buildings` |
+| Stopped by water: says so after two seconds without getting nearer, and goes on to the next stop | simplified: the message and the going on are this game's | `a_spidertron_that_water_stops_says_so_and_goes_on_to_its_next_stop` |
 | Walks in a straight line, no way around obstacles | same | the same test |
 | Several remotes in the quickbar, each with its own spidertrons | same | `each_remote_in_the_quickbar_remembers_its_own_spidertrons` |
 | Its trunk is kept in order | same | `a_spidertron_keeps_its_trunk_in_order` |
@@ -76,7 +81,7 @@ Base game 2.0, one player. "Same" follows the wiki page named; "simplified" and 
 | Energy shields: share damage, come back at 12 and 30 points a second | same | `shields_take_harm_first_and_come_back` |
 | Exoskeleton: 30% each; Alt+E switches it | same | `exoskeletons_make_you_walk_faster` |
 | Belt immunity | same | `belts_do_not_move_you_with_immunity` |
-| Night vision | same: nearly as bright as day | by hand |
+| Night vision; worn, it also works while a vehicle is driven from afar | same: nearly as bright as day | `night_vision_in_a_suit_works_while_a_vehicle_is_driven_from_afar`, by hand |
 | Personal laser defense, also from inside a vehicle | same | `personal_lasers_defend_you`, and by hand from a vehicle |
 | Discharge defense: remote and right-click; hurts, throws back, stuns | same | `a_discharge_throws_enemies_back`, and by hand |
 | Personal roboports: robots, area, chargers; add up; start at 20% charge; Alt+F | same | `a_personal_roboport_builds_from_the_inventory`, `personal_roboport_areas_add_up_like_the_wiki_says`, `a_personal_roboport_switched_off_sends_nobody` |

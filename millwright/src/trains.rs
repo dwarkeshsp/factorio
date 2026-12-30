@@ -393,6 +393,7 @@ impl Game {
             let mut left = blow(w, v);
             let whole = left;
             let head = spots[0];
+            let reach = spots.len() as i32 * 7 * T + 2 * T;
             // The nose reaches from side to side and as far back as it moved.
             let step = (v >> 16) as i32 + T / 2;
             let inside = |s: &Spot, x: i32, y: i32, more: i32| { let (fx, fy) = along_across(s, x, y); (fx, fy.abs() < T as i64 + more as i64) };
@@ -418,12 +419,39 @@ impl Game {
                 let (f, side) = inside(&head, u.x, u.y, 60);
                 if side && f > HALF * T as i64 - step as i64 - 64 && f < HALF * T as i64 + 96 { dead.push(i); }
             }
-            for i in dead { if left <= 0 { break; } let h = self.s.combat.units[i].health; let d = h.min(left); left -= d; self.strike_unit(i, Harm::Impact, d); }
+            for i in dead {
+                if left > 0 { let h = self.s.combat.units[i].health; let d = h.min(left); left -= d; self.strike_unit(i, Harm::Impact, d); }
+                // What is too tough stays in front of the nose, and is hit again as long as the train pushes on.
+                if self.s.combat.units[i].health > 0 { self.push_on(i, &head); }
+            }
+            // Whatever got between or under the cars is pushed out at the side.
+            for i in 0..self.s.combat.units.len() {
+                let u = &self.s.combat.units[i];
+                if u.health <= 0 || (u.x - head.x).abs() > reach || (u.y - head.y).abs() > reach { continue; }
+                if let Some(s) = spots.iter().find(|s| { let (f, side) = along_across(s, u.x, u.y); f.abs() < HALF * T as i64 && side.abs() < T as i64 }) { self.push_off(i, s); }
+            }
             if left < whole && !self.s.combat.units.is_empty() { self.anger(id, &head); }
             if left < whole { if let Some(t) = self.train_mut(id) { t.speed = isqrt(((t.speed as i128 * t.speed as i128) * left.max(0) as i128 / whole.max(1) as i128) as i64); } }
         }
         // A standing train is a wall; nobody is left inside one.
         if !self.riding() { let all: Vec<Spot> = self.yard.spots.values().flatten().copied().collect(); for s in all { self.push_aside(&s); } }
+    }
+    fn push_on(&mut self, i: usize, head: &Spot) {
+        let u = &self.s.combat.units[i];
+        let by = HALF * T as i64 + 24 - along_across(head, u.x, u.y).0;
+        if by <= 0 { return; }
+        let to = (u.x + (head.dir.0 as i64 * by / 65536) as i32, u.y + (head.dir.1 as i64 * by / 65536) as i32);
+        if !self.solid_ground(to.0, to.1) { let u = &mut self.s.combat.units[i]; (u.x, u.y) = to; }
+    }
+    fn push_off(&mut self, i: usize, s: &Spot) {
+        let u = &self.s.combat.units[i];
+        let side = along_across(s, u.x, u.y).1;
+        for k in if side >= 0 { [1, -1] } else { [-1, 1] } {
+            let by = k * (T as i64 + 24) - side;
+            // Across is to the right of along.
+            let to = (u.x - (s.dir.1 as i64 * by / 65536) as i32, u.y + (s.dir.0 as i64 * by / 65536) as i32);
+            if !self.solid_ground(to.0, to.1) { let u = &mut self.s.combat.units[i]; (u.x, u.y) = to; return; }
+        }
     }
     /// Whoever was hit by a train and lives turns on it, and so do the others around.
     fn anger(&mut self, id: u32, head: &Spot) {

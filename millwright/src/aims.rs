@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 /// A kind of enemy, by its place in the rules.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Debug)]
-pub enum Prey { Unit(u8), Worm(u8), Nest(u8) }
+pub enum Prey { Unit(u8), Worm(u8), Nest(u8), /** Anything else that stands in the world, for its picture alone. */ Thing(Id) }
 /// How many a turret's list holds.
 pub const LIST: usize = 20;
 
@@ -20,10 +20,10 @@ pub fn chooses(k: Kind) -> bool { matches!(k, Kind::Turret | Kind::Laser | Kind:
 
 impl Prey {
     pub fn all(p: &Protos) -> Vec<Prey> { let c = &p.combat; (0..c.units.len() as u8).map(Prey::Unit).chain((0..c.worms.len() as u8).map(Prey::Worm)).chain((0..c.nests.len() as u8).map(Prey::Nest)).collect() }
-    pub fn id<'a>(&self, p: &'a Protos) -> &'a str { let c = &p.combat; match *self { Prey::Unit(k) => c.units.get(k as usize).map(|u| &u.id), Prey::Worm(k) => c.worms.get(k as usize).map(|u| &u.id), Prey::Nest(k) => c.nests.get(k as usize).map(|n| &n.id) }.map_or("", |s| s.as_str()) }
+    pub fn id<'a>(&self, p: &'a Protos) -> &'a str { let c = &p.combat; match *self { Prey::Unit(k) => c.units.get(k as usize).map(|u| &u.id), Prey::Worm(k) => c.worms.get(k as usize).map(|u| &u.id), Prey::Nest(k) => c.nests.get(k as usize).map(|n| &n.id), Prey::Thing(k) => p.ents.get(k as usize).map(|e| &e.id) }.map_or("", |s| s.as_str()) }
     pub fn name(&self, p: &Protos) -> String {
         let c = &p.combat;
-        match *self { Prey::Unit(k) => c.units.get(k as usize).map(|u| u.name.clone()), Prey::Worm(k) => c.worms.get(k as usize).map(|u| u.name.clone()), Prey::Nest(_) => p.ents.iter().find(|e| e.id == self.id(p)).map(|e| e.name.clone()) }.unwrap_or_default()
+        match *self { Prey::Unit(k) => c.units.get(k as usize).map(|u| u.name.clone()), Prey::Worm(k) => c.worms.get(k as usize).map(|u| u.name.clone()), Prey::Nest(_) | Prey::Thing(_) => p.ents.iter().find(|e| e.id == self.id(p)).map(|e| e.name.clone()) }.unwrap_or_default()
     }
     /// By the name it has in the rules, or in the real game's blueprints.
     pub fn find(p: &Protos, id: &str) -> Option<Prey> { let id = id.strip_suffix("-turret").unwrap_or(id); Prey::all(p).into_iter().find(|q| q.id(p) == id) }
@@ -32,7 +32,7 @@ impl Prey {
         match *self {
             Prey::Unit(k) => { let q = &p.combat.units[k as usize]; pack::fit(&format!("{}/3/0", q.id), px).or_else(|| pack::fit("medium-biter/3/0", px)) }
             Prey::Worm(k) => { let mut s = pack::fit("worm/3/0", px)?; if k > 0 { let c = [0xa8503a, 0x4a68b0, 0x4f9a48].map(rgb)[(k as usize - 1).min(2)]; for q in s.px.iter_mut() { if q[3] > 0 { let a = q[3]; *q = mix(*q, c, 34); q[3] = a; } } } Some(s) }
-            Prey::Nest(_) => pack::fit(&crate::art::key(self.id(p), 0, 0, true), px),
+            Prey::Nest(_) | Prey::Thing(_) => pack::fit(&crate::art::key(self.id(p), 0, 0, true), px),
         }
     }
 }

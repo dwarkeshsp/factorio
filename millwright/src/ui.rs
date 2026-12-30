@@ -179,8 +179,8 @@ pub const TABS: [(&str, &str); 5] = [("logistics", "Logistics"), ("production", 
 /// A bar along the foot of a slot whose buildings are damaged.
 pub fn worn(g: &Game, v: &mut Vec<Elem>, r: R, s: &Stack) {
     if s.n == 0 || s.hurt == 0 { return; }
-    let Some(e) = g.p.items[s.item as usize].place else { return };
-    let most = g.p.combat.hp[e as usize].max(1); let k = (most - s.hurt as i64).max(0) * 1000 / most;
+    let most = g.p.shots(s.item);
+    let k = if most > 0 { if s.fired(most) == 0 { return; } (most - s.fired(most)) as i64 * 1000 / most as i64 } else { let Some(e) = g.p.items[s.item as usize].place else { return }; let most = g.p.combat.hp[e as usize].max(1); (most - s.hurt as i64).max(0) * 1000 / most };
     v.push(Elem::Box { r: R::new(r.x + 3, r.y + r.h - 5, r.w - 6, 3), c: rgb(0x14110f) });
     v.push(Elem::Box { r: R::new(r.x + 3, r.y + r.h - 5, ((r.w - 6) as i64 * k / 1000).max(1) as i32, 3), c: if k > 600 { rgb(0x4fc25a) } else if k > 300 { rgb(0xe0b030) } else { rgb(0xe04838) } });
 }
@@ -830,7 +830,7 @@ impl Ui {
                         let k = g.insert_worn(id, got, true);
                         if k < got.n { g.s.player.stow(&p, got.some(got.n - k)); }
                         if k == 0 { let why = g.why_not(id, s.item); g.say(why); }
-                    } else { let k = g.equip(s.item, s.n); g.s.player.take(s.item, k); if k == 0 { if g.p.combat.gun_of[s.item as usize].is_some() { g.say("All three gun slots are full"); } else if let Some(a) = g.p.combat.ammo_of[s.item as usize] { let has = g.s.player.guns.iter().any(|w| w.get().and_then(|w| g.p.combat.gun_of[w as usize]).map_or(false, |w| w.fits == a.fits)); g.say(if has { "The gun for that is loaded already" } else { "You have no gun in a slot that takes that" }); } } }
+                    } else { let k = g.arm(s.item, s.n); if k == 0 { if g.p.combat.gun_of[s.item as usize].is_some() { g.say("All three gun slots are full"); } else if let Some(a) = g.p.combat.ammo_of[s.item as usize] { let has = g.s.player.guns.iter().any(|w| w.get().and_then(|w| g.p.combat.gun_of[w as usize]).map_or(false, |w| w.fits == a.fits)); g.say(if has { "The gun for that is loaded already" } else { "You have no gun in a slot that takes that" }); } } }
                     return;
                 }
                 let h = g.s.player.hand;
@@ -995,7 +995,7 @@ impl Ui {
     pub fn key_released(&mut self, g: &mut Game, k: &str) {
         match k {
             "w" | "a" | "s" | "d" if std::mem::take(&mut self.more.keys[match k { "w" => 0, "d" => 1, "s" => 2, _ => 3 }]) => {}
-            "w" => g.s.player.keys[0] = false, "d" => g.s.player.keys[1] = false, "s" => g.s.player.keys[2] = false, "a" => g.s.player.keys[3] = false, "f" => g.s.player.picking = false,
+            "w" => { g.s.player.keys[0] = false; g.let_go_of_brake(); } "d" => g.s.player.keys[1] = false, "s" => { g.s.player.keys[2] = false; g.let_go_of_brake(); } "a" => g.s.player.keys[3] = false, "f" => g.s.player.picking = false,
             "shift" => self.shift = false, "space" => g.s.player.trigger = None, "ctrl" => self.ctrl = false,
             "alt" => { self.alt_down = false; if !self.alt_used { self.alt = !self.alt; } }
             _ => {}

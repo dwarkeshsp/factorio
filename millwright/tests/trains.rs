@@ -1340,3 +1340,31 @@ fn busy_railway() {
         s.g = g; std::fs::create_dir_all(&dir).unwrap(); std::fs::write(format!("{dir}/save.json"), s.save()).unwrap();
     }
 }
+
+#[test]
+fn a_slow_train_pushes_against_tough_enemies_and_never_drives_through_them() {
+    let mut g = flat();
+    lay(&mut g, (301, 500, 0), &[0; 200]);
+    let id = put(&mut g, "locomotive", 301.0, 480.0, false);
+    fuel(&mut g, id, "coal", 50);
+    let k = |g: &Game, n: &str| g.p.combat.units.iter().position(|u| u.id == n).unwrap() as u8;
+    let (big, small) = (k(&g, "behemoth-biter"), k(&g, "small-biter"));
+    for i in 0..4 { g.hatch(big, 300 + i % 2, 460 - i, 0); }
+    g.hatch(small, 301, 440, 0);
+    stand(&mut g, 100, 100);
+    let car = g.train(id).unwrap().cars[0].id;
+    g.s.trains.rider = Some(car);
+    let had: i64 = g.s.combat.units.iter().filter(|u| u.kind == big).map(|u| u.health).sum();
+    g.train_mut(id).unwrap().speed = FX / 5;
+    g.s.player.keys = [true, false, false, false];
+    let mut struck = 0;
+    for _ in 0..900 {
+        g.tick();
+        if g.train(id).is_none() { break; }
+        let s = *g.spot_of(car).unwrap();
+        for u in g.s.combat.units.iter().filter(|u| u.health > 0) { let (f, side) = along_across(&s, u.x, u.y); assert!(f.abs() >= 3 * T as i64 - 40 || side.abs() >= T as i64 - 40, "one stands inside the engine: {f} {side}"); }
+        struck = struck.max(had - g.s.combat.units.iter().filter(|u| u.kind == big).map(|u| u.health).sum::<i64>());
+    }
+    let first = blow(2000, FX / 5);
+    assert!(struck > first * 3 / 2, "pushing on goes on hurting them: {struck}, the first blow did {first}");
+}

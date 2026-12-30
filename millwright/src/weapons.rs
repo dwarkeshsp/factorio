@@ -134,7 +134,7 @@ impl Game {
         let ready = self.turn(id, ax - x, ay - y);
         let e = self.s.world.get_mut(id).unwrap();
         if empty || !ready || e.prog > 0 { return; }
-        if e.held.n == 0 { let s = e.slots[0]; e.slots[0].n -= 1; e.held = Stack::new(s.item, p.combat.ammo_of[s.item as usize].map_or(1, |a| a.shots)); }
+        if e.held.n == 0 { let n = p.shots(e.slots[0].item); e.held = e.slots[0].unpack(n); }
         let ammo = p.combat.ammo_of[e.held.item as usize].map_or(0, |a| a.damage);
         e.held.n -= 1;
         e.prog += 6000;
@@ -320,14 +320,15 @@ impl Game {
         if pl.gun_wait > 0 { return; }
         // Ammunition left over from another kind of gun goes back to the inventory.
         let fits = |i: Id| p.combat.ammo_of[i as usize].map_or(false, |a| a.fits == g.fits);
-        if pl.open_mag[k].n > 0 && !fits(pl.open_mag[k].item) { pl.open_mag[k] = Stack::default(); }
-        if pl.ammo[k].n > 0 && !fits(pl.ammo[k].item) { let s = pl.ammo[k]; let n = pl.add(&p, s.item, s.n); pl.ammo[k] = Stack::new(s.item, s.n - n); if pl.ammo[k].n > 0 { self.say("That ammunition does not fit this gun"); return; } }
+        if pl.open_mag[k].n > 0 && !fits(pl.open_mag[k].item) { let m = p.as_magazine(std::mem::take(&mut pl.open_mag[k])); if pl.stow(&p, m) == 0 { pl.open_mag[k] = Stack::new(m.item, p.shots(m.item) - m.fired(p.shots(m.item))); self.say("That ammunition does not fit this gun"); return; } }
+        let pl = &mut self.s.player;
+        if pl.ammo[k].n > 0 && !fits(pl.ammo[k].item) { let s = pl.ammo[k]; let n = pl.stow(&p, s); pl.ammo[k] = s.some(s.n - n); if pl.ammo[k].n > 0 { self.say("That ammunition does not fit this gun"); return; } }
         let pl = &mut self.s.player;
         if pl.open_mag[k].n == 0 && pl.ammo[k].n == 0 {
             // Out of ammunition: load the best kind carried.
             let best = (0..p.items.len() as Id).filter(|i| fits(*i) && pl.count(*i) > 0).max_by_key(|i| p.combat.ammo_of[*i as usize].unwrap().damage);
             let Some(i) = best else { self.say("No ammunition"); return };
-            let n = pl.take(i, p.stack(i)); pl.ammo[k] = Stack::new(i, n);
+            pl.ammo[k] = pl.draw(i, p.stack(i));
         }
         let (x, y) = (self.s.player.x, self.s.player.y);
         let pl = &self.s.player;
@@ -336,7 +337,7 @@ impl Game {
         let wait = self.pause(&g, ammo);
         let now = self.s.world.tick;
         let pl = &mut self.s.player;
-        if pl.open_mag[k].n == 0 { pl.ammo[k].n -= 1; pl.open_mag[k] = Stack::new(ammo, p.combat.ammo_of[ammo as usize].map_or(1, |a| a.shots)); }
+        if pl.open_mag[k].n == 0 { pl.open_mag[k] = pl.ammo[k].unpack(p.shots(ammo)); }
         pl.open_mag[k].n -= 1;
         pl.gun_wait += wait;
         if g.slow_pct > 0 { pl.shot_slow = (100 - g.slow_pct as i64, now + SLOWED); }
@@ -354,7 +355,9 @@ impl Game {
     pub fn next_gun(&mut self) { if self.next_car_gun() { return; } let pl = &mut self.s.player; for k in 1..=3 { let i = (pl.gun + k) % 3; if pl.guns[i].n > 0 { pl.gun = i; break; } } }
 
     /// Put a gun or ammunition where it is used from. Returns how many were taken.
-    pub fn equip(&mut self, item: Id, n: u32) -> u32 {
+    pub fn equip(&mut self, item: Id, n: u32) -> u32 { self.equip_stack(Stack::new(item, n)) }
+    pub fn equip_stack(&mut self, more: Stack) -> u32 {
+        let Stack { item, n, .. } = more;
         let p = self.p.clone();
         let pl = &mut self.s.player;
         if p.combat.gun_of[item as usize].is_some() { if let Some(s) = pl.guns.iter_mut().find(|s| s.n == 0) { *s = Stack::new(item, 1); return 1; } return 0; }
@@ -364,8 +367,8 @@ impl Game {
         for i in (0..3).filter(|i| pl.guns[*i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.fits == a.fits)).collect::<Vec<_>>() {
             // What was meant for the gun before this one makes room.
             let old = pl.ammo[i];
-            if old.n > 0 && p.combat.ammo_of[old.item as usize].map_or(false, |b| b.fits != a.fits) { let k = pl.add(&p, old.item, old.n); pl.ammo[i].n -= k; }
-            let s = &mut pl.ammo[i]; if s.n == 0 || s.item == item { let k = n.min(cap - s.n); if k > 0 { *s = Stack::new(item, s.n + k); return k; } } }
+            if old.n > 0 && p.combat.ammo_of[old.item as usize].map_or(false, |b| b.fits != a.fits) { let k = pl.stow(&p, old); pl.ammo[i].n -= k; }
+            let s = &mut pl.ammo[i]; if s.n == 0 || s.item == item { let k = n.min(cap - s.n); if k > 0 { s.pour(more, k); return k; } } }
         0
     }
 
@@ -473,8 +476,9 @@ impl Game {
         let r = self.p.combat.player.respawn;
         let carried: Vec<Stack> = self.s.player.inv.iter_mut().map(std::mem::take).collect();
         let armor = self.undress();
+        let p = self.p.clone();
         let pl = &mut self.s.player;
-        let mut items: Vec<Stack> = carried.into_iter().chain([pl.hand]).chain([armor]).chain(pl.guns).chain(pl.ammo).chain(pl.logi.trash.iter().copied()).filter(|s| s.n > 0).collect();
+        let mut items: Vec<Stack> = carried.into_iter().chain([pl.hand]).chain([armor]).chain(pl.guns).chain((0..3).flat_map(|i| crate::rounds::join(&p, pl.f.ammo[i], pl.f.open_mag[i])).collect::<Vec<_>>()).chain(pl.logi.trash.iter().copied()).filter(|s| s.n > 0).collect();
         for (k, j) in pl.jobs.drain(..).enumerate() { items.extend(j.used.iter().chain(j.lent.iter().filter(|_| k == 0)).map(|u| Stack::new(u.0, u.1))); }
         for s in pl.inv.iter_mut().chain(&mut pl.logi.trash) { s.n = 0; }
         pl.hand.n = 0; pl.armor = Stack::default(); pl.guns = Default::default(); pl.ammo = Default::default(); pl.open_mag = Default::default(); pl.gun = 0;
@@ -502,7 +506,7 @@ impl Game {
         let p = self.p.clone();
         for i in 0..p.items.len() { if p.combat.gun_of[i].is_some() && self.s.player.count(i as Id) > 0 && self.s.player.guns.iter().all(|g| g.n == 0) { let k = self.equip(i as Id, 1); self.s.player.take(i as Id, k); } }
         for i in 0..p.items.len() { if p.combat.armor_of[i].is_some() && self.s.player.armor.n == 0 && self.s.player.count(i as Id) > 0 { let k = self.equip(i as Id, 1); self.s.player.take(i as Id, k); } }
-        for i in 0..p.items.len() { if p.combat.ammo_of[i].is_some() { let n = self.s.player.count(i as Id); if n > 0 { let k = self.equip(i as Id, n); self.s.player.take(i as Id, k); } } }
+        for i in 0..p.items.len() { if p.combat.ammo_of[i].is_some() { let n = self.s.player.count(i as Id); if n > 0 { self.arm(i as Id, n); } } }
     }
     /// The body under the pointer, if it is close enough to take things from.
     pub fn corpse_under(&self) -> Option<usize> { let (x, y) = self.s.player.aim; self.s.combat.corpses.iter().position(|c| (c.x - x).abs() < T * 3 / 4 && (c.y - y).abs() < T * 3 / 4) }
@@ -581,10 +585,13 @@ impl Game {
     /// A click on the gun rack: swap with the hand, or send what is there back to the inventory.
     pub fn rack_click(&mut self, i: usize, gun: bool, away: bool) {
         let p = self.p.clone();
+        // The magazine in use goes with the rest of its stack.
+        let h = self.s.player.hand;
+        if !gun && (away || h.n == 0 || p.shots(h.item) > 0 && self.s.player.f.ammo[i].get().or(self.s.player.f.open_mag[i].get()) != Some(h.item)) { self.unchamber(i); }
         let pl = &mut self.s.player;
         let s = if gun { pl.f.guns[i] } else { pl.f.ammo[i] };
         let set = |pl: &mut crate::player::Player, v: Stack| if gun { pl.guns[i] = v } else { pl.ammo[i] = v };
-        if away { if s.n > 0 { let k = pl.add(&p, s.item, s.n); set(pl, Stack::new(s.item, s.n - k)); } return; }
+        if away { if s.n > 0 { let k = pl.stow(&p, s); set(pl, s.some(s.n - k)); } return; }
         let h = pl.hand;
         if h.n == 0 { if s.n > 0 { pl.hand = s; set(pl, Stack::default()); } else if gun && pl.guns[i].n > 0 { pl.gun = i; } return; }
         if gun {
@@ -595,7 +602,7 @@ impl Game {
             let Some(a) = p.combat.ammo_of[h.item as usize] else { self.say("Only ammunition goes there"); return };
             if pl.guns[i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.fits != a.fits) { self.say("That ammunition does not fit this gun"); return; }
             if s.n > 0 && s.item != h.item { set(pl, h); pl.hand = s; return; }
-            let k = h.n.min(p.stack(h.item) - s.n.min(p.stack(h.item))); set(pl, Stack::new(h.item, s.n + k)); pl.hand.n -= k;
+            let k = h.n.min(p.stack(h.item) - s.n.min(p.stack(h.item))); let mut all = s; all.pour(h, k); set(pl, all); pl.hand.n -= k;
         }
     }
     /// A click on the armor slot.

@@ -75,7 +75,7 @@ impl Player {
         let cap = p.stack(item);
         let kept = self.reserved();
         let only = &self.notes.only;
-        for pass in 0..2 { for (i, s) in self.inv.iter_mut().enumerate() { if left > 0 && Some(i) != kept && ((pass == 0 && s.n > 0 && s.item == item && s.n < cap) || (pass == 1 && s.n == 0 && only.get(&i).map_or(true, |k| *k == item))) { let k = left.min(cap - s.n); s.pour(more, k); left -= k; } } }
+        for pass in 0..2 { for (i, s) in self.inv.iter_mut().enumerate() { if left > 0 && Some(i) != kept && ((pass == 0 && s.n > 0 && s.item == item && s.n < cap) || (pass == 1 && s.n == 0 && only.get(&i).map_or(true, |k| *k == item))) { let k = left.min(cap - s.n); s.pour(more, k); left -= k; if s.hurt > 0 && p.shots(item) > 0 { s.refill(p.shots(item)); } } } }
         self.sort();
         n - left
     }
@@ -291,6 +291,7 @@ impl Game {
         let mut gain: Vec<Stack> = vec![];
         if let Some(i) = q.item { gain.push(Stack { item: i, n: crate::rails::cost(p, e.p, e.dir), hurt: self.wear(e.id) }); }
         for s in e.slots.iter().chain(&e.out).chain(&e.mods).chain([&e.fuel, &e.held]) { if s.n > 0 && !(matches!(q.kind, Kind::Turret | Kind::Reactor) && std::ptr::eq(s, &e.held)) { gain.push(*s); } }
+        if q.kind == Kind::Turret && e.held.n > 0 { gain.push(p.as_magazine(e.held)); }
         // A craft cut short gives its ingredients back.
         if e.active && matches!(q.kind, Kind::Furnace | Kind::Assembler | Kind::Silo) { if let Some(r) = e.recipe { gain.extend(p.recipes[r as usize].solid.iter().map(|x| Stack::new(x.0, x.1))); } }
         for t in &e.tracks { for l in &t.lanes { for it in l { gain.push(Stack::new(it.0, 1)); } } }

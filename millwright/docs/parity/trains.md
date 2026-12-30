@@ -45,6 +45,7 @@ Base game 2.0, one player, no elevated rails (Space Age). "Same" follows the wik
 | A train runs over the player, enemies, cars and tanks, with force by weight and speed, and loses that speed | same in kind; a car that holds is pushed along | `a_train_runs_over_whoever_stands_in_its_way`, `a_train_wrecks_a_car_on_the_track` (w) |
 | Trains crash into each other, and both are damaged | same in kind; the formula is a guess | `trains_crash` |
 | Health and resistances | same | `python/tests/test_rules.py` |
+| What is too tough stops the train, stays in front of it and is hurt again as long as the train pushes on; nobody is left standing inside a car | same | `a_slow_train_pushes_against_tough_enemies_and_never_drives_through_them` |
 | Enemies a train has hit attack it | same | `enemies_that_are_hit_attack_the_train` |
 | Enemies in the way of a standing train walk around it, or bite through if there is no way | same in kind | `enemies_go_around_a_standing_train_or_break_through` |
 | Repair packs, and construction robots while it stands | same | `enemies_that_are_hit_attack_the_train`, `robots_mend_a_standing_train_and_blasts_hurt_it` |
