@@ -46,7 +46,7 @@ fn ore_color(p: &Protos, i: Id) -> C { if p.items[i as usize].id == "iron-ore" {
 pub fn draw(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     if ui.more.chart { map(cv, g, ui); crate::remote::chart(cv, g, ui); } else { world(cv, sp, g, ui); }
     let scene = ui.scene(g);
-    if !ui.more.chart { minimap(cv, sp, g); }
+    if !ui.more.chart { minimap(cv, sp, g, ui); }
     interface(cv, sp, g, ui, &scene);
 }
 
@@ -354,16 +354,16 @@ fn plain_color(g: &Game, x: i32, y: i32) -> C {
     if o.n > 0 { return ore_color(&g.p, o.item); }
     if w.is_water(x, y) { rgb(0x1f5573) } else { LAND }
 }
-fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
+fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let (x, y, n) = (cv.w - 211, 9, 200);
     let (px, py) = g.s.player.tile();
     // Redrawn a few times a second; it covers 200 tiles each way at one pixel a tile.
-    let key = g.s.world.tick / 20 * 1_000_003 + (px * 1000 + py) as u64;
-    if sp.small_map.as_ref().map_or(true, |m| m.0 != key) { let mut v = Vec::with_capacity((n * n) as usize); for j in 0..n { for i in 0..n { v.push(map_color(g, px + i - n / 2, py + j - n / 2)); } } sp.small_map = Some((key, v)); }
+    let key = (g.s.world.tick / 20 * 1_000_003 + (px * 1000 + py) as u64) * 4 + (ui.more.small + 1) as u64;
+    if sp.small_map.as_ref().map_or(true, |m| m.0 != key) { let mut v = Vec::with_capacity((n * n) as usize); for j in 0..n { for i in 0..n { v.push(map_color(g, px + ui.small_tiles(i - n / 2), py + ui.small_tiles(j - n / 2))); } } sp.small_map = Some((key, v)); }
     cv.rect(x - 3, y - 3, n + 6, n + 6, EDGE);
     let v = &sp.small_map.as_ref().unwrap().1;
     for j in 0..n { for i in 0..n { cv.dot(x + i, y + j, v[(j * n + i) as usize]); } }
-    for (t, c, s) in combat_view::dots(g).into_iter().chain(crate::alerts::dots(g, None)) { let (i, j) = ((t.0 - px + n / 2).clamp(0, n - 1), (t.1 - py + n / 2).clamp(0, n - 1)); if s < 7 && (i, j) != (t.0 - px + n / 2, t.1 - py + n / 2) { continue; } cv.rect((x + i - s / 2).max(x), (y + j - s / 2).max(y), s, s, c); }
+    for (t, c, s) in combat_view::dots(g).into_iter().chain(crate::alerts::dots(g, None)) { let at = (ui.small_pixels(t.0 - px) + n / 2, ui.small_pixels(t.1 - py) + n / 2); let (i, j) = (at.0.clamp(0, n - 1), at.1.clamp(0, n - 1)); if s < 7 && (i, j) != at { continue; } cv.rect((x + i - s / 2).max(x), (y + j - s / 2).max(y), s, s, c); }
     cv.rect(x + n / 2 - 2, y + n / 2 - 2, 5, 5, EDGE);
     cv.rect(x + n / 2 - 1, y + n / 2 - 1, 3, 3, rgb(0xffffff));
 }

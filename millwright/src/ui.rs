@@ -14,12 +14,12 @@ use serde::{Deserialize, Serialize};
 pub const ZOOMS: [i32; 8] = [6, 8, 12, 16, 24, 32, 48, 64];
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory, Strings, Answers }
+pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory, Strings, Answers, /** The logistic networks, a tag on the map, and all about a thing. */ Nets, Tag(u32), Pedia(crate::pedia::Topic) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 /// What the item selection window is choosing for.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), Answer(usize) }
+pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), Answer(usize), /** The one thing a slot of the inventory is kept for, and the picture on a tag. */ Slot(usize), Tag }
 /// The text box being typed in.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize) }
@@ -37,6 +37,9 @@ pub enum Act {
     /// A chest's requests: a slot, more or fewer, and the two switches.
     Ask(usize, usize), AskMore(i32), Buffers, Rid,
     Own(crate::personal::Own), Lib(crate::library::Lib), /** A sign that something is wrong, and the switch for its kind. */ Alert(crate::alerts::Alarm, usize), AlertOn(crate::alerts::Alarm),
+    /// The shelves of a window with more on them than fits, and how many rows they can be scrolled.
+    Shelf(i32),
+    Pin(usize), TagIcon, TagGone, Net(usize), NetShow, Pedia(crate::pedia::Topic), PediaTree(usize),
 }
 pub enum Elem {
     Panel { r: R, title: String },
@@ -92,6 +95,8 @@ pub struct More {
     /// The book that is open in the library, the planner that is open, and the sheet that a second click throws away.
     /// The middle of the view while looking from afar, in world units.
     pub far: Option<(i32, i32)>, /** The map instead of the world itself. */ pub chart: bool, /** The switches for alerts are shown; the place the next click on an alert goes to. */ pub alerts: bool, pub next_alert: usize, pub keys: [bool; 4],
+    /// Windows that were open before, and those gone back from; the tag being dragged and from where; the network shown; and how far the small map is zoomed in (-1: out).
+    pub trail: Vec<Open>, pub ahead: Vec<Open>, pub dragged: Option<(u32, (i32, i32))>, pub net: Option<usize>, pub small: i32, /** Rows the shelves of a window are scrolled down. */ pub shelf: i32,
     pub folder: Option<usize>, pub planner: Option<usize>, pub sure: Option<usize>,
     /// Left out of the blueprint being set up; its questions are shown instead of its parts.
     pub no_tiles: bool, pub no_mods: bool, pub params: bool,
@@ -174,7 +179,7 @@ impl Ui {
             Open::Entity(id) => if g.s.world.get(id).is_some() { self.inventory(g, ax, ay, &mut v, "Inventory"); self.entity(g, id, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); },
             Open::Tech => self.techs(g, &mut v),
             Open::Stats => self.stats(g, &mut v), Open::Power(id) => self.power(g, id, &mut v),
-            Open::Help => self.help(&mut v), Open::Victory => self.victory(g, &mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v), Open::Strings => self.strings(&mut v), Open::Answers => self.answers(g, &mut v),
+            Open::Help => self.help(&mut v), Open::Victory => self.victory(g, &mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v), Open::Strings => self.strings(&mut v), Open::Answers => self.answers(g, &mut v), Open::Nets => self.networks(g, &mut v), Open::Tag(i) => self.tag_window(g, i, &mut v), Open::Pedia(t) => self.pedia(g, t, &mut v),
         }
         if self.pick.is_some() { self.picker(g, &mut v); }
         v
@@ -187,13 +192,13 @@ impl Ui {
         let inv = &g.s.player.inv;
         let rows = (inv.len() as i32 + 9) / 10;
         panel(v, R::new(x, y, 432, 54 + rows * (S + 1)), title);
-        for (i, s) in inv.iter().enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + (i as i32 % 10) * (S + 1), y + 40 + (i as i32 / 10) * (S + 1), S, S), item: s.get().or(g.s.player.hand.get().filter(|_| g.s.player.kept == Some(i))), n: s.n, act: Act::Inv(i), dim: s.n == 0, mark: false }); }
+        for (i, s) in inv.iter().enumerate() { let only = g.s.player.notes.only.get(&i).copied(); v.push(Elem::Slot { r: R::new(x + 11 + (i as i32 % 10) * (S + 1), y + 40 + (i as i32 / 10) * (S + 1), S, S), item: s.get().or(g.s.player.hand.get().filter(|_| g.s.player.kept == Some(i))).or(only), n: s.n, act: Act::Inv(i), dim: s.n == 0, mark: only.is_some() }); }
     }
 
     /// Tabs and a search box, then the recipes of the open tab a family to a row. While searching, all tabs together.
     fn recipes(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>, act: fn(usize) -> Act, counts: bool, fits: &dyn Fn(usize) -> bool) {
         let list: Vec<(Id, usize)> = (0..g.p.recipes.len()).filter(|r| g.s.research.enabled[*r] && fits(*r)).map(|r| (g.p.recipes[r].item, r)).collect();
-        self.shelves(g, x, y, v, list, &|r| g.p.recipes[r].name.clone(), &mut |i, k, r, v| {
+        self.shelves(g, x, y, 306, v, list, &|r| g.p.recipes[r].name.clone(), &mut |i, k, r, v| {
             let n = if counts { g.craftable(k, 100) } else { 0 };
             v.push(Elem::Slot { r, item: Some(i), n: n * g.p.recipes[k].count, act: act(k), dim: counts && n == 0, mark: false });
         });
@@ -201,7 +206,8 @@ impl Ui {
     /// What a search would have found, were it researched.
     fn locked_name(&self, g: &Game, words: &str) -> Option<String> { g.p.recipes.iter().enumerate().find(|(k, r)| !g.s.research.enabled[*k] && r.name.to_lowercase().contains(words)).map(|(_, r)| r.name.clone()) }
     /// Lay things out on the tabbed shelves that the crafting, recipe and item selection windows share. Each is an item, for its picture and place, and a number of the caller's.
-    pub fn shelves(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>, mut list: Vec<(Id, usize)>, name: &dyn Fn(usize) -> String, slot: &mut dyn FnMut(Id, usize, R, &mut Vec<Elem>)) {
+    /// What doesn't fit in `room` pixels is scrolled to.
+    pub fn shelves(&self, g: &Game, x: i32, y: i32, room: i32, v: &mut Vec<Elem>, mut list: Vec<(Id, usize)>, name: &dyn Fn(usize) -> String, slot: &mut dyn FnMut(Id, usize, R, &mut Vec<Elem>)) {
         let searching = !self.search.is_empty();
         let tab_of = |i: Id| TABS.iter().position(|t| t.0 == g.p.items[i as usize].tab).unwrap_or(2);
         let used: Vec<usize> = (0..TABS.len()).filter(|k| list.iter().any(|x| tab_of(x.0) == *k)).collect();
@@ -211,13 +217,26 @@ impl Ui {
         v.push(Elem::Field { r: R::new(x, y + 34, 200, 24), text: self.search.clone(), hint: "Search (Ctrl+F)", field: Field::Search, on: self.field == Some(Field::Search), all: self.all });
         let words = self.search.to_lowercase();
         let (mut col, mut yy, mut last) = (0, y + 66, None);
+        let mut slots: Vec<(Id, usize, R)> = vec![];
         list.sort_by_key(|x| (tab_of(x.0), shelf(&g.p, x.0), x.0, x.1));
         for (i, k) in list.into_iter().filter(|x| if searching { name(x.1).to_lowercase().contains(&words) } else { tab_of(x.0) == tab }) {
             let row = shelf(&g.p, i);
             if col == 10 || (last.is_some() && last != Some(row) && !searching) { col = 0; yy += S + 1; }
-            slot(i, k, R::new(x + col * (S + 1), yy, S, S), v);
+            slots.push((i, k, R::new(x + col * (S + 1), yy, S, S)));
             last = Some(row); col += 1;
         }
+        let most = ((yy + S - (y + 66) - room + S) / (S + 1)).max(0);
+        let up = self.more.shelf.min(most) * (S + 1);
+        let all = R::new(x - 2, y + 65, 10 * (S + 1) + 14, room + 1);
+        if most > 0 {
+            v.push(Elem::Area { r: all, act: Act::Shelf(most) });
+            let (h, n) = (room * room / (room + most * (S + 1)), room);
+            v.push(Elem::Box { r: R::new(x + 10 * (S + 1) + 2, y + 66, 7, n), c: rgb(0x1a1f24) });
+            v.push(Elem::Box { r: R::new(x + 10 * (S + 1) + 2, y + 66 + (n - h) * self.more.shelf.min(most) / most, 7, h), c: ACCENT });
+            v.push(Elem::Clip(Some(all)));
+        }
+        for (i, k, r) in slots { let r = R::new(r.x, r.y - up, S, S); if r.y + S > all.y && r.y < all.y + all.h { slot(i, k, r, v); } }
+        if most > 0 { v.push(Elem::Clip(None)); }
         if last.is_none() { v.push(Elem::Label { x, y: yy + 4, size: 12, bold: false, text: if searching { self.locked_name(g, &words).map_or("Nothing by that name".into(), |t| format!("{t} is not researched yet")) } else { "Nothing here yet".into() }, c: SOFT }); }
     }
     pub fn crafting(&self, g: &Game, x: i32, y: i32, full: bool, v: &mut Vec<Elem>) {
@@ -489,11 +508,16 @@ impl Ui {
         }
         self.aim(g);
     }
+    /// How far the shelves under the pointer can be scrolled.
+    fn shelf_here(&self, g: &Game) -> Option<i32> { if self.open == Open::None && self.pick.is_none() { return None; } self.list(g, false).iter().rev().filter_map(|e| e.target()).find_map(|(r, a)| match a { Act::Shelf(n) if r.has(self.mouse) => Some(n), _ => None }) }
     pub fn scroll(&mut self, g: &mut Game, up: bool) {
         let n = if up { 1 } else { -1 };
         if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
+        else if let Some(most) = self.shelf_here(g) { self.more.shelf = (self.more.shelf.min(most) - n).clamp(0, most); }
         else if self.open == Open::Library && self.pick.is_none() { let n0 = g.s.player.plans.sheets_in(self.more.folder).len() as i32; self.rows[0] = (self.rows[0] - n).clamp(0, ((n0 + 6) / 7 - 3).max(0)); }
         else if self.pick.is_none() && self.under(g).is_some() && match self.open { Open::Character => self.more.page == 1, Open::Entity(id) => g.s.world.get(id).and_then(|e| g.p.ents[e.p as usize].role).map_or(false, |r| r.asks()), _ => false } { self.move_groups(g, -n); }
+        else if self.shift && self.alt_down && self.under(g) == Some(Act::Small) { self.alt_used = true; self.more.small = (self.more.small + n).clamp(-1, 2); }
+        else if matches!(self.open, Open::Pedia(_)) && self.pick.is_none() && self.under(g).is_some() { self.pedia_scroll(g, -n); }
         else if matches!(self.open, Open::Stats | Open::Power(_)) { let i = self.list_side(); self.move_list(g, i, -n); }
         else if self.open != Open::None && self.under(g).is_some() && !matches!(self.under(g), Some(Act::MapArea | Act::Quick(_) | Act::Bar(_) | Act::Do(_) | Act::OpenTech)) {}
         else if self.shift && g.s.player.tool == Tool::Paste { let l = &mut g.s.player.plans; let k = l.clips.len(); if k > 0 { l.clip = (l.clip + if up { 1 } else { k - 1 }) % k; g.say(format!("Copy {} of {k}", g.s.player.plans.clip + 1)); } }
@@ -502,7 +526,7 @@ impl Ui {
         else if up { self.zoom = (self.zoom + 1).min(ZOOMS.len() - 1); } else { self.zoom = self.zoom.saturating_sub(1); }
     }
     pub fn mouse_up(&mut self, g: &mut Game, b: Mouse) {
-        self.panning = None; self.bar = None; self.moving = None;
+        self.panning = None; self.bar = None; self.moving = None; self.tag_drop(g);
         if let Some((t, m)) = self.card.take() { if (m.0 - self.mouse.0).abs().max((m.1 - self.mouse.1).abs()) <= 4 { self.tech = t; if self.shift { if self.ctrl { self.put_first(g, t); } else { self.enqueue(g, t); } } } } self.sweep = None;
         let pl = &mut g.s.player;
         match b { Mouse::Right => pl.right = false, Mouse::Left => { pl.left = false; pl.last_built = None; pl.line = None; pl.planning = None; } Mouse::Middle => {} }
@@ -529,6 +553,8 @@ impl Ui {
         if self.field.map_or(false, |f| act != Some(Act::Focus(f))) { self.leave_field(g); }
         if self.more.names.is_some() && !matches!(act, Some(Act::Own(_))) { self.more.names = None; }
         if self.bar_menu.is_some() && !matches!(act, Some(Act::SetBar(..) | Act::Bar(_))) { self.bar_menu = None; }
+        if self.alt_down && self.alt_click(g, act, b) { return; }
+        if self.more.chart && act == Some(Act::MapArea) && !self.plans_on_map(g) && b != Mouse::Middle && self.tag_click(g, b == Mouse::Right) { return; }
         if let Some(act) = act.filter(|a| *a != Act::MapArea || !self.plans_on_map(g)) { self.press(g, act, b); return; }
         let right = b == Mouse::Right;
         if b == Mouse::Middle { return; }
@@ -567,11 +593,11 @@ impl Ui {
         if id != 0 && kind.map_or(false, |k| openable(k) || holds_fluid(k)) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
     }
     /// Open a window, or close them all.
-    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; self.more.sure = None; self.more.params = false; self.more.no_tiles = false; self.more.no_mods = false; if o != Open::Answers { self.more.asking = None; } }
+    pub fn show(&mut self, o: Open) { self.leave_tag(); self.remember(o); self.more.ahead.clear(); self.more.shelf = 0; self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; self.more.sure = None; self.more.params = false; self.more.no_tiles = false; self.more.no_mods = false; if o != Open::Answers { self.more.asking = None; } }
 
     pub fn press(&mut self, g: &mut Game, act: Act, b: Mouse) {
         let right = b == Mouse::Right;
-        if b == Mouse::Middle { if let Act::Quick(i) = act { let k = self.bars[i / 10] * 10 + i % 10; g.s.player.quick[k] = g.s.player.quick[k].is_none().then(|| g.s.player.hand.get().map(Link::Item)).flatten(); } return; }
+        if b == Mouse::Middle { if let Act::Quick(i) = act { let k = self.bars[i / 10] * 10 + i % 10; g.s.player.quick[k] = g.s.player.quick[k].is_none().then(|| g.s.player.hand.get().map(Link::Item)).flatten(); } if let Act::Inv(i) = act { self.keep_slot(g, i); } return; }
         let p = g.p.clone();
         match act {
             Act::Panel | Act::Look(_) | Act::Rack | Act::Alarm => {}
@@ -581,7 +607,7 @@ impl Ui {
             Act::Gun(i) | Act::Ammo(i) => g.rack_click(i, matches!(act, Act::Gun(_)), self.shift || self.ctrl),
             Act::Title => self.moving = Some(self.mouse),
             Act::Close => if self.pick.is_some() { self.pick = None; self.search.clear(); } else { self.show(Open::None); },
-            Act::Small => { let (x, y) = (self.mouse.0 - (self.w - 111), self.mouse.1 - 109); if !self.afar() { self.toggle_map(g); } self.more.far = Some((g.s.player.x + x * T, g.s.player.y + y * T)); }
+            Act::Small => { let (x, y) = (self.small_tiles(self.mouse.0 - (self.w - 111)), self.small_tiles(self.mouse.1 - 109)); if !self.afar() { self.toggle_map(g); } self.more.far = Some((g.s.player.x + x * T, g.s.player.y + y * T)); }
             Act::MapArea | Act::TechArea => self.panning = Some(self.mouse),
             Act::TechBar(down) => { self.panning = Some(self.mouse); self.bar = Some(down); }
             Act::OpenTech => self.toggle(g, Open::Tech),
@@ -589,7 +615,7 @@ impl Ui {
             Act::StartResearch(t) => self.enqueue(g, t),
             Act::Unqueue(t) => if right { g.dequeue(t); } else { self.tech = t; },
             Act::Recipe(r) => { let n = if self.shift { 1000 } else if right { 5 } else { 1 }; g.craft(r, n); }
-            Act::Job(i) => { if self.shift { while !g.s.player.jobs.is_empty() { let k = g.s.player.jobs.len() - 1; g.cancel_job(k); } } else { for k in 0..if right { 5 } else { 1 } { if i >= k { g.cancel_job(i - k); } } } }
+            Act::Job(i) => { if self.shift { let Some(what) = g.s.player.jobs.get(i).map(|j| j.recipe) else { return }; let mut k = i; while g.s.player.jobs.get(k).map_or(false, |j| j.recipe == what) { g.cancel_job(k); if k == 0 { break; } k -= 1; } } else { for k in 0..if right { 5 } else { 1 } { if i >= k { g.cancel_job(i - k); } } } }
             Act::Quick(i) => {
                 let k = self.bars[i / 10] * 10 + i % 10;
                 let held = match g.s.player.tool { Tool::None => g.s.player.hand.get().map(Link::Item), Tool::Ghost(i) => Some(Link::Item(i)), t => Some(Link::Tool(t)) };
@@ -603,7 +629,7 @@ impl Ui {
             Act::Bar(i) => self.bar_menu = if self.bar_menu == Some(i) { None } else { Some(i) },
             Act::SetBar(i, k) => { self.set_bar(i, k); self.bar_menu = None; }
             Act::Do(k) => self.shortcut(g, k, right),
-            Act::Tab(k) => { if self.open == Open::Stats { self.stat_tab = k; self.only.clear(); self.rows = [0, 0]; } else { self.tab = k; self.search.clear(); } }
+            Act::Tab(k) => { if self.open == Open::Stats { self.stat_tab = k; self.only.clear(); self.rows = [0, 0]; } else { self.tab = k; self.more.shelf = 0; self.search.clear(); } }
             Act::Span(k) => { self.span = k; self.rows = [0, 0]; }
             Act::ListBar(i) => self.jump_list(g, i),
             Act::Focus(Field::Amount) => if let Some(k) = self.asking { self.ask_click(g, self.more.section, k, false); },
@@ -614,6 +640,12 @@ impl Ui {
             Act::Focus(f) => { self.field = Some(f); if right { self.text_mut().clear(); } }
             Act::Only(i) => if let Some(k) = self.only.iter().position(|x| *x == i) { self.only.remove(k); } else { self.only.push(i); },
             Act::AllLines => self.only.clear(),
+            Act::Shelf(most) => { if let Some((r, _)) = self.scene(g).iter().filter_map(|e| e.target()).find(|t| matches!(t.1, Act::Shelf(_))) { if self.mouse.0 >= r.x + r.w - 13 { self.more.shelf = ((self.mouse.1 - r.y) * (most + 1) / r.h.max(1)).clamp(0, most); } } }
+            Act::Pin(k) => self.pin_click(g, k, right),
+            Act::TagIcon => if let Open::Tag(i) = self.open { if right { if let Some(t) = g.s.player.notes.tags.get_mut(&i) { t.icon = None; } } else { self.pick = Some(Pick::Tag); self.search.clear(); } },
+            Act::TagGone => if let Open::Tag(i) = self.open { g.s.player.notes.tags.remove(&i); self.show(Open::None); },
+            Act::Net(n) => self.more.net = Some(n), Act::NetShow => self.net_go(g),
+            Act::Pedia(t) => self.pedia_press(g, t), Act::PediaTree(t) => { self.tech = t; self.show(Open::Tech); self.show_tech(&p); }
             Act::Choose(i) => { let e = p.items[i as usize].place; match self.pick {
                 Some(Pick::Quick(k)) => g.s.player.quick[k] = Some(Link::Item(i)),
                 Some(Pick::Only(k)) if k >= 100 => { let l = &mut g.decon_of(self.more.planner).tiles; if !l.contains(&i) { if k - 100 < l.len() { l[k - 100] = i; } else { l.push(i); } } }
@@ -626,6 +658,8 @@ impl Ui {
                     g.adjust(id, |s| { if one && s.prio[1] == 0 { s.prio[1] = -1; } s.filters.retain(|x| *x != i); if k < s.filters.len() { s.filters[k] = i; } else { s.filters.push(i); } });
                 },
                 Some(Pick::Ask) => return self.ask_for(g, i),
+                Some(Pick::Slot(k)) => { g.s.player.notes.only.insert(k, i); g.s.player.sort(); }
+                Some(Pick::Tag) => if let Open::Tag(k) = self.open { if let Some(t) = g.s.player.notes.tags.get_mut(&k) { t.icon = Some(i); } },
                 Some(Pick::Icon(k)) => if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons[k] = i; } else { d.icons.push(i); } },
                 None => {}
             } self.pick = None; self.search.clear(); }
@@ -842,9 +876,10 @@ impl Ui {
         }
         if self.alt_down {
             self.alt_used = true;
-            match k { "b" => self.shortcut(g, Glyph::Print, false), "d" => self.shortcut(g, Glyph::Decon, false), "u" => self.shortcut(g, Glyph::Upgrade, false), "t" => self.shortcut(g, Glyph::Artillery, false), _ => {} }
+            self.alt_key(g, k);
             return;
         }
+        if self.window_key(g, k) { return; }
         match k {
             "w" | "a" | "s" | "d" if self.afar() => self.more.keys[match k { "w" => 0, "d" => 1, "s" => 2, _ => 3 }] = true,
             "w" => g.s.player.keys[0] = true, "d" => g.s.player.keys[1] = true, "s" => g.s.player.keys[2] = true, "a" => g.s.player.keys[3] = true,
@@ -858,9 +893,9 @@ impl Ui {
                 if self.open == Open::Draft { self.nudge(-dx.signum(), -dy.signum()); return; }
                 match self.open { Open::Stats | Open::Power(_) => { let i = self.list_side(); self.move_list(g, i, -dy); } Open::Tech => self.move_tree(&g.p, dx * 95, dy * 84), _ => self.pan_view(dx * 60, dy * 60) }
             }
-            "m" => self.shortcut(g, Glyph::Map, false),
+            "m" | "tab" => self.shortcut(g, Glyph::Map, false),
             "space" => g.s.player.trigger = Some(self.shift),
-            "tab" | "c" => g.next_gun(),
+            "c" => g.next_gun(),
             "f" => { g.s.player.picking = true; g.pick_ground(); }
             "z" => g.drop_one(),
             "x" => self.bars.swap(0, 1),

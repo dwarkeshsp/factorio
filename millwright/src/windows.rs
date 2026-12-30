@@ -12,7 +12,7 @@ const LINES: [u32; 10] = [0xf2b84b, 0x5cb8e6, 0xe8705a, 0x7fcf6b, 0xc58be8, 0xf0
 /// Rows of a graph window's list on screen at once.
 pub const ROWS: i32 = 8;
 const DIVIDE: C = rgb(0x3a444e);
-fn label(v: &mut Vec<Elem>, x: i32, y: i32, size: u8, bold: bool, c: C, t: impl Into<String>) { v.push(Elem::Label { x, y, size, bold, text: t.into(), c }); }
+pub fn label(v: &mut Vec<Elem>, x: i32, y: i32, size: u8, bold: bool, c: C, t: impl Into<String>) { v.push(Elem::Label { x, y, size, bold, text: t.into(), c }); }
 
 /// Text broken into lines of about `n` letters.
 pub fn wrap(t: &str, n: usize) -> Vec<String> { let mut out = vec![String::new()]; for w in t.split(' ') { if !out.last().unwrap().is_empty() && out.last().unwrap().len() + 1 + w.len() > n { out.push(String::new()); } let l = out.last_mut().unwrap(); if !l.is_empty() { l.push(' '); } *l += w; } out }
@@ -46,7 +46,7 @@ pub fn recipe_art(p: &Protos, r: usize, px: i32) -> Sprite {
     out
 }
 /// A rate a minute, given in thousandths.
-fn rate(m: i64) -> String { if m >= 10_000_000 { format!("{}.{}k/m", m / 1_000_000, m % 1_000_000 / 100_000) } else if m >= 100_000 { format!("{}/m", (m + 500) / 1000) } else { format!("{}.{}/m", m / 1000, m % 1000 / 100) } }
+pub fn rate(m: i64) -> String { if m >= 10_000_000 { format!("{}.{}k/m", m / 1_000_000, m % 1_000_000 / 100_000) } else if m >= 100_000 { format!("{}/m", (m + 500) / 1000) } else { format!("{}.{}/m", m / 1000, m % 1000 / 100) } }
 
 /// Where every technology's card stands: a column for each step from the start, ordered to keep lines short.
 fn tree(p: &Protos) -> Vec<(i32, i32)> {
@@ -197,6 +197,7 @@ impl Ui {
             }
             None => { label(v, b.x + 8, b.y + 5, 12, true, SOFT, "No research selected"); label(v, b.x + 8, b.y + 24, 11, false, SOFT, "Press T for technologies"); }
         }
+        self.pins(g, v);
         // For someone who has read nothing.
         if g.s.world.tick < 36_000 && self.open == Open::None && !self.afar() { label(v, 12, 8, 13, true, rgb(0xffe9b0), "Esc: list of all controls"); }
     }
@@ -398,7 +399,7 @@ impl Ui {
         let list: Vec<(Id, usize)> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; match self.pick {
             Some(Pick::Only(k)) if k >= 100 => p.items[*i as usize].floor > 0 || p.items[*i as usize].fills, Some(Pick::Only(_)) => e.is_some(), Some(Pick::From(_)) => e.is_some() || p.items[*i as usize].module.is_some(),
             Some(Pick::To(k)) => match self.pair(g, k) { Some(r) => *i != r && match (e, p.items[r as usize].place) { (Some(e), Some(r)) => family(p, r, e), _ => p.items[r as usize].module.is_some() && p.items[*i as usize].module.is_some() }, None => false }, Some(Pick::Set(_) | Pick::Ask) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
-        self.shelves(g, x + 11, y + 40, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
+        self.shelves(g, x + 11, y + 40, 330, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
         v.push(close(x + 428, y));
     }
 
