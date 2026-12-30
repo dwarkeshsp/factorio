@@ -180,6 +180,7 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     let it = &p.items[item as usize];
     let recipe = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) => Some(r), Act::Panel | Act::Quick(_) | Act::Choose(_) => p.recipe_for(item), _ => None };
     let mut lines: Vec<(Option<Id>, String, C)> = vec![];
+    if let Act::Inv(i) = act { if let (Some(s), Some(e)) = (g.s.player.inv.get(i).filter(|s| s.hurt > 0), it.place) { let most = p.combat.hp[e as usize] / 1000; lines.push((None, format!("Damaged: health {} of {most}", most - (s.hurt as i64 + 999) / 1000), rgb(0xe0b030))); } }
     if let Some(r) = recipe {
         let rec = &p.recipes[r];
         lines.push((None, format!("Takes {}.{} s{}", rec.ticks / 60, rec.ticks % 60 / 6, if rec.count > 1 && rec.products.len() < 2 { format!(", makes {}", rec.count) } else { String::new() }), SOFT));
@@ -267,7 +268,7 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if stands(g, e) { lines.push((None, "Nothing on it is moving".into(), rgb(0xffd75a))); }
         if q.burner || q.kind == Kind::Reactor { lines.push(match e.fuel.get() { Some(i) => (Some(i), format!("{} as fuel", e.fuel.n), TEXT), None => (None, "No fuel in stock".into(), SOFT) }); }
         for f in ui.facts(g, e, true) { lines.push((None, f, SOFT)); }
-        for (i, n) in &q.drops { lines.push((Some(*i), format!("Gives {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); }
+        for (i, n) in &q.drops { lines.push((Some(*i), format!("Gives {} {}", if q.more > 0 { format!("{n} to {}", n + q.more) } else { n.to_string() }, p.items[*i as usize].name.to_lowercase()), TEXT)); }
     } else if let Some((e, x, y, _)) = g.ghost().filter(|e| p.ents[e.0 as usize].kind == Kind::Drill) {
         title = format!("{} here", p.ents[e as usize].name);
         let sum = g.ore_under(e, x, y);

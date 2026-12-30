@@ -134,7 +134,9 @@
    "buffer-chest": 350,
    "requester-chest": 350,
    "tree": 50,
+   "dead-tree": 20,
    "rock": 500,
+   "huge-rock": 2000,
    "arithmetic-combinator": 150,
    "decider-combinator": 150,
    "selector-combinator": 150,
@@ -7099,6 +7101,28 @@
    "w": 2,
    "h": 2,
    "mine_ms": 0
+  },
+  {
+   "id": "dead-tree",
+   "type": "tree",
+   "w": 1,
+   "h": 1,
+   "mine_ms": 500,
+   "drops": {
+    "wood": 2
+   }
+  },
+  {
+   "id": "huge-rock",
+   "type": "rock",
+   "w": 3,
+   "h": 3,
+   "mine_ms": 3000,
+   "drops": {
+    "stone": 24,
+    "coal": 24
+   },
+   "drops_more": 26
   }
  ],
  "technologies": [

@@ -173,7 +173,9 @@ impl Rules {
 // ---- state ----
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
-pub struct Area { pub smog: i64, pub trees: u32, /** Thirds of a tree's leaves lost to pollution. */ pub bare: u32, pub water: u32 }
+pub struct Area { pub smog: i64, pub trees: u32, /** Thirds of a tree's leaves lost to pollution. */ pub bare: u32, pub water: u32,
+    /** Trees long dead, which take in a tenth as much and can lose nothing. */ #[serde(default)] pub dead: u32,
+    /** Floor laid on the ground, which takes in nothing. */ #[serde(default)] pub paved: u32 }
 
 /// Creatures gathering for an attack, on their way to one, or off to found a new nest.
 #[derive(Clone, Serialize, Deserialize)]
@@ -238,10 +240,11 @@ impl Combat {
     /// Count what soaks up pollution in one chunk.
     fn survey(&mut self, p: &Protos, w: &World, k: i32) {
         let (cx, cy) = (k % CHUNKS * CHUNK, k / CHUNKS * CHUNK);
-        let (mut trees, mut water) = (0, 0);
-        for y in cy..cy + CHUNK { for x in cx..cx + CHUNK { if w.is_water(x, y) { water += 1; } else if w.at(x, y).map_or(false, |e| p.ents[e.p as usize].kind == Kind::Tree) { trees += 1; } } }
+        let (mut trees, mut water, mut dead) = (0, 0, 0);
+        for y in cy..cy + CHUNK { for x in cx..cx + CHUNK { if w.is_water(x, y) { water += 1; } else if let Some(e) = w.at(x, y) { let q = &p.ents[e.p as usize]; if q.kind == Kind::Tree { if q.id == "dead-tree" { dead += 1; } else { trees += 1; } } } } }
         let a = &mut self.areas[k as usize];
-        a.trees = trees; a.water = water; a.bare = a.bare.min(trees * 3);
+        a.trees = trees; a.water = water; a.dead = dead;
+        if !w.floor.is_empty() || a.paved > 0 { a.paved = (cx..cx + CHUNK).map(|x| w.floor.range((x, cy)..(x, cy + CHUNK)).count() as u32).sum(); } a.bare = a.bare.min(trees * 3);
     }
     /// The evolution factor in thousandths.
     pub fn evolution(&self) -> i64 { let t = self.evo.iter().map(|v| *v as i128).sum::<i128>(); (t * 1000 / (EVO + t)) as i64 }
@@ -396,8 +399,8 @@ impl Game {
         for (i, a) in c.areas.iter_mut().enumerate() {
             if a.smog <= 0 { continue; }
             let leaves = a.trees as i64 * 3 - a.bare as i64;
-            let part = [a.water as i64 * 25 * BEAT / 60, ((CHUNK * CHUNK) as i64 - a.water as i64) * 18 * BEAT / 60];
-            let soak = (a.water as i64 * 25 + ((CHUNK * CHUNK) as i64 - a.water as i64) * 18 + leaves * 1000 / 3) * BEAT / 60;
+            let part = [a.water as i64 * 25 * BEAT / 60, ((CHUNK * CHUNK) as i64 - a.water as i64 - a.paved as i64).max(0) * 18 * BEAT / 60];
+            let soak = (a.water as i64 * 25 + ((CHUNK * CHUNK) as i64 - a.water as i64 - a.paved as i64).max(0) * 18 + leaves * 1000 / 3 + a.dead as i64 * 100) * BEAT / 60;
             // When there is less than all of them could take, each gets its share.
             let had = a.smog; let took = soak.min(had); let mut left = took;
             for (n, w) in [(POND, part[0]), (SOIL, part[1])] { let k = if soak > 0 { (w as i128 * took as i128 / soak as i128) as i64 } else { 0 }; soaked[(n == SOIL) as usize] += k; left -= k; }
@@ -410,6 +413,9 @@ impl Game {
         }
         let tree = p.ents.iter().position(|e| e.kind == Kind::Tree).map_or(SOIL, |e| e as Id);
         for (n, k) in [(POND, soaked[0]), (SOIL, soaked[1]), (tree, soaked[2])] { if k > 0 { *c.soaked.entry(n).or_insert(0) += k; } }
+        // Damaged trees grow back, slowly.
+        let sick: Vec<u32> = self.s.world.hurt.keys().copied().filter(|i| !c.blazes.contains_key(i) && self.s.world.get(*i).map_or(false, |e| p.ents[e.p as usize].kind == Kind::Tree)).collect();
+        for i in sick { let h = self.s.world.hurt.get_mut(&i).unwrap(); *h -= 500; if *h <= 0 { self.s.world.hurt.remove(&i); } }
         // Nests eat it and save it up for attackers.
         if !p.combat.enemies || c.calm { return; }
         let evo = c.evolution();

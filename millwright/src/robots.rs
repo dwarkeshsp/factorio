@@ -274,8 +274,8 @@ impl Game {
                 if q.kind == Kind::Cliff { let at = self.blaster(); if r.load.first().map(|s| s.item) != at { return true; } r.load.clear(); if let Some(c) = at.and_then(|i| p.combat.capsule_of[i as usize].clone()) { self.open(&c, e.cx2() * T / 2, e.cy2() * T / 2); } self.s.world.remove(id); self.s.player.plans.decon.remove(&id); return true; }
                 // Chests are emptied first, a load at a time; anything else comes away with what is in it.
                 if q.slots > 0 && q.kind != Kind::Roboport { let most = self.robot_cargo(); if let Some(s) = self.s.world.get_mut(id).unwrap().slots.iter_mut().find(|s| s.n > 0) { let k = s.n.min(most); r.load.push(s.some(k)); s.n -= k; return true; } }
-                for m in self.stacks(&e).into_iter().chain(q.drops.iter().map(|d| Stack::new(d.0, d.1))) { match r.load.iter_mut().find(|s| s.item == m.item) { Some(s) => s.pour(m, m.n), None => r.load.push(m) } }
-                for (i, n) in &q.drops { self.made(*i, *n, false); }
+                for m in self.stacks(&e).into_iter().chain(self.drops_of(&e).iter().map(|d| Stack::new(d.0, d.1))) { match r.load.iter_mut().find(|s| s.item == m.item) { Some(s) => s.pour(m, m.n), None => r.load.push(m) } }
+                for (i, n) in self.drops_of(&e) { self.made(i, n, false); }
                 if let Some(k) = self.s.player.history.taken.get_mut(e.p as usize) { *k += 1; }
                 self.s.player.plans.decon.remove(&id);
                 self.bridge(id);

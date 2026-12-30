@@ -327,7 +327,11 @@ impl Game {
         if p.combat.armor_of[item as usize].is_some() { if pl.armor.n == 0 { self.put_on(item); return 1; } return 0; }
         let Some(a) = p.combat.ammo_of[item as usize] else { return 0 };
         let cap = p.stack(item);
-        for i in (0..3).filter(|i| pl.guns[*i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.fits == a.fits)).collect::<Vec<_>>() { let s = &mut pl.ammo[i]; if s.n == 0 || s.item == item { let k = n.min(cap - s.n); if k > 0 { *s = Stack::new(item, s.n + k); return k; } } }
+        for i in (0..3).filter(|i| pl.guns[*i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.fits == a.fits)).collect::<Vec<_>>() {
+            // What was meant for the gun before this one makes room.
+            let old = pl.ammo[i];
+            if old.n > 0 && p.combat.ammo_of[old.item as usize].map_or(false, |b| b.fits != a.fits) { let k = pl.add(&p, old.item, old.n); pl.ammo[i].n -= k; }
+            let s = &mut pl.ammo[i]; if s.n == 0 || s.item == item { let k = n.min(cap - s.n); if k > 0 { *s = Stack::new(item, s.n + k); return k; } } }
         0
     }
 

@@ -126,7 +126,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             Kind::Cliff => crate::terrain::run(w, e) | (hash(3, e.x, e.y) % 2 * 16) as u8,
             // A reactor's lamp shows that it burns, the pipes around it whether they are hot.
             Kind::Reactor => (on != (g.degrees(e) >= heat::WORKS)) as u8,
-            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.phase >= Game::PARTS) as u8, Kind::Turret => e.phase as u8, Kind::Laser => ((e.phase + 1) / 2 % 8) as u8, Kind::Gate => e.dir % 2, Kind::Mine => g.armed(e) as u8, Kind::Artillery => (e.phase / 2 % 32) as u8, _ => if e.flip { e.dir + 4 } else { e.dir },
+            Kind::Tree => (hash(3, e.x, e.y) % if q.id == "tree" { 6 } else { 2 }) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.phase >= Game::PARTS) as u8, Kind::Turret => e.phase as u8, Kind::Laser => ((e.phase + 1) / 2 % 8) as u8, Kind::Gate => e.dir % 2, Kind::Mine => g.armed(e) as u8, Kind::Artillery => (e.phase / 2 % 32) as u8, _ => if e.flip { e.dir + 4 } else { e.dir },
         };
         let frame = if q.kind == Kind::Flame { combat_view::sweep(e) } else if q.kind == Kind::Gate { (e.phase * 4 / crate::gates::OPEN).clamp(0, 4) as u8 } else if q.kind.guard() && q.kind != Kind::Laser && q.kind != Kind::Turret { 0 } else if on && q.kind != Kind::Laser { ph } else { 0 };
         let on = if q.kind == Kind::HeatPipe { g.degrees(e) >= heat::WORKS } else { on || q.kind.guard() || q.kind == Kind::Gate };
@@ -417,7 +417,8 @@ fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
         let smog = g.s.combat.smog(t.0, t.1) / crate::combat::UNIT;
         if smog > 0 { s += &format!(".  Pollution {smog}"); }
         let tw = cv.text_width(&s, 13, true);
-        let (x, y) = ((ui.mouse.0 + 16).min(ui.w - tw - 16), (ui.mouse.1 + 16).min(ui.h - 40));
+        let by = if g.s.player.tool == crate::plans::Tool::None { 16 } else { 48 };
+        let (x, y) = ((ui.mouse.0 + by).min(ui.w - tw - 16), (ui.mouse.1 + 16).min(ui.h - 40));
         cv.rect(x - 6, y - 4, tw + 12, 26, a(PANEL, 235)); cv.text(x, y, &s, 13, true, TEXT);
     }
 }
