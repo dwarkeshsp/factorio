@@ -178,7 +178,6 @@ def test_a_browser_recording_becomes_a_run_folder(tmp_path):
 
 
 def test_a_cut_off_game_goes_on_with_the_same_conversation(tmp_path):
-    import pytest
     cfg = {**BASE, "minutes": 1, "model": "claude-opus-5-6"}
 
     class Dies(FakeClaude):
@@ -190,8 +189,7 @@ def test_a_cut_off_game_goes_on_with_the_same_conversation(tmp_path):
     whole = FakeClaude()
     run.play(tmp_path / "a", Claude("claude-opus-5-6", "s", client=whole), cfg)
     first = Dies()
-    with pytest.raises(RuntimeError):
-        run.play(tmp_path / "b", Claude("claude-opus-5-6", "s", client=first), cfg)
+    assert run.play(tmp_path / "b", Claude("claude-opus-5-6", "s", client=first), cfg)["ended"] == "failed"
     second = FakeClaude()
     second.sent = list(first.sent)
     s = run.resume(tmp_path / "b", Claude("claude-opus-5-6", "s", client=second), cfg)
