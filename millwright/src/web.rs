@@ -34,6 +34,7 @@ pub extern "C" fn start(seed: u32) -> u32 {
 pub extern "C" fn start_planned(seed: u32) -> u32 {
     let r = (|| -> Result<Session, String> {
         let v: serde_json::Value = serde_json::from_str(&text()).map_err(|e| e.to_string())?;
+        if let Some(save) = v["save"].as_str() { return Session::taken_over(save, v["plan"].as_str().unwrap_or("{}")); }
         Session::planned(v["rules"].as_str().unwrap_or(include_str!("../data/base.json")), seed as u64, v["plan"].as_str().unwrap_or("{}"))
     })();
     match r { Ok(s) => { S.with(|c| *c.borrow_mut() = Some(s)); 1 } Err(e) => { put(e); 0 } }
@@ -52,7 +53,7 @@ pub extern "C" fn events() -> u32 { let t = text(); match serde_json::from_str::
 #[no_mangle]
 pub extern "C" fn run(ticks: u32) { with(|s| s.run(ticks)) }
 #[no_mangle]
-pub extern "C" fn tick() -> u32 { with(|s| s.g.s.world.tick as u32) }
+pub extern "C" fn tick() -> u32 { with(|s| s.now() as u32) }
 /// Draws the frame and returns where its 1280 by 720 RGBA pixels are.
 #[no_mangle]
 pub extern "C" fn frame() -> *const u8 { with(|s| s.frame().as_ptr() as usize) as *const u8 }

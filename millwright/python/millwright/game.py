@@ -1,24 +1,33 @@
+import gzip
 import json
 import subprocess
+import tempfile
 from pathlib import Path
 
 from PIL import Image
 
 BINARY = Path(__file__).resolve().parents[2] / "target" / "release" / "millwright"
+SAVES = Path(__file__).resolve().parents[2] / "data" / "saves"
 
 
 class Game:
     """One running game. It advances only when told to, so nothing happens while a model thinks.
 
     `rules` and `plan` are JSON files: the rules of the world, and what stands in it already and what will change on the way.
+    A plan with a `from` takes over the saved game of that name in `data/saves`, rules and all.
     """
 
     def __init__(self, seed=1, rules=None, load=None, plan=None, binary=BINARY):
         self.p = subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         if load:
             self._send({"cmd": "load", "path": str(load)})
-        else:
-            self._send({"cmd": "new", "seed": seed, **({"rules": str(rules)} if rules else {}), **({"plan": str(plan)} if plan else {})})
+            return
+        old = plan and json.loads(Path(plan).read_text()).get("from")
+        with tempfile.NamedTemporaryFile(suffix=".json") as f:
+            if old:
+                f.write(gzip.decompress((SAVES / f"{old}.json.gz").read_bytes()))
+                f.flush()
+            self._send({"cmd": "new", "seed": seed, **({"rules": str(rules)} if rules else {}), **({"plan": str(plan)} if plan else {}), **({"save": f.name} if old else {})})
 
     def _send(self, cmd):
         self.p.stdin.write((json.dumps(cmd) + "\n").encode())

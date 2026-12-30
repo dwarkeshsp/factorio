@@ -80,3 +80,20 @@ fn a_lost_pole_darkens_the_coal_mine() {
     assert!(t["drills"].as_u64().unwrap() > 0, "{t}");
     println!("{t}");
 }
+#[test]
+fn a_game_taken_over_scores_from_that_moment() {
+    let mut old = Session::planned(RULES, 1, &format!(r#"{{"setup":[{LINE}]}}"#)).unwrap();
+    old.run(5000);
+    let mut s = Session::taken_over(&old.save(), r#"{"from":"x","shifts":[{"name":"turn","when":{"tick":300},"change":{"do":"rules","patch":{"recipes":{"copper-cable":{"products":{"copper-cable":3}}}}}}]}"#).unwrap();
+    assert_eq!((s.now(), s.score.now(&s.g)), (0, 0.0));
+    let made = |s: &Session| s.g.s.stats.machine_made.iter().sum::<u64>();
+    assert_eq!(made(&s), 0);
+    s.run(299);
+    assert!(s.shifts[0].done.is_none());
+    let mut b = Session::load(&s.save()).unwrap();
+    s.run(4000); b.run(4000);
+    assert_eq!(s.shifts[0].done, Some(300));
+    assert_eq!(s.report()["score_by_minute"].as_array().unwrap().len(), 1);
+    assert_eq!(s.report()["tick"], 4299);
+    assert_eq!(s.report().to_string(), b.report().to_string());
+}

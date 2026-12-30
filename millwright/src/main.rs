@@ -6,7 +6,7 @@ use std::io::{BufRead, Write};
 
 #[derive(Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
-enum Cmd { New { seed: u64, #[serde(default)] rules: Option<String>, #[serde(default)] plan: Option<String> }, Events { events: Vec<Event> }, Frame, Report, Census, Save { path: String }, Load { path: String } }
+enum Cmd { New { seed: u64, #[serde(default)] rules: Option<String>, #[serde(default)] plan: Option<String>, #[serde(default)] save: Option<String> }, Events { events: Vec<Event> }, Frame, Report, Census, Save { path: String }, Load { path: String } }
 
 fn main() {
     let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
@@ -18,7 +18,8 @@ fn main() {
         let r: Result<serde_json::Value, String> = (|| {
             let c: Cmd = serde_json::from_str(&line).map_err(|e| e.to_string())?;
             match c {
-                Cmd::New { seed, rules, plan } => { let r = match rules { Some(p) => std::fs::read_to_string(p).map_err(|e| e.to_string())?, None => include_str!("../data/base.json").to_string() }; s = Some(match plan { Some(f) => Session::planned(&r, seed, &std::fs::read_to_string(f).map_err(|e| e.to_string())?)?, None => Session::new(&r, seed)? }); }
+                Cmd::New { plan: Some(f), save: Some(b), .. } => s = Some(Session::taken_over(&std::fs::read_to_string(b).map_err(|e| e.to_string())?, &std::fs::read_to_string(f).map_err(|e| e.to_string())?)?),
+                Cmd::New { seed, rules, plan, .. } => { let r = match rules { Some(p) => std::fs::read_to_string(p).map_err(|e| e.to_string())?, None => include_str!("../data/base.json").to_string() }; s = Some(match plan { Some(f) => Session::planned(&r, seed, &std::fs::read_to_string(f).map_err(|e| e.to_string())?)?, None => Session::new(&r, seed)? }); }
                 Cmd::Load { path } => s = Some(Session::load(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)?),
                 c => {
                     let s = s.as_mut().ok_or("no game yet")?;
@@ -32,7 +33,7 @@ fn main() {
                     }
                 }
             }
-            Ok(serde_json::json!({ "ok": true, "tick": s.as_ref().map(|s| s.g.s.world.tick), "width": W, "height": H }))
+            Ok(serde_json::json!({ "ok": true, "tick": s.as_ref().map(|s| s.now()), "width": W, "height": H }))
         })();
         let v = r.unwrap_or_else(|e| serde_json::json!({ "error": e }));
         writeln!(out, "{v}").unwrap();
