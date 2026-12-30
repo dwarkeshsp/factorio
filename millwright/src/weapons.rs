@@ -103,7 +103,7 @@ impl Game {
         let (x, y) = (e.cx2() * T / 2, e.cy2() * T / 2);
         let empty = e.held.n == 0 && e.slots[0].n == 0;
         let aim = self.pick(id, (x, y), r.range * T + T, &|_, _| true);
-        if empty && aim.is_some() { self.alarm(x, y, Alarm::NoAmmo); }
+        if aim.is_some() { self.alarm(x, y, if empty { Alarm::NoAmmo } else { Alarm::Firing }); }
         let rate = self.s.combat.rate_pct;
         let e = self.s.world.get_mut(id).unwrap();
         e.status = if empty { Status::NoAmmo } else if aim.is_some() { Status::Working } else { Status::Idle };
@@ -327,7 +327,11 @@ impl Game {
         if p.combat.armor_of[item as usize].is_some() { if pl.armor.n == 0 { self.put_on(item); return 1; } return 0; }
         let Some(a) = p.combat.ammo_of[item as usize] else { return 0 };
         let cap = p.stack(item);
-        for i in (0..3).filter(|i| pl.guns[*i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.fits == a.fits)).collect::<Vec<_>>() { let s = &mut pl.ammo[i]; if s.n == 0 || s.item == item { let k = n.min(cap - s.n); if k > 0 { *s = Stack::new(item, s.n + k); return k; } } }
+        for i in (0..3).filter(|i| pl.guns[*i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.fits == a.fits)).collect::<Vec<_>>() {
+            // What was meant for the gun before this one makes room.
+            let old = pl.ammo[i];
+            if old.n > 0 && p.combat.ammo_of[old.item as usize].map_or(false, |b| b.fits != a.fits) { let k = pl.add(&p, old.item, old.n); pl.ammo[i].n -= k; }
+            let s = &mut pl.ammo[i]; if s.n == 0 || s.item == item { let k = n.min(cap - s.n); if k > 0 { *s = Stack::new(item, s.n + k); return k; } } }
         0
     }
 

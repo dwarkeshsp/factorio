@@ -1,6 +1,7 @@
 //! Construction and logistic robots: the networks that roboports form, who is sent to do what, flying and charging.
 //! Who has been promised what is worked out from the robots themselves each time, so there is nothing else to keep in step.
 use crate::personal::ME;
+use crate::alerts::Alarm;
 use crate::plans::{untile, Wish};
 use crate::proto::*;
 use crate::sim::Game;
@@ -164,7 +165,7 @@ impl Game {
             Job::Rest => {
                 // With something nobody has room for it can only wait.
                 if !r.load.is_empty() { self.fly(r, (r.x, r.y)); return true; }
-                if self.s.world.tick % BEAT == 0 || !self.port_room(r.home, r.item) { if let Some(id) = self.near_port((r.x, r.y), Some(r.item)) { r.home = id; } }
+                if self.s.world.tick % BEAT == 0 || !self.port_room(r.home, r.item) { if let Some(id) = self.near_port((r.x, r.y), Some(r.item)) { r.home = id; } else { self.alarm(r.x / (F / T), r.y / (F / T), Alarm::NoBerth); } }
                 let o = *self.layout.robots.port(r.home).unwrap();
                 if self.fly(r, mid(o.cx, o.cy)) && self.insert(o.id, r.item, 1, false) == 1 { return false; }
             }
@@ -276,8 +277,8 @@ impl Game {
                 if q.kind == Kind::Cliff { let at = self.blaster(); if r.load.first().map(|s| s.item) != at { return true; } r.load.clear(); if let Some(c) = at.and_then(|i| p.combat.capsule_of[i as usize].clone()) { self.open(&c, e.cx2() * T / 2, e.cy2() * T / 2); } self.s.world.remove(id); self.s.player.plans.decon.remove(&id); return true; }
                 // Chests are emptied first, a load at a time; anything else comes away with what is in it.
                 if q.slots > 0 && q.kind != Kind::Roboport { let most = self.robot_cargo(); if let Some(s) = self.s.world.get_mut(id).unwrap().slots.iter_mut().find(|s| s.n > 0) { let k = s.n.min(most); r.load.push(s.some(k)); s.n -= k; return true; } }
-                for m in self.stacks(&e).into_iter().chain(q.drops.iter().map(|d| Stack::new(d.0, d.1))) { match r.load.iter_mut().find(|s| s.item == m.item) { Some(s) => s.pour(m, m.n), None => r.load.push(m) } }
-                for (i, n) in &q.drops { self.made(*i, *n, false); }
+                for m in self.stacks(&e).into_iter().chain(self.drops_of(&e).iter().map(|d| Stack::new(d.0, d.1))) { match r.load.iter_mut().find(|s| s.item == m.item) { Some(s) => s.pour(m, m.n), None => r.load.push(m) } }
+                for (i, n) in self.drops_of(&e) { self.made(i, n, false); }
                 if let Some(k) = self.s.player.history.taken.get_mut(e.p as usize) { *k += 1; }
                 self.s.player.plans.decon.remove(&id);
                 self.bridge(id);
@@ -324,6 +325,7 @@ impl Game {
             if r.job == Job::Rest && !r.load.is_empty() { lost.push(i); }
             if r.load.len() == 1 && Some(r.load[0].item) == p.combat.repair_item && matches!(r.job, Job::Rest | Job::Store(_)) { packs.push(i); }
         }
+        if !some[1] && self.s.world.tick % 60 < BEAT { self.no_builders(net); }
         if !some[0] && !some[1] && lost.is_empty() { return; }
         let mut claims: BTreeMap<Task, u32> = BTreeMap::new();
         let mut held: BTreeMap<(u32, Id), u32> = BTreeMap::new();
@@ -372,11 +374,21 @@ impl Game {
             let (s, builds) = { let r = &self.s.robots.list[i]; (r.load[0], self.robot(r.item).builds) };
             let at = (self.s.robots.list[i].x, self.s.robots.list[i].y);
             let port = if builds && Some(s.item) == p.combat.repair_item { self.near_port_with(net, at, s.item) } else { None };
-            match port.or_else(|| self.store_for(&sh, s.item, builds)) { Some(to) => { *sh.coming.entry((to, s.item)).or_insert(0) += s.n; *sh.full.entry(to).or_insert(0) += s.n; self.s.robots.list[i].job = Job::Store(to); } None => stuck = Some(s.item) }
+            match port.or_else(|| self.store_for(&sh, s.item, builds)) { Some(to) => { *sh.coming.entry((to, s.item)).or_insert(0) += s.n; *sh.full.entry(to).or_insert(0) += s.n; self.s.robots.list[i].job = Job::Store(to); } None => { stuck = Some(s.item); self.alarm(at.0 / (F / T), at.1 / (F / T), Alarm::NoStorage); } }
         }
         if some[1] || !packs.is_empty() { self.send_builders(&mut sh, claims, packs, &mut stuck); }
         if some[0] { self.send_carriers(&mut sh); }
         if let Some(i) = stuck { let t = self.s.world.tick; if t >= self.s.robots.told + 3600 || self.s.robots.told == 0 { self.s.robots.told = t; self.tell(format!("Robots have nowhere to put {}: they need a storage chest with room", p.items[i as usize].name.to_lowercase())); } }
+    }
+    /// Plans in a network that has no construction robot at all.
+    fn no_builders(&mut self, net: usize) {
+        if self.robot_count(net)[0].1 > 0 { return; }
+        let l = &self.s.player.plans;
+        let mut v: Vec<(i32, i32)> = l.ghosts.values().map(|g| { let (w, h) = World::dims(&self.p, g.p, g.dir); (2 * g.x + w, 2 * g.y + h) }).collect();
+        v.extend(l.decon.keys().chain(l.upgrade.keys()).filter_map(|i| self.s.world.get(*i)).map(|e| (e.cx2(), e.cy2())));
+        v.extend(l.floors.keys().chain(&l.lifts).map(|t| { let q = untile(*t); (2 * q.0 + 1, 2 * q.1 + 1) }));
+        v.retain(|q| self.layout.robots.builds_at(net, q.0, q.1));
+        for q in v { self.alarm(q.0 * T / 2, q.1 * T / 2, Alarm::NoBuilders); }
     }
     fn near_port_with(&self, net: usize, at: (i32, i32), item: Id) -> Option<u32> { self.layout.robots.ports.iter().filter(|o| o.net == net && self.port_room(o.id, item)).min_by_key(|o| (dist2(mid(o.cx, o.cy), at), o.id)).map(|o| o.id) }
 
@@ -502,14 +514,15 @@ impl Game {
             if sh.sent >= SENDS { break; }
             sh.more = flights.get(&task).cloned().unwrap_or_default();
             let src = if let Some((i, n)) = need {
-                if none.contains(&i) { continue; }
+                let short = |g: &mut Game| if let Some(at) = g.spot(task) { g.alarm(at.0 / (F / T), at.1 / (F / T), if matches!(task, Task::Mend(_)) { Alarm::NoRepair } else { Alarm::NoMaterial }); };
+                if none.contains(&i) { short(self); continue; }
                 if let Task::Build(k) = task { let g = &self.s.player.plans.ghosts[&k]; if self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { continue; } }
                 let Some(at) = self.spot(task) else { continue };
-                let Some(k) = self.source(sh, i, at) else { none.insert(i); continue };
+                let Some(k) = self.source(sh, i, at) else { none.insert(i); short(self); continue };
                 Some((k, i, n.min(sh.stock[&i][k].n)))
             } else {
-                if let Task::Remove(id) = task { let e = self.s.world.get(id).unwrap(); let q = &p.ents[e.p as usize]; let i = e.slots.iter().find(|s| s.n > 0 && q.kind != Kind::Roboport).map(|s| s.item).or(q.item).or(q.drops.first().map(|d| d.0)); if let Some(i) = i { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); continue; } } }
-                if let Some(i) = match task { Task::Lift(t) => self.s.world.floor.get(&untile(t)).copied().or(self.landfill()), Task::Fish(_) => p.find_item("raw-fish"), Task::Litter(t) => self.s.world.ground.get(&untile(t)).copied(), _ => None } { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); continue; } }
+                if let Task::Remove(id) = task { let e = self.s.world.get(id).unwrap(); let q = &p.ents[e.p as usize]; let i = e.slots.iter().find(|s| s.n > 0 && q.kind != Kind::Roboport).map(|s| s.item).or(q.item).or(q.drops.first().map(|d| d.0)); if let Some(i) = i { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); if let Some(at) = self.spot(task) { self.alarm(at.0 / (F / T), at.1 / (F / T), Alarm::NoStorage); } continue; } } }
+                if let Some(i) = match task { Task::Lift(t) => self.s.world.floor.get(&untile(t)).copied().or(self.landfill()), Task::Fish(_) => p.find_item("raw-fish"), Task::Litter(t) => self.s.world.ground.get(&untile(t)).copied(), _ => None } { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); if let Some(at) = self.spot(task) { self.alarm(at.0 / (F / T), at.1 / (F / T), Alarm::NoStorage); } continue; } }
                 None
             };
             // With fewer at hand than tiles to lay, the rest wait for another flight.

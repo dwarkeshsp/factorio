@@ -106,7 +106,7 @@ fn forget(g: &mut Game) {
     let n = g.p.items.len();
     g.s.stats = crate::sim::Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
     let c = &mut g.s.combat;
-    c.kills.clear(); c.lost.clear(); c.deaths = 0; c.attacks = 0; c.made_total = 0;
+    c.kills.clear(); c.lost.clear(); c.felled.clear(); c.smoked.clear(); c.soaked.clear(); c.deaths = 0; c.attacks = 0; c.made_total = 0;
     g.messages.clear(); g.news.clear(); g.gains.clear();
 }
 fn tech(g: &Game, id: &str) -> Result<usize, String> { g.p.techs.iter().position(|t| t.id == id).ok_or(format!("no technology {id}")) }

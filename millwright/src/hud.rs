@@ -20,7 +20,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     let p = &*g.p;
     // Research box and quickbar backs.
     for e in scene { if let Elem::Area { r, act } = e { if *act == Act::OpenTech || (*act == Act::Panel && r.y > 600) { cv.rect(r.x, r.y, r.w, r.h, a(PANEL, 235)); cv.frame(r.x, r.y, r.w, r.h, 1, EDGE); } } }
-    for e in scene { crate::combat_view::backs(cv, g, e); }
+    for e in scene { crate::combat_view::backs(cv, g, e); if let Elem::Area { r, act: Act::Alert(a, i) } = e { crate::alerts::back(cv, sp, g, ui, r, *a, *i); } }
     hover_panel(cv, sp, g, ui);
     for e in scene {
         match e {
@@ -132,6 +132,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     let word = scene.iter().rev().find_map(|e| match e { Elem::Glyph { r, tip, .. } if r.has(ui.mouse) => Some(tip.to_string()), Elem::Paper { r, name, .. } if r.has(ui.mouse) => Some(name.clone()), _ => None }).filter(|t| !t.is_empty());
     if let Some(t) = word { let tw = cv.text_width(&t, 12, true) + 16; let (x, y) = ((ui.mouse.0 + 16).min(ui.w - tw - 4), (ui.mouse.1 - 30).max(4)); cv.rect(x - 1, y - 1, tw + 2, 26, ACCENT); cv.rect(x, y, tw, 24, rgb(0x1b2025)); cv.text(x + 8, y + 3, &t, 12, true, TEXT); }
     if let Some((i, act)) = tip { tooltip(cv, sp, g, ui, i, act); }
+    crate::alerts::point(cv, sp, g, ui);
     // The pointer, with what is in the hand beside it.
     let (mx, my) = ui.mouse;
     if let Some(i) = g.s.player.hand.get() { let s = sp.icon(p, i, 28); cv.blit(&s, mx + 12, my + 12); let t = g.s.player.hand.n.to_string(); cv.text_o(mx + 30, my + 28, &t, 12, TEXT); }
@@ -169,6 +170,7 @@ fn glyph(cv: &mut Canvas, g: Glyph, x: i32, y: i32, s: f32) {
         Glyph::Stats => { l(&[(-0.4, -0.36), (-0.4, 0.36), (0.42, 0.36)], white); l(&[(-0.28, 0.2), (-0.08, -0.06), (0.1, 0.08), (0.36, -0.28)], gold); }
         Glyph::Map => { l(&[(-0.42, -0.24), (-0.14, -0.36), (0.14, -0.24), (0.42, -0.36), (0.42, 0.24), (0.14, 0.36), (-0.14, 0.24), (-0.42, 0.36), (-0.42, -0.24)], white); l(&[(-0.14, -0.36), (-0.14, 0.24)], green); l(&[(0.14, -0.24), (0.14, 0.36)], green); }
         Glyph::Help => { l(&[(-0.18, -0.2), (-0.12, -0.36), (0.12, -0.36), (0.2, -0.2), (0.12, -0.06), (0.0, 0.02), (0.0, 0.14)], white); l(&[(0.0, 0.3), (0.0, 0.34)], white); }
+        Glyph::Alerts => { l(&[(-0.34, 0.22), (-0.24, 0.08), (-0.22, -0.16), (0.0, -0.36), (0.22, -0.16), (0.24, 0.08), (0.34, 0.22), (-0.34, 0.22)], gold); l(&[(-0.08, 0.36), (0.08, 0.36)], gold); }
         Glyph::Trash => { l(&[(-0.24, -0.2), (-0.18, 0.38), (0.18, 0.38), (0.24, -0.2)], red); l(&[(-0.34, -0.24), (0.34, -0.24)], red); }
     }
 }
@@ -178,6 +180,7 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     let it = &p.items[item as usize];
     let recipe = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) => Some(r), Act::Panel | Act::Quick(_) | Act::Choose(_) => p.recipe_for(item), _ => None };
     let mut lines: Vec<(Option<Id>, String, C)> = vec![];
+    if let Act::Inv(i) = act { if let (Some(s), Some(e)) = (g.s.player.inv.get(i).filter(|s| s.hurt > 0), it.place) { let most = p.combat.hp[e as usize] / 1000; lines.push((None, format!("Damaged: health {} of {most}", most - (s.hurt as i64 + 999) / 1000), rgb(0xe0b030))); } }
     if let Some(r) = recipe {
         let rec = &p.recipes[r];
         lines.push((None, format!("Takes {}.{} s{}", rec.ticks / 60, rec.ticks % 60 / 6, if rec.count > 1 && rec.products.len() < 2 { format!(", makes {}", rec.count) } else { String::new() }), SOFT));
@@ -265,7 +268,7 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if stands(g, e) { lines.push((None, "Nothing on it is moving".into(), rgb(0xffd75a))); }
         if q.burner || q.kind == Kind::Reactor { lines.push(match e.fuel.get() { Some(i) => (Some(i), format!("{} as fuel", e.fuel.n), TEXT), None => (None, "No fuel in stock".into(), SOFT) }); }
         for f in ui.facts(g, e, true) { lines.push((None, f, SOFT)); }
-        for (i, n) in &q.drops { lines.push((Some(*i), format!("Gives {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); }
+        for (i, n) in &q.drops { lines.push((Some(*i), format!("Gives {} {}", if q.more > 0 { format!("{n} to {}", n + q.more) } else { n.to_string() }, p.items[*i as usize].name.to_lowercase()), TEXT)); }
     } else if let Some((e, x, y, _)) = g.ghost().filter(|e| p.ents[e.0 as usize].kind == Kind::Drill) {
         title = format!("{} here", p.ents[e as usize].name);
         let sum = g.ore_under(e, x, y);

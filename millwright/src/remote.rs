@@ -13,33 +13,16 @@ pub const CHART: i32 = 10;
 /// The first of `ZOOMS` that is closer than the map.
 const NEAR: usize = 2;
 
-impl Game {
-    /// Places with sight around them, in tiles: the character, spidertrons, working radars and roboports.
-    pub fn eyes(&self) -> Vec<(i32, i32, i32)> {
-        let q = self.s.player.tile();
-        let mut v = vec![(q.0, q.1, 96)];
-        v.extend(self.guns.1.iter().filter_map(|i| self.s.world.get(*i)).filter(|e| self.p.ents[e.p as usize].kind == Kind::Radar && e.status == Status::Working).map(|e| (e.x + 1, e.y + 1, 112)));
-        v.extend(self.s.garage.cars.iter().filter(|c| self.make(c.item) == Some(crate::vehicles::Make::Spider)).map(|c| (c.x.div_euclid(T), c.y.div_euclid(T), 96)));
-        v.extend(self.layout.robots.ports.iter().map(|o| (o.cx / 2, o.cy / 2, 48)));
-        v
-    }
-}
-/// Can this place be seen as it is now, not only as the map remembers it?
-pub fn seen(eyes: &[(i32, i32, i32)], x: i32, y: i32) -> bool {
-    let (x, y) = (x.div_euclid(AREA) * AREA + AREA / 2, y.div_euclid(AREA) * AREA + AREA / 2);
-    eyes.iter().any(|e| (e.0 - x).abs() <= e.2 && (e.1 - y).abs() <= e.2)
-}
-
 impl Ui {
     /// The point of the world in the middle of the screen.
     pub fn centre(&self, g: &Game) -> (i32, i32) { self.more.far.unwrap_or_else(|| g.eye()) }
     /// Looking at a place from afar, on the map or close up.
     pub fn afar(&self) -> bool { self.more.far.is_some() }
     /// Can this be opened, set and turned: within reach, or from afar where it can be seen.
-    pub fn touch(&self, g: &Game, id: u32) -> bool { if !self.afar() { return g.in_reach(id); } g.s.world.get(id).map_or(false, |e| seen(&g.eyes(), e.x, e.y)) }
+    pub fn touch(&self, g: &Game, id: u32) -> bool { if !self.afar() { return g.in_reach(id); } g.s.world.get(id).map_or(false, |e| g.s.world.in_sight(e.x, e.y)) }
     /// Go and look at a place, as it is if it can be seen, else on the map.
     pub fn look_at(&mut self, g: &Game, x: i32, y: i32) {
-        if seen(&g.eyes(), x.div_euclid(T), y.div_euclid(T)) { self.zoom = self.zoom.max(NEAR + 1); self.more.chart = false; } else { self.more.chart = true; self.map_zoom = CHART / 2; }
+        if g.s.world.in_sight(x.div_euclid(T), y.div_euclid(T)) { self.zoom = self.zoom.max(NEAR + 1); self.more.chart = false; } else { self.more.chart = true; self.map_zoom = CHART / 2; }
         self.show(Open::None);
         self.more.far = Some((x, y));
     }
@@ -108,11 +91,10 @@ pub fn chart(cv: &mut Canvas, g: &Game, ui: &Ui) {
 /// From afar, places out of sight are drawn as the map remembers them.
 pub fn fog(cv: &mut Canvas, g: &Game, ui: &Ui) {
     if !ui.afar() { return; }
-    let eyes = g.eyes();
     let z = ui.scale();
     let (a, b) = (ui.to_world(g, (0, 0)), ui.to_world(g, (ui.w, ui.h)));
     for cy in (a.1.div_euclid(T) / AREA)..=(b.1.div_euclid(T) / AREA) { for cx in (a.0.div_euclid(T) / AREA)..=(b.0.div_euclid(T) / AREA) {
-        if seen(&eyes, cx * AREA, cy * AREA) { continue; }
+        if g.s.world.in_sight(cx * AREA, cy * AREA) { continue; }
         for y in cy * AREA..(cy + 1) * AREA { for x in cx * AREA..(cx + 1) * AREA { let q = ui.to_screen(g, x * T, y * T); if q.0 < ui.w && q.1 < ui.h && q.0 + z > 0 && q.1 + z > 0 { cv.rect(q.0, q.1, z, z, crate::view::map_color(g, x, y)); } } }
     } }
 }

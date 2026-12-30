@@ -13,12 +13,22 @@ pub fn insert(lane: &mut Vec<(Id, i32)>, item: Id, pos: i32) -> bool {
     lane.insert(i, (item, pos));
     true
 }
+/// Press an item into a gap too small for it, as long as it is at least half a gap: what comes behind waits until there is room again.
+pub fn squeeze(lane: &mut Vec<(Id, i32)>, item: Id, pos: i32) -> bool {
+    let i = lane.iter().position(|x| x.1 < pos).unwrap_or(lane.len());
+    if i > 0 && lane[i - 1].1 - pos < GAP { return false; }
+    if i < lane.len() && pos - lane[i].1 < GAP / 2 { return false; }
+    lane.insert(i, (item, pos));
+    true
+}
 /// Put an item down near the middle of a lane, wherever there is a gap.
 pub fn drop_on(lane: &mut Vec<(Id, i32)>, item: Id, len: i32) -> bool {
     let mid = len.min(T) / 2;
     if insert(lane, item, mid) { return true; }
     let mut d = 8;
     while d < mid { if insert(lane, item, mid - d) || insert(lane, item, mid + d) { return true; } d += 8; }
+    d = 0;
+    while d < mid { if squeeze(lane, item, mid - d) || squeeze(lane, item, mid + d) { return true; } d += 8; }
     false
 }
 
@@ -63,7 +73,7 @@ fn advance(w: &mut World, k: &Link, lane: usize, items: &mut Vec<(Id, i32)>, fro
         if j == 0 && np >= len {
             let sent = match (k.join, raw(w, k.next)) {
                 (Join::Straight, Some(n)) => { let nl = &mut n.tracks[k.next_track].lanes[lane]; if nl.last().map_or(true, |x| x.1 - (np - len) >= GAP) { nl.push((item, np - len)); true } else { false } }
-                (Join::Side { lane: to }, Some(n)) => insert(&mut n.tracks[k.next_track].lanes[to], item, if (to == 0) == (lane == 0) { 188 } else { 68 }),
+                (Join::Side { lane: to }, Some(n)) => { let far = (to == 0) == (lane == 0); k.half != Some(far) && squeeze(&mut n.tracks[k.next_track].lanes[to], item, if far { 188 } else { 68 }) }
                 _ => false,
             };
             if sent { w.last_moved = Some(item); items.remove(0); limit = limit.min(np - GAP).min(len - 1); continue_first(items, k.speed, limit, from); return (true, true); }
@@ -81,7 +91,7 @@ fn continue_first(items: &mut Vec<(Id, i32)>, speed: i32, mut limit: i32, from: 
     for it in items.iter_mut() { if it.1 < from { break; } it.1 = (it.1 + speed).min(limit).max(it.1); limit = it.1 - GAP; }
 }
 
-const MID: i32 = T / 2;
+pub const MID: i32 = T / 2;
 /// Items cross from the back half of either track to the front half of either. In `toggle`, for each lane, bit 0 is the output
 /// that is next in turn and bit 1 the input.
 fn splitter(w: &mut World, l: &mut Layout, id: u32) {

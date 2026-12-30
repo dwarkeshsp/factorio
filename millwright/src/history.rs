@@ -1,40 +1,58 @@
 //! What the graphs show: how much of everything was made and used, and the power of each electric network, over several spans of time.
+use crate::combat::{BEASTS, UNIT};
 use crate::proto::*;
 use crate::sim::Game;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
 /// Ticks between two points of each graph, and the span's name. Every graph has `POINTS` points.
-pub const SPANS: [(u64, &str); 6] = [(3, "5s"), (36, "1m"), (360, "10m"), (2160, "1h"), (21_600, "10h"), (108_000, "50h")];
+pub const SPANS: [(u64, &str); 9] = [(3, "5s"), (36, "1m"), (360, "10m"), (2160, "1h"), (21_600, "10h"), (108_000, "50h"), (540_000, "250h"), (2_160_000, "1000h"), (0, "all")];
 pub const POINTS: usize = 100;
 /// The longest gap between looks at the counters that still feeds the shortest graph.
 const STEP: u64 = 3;
 
 type Sums = BTreeMap<Id, i64>;
 #[derive(Clone, Default, Serialize, Deserialize)]
-pub struct Series { rings: Vec<VecDeque<Vec<(Id, i64)>>>, part: Vec<Sums> }
+pub struct Series { rings: Vec<VecDeque<Vec<(Id, i64)>>>, part: Vec<Sums>,
+    /// Ticks between the points of the graph over the whole game, which grows as the game does.
+    #[serde(default)] step: u64 }
 
 impl Series {
     /// Add what happened since the last look, and close the graph points whose time has come.
-    fn add(&mut self, tick: u64, now: &[(Id, i64)]) {
-        if self.rings.is_empty() { self.rings = vec![VecDeque::new(); SPANS.len()]; self.part = vec![Sums::new(); SPANS.len()]; }
+    pub fn look(&mut self, tick: u64, now: &[(Id, i64)]) {
+        self.rings.resize(SPANS.len(), VecDeque::new()); self.part.resize(SPANS.len(), Sums::new());
+        if self.step == 0 { self.step = STEP; }
         for (k, (step, _)) in SPANS.iter().enumerate() {
             for (i, n) in now { *self.part[k].entry(*i).or_insert(0) += n; }
-            if tick % step == 0 { let v = std::mem::take(&mut self.part[k]); self.rings[k].push_back(v.into_iter().collect()); if self.rings[k].len() > POINTS { self.rings[k].pop_front(); } }
+            let whole = *step == 0;
+            if tick % if whole { self.step } else { *step } != 0 { continue; }
+            let v = std::mem::take(&mut self.part[k]); self.rings[k].push_back(v.into_iter().collect());
+            if self.rings[k].len() <= POINTS { continue; }
+            if !whole { self.rings[k].pop_front(); continue; }
+            // Full: two points become one, and from now on they come half as often. The odd one goes on filling.
+            let mut old: Vec<Vec<(Id, i64)>> = std::mem::take(&mut self.rings[k]).into();
+            self.step *= 2;
+            if tick % self.step != 0 { self.part[k] = old.pop().unwrap().into_iter().collect(); }
+            self.rings[k] = old.chunks(2).map(|c| { let mut m = Sums::new(); for (i, n) in c.iter().flatten() { *m.entry(*i).or_insert(0) += n; } m.into_iter().collect() }).collect();
         }
     }
+    /// Ticks between two points of a graph.
+    pub fn step(&self, span: usize) -> u64 { match SPANS[span].0 { 0 => self.step.max(1), n => n } }
     /// The points of one graph, oldest first, short if the game is young.
     pub fn points(&self, span: usize) -> impl Iterator<Item = &Vec<(Id, i64)>> { self.rings.get(span).into_iter().flatten() }
     pub fn len(&self, span: usize) -> usize { self.rings.get(span).map_or(0, |r| r.len()) }
     /// Totals over a span, largest first.
     pub fn totals(&self, span: usize) -> Vec<(Id, i64)> { let mut m = Sums::new(); for v in self.points(span) { for (i, n) in v { *m.entry(*i).or_insert(0) += n; } } let mut v: Vec<_> = m.into_iter().filter(|x| x.1 > 0).collect(); v.sort_by_key(|x| (-x.1, x.0)); v }
     /// Length of time the points of a span cover, in ticks.
-    pub fn ticks(&self, span: usize) -> i64 { (self.len(span) as u64 * SPANS[span].0).max(1) as i64 }
+    pub fn ticks(&self, span: usize) -> i64 { (self.len(span) as u64 * self.step(span)).max(1) as i64 }
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct History {
     pub made: Series, pub used: Series, pub built: Series, pub removed: Series,
+    /// Pollution made and taken up, in thousandths, and creatures killed and buildings lost, by kind: see `SOIL` and `BEASTS`.
+    #[serde(default)] pub smoked: Series, #[serde(default)] pub soaked: Series, #[serde(default)] pub killed: Series, #[serde(default)] pub lost: Series,
+    #[serde(default)] before: [BTreeMap<Id, i64>; 4],
     /// Joules drawn and supplied by kind of machine, for each network, named by its lowest-numbered pole.
     pub power: BTreeMap<u32, (Series, Series)>,
     pub hand_used: Vec<u64>, pub taken: Vec<u64>, pub placed: Vec<u64>,
@@ -57,9 +75,21 @@ impl Game {
             h.last[k].resize(now[k].len(), 0);
             // Counters start again from nothing when a prepared factory is handed over.
             let d: Vec<(Id, i64)> = (0..now[k].len()).filter(|i| now[k][*i] != h.last[k][*i]).map(|i| (i as Id, if now[k][i] < h.last[k][i] { now[k][i] } else { now[k][i] - h.last[k][i] } as i64)).collect();
-            s.add(tick, &d);
+            s.look(tick, &d);
         }
         h.last = now;
+        // The same for what is counted by kind.
+        let c = &self.s.combat;
+        let kind = |k: &String| self.p.combat.units.iter().position(|u| u.id == *k).map(|i| BEASTS + i as Id).or_else(|| self.p.ents.iter().position(|e| e.id == *k).map(|i| i as Id));
+        let by = |m: &BTreeMap<String, u64>| m.iter().filter_map(|(k, n)| kind(k).map(|i| (i, *n as i64))).collect::<Vec<_>>();
+        let milli = |m: &BTreeMap<Id, i64>| m.iter().map(|(i, n)| (*i, n / (UNIT / 1000))).collect::<Vec<_>>();
+        let mut dead = by(&c.kills); dead.extend(by(&c.felled));
+        for (k, (s, now)) in [(&mut h.smoked, milli(&c.smoked)), (&mut h.soaked, milli(&c.soaked)), (&mut h.killed, dead), (&mut h.lost, by(&c.lost))].into_iter().enumerate() {
+            let old = &mut h.before[k];
+            let d: Vec<(Id, i64)> = now.iter().map(|(i, n)| { let o = old.get(i).copied().unwrap_or(0); (*i, if *n < o { *n } else { n - o }) }).filter(|x| x.1 != 0).collect();
+            *old = now.into_iter().collect();
+            s.look(tick, &d);
+        }
         // Power, a network at a time.
         let nets = self.layout.nets;
         let mut names = vec![0u32; nets];
@@ -86,7 +116,7 @@ impl Game {
         // Panels go first: they made whatever the rest did not, up to what the sun allows.
         for i in 0..nets { let most: i64 = sun[i].values().sum(); let gap = (draw[i].values().sum::<i64>() - give[i].values().sum::<i64>()).clamp(0, most); for (e, n) in &sun[i] { if gap > 0 { *give[i].entry(*e).or_insert(0) += n * gap / most; } } }
         h.power.retain(|k, _| names.contains(k));
-        for i in 0..nets { let s = h.power.entry(names[i]).or_default(); s.0.add(tick, &draw[i].clone().into_iter().collect::<Vec<_>>()); s.1.add(tick, &give[i].clone().into_iter().collect::<Vec<_>>()); }
+        for i in 0..nets { let s = h.power.entry(names[i]).or_default(); s.0.look(tick, &draw[i].clone().into_iter().collect::<Vec<_>>()); s.1.look(tick, &give[i].clone().into_iter().collect::<Vec<_>>()); }
         self.s.player.history = h;
     }
 }

@@ -14,6 +14,10 @@ pub const CHUNK: i32 = 32;
 pub const CHUNKS: i32 = SIZE / CHUNK;
 /// Pollution is counted in millionths of a unit.
 pub const UNIT: i64 = 1_000_000;
+/// Stand for the ground and the water where kinds of things are counted, and `BEASTS` and up for kinds of creatures.
+pub const SOIL: Id = 60_000;
+pub const POND: Id = 60_001;
+pub const BEASTS: Id = 61_000;
 /// Pollution moves, and nests feed on it, once every this many ticks.
 pub const BEAT: i64 = 64;
 /// Evolution is counted in 1e-12 parts before it is squeezed between 0 and 1.
@@ -169,7 +173,9 @@ impl Rules {
 // ---- state ----
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
-pub struct Area { pub smog: i64, pub trees: u32, /** Thirds of a tree's leaves lost to pollution. */ pub bare: u32, pub water: u32 }
+pub struct Area { pub smog: i64, pub trees: u32, /** Thirds of a tree's leaves lost to pollution. */ pub bare: u32, pub water: u32,
+    /** Trees long dead, which take in a tenth as much and can lose nothing. */ #[serde(default)] pub dead: u32,
+    /** Floor laid on the ground, which takes in nothing. */ #[serde(default)] pub paved: u32 }
 
 /// Creatures gathering for an attack, on their way to one, or off to found a new nest.
 #[derive(Clone, Serialize, Deserialize)]
@@ -187,8 +193,7 @@ pub struct Corpse { pub x: i32, pub y: i32, pub items: Vec<Stack> }
 /// Things only drawn: shots, bursts and bodies.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Show { Tracer { x: i32, y: i32 }, Beam { x: i32, y: i32 }, Burst { r: i32 }, Body { unit: u8, face: u8 }, /** Smoke from a cannon. */ Puff, Slime { r: i32 }, Nuke, Spark { x: i32, y: i32 }, /** An artillery gun has fired, pointing one of 64 ways. */ Muzzle { way: u8 }, Wreck { w: u8 }, Bite }
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Alarm { Attacked, Destroyed, NoAmmo }
+pub use crate::alerts::Alarm;
 
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -200,7 +205,8 @@ pub struct Combat {
     pub units: Vec<Unit>, pub groups: Vec<Group>, pub nests: Vec<u32>, pub worms: Vec<u32>, pub shots: Vec<Shot>, pub pools: Vec<Pool>, pub fires: Vec<Fire>, pub corpses: Vec<Corpse>,
     pub shells: Vec<Shell>, pub clouds: Vec<Cloud>, pub blazes: BTreeMap<u32, Blaze>, pub nukes: Vec<Nuke>, pub scars: Vec<Scar>, pub helpers: Vec<Helper>, pub flares: Vec<Flare>, pub barrels: BTreeMap<u32, Barrel>,
     pub shows: Vec<(i32, i32, u64, Show)>,
-    pub alarms: Vec<(i32, i32, u64, Alarm)>,
+    /// Trees and rocks destroyed, not mined, and pollution in all by the kind of thing it came from and what took it up: `SOIL` and `POND` are the ground and water.
+    pub felled: BTreeMap<String, u64>, pub smoked: BTreeMap<Id, i64>, pub soaked: BTreeMap<Id, i64>,
     pub last_id: u32, pub rolls: i32, pub expand_at: u64, pub settle_group: u32,
     pub kills: BTreeMap<String, u64>, pub lost: BTreeMap<String, u64>, pub deaths: u32, pub attacks: u32,
     pub bullet_pct: i64, pub turret_pct: i64, pub rate_pct: i64, pub laser_pct: i64, pub laser_rate_pct: i64, pub fire_pct: i64, pub grenade_pct: i64,
@@ -234,10 +240,11 @@ impl Combat {
     /// Count what soaks up pollution in one chunk.
     fn survey(&mut self, p: &Protos, w: &World, k: i32) {
         let (cx, cy) = (k % CHUNKS * CHUNK, k / CHUNKS * CHUNK);
-        let (mut trees, mut water) = (0, 0);
-        for y in cy..cy + CHUNK { for x in cx..cx + CHUNK { if w.is_water(x, y) { water += 1; } else if w.at(x, y).map_or(false, |e| p.ents[e.p as usize].kind == Kind::Tree) { trees += 1; } } }
+        let (mut trees, mut water, mut dead) = (0, 0, 0);
+        for y in cy..cy + CHUNK { for x in cx..cx + CHUNK { if w.is_water(x, y) { water += 1; } else if let Some(e) = w.at(x, y) { let q = &p.ents[e.p as usize]; if q.kind == Kind::Tree { if q.id == "dead-tree" { dead += 1; } else { trees += 1; } } } } }
         let a = &mut self.areas[k as usize];
-        a.trees = trees; a.water = water; a.bare = a.bare.min(trees * 3);
+        a.trees = trees; a.water = water; a.dead = dead;
+        if !w.floor.is_empty() || a.paved > 0 { a.paved = (cx..cx + CHUNK).map(|x| w.floor.range((x, cy)..(x, cy + CHUNK)).count() as u32).sum(); } a.bare = a.bare.min(trees * 3);
     }
     /// The evolution factor in thousandths.
     pub fn evolution(&self) -> i64 { let t = self.evo.iter().map(|v| *v as i128).sum::<i128>(); (t * 1000 / (EVO + t)) as i64 }
@@ -311,6 +318,8 @@ fn settle(w: &mut World, p: &Protos, e: Id, x: i32, y: i32) -> u32 {
     for ty in y - 1..y + q.h + 1 { for tx in x - 1..x + q.w + 1 { let id = w.id_at(tx, ty); if id != 0 { w.remove(id); } } }
     let id = w.place_raw(p, e, x, y, 0);
     w.get_mut(id).unwrap().status = Status::Working;
+    // The map goes on showing what it did until somebody looks again.
+    if w.is_charted(x, y) && w.tick > 0 && !w.in_sight(x, y) { w.unseen.push(id); }
     id
 }
 
@@ -354,7 +363,6 @@ impl Game {
         self.weapons_tick();
         let c = &mut self.s.combat;
         c.shows.retain(|s| t < s.2 + match s.3 { Show::Tracer { .. } => 4, Show::Beam { .. } => 14, Show::Bite => 8, Show::Burst { .. } => 26, Show::Body { .. } => 1500, Show::Wreck { .. } => 1500, Show::Puff | Show::Muzzle { .. } => 30, Show::Slime { .. } => 60, Show::Nuke => 240, Show::Spark { .. } => 8 });
-        c.alarms.retain(|a| t < a.2 + 900);
     }
 
     fn pollution_beat(&mut self) {
@@ -373,6 +381,7 @@ impl Game {
             }
             if k == 0 || !matches!(e.status, Status::Working | Status::LowPower) { continue; }
             made += k;
+            *c.smoked.entry(e.p).or_insert(0) += k;
             c.areas[chunk_of(e.cx2() / 2, e.cy2() / 2)].smog += k;
         }
         c.made_total += made;
@@ -387,23 +396,35 @@ impl Game {
             let k = old[i] / 50;
             for d in 0..4 { let (nx, ny) = (x + DX[d], y + DY[d]); c.areas[i].smog -= k; if nx >= 0 && ny >= 0 && nx < CHUNKS && ny < CHUNKS { c.areas[(ny * CHUNKS + nx) as usize].smog += k; } }
         } }
+        let mut soaked = [0i64; 3];
         // The ground, water and trees soak it up; thick smog strips the trees.
         for (i, a) in c.areas.iter_mut().enumerate() {
             if a.smog <= 0 { continue; }
             let leaves = a.trees as i64 * 3 - a.bare as i64;
-            let soak = (a.water as i64 * 25 + ((CHUNK * CHUNK) as i64 - a.water as i64) * 18 + leaves * 1000 / 3) * BEAT / 60;
-            a.smog = (a.smog - soak).max(0);
+            let part = [a.water as i64 * 25 * BEAT / 60, ((CHUNK * CHUNK) as i64 - a.water as i64 - a.paved as i64).max(0) * 18 * BEAT / 60];
+            let soak = (a.water as i64 * 25 + ((CHUNK * CHUNK) as i64 - a.water as i64 - a.paved as i64).max(0) * 18 + leaves * 1000 / 3 + a.dead as i64 * 100) * BEAT / 60;
+            // When there is less than all of them could take, each gets its share.
+            let had = a.smog; let took = soak.min(had); let mut left = took;
+            for (n, w) in [(POND, part[0]), (SOIL, part[1])] { let k = if soak > 0 { (w as i128 * took as i128 / soak as i128) as i64 } else { 0 }; soaked[(n == SOIL) as usize] += k; left -= k; }
+            soaked[2] += left;
+            a.smog -= took;
             if a.smog > 60 * UNIT && a.trees > 0 && (a.bare as i64) < a.trees as i64 * 5 / 2 {
                 let n = (a.trees / 40 + (hash(w.seed ^ 5150, w.tick as i32, i as i32) % 40 < a.trees % 40) as u32).min(6);
-                a.bare += n; a.smog -= n as i64 * 10 * UNIT;
+                a.bare += n; a.smog -= n as i64 * 10 * UNIT; soaked[2] += n as i64 * 10 * UNIT;
             }
         }
+        let tree = p.ents.iter().position(|e| e.kind == Kind::Tree).map_or(SOIL, |e| e as Id);
+        for (n, k) in [(POND, soaked[0]), (SOIL, soaked[1]), (tree, soaked[2])] { if k > 0 { *c.soaked.entry(n).or_insert(0) += k; } }
+        // Damaged trees grow back, slowly.
+        let sick: Vec<u32> = self.s.world.hurt.keys().copied().filter(|i| !c.blazes.contains_key(i) && self.s.world.get(*i).map_or(false, |e| p.ents[e.p as usize].kind == Kind::Tree)).collect();
+        for i in sick { let h = self.s.world.hurt.get_mut(&i).unwrap(); *h -= 500; if *h <= 0 { self.s.world.hurt.remove(&i); } }
         // Nests eat it and save it up for attackers.
         if !p.combat.enemies || c.calm { return; }
         let evo = c.evolution();
         let nests = c.nests.clone();
         for id in nests {
             let Some(e) = self.s.world.get(id) else { continue };
+            let ep = e.p;
             let Some(k) = p.combat.nest_of[e.p as usize] else { continue };
             let i = chunk_of(e.cx2() / 2, e.cy2() / 2);
             let smog = self.s.combat.areas[i].smog;
@@ -411,6 +432,7 @@ impl Game {
             if smog > 0 && e.energy <= 3 * top {
                 let eat = (20 * UNIT + smog / 100).min(smog);
                 self.s.combat.areas[i].smog -= eat;
+                *self.s.combat.soaked.entry(ep).or_insert(0) += eat;
                 self.s.world.get_mut(id).unwrap().energy += eat;
                 if self.s.combat.reached_at.is_none() { self.s.combat.reached_at = Some(self.s.world.tick); self.s.combat.reached = (self.s.world.get(id).unwrap().cx2() / 2, self.s.world.get(id).unwrap().cy2() / 2); }
             }
@@ -661,7 +683,7 @@ impl Game {
         match q.kind {
             Kind::Nest => { self.s.combat.nests.retain(|k| *k != id); self.s.combat.evo[2] += p.combat.evolution.nest_e12; let n = p.combat.nests[p.combat.nest_of[pid].unwrap()].id.clone(); *self.s.combat.kills.entry(n).or_insert(0) += 1; }
             Kind::Worm => { self.s.combat.worms.retain(|k| *k != id); let n = p.combat.worms[p.combat.worm_of[pid].unwrap()].id.clone(); *self.s.combat.kills.entry(n).or_insert(0) += 1; }
-            Kind::Tree | Kind::Rock => {}
+            Kind::Tree | Kind::Rock => *self.s.combat.felled.entry(q.id.clone()).or_insert(0) += 1,
             _ => { *self.s.combat.lost.entry(q.id.clone()).or_insert(0) += 1; let at = self.from_player(x, y); self.tell(format!("Destroyed: {}{at}", q.name.to_lowercase())); self.first("lost:building".into()); }
         }
     }
@@ -672,10 +694,5 @@ impl Game {
         if dx != 0 { way.push(format!("{} {}", dx.abs(), if dx < 0 { "west" } else { "east" })); }
         if dy != 0 { way.push(format!("{} {}", dy.abs(), if dy < 0 { "north" } else { "south" })); }
         if way.is_empty() { String::new() } else { format!(", {} of you", way.join(", ")) }
-    }
-    /// Note trouble for the alarm signs, at most one of a kind for each place.
-    pub fn alarm(&mut self, x: i32, y: i32, a: Alarm) {
-        let t = self.s.world.tick;
-        match self.s.combat.alarms.iter_mut().find(|o| o.3 == a && (o.0 - x).abs().max((o.1 - y).abs()) < 12 * T) { Some(o) => { *o = (x, y, t, a); } None => self.s.combat.alarms.push((x, y, t, a)) }
     }
 }

@@ -572,9 +572,9 @@ fn night_vision_gets_power_before_a_roboport_that_charges() {
 #[test]
 fn a_spidertron_sees_around_itself_and_a_tank_does_not() {
     let mut g = flat();
-    let (far, at) = (C + 400, |g: &Game| millwright::remote::seen(&g.eyes(), C + 400, C));
-    let i = g.p.item("tank"); g.add_car(i, far * T, C * T, 0); assert!(!at(&g));
-    let i = g.p.item("spidertron"); g.add_car(i, far * T, C * T, 0); assert!(at(&g));
+    let (far, at) = (C + 400, |g: &Game| g.s.world.in_sight(C + 400, C));
+    let i = g.p.item("tank"); g.add_car(i, far * T, C * T, 0); run(&mut g, 700); assert!(!at(&g));
+    let i = g.p.item("spidertron"); g.add_car(i, far * T, C * T, 0); run(&mut g, 700); assert!(at(&g));
 }
 #[test]
 fn belts_carry_a_spidertron_unless_it_is_immune() {
