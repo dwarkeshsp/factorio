@@ -34,7 +34,7 @@ struct RawEnt {
 #[derive(Deserialize, Clone)]
 pub struct Character { pub mining_speed_pm: i64, pub walk: i32, pub reach: i32, pub resource_reach_x10: i32, pub inventory_slots: usize }
 #[derive(Deserialize)]
-struct Raw { name: String, #[serde(default)] modules: HashMap<String, Effect>, start_items: BTreeMap<String, u32>, character: Character, items: Vec<RawItem>, recipes: Vec<RawRecipe>, entities: Vec<RawEnt>, technologies: Vec<RawTech>, #[serde(default)] combat: crate::combat::Rules }
+struct Raw { name: String, #[serde(default)] modules: HashMap<String, Effect>, start_items: BTreeMap<String, u32>, character: Character, items: Vec<RawItem>, recipes: Vec<RawRecipe>, entities: Vec<RawEnt>, technologies: Vec<RawTech>, #[serde(default)] combat: crate::combat::Rules, /** What kind of world to make. */ #[serde(default)] world: crate::terms::Terms }
 
 /// What modules do to a machine, in percent.
 #[derive(Deserialize, Clone, Copy, Default, Debug, PartialEq)]
@@ -106,6 +106,7 @@ impl Tech {
 }
 
 pub struct Protos {
+    pub terms: crate::terms::Terms,
     pub name: String, pub items: Vec<Item>, pub recipes: Vec<Recipe>, pub ents: Vec<EntP>, pub techs: Vec<Tech>, pub character: Character,
     pub start_items: Vec<(Id, u32)>, pub price: Vec<i64>, pub combat: crate::combat::Rules, pub water: Id, pub steam: Id, pub crude: Id, /** Uranium ore, and the acid it takes to mine it. */ pub uranium: Id, pub acid: Id, pub packs: Vec<Id>, /** The place of each item in the game's lists. */ pub order: Vec<u16>, item_ix: HashMap<String, Id>, ent_ix: HashMap<String, Id>,
 }
@@ -181,9 +182,10 @@ impl Protos {
         let (water, steam, crude) = (find("water"), find("steam"), find("crude-oil"));
         let (uranium, acid) = (find("uranium-ore"), find("sulfuric-acid"));
         let packs: Vec<Id> = (0..items.len() as Id).filter(|i| techs.iter().any(|t: &Tech| t.packs.contains(i))).collect();
-        let mut combat = raw.combat; combat.index(&ents, &items)?;
+        let (mut combat, mut techs) = (raw.combat, techs); combat.index(&ents, &items)?;
+        raw.world.apply(&mut techs, &mut combat);
         let order = crate::circuits::order(&items);
-        let mut p = Protos { order, combat, water, steam, crude, uranium, acid, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix };
+        let mut p = Protos { terms: raw.world, order, combat, water, steam, crude, uranium, acid, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix };
         p.set_prices();
         Ok(p)
     }

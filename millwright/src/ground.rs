@@ -19,9 +19,9 @@ fn noise(s: u64, x: f32, y: f32, cell: f32) -> f32 {
     t + (w - t) * b
 }
 /// How strongly each texture wants a spot: grass, dry grass, dirt, sand.
-fn wants(s: u64, x: f32, y: f32) -> [f32; 4] {
-    let wet = noise(s ^ 101, x, y, 46.0) * 0.6 + noise(s ^ 102, x, y, 17.0) * 0.28 + noise(s ^ 103, x, y, 5.0) * 0.12;
-    let sand = noise(s ^ 104, x, y, 60.0) * 0.75 + noise(s ^ 105, x, y, 13.0) * 0.25;
+fn wants(s: u64, x: f32, y: f32, k: &[f32; 4]) -> [f32; 4] {
+    let wet = noise(s ^ 101, x, y, 46.0 * k[0]) * 0.6 + noise(s ^ 102, x, y, 17.0 * k[0]) * 0.28 + noise(s ^ 103, x, y, 5.0) * 0.12 + k[1];
+    let sand = noise(s ^ 104, x, y, 60.0 * k[2]) * 0.75 + noise(s ^ 105, x, y, 13.0 * k[2]) * 0.25 + k[3];
     let near = |c: f32, w: f32| 1.0 - ((wet - c) / w).abs();
     [if wet > 0.6 { 1.0 } else { near(0.6, 0.12) }, near(0.48, 0.12), if wet < 0.37 { 1.0 } else { near(0.37, 0.12) } - (sand - 0.55).max(0.0) * 4.0, (sand - 0.5) * 3.2 + (0.5 - wet) * 1.5]
 }
@@ -90,11 +90,13 @@ impl Ground {
         let tex = self.tex.entry(z).or_insert_with(|| ["grass", "dry", "dirt", "sand", "water"].iter().map(|k| pack::load(&format!("ground:{k}"), z).unwrap().0).collect());
         let mut out = Sprite { w: n, h: n, ox: 0, oy: 0, px: Vec::with_capacity((n * n) as usize) };
         let s = w.seed;
+        // How large the dry and the sandy parts are, and how much of them there is.
+        let lie = { let q = |k: &str| p.terms.get(k) as f32 / 100.0; [q("moisture.scale"), q("moisture.bias") - 1.0, q("sand.scale"), q("sand.bias") - 1.0] };
         let (x0, y0) = (bx * B, by * B);
         // Weights on a half-tile grid, joined smoothly.
         let m = (B * 2 + 1) as usize;
         let mut grid = vec![[0f32; 5]; m * m];
-        for j in 0..m { for i in 0..m { let (x, y) = (x0 as f32 + i as f32 / 2.0, y0 as f32 + j as f32 / 2.0); let q = wants(s, x, y); grid[j * m + i] = [q[0], q[1], q[2], q[3], 0.9 + 0.2 * noise(s ^ 106, x, y, 11.0)]; } }
+        for j in 0..m { for i in 0..m { let (x, y) = (x0 as f32 + i as f32 / 2.0, y0 as f32 + j as f32 / 2.0); let q = wants(s, x, y, &lie); grid[j * m + i] = [q[0], q[1], q[2], q[3], 0.9 + 0.2 * noise(s ^ 106, x, y, 11.0)]; } }
         let wet = |x: i32, y: i32| w.is_water(x, y) as i32 as f32;
         let any = (y0 - 3..y0 + B + 3).any(|y| (x0 - 3..x0 + B + 3).any(|x| w.is_water(x, y)));
         // Water cover at tile middles, sharp for the shore and spread out for depth.
@@ -153,7 +155,7 @@ impl Ground {
                 let e = self.ore.entry(key).or_insert_with(|| pack::load(&format!("ore:{}/{}/{}", p.items[o.item as usize].id, key.1, key.2), z).unwrap_or_else(|| pack::load("ore:stone/2/0", z).unwrap()));
                 if pass == 0 { darken(&mut out, &e.1, sx, sy); } else { over(&mut out, &e.0, sx, sy); }
             } else if !w.water[i] && !(0..4).any(|d| w.is_water(x + DX[d], y + DY[d])) {
-                let r = hash(s ^ 109, x, y); let q = wants(s, x as f32, y as f32);
+                let r = hash(s ^ 109, x, y); let q = wants(s, x as f32, y as f32, &lie);
                 let k = if q[0] > 0.6 { match r % 100 { 0..=5 => 0, 6..=8 => 2, 9 => 6, 10 => 7, _ => continue } } else if q[3] > 0.7 { match r % 100 { 0..=1 => 3, 2..=3 => 4, _ => continue } } else if q[1] > 0.4 { match r % 100 { 0..=4 => 1, 5..=6 => 3, 7 => 5, _ => continue } } else { match r % 100 { 0..=2 => 5, 3..=4 => 4, 5 => 3, _ => continue } };
                 let (dx, dy) = ((r >> 8) as i32 % z - z / 2, (r >> 16) as i32 % z - z / 2);
                 let e = self.decal.entry((k, z)).or_insert_with(|| pack::load(&format!("decal:{k}"), z).unwrap());

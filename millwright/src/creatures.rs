@@ -123,7 +123,7 @@ impl Game {
             let speed = if t < u.slowed.0 { (q.speed * u.slowed.1 as i32 / 100).max(1) } else { q.speed };
             let from_player = { let (dx, dy) = ((u.x - px) as i64, (u.y - py) as i64); isqrt(dx * dx + dy * dy) as i32 };
             // Look about for the player and anything that shoots.
-            if (t + u.id as u64) % 16 == 0 && u.patience == 0 && matches!(u.mode, Mode::Rest | Mode::Home | Mode::March | Mode::Hunt) {
+            if !p.combat.peace && (t + u.id as u64) % 16 == 0 && u.patience == 0 && matches!(u.mode, Mode::Rest | Mode::Home | Mode::March | Mode::Hunt) {
                 let armed = |k: Target| match k { Target::Player | Target::Helper(_) | Target::Robot(_) => true, Target::Ent(i) => military.iter().any(|m| m.0 == i), Target::None => false };
                 if !(u.mode == Mode::Hunt && armed(u.target)) {
                     let mut best = if alive && from_player < sight { Some((from_player, Target::Player)) } else { None };
@@ -341,6 +341,8 @@ impl Game {
             if e.prog > 0 { self.s.world.get_mut(id).unwrap().prog -= 1; continue; }
             if (t + id as u64) % 10 != 0 { continue; }
             let Some(k) = p.combat.worm_of[e.p as usize] else { continue };
+            // At peace a worm only answers whoever hurt it.
+            if p.combat.peace && !self.s.world.hurt.contains_key(&id) || p.combat.quiet { continue; }
             let q = &p.combat.worms[k];
             let reach = q.range_x100 * T / 100;
             let mut best = None;
@@ -360,6 +362,6 @@ impl Game {
         let near = |a: i32, b: i32, d: i32| (a - x).abs().max((b - y).abs()) < d;
         let (px, py) = self.s.player.tile();
         let target = if self.s.player.down.is_none() && near(px, py, 50) { Target::Player } else { match self.military().into_iter().filter(|m| near(m.1 .0, m.1 .1, 40)).min_by_key(|m| (gap(x * T, y * T, m.1), m.0)) { Some(m) => Target::Ent(m.0), None => return } };
-        for u in self.s.combat.units.iter_mut() { if matches!(u.mode, Mode::Rest | Mode::Home) && near(u.x / T, u.y / T, 50) && u.patience == 0 { u.mode = Mode::Hunt; u.target = target; u.path.clear(); u.step = 0; } }
+        for u in self.s.combat.units.iter_mut() { if matches!(u.mode, Mode::Rest | Mode::Home) && near(u.x / T, u.y / T, if self.p.combat.peace { 12 } else { 50 }) && u.patience == 0 { u.mode = Mode::Hunt; u.target = target; u.path.clear(); u.step = 0; } }
     }
 }

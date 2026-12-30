@@ -36,7 +36,10 @@ pub fn raise(w: &mut World, p: &Protos) {
     let Some(e) = p.ents.iter().position(|e| e.kind == Kind::Cliff) else { return };
     let (n, c, seed) = (SIZE / 2, SIZE / 2, w.seed);
     let off = OLD / 2;
-    let high = |x: i32, y: i32| (noise(seed ^ 51, x * 2 - off, y * 2 - off, 90) + noise(seed ^ 52, x * 2 - off, y * 2 - off, 28) / 3) / 330;
+    let often = p.terms.get("cliffs.frequency") as i32;
+    if often == 0 || p.terms.get("cliffs.continuity") == 0 { return; }
+    let gaps = 400 - p.terms.steps("cliffs.continuity") * 60;
+    let high = |x: i32, y: i32| (noise(seed ^ 51, x * 2 - off, y * 2 - off, 90) + noise(seed ^ 52, x * 2 - off, y * 2 - off, 28) / 3) * often / 33_000;
     let mut last: Vec<i32> = (0..n + 1).map(|x| high(x, 0)).collect();
     for y in 0..n - 1 {
         let next: Vec<i32> = (0..n + 1).map(|x| high(x, y + 1)).collect();
@@ -45,7 +48,7 @@ pub fn raise(w: &mut World, p: &Protos) {
             if here == last[x as usize + 1] && here == next[x as usize] { continue; }
             let (tx, ty) = (x * 2, y * 2);
             // None near the start, broken by gaps every so often, and whole regions without any.
-            if ((tx - c) as i64).pow(2) + ((ty - c) as i64).pow(2) < 130 * 130 || noise(seed ^ 53, tx, ty, 14) < 400 || noise(seed ^ 54, tx, ty, 200) < 430 { continue; }
+            if ((tx - c) as i64).pow(2) + ((ty - c) as i64).pow(2) < 130 * 130 || noise(seed ^ 53, tx, ty, 14) < gaps || noise(seed ^ 54, tx, ty, 200) < 430 { continue; }
             if (-1..=2).any(|b| (-1..=2).any(|a| World::ix(tx + a, ty + b).map_or(true, |i| w.water[i] || w.grid[i] != 0 && (0..2).contains(&a) && (0..2).contains(&b) || w.ore[i].n > 0 && w.ore[i].item == p.crude))) { continue; }
             w.place_raw(p, e as Id, tx, ty, 0);
         }
