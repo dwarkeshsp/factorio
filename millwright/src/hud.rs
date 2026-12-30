@@ -212,6 +212,12 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     for (k, (ic, t, c)) in lines.iter().enumerate() { let yy = y + 30 + k as i32 * 22; let mut xx = x + 12; if let Some(i) = ic { let s = sp.icon(p, *i, 20); cv.blit(&s, xx, yy); xx += 26; } cv.text(xx, yy + 1, t, 12, false, *c); }
 }
 
+/// The word for a direction.
+pub fn heading(d: u8) -> &'static str { ["north", "east", "south", "west"][d as usize % 4] }
+
+/// Whether nothing on a belt is moving. Someone watching sees it at once, but a still picture can't show it.
+fn stands(g: &Game, e: &Ent) -> bool { e.tracks.len() == 1 && e.tracks[0].lanes.iter().any(|l| !l.is_empty()) && g.layout.link_ix.get(&(e.id, 0)).map_or(false, |i| !g.layout.awake[i]) }
+
 /// The panel at the right that describes what the pointer is over.
 fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     if !g.s.player.aim_world || ui.open == Open::Map { return; }
@@ -225,6 +231,7 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     else if let (0, Some((_, o))) = (g.entity_under(wx, wy), g.s.player.plans.ghost_at(tx, ty)) {
         title = format!("Ghost: {}", p.ents[o.p as usize].name.to_lowercase());
         lines.push((p.ents[o.p as usize].item, "Build it here to fill in".into(), SOFT));
+        if is_belt(p.ents[o.p as usize].kind) { lines.push((None, format!("Runs {}", heading(o.dir)), SOFT)); }
         { let (w, h) = World::dims(p, o.p, o.dir); let k = g.s.player.plans.ghost_at(tx, ty).unwrap().0; if let Some(t) = g.robots_say(2 * o.x + w, 2 * o.y + h, p.ents[o.p as usize].item, &[Task::Build(k)]) { lines.push((None, t, TEXT)); } }
         if let Some(r) = o.set.recipe { let r = &p.recipes[r as usize]; lines.push((Some(r.item), format!("Set to {}", r.name.to_lowercase()), TEXT)); }
         if !o.mods.is_empty() { lines.push((Some(o.mods[0]), format!("With {}", g.modules_text(&o.mods)), TEXT)); }
@@ -242,6 +249,7 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         for s in e.slots.iter().chain(&e.out) { if s.n > 0 { match held.iter_mut().find(|h| h.0 == s.item) { Some(h) => h.1 += s.n, None => held.push((s.item, s.n)) } } }
         for t in &e.tracks { for l in &t.lanes { for i in l { match held.iter_mut().find(|h| h.0 == i.0) { Some(h) => h.1 += 1, None => held.push((i.0, 1)) } } } }
         for (i, n) in held.iter().take(8) { lines.push((Some(*i), format!("{} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); }
+        if stands(g, e) { lines.push((None, "Nothing on it is moving".into(), rgb(0xffd75a))); }
         if q.burner { lines.push(match e.fuel.get() { Some(i) => (Some(i), format!("{} as fuel", e.fuel.n), TEXT), None => (None, "No fuel in stock".into(), SOFT) }); }
         for f in ui.facts(g, e, true) { lines.push((None, f, SOFT)); }
         for (i, n) in &q.drops { lines.push((Some(*i), format!("Gives {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); }

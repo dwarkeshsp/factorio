@@ -367,7 +367,7 @@ impl Ui {
             let t = r.ticks * 100_000 / 60 / speed; f.push(format!("One craft takes {}.{:02} s", t / 100, t % 100));
         }
         if q.kind == Kind::Inserter { f.push(format!("Moves {}.{:02} a second", 60 * g.hand_size(q) as i32 / q.cycle, 6000 * g.hand_size(q) as i32 / q.cycle % 100)); }
-        if matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter) { f.push(format!("Carries {} a second", q.speed * 15 / 8)); }
+        if matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter) { f.push(format!("Runs {}, {} a second", crate::hud::heading(e.dir), q.speed * 15 / 8)); }
         for (n, t) in [(fx.speed, "speed"), (fx.power, "energy"), (fx.productivity, "productivity"), (fx.pollution, "pollution")] { if n != 0 { f.push(format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t)); } }
         if q.kind == Kind::Beacon {
             // As the layout works it out: one and a half times its modules, and less for a machine that several beacons reach.
