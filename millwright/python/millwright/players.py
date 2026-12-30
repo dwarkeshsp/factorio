@@ -332,4 +332,7 @@ class Script:
 
 
 def make(model, system, **k):
+    if model.startswith(("cc:", "codex:")):
+        from .subscription import Subscription  # needs the clocktower package, so only then
+        return Subscription(model, system, **k)
     return (Claude if model.startswith("claude-") else Gemini if model.startswith("gemini-") else OpenAI)(model, system, **k)

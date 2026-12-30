@@ -552,3 +552,51 @@ fn personal_robots_lay_and_lift_floors() {
     assert!(g.s.world.floor.is_empty() && g.s.garage.squad.is_empty());
     assert_eq!(g.s.player.count(brick), 10);
 }
+#[test]
+fn a_driver_can_throw_grenades() {
+    let mut g = flat();
+    drive(&mut g, "tank", "coal");
+    let i = g.p.item("grenade"); g.s.player.hand = Stack::new(i, 5);
+    g.s.player.aim = (C * T + 8 * T, C * T); g.s.player.aim_world = true;
+    assert!(g.use_hand());
+    assert_eq!(g.s.player.hand.n, 4);
+}
+#[test]
+fn night_vision_gets_power_before_a_roboport_that_charges() {
+    let mut g = flat();
+    suit(&mut g, "power-armor-mk2", &[("fission-reactor-equipment", 1), ("personal-roboport-mk2-equipment", 1), ("night-vision-equipment", 1)]);
+    g.s.world.tick = 25_200 + 12_000;
+    run(&mut g, 60);
+    assert!(g.s.garage.aid.night);
+}
+#[test]
+fn a_spidertron_sees_around_itself_and_a_tank_does_not() {
+    let mut g = flat();
+    let (far, at) = (C + 400, |g: &Game| g.s.world.in_sight(C + 400, C));
+    let i = g.p.item("tank"); g.add_car(i, far * T, C * T, 0); run(&mut g, 700); assert!(!at(&g));
+    let i = g.p.item("spidertron"); g.add_car(i, far * T, C * T, 0); run(&mut g, 700); assert!(at(&g));
+}
+#[test]
+fn belts_carry_a_spidertron_unless_it_is_immune() {
+    for still in [false, true] {
+        let mut g = flat();
+        for y in C - 5..C + 6 { for x in C - 8..C + 40 { put(&mut g, "transport-belt", x, y, 1); } }
+        let i = g.p.item("spidertron"); let id = g.add_car(i, C * T, C * T, 0);
+        if still { for (e, n) in [("fission-reactor-equipment", 1), ("belt-immunity-equipment", 1)] { let e = g.p.item(e); g.grid_fill(GridOf::Car(id), e, n); } }
+        run(&mut g, 300);
+        let moved = g.car(id).unwrap().x - C * T;
+        if still { assert!(moved < T / 4, "{moved}"); } else { assert!(moved > 4 * T, "{moved}"); }
+    }
+}
+#[test]
+fn personal_robots_can_be_shot_down() {
+    let mut g = flat();
+    builder(&mut g, 1);
+    give(&mut g, "iron-chest", 1);
+    ghosts(&mut g, "iron-chest", 1);
+    while g.s.garage.squad.is_empty() { g.tick(); }
+    let id = g.s.garage.squad[0].id;
+    g.hurt_robot(id, Harm::Physical, 1_000_000);
+    assert!(g.s.garage.squad.is_empty());
+    assert_eq!(g.s.player.count(g.p.item("construction-robot")), 0);
+}

@@ -134,7 +134,7 @@ impl Session {
         let (g, st) = (&self.g, &self.g.s.stats);
         let named = |v: &Vec<u64>| v.iter().enumerate().filter(|x| *x.1 > 0).map(|(i, n)| (g.p.items[i].id.clone(), *n)).collect::<std::collections::BTreeMap<_, _>>();
         serde_json::json!({ "tick": self.now(), "minutes": self.now() as f64 / 3600.0, "machine_value": st.value as f64 / 1000.0, "machine_value_by_minute": st.value_by_minute.iter().map(|v| *v as f64 / 1000.0).collect::<Vec<_>>(),
-            "machine_made": named(&st.machine_made), "hand_made": named(&st.hand_made), "hand_mined": named(&st.hand_mined), "science_used": named(&st.science_used), "built": st.built, "firsts": st.firsts,
+            "machine_made": named(&st.machine_made), "hand_made": named(&st.hand_made), "hand_mined": named(&st.hand_mined), "science_used": named(&st.science_used), "built": st.built, "firsts": st.firsts.iter().map(|(k, t)| (k, t.saturating_sub(self.start))).collect::<std::collections::BTreeMap<_, _>>(),
             "technologies": g.p.techs.iter().enumerate().filter(|(i, _)| g.s.research.done[*i]).map(|(_, t)| t.id.clone()).collect::<Vec<_>>(), "power": g.s.power,
             "research": g.p.techs.iter().enumerate().filter(|(i, _)| g.s.research.progress[*i] > 0).map(|(i, t)| (t.id.clone(), g.s.research.progress[i] as f64 / (g.cost(i) * t.unit_ticks * 1000) as f64)).collect::<std::collections::BTreeMap<_, _>>(),
             "shifts": self.shifts, "score": self.score.now(g), "score_by_minute": self.score.by_minute, "rockets": st.rockets, "combat": g.combat_report() })

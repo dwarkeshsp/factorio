@@ -19,7 +19,7 @@ pub struct Gear { pub id: Id, pub x: u8, pub y: u8, #[serde(default)] pub energy
 pub struct Grid { pub w: u8, pub h: u8, pub gear: Vec<Gear>, /** Watts made and asked for in the last tick. */ #[serde(default)] pub flow: (i64, i64) }
 /// What an armor or vehicle keeps while it is an item.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, Debug)]
-pub struct Kept { pub grid: Grid, #[serde(default)] pub name: String, #[serde(default)] pub color: u8 }
+pub struct Kept { pub grid: Grid, #[serde(default)] pub name: String, #[serde(default)] pub color: u8, /** What it asks robots for. */ #[serde(default)] pub logi: Option<crate::personal::Logi> }
 /// Whose grid: the one of the armor that is worn, of an armor or vehicle carried as an item, or of a vehicle standing about.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum GridOf { Suit, Item(Id), Car(u32) }
@@ -97,7 +97,7 @@ impl Grid {
         let mut left = made + stored;
         let mut asked = 0;
         let wants = |g: &Gear| { let q = equip(p, g.id); if q.use_w == 0 { 0 } else { (q.store_kj * 1000 - g.energy).clamp(0, q.use_w / 60 + 1) } };
-        for tier in [&["shield"][..], &["laser", "discharge", "roboport"], &["legs", "belt", "night"]] {
+        for tier in [&["shield", "belt", "night"][..], &["laser", "discharge", "roboport", "legs"]] {
             let mine = |g: &Gear| tier.contains(&equip(p, g.id).kind.as_str());
             let want: i64 = self.gear.iter().filter(|g| mine(g)).map(wants).sum();
             asked += want;
@@ -118,7 +118,7 @@ impl Game {
     /// The item that stands for an armor or vehicle with these things in it: the plain one if there is nothing to remember.
     pub fn keep(&mut self, item: Id, k: Kept) -> Id {
         let base = self.p.base_of(item);
-        if k.grid.gear.is_empty() && k.name.is_empty() && k.color == 0 { return base; }
+        if k.grid.gear.is_empty() && k.name.is_empty() && k.color == 0 && k.logi.is_none() { return base; }
         let p = self.p.clone();
         let free = |g: &Game| (p.raw_items as Id..p.items.len() as Id).find(|i| p.items[*i as usize].like == Some(base) && !g.s.garage.kept.contains_key(i));
         let i = free(self).or_else(|| { self.sweep_kept(); free(self) });
@@ -295,10 +295,10 @@ pub fn each_item(s: &mut State, f: &mut dyn FnMut(&mut Id)) {
         for t in &mut e.tracks { for l in &mut t.lanes { for x in l.iter_mut() { let mut v = Stack::new(x.0, 1); st(&mut v); x.0 = v.item; } } }
     }
     let pl = &mut s.player;
-    for v in pl.inv.iter_mut().chain([&mut pl.hand]).chain([&mut pl.f.armor]).chain(&mut pl.f.guns).chain(&mut pl.f.ammo) { st(v); }
+    for v in pl.inv.iter_mut().chain([&mut pl.hand]).chain([&mut pl.f.armor]).chain(&mut pl.f.guns).chain(&mut pl.f.ammo).chain(&mut pl.logi.trash) { st(v); }
     for c in &mut s.combat.corpses { for v in &mut c.items { st(v); } }
     for r in s.robots.list.iter_mut().chain(&mut s.garage.squad) { for v in &mut r.load { st(v); } }
-    for c in &mut s.garage.cars { for v in c.trunk.iter_mut() { st(v); } }
+    for c in &mut s.garage.cars { for v in c.trunk.iter_mut().chain(&mut c.logi.trash) { st(v); } }
     for i in s.world.ground.values_mut() { f(i); }
 }
 /// A save made before the rules grew: the stand-ins come after the real items, so they have moved up.

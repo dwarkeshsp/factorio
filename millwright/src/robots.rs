@@ -170,11 +170,11 @@ impl Game {
                 if self.fly(r, mid(o.cx, o.cy)) && self.insert(o.id, r.item, 1, false) == 1 { return false; }
             }
             Job::Fetch { from, item, n, task } => {
-                let at = if from == ME { self.near_me() } else { self.s.world.get(from).map(|e| mid(e.cx2(), e.cy2())) };
+                let at = if from == ME || from & crate::vehicles::CAR != 0 { self.rover_spot(from) } else { self.s.world.get(from).map(|e| mid(e.cx2(), e.cy2())) };
                 let Some(at) = at.filter(|_| self.spot(task).is_some()) else { r.job = Job::Rest; return true };
                 if !self.fly(r, at) { return true; }
                 let mut got = Stack::new(item, 0);
-                let slots = if from == ME { &mut self.s.player.logi.trash } else { &mut self.s.world.get_mut(from).unwrap().slots };
+                let slots = if from == ME || from & crate::vehicles::CAR != 0 { &mut self.logi_mut(from).unwrap().trash } else { &mut self.s.world.get_mut(from).unwrap().slots };
                 for s in slots.iter_mut().rev() { if s.n > 0 && s.item == item && got.n < n { let k = s.n.min(n - got.n); got.pour(*s, k); s.n -= k; } }
                 r.job = if got.n == 0 { Job::Rest } else { r.load.push(got); Job::Work(task) };
             }
@@ -200,12 +200,15 @@ impl Game {
         true
     }
     /// The network whose orange area the player stands in.
-    pub fn my_net(&self) -> Option<usize> { let (x, y) = self.near_me()?; self.layout.robots.ports.iter().find(|o| { let m = mid(o.cx, o.cy); let r = o.reach as i64 * (F / 2) as i64; ((m.0 - x) as i64).abs() < r && ((m.1 - y) as i64).abs() < r }).map(|o| o.net) }
+    pub fn my_net(&self) -> Option<usize> { self.rover_net(ME) }
+    /// The same for the player or a vehicle.
+    pub fn rover_net(&self, who: u32) -> Option<usize> { let (x, y) = self.rover_spot(who)?; self.layout.robots.ports.iter().find(|o| { let m = mid(o.cx, o.cy); let r = o.reach as i64 * (F / 2) as i64; ((m.0 - x) as i64).abs() < r && ((m.1 - y) as i64).abs() < r }).map(|o| o.net) }
     /// Where robots meet the player, while there is one, inside a logistic area.
-    fn near_me(&self) -> Option<(i32, i32)> {
+    fn rover_spot(&self, who: u32) -> Option<(i32, i32)> {
         let pl = &self.s.player;
-        let at = (pl.x * (F / T), pl.y * (F / T));
-        (pl.down.is_none() && self.layout.robots.ports.iter().any(|o| { let m = mid(o.cx, o.cy); let r = o.reach as i64 * (F / 2) as i64; ((m.0 - at.0) as i64).abs() < r && ((m.1 - at.1) as i64).abs() < r })).then_some(at)
+        let q = if who == ME { (pl.x, pl.y) } else { self.car(who ^ crate::vehicles::CAR)?.at() };
+        let at = (q.0 * (F / T), q.1 * (F / T));
+        ((who != ME || pl.down.is_none()) && self.layout.robots.ports.iter().any(|o| { let m = mid(o.cx, o.cy); let r = o.reach as i64 * (F / 2) as i64; ((m.0 - at.0) as i64).abs() < r && ((m.1 - at.1) as i64).abs() < r })).then_some(at)
     }
     /// One tile is done: on to the next of the same flight, or home.
     fn go_on(&self, r: &mut Robot, t: Task) {
@@ -226,7 +229,7 @@ impl Game {
             Task::Build(g) => { let g = l.ghosts.get(&g)?; let (w, h) = World::dims(&self.p, g.p, g.dir); return Some(mid(2 * g.x + w, 2 * g.y + h)); }
             Task::Upgrade(id) => { if !l.upgrade.contains_key(&id) { return None; } id } Task::Fill(id) => { if !l.wants.contains_key(&id) { return None; } id }
             Task::Remove(id) => { if !l.decon.contains_key(&id) { return None; } id } Task::Mend(id) if id & crate::vehicles::CAR != 0 => { let c = self.car(id ^ crate::vehicles::CAR).filter(|c| c.harm > 0)?; return Some((c.x * (F / T), c.y * (F / T))); }
-            Task::Mend(id) => { if !self.s.world.hurt.contains_key(&id) { return None; } id } Task::Give(ME) => return self.near_me(),
+            Task::Mend(id) => { if !self.s.world.hurt.contains_key(&id) { return None; } id } Task::Give(id) if id == ME || id & crate::vehicles::CAR != 0 => return self.rover_spot(id),
             Task::Floor(t) => return l.floors.contains_key(&t).then(|| tile_mid(t)), Task::Lift(t) => return l.lifts.contains(&t).then(|| tile_mid(t)), Task::Litter(t) => return l.litter.contains(&t).then(|| tile_mid(t)), Task::Fish(t) => return l.fish.contains_key(&t).then(|| { let q = self.swims(untile(t)); at_units(q.0, q.1) }), Task::Give(id) => id,
         };
         self.s.world.get(id).map(|e| mid(e.cx2(), e.cy2()))
@@ -238,7 +241,7 @@ impl Game {
         match task {
             Task::Build(k) => {
                 let g = self.s.player.plans.ghosts[&k].clone();
-                if r.load.first().map(|s| s.item) != p.ents[g.p as usize].item || self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { return true; }
+                if r.load.first().map(|s| s.item) != p.ents[g.p as usize].item || r.load[0].n < crate::rails::cost(&p, g.p, g.dir) || self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { return true; }
                 let (id, spill) = self.raise(g.p, g.x, g.y, g.dir, g.entrance, g.flip);
                 self.worn(id, r.load.first().map_or(0, |s| s.hurt));
                 r.load.clear(); r.load.extend(spill);
@@ -282,7 +285,7 @@ impl Game {
                 self.s.world.remove(id);
             }
             // What does not fit goes back to the network.
-            Task::Give(ME) => { for s in &mut r.load { let k = self.s.player.stow(&p, *s); s.n -= k; if k > 0 { self.gained(s.item, k); } } r.load.retain(|s| s.n > 0); }
+            Task::Give(id) if id == ME || id & crate::vehicles::CAR != 0 => { for s in &mut r.load { let k = self.rover_add(id, *s); s.n -= k; if k > 0 && id == ME { self.gained(s.item, k); } } r.load.retain(|s| s.n > 0); }
             Task::Give(id) => self.unload(r, id),
             Task::Floor(t) => {
                 let ((x, y), i) = (untile(t), self.s.player.plans.floors[&t]);
@@ -358,13 +361,13 @@ impl Game {
                 if n > 0 && rank < 9 { sh.stock.entry(i).or_default().push(Source { id: *id, rank, buffer: role == Role::Buffer && rank > 0, x: e.cx2() * (F / 2), y: e.cy2() * (F / 2), n }); }
             }
         }
-        // The player's trash goes the same way.
-        if self.my_net() == Some(net) {
-            let (x, y) = self.near_me().unwrap();
+        // The trash of the player and of vehicles goes the same way.
+        for who in self.rovers().into_iter().filter(|w| *w == ME || self.logi(*w).map_or(false, |l| l.on)) { if self.rover_net(who) == Some(net) {
+            let (x, y) = self.rover_spot(who).unwrap();
             let mut sum: BTreeMap<Id, u32> = BTreeMap::new();
-            for s in &self.s.player.logi.trash { if s.n > 0 { *sum.entry(s.item).or_insert(0) += s.n; } }
-            for (i, n) in sum { let n = n.saturating_sub(held.get(&(ME, i)).copied().unwrap_or(0)); if n > 0 { sh.stock.entry(i).or_default().push(Source { id: ME, rank: 0, buffer: false, x, y, n }); } }
-        }
+            for s in &self.logi(who).unwrap().trash { if s.n > 0 { *sum.entry(s.item).or_insert(0) += s.n; } }
+            for (i, n) in sum { let n = n.saturating_sub(held.get(&(who, i)).copied().unwrap_or(0)); if n > 0 { sh.stock.entry(i).or_default().push(Source { id: who, rank: 0, buffer: false, x, y, n }); } }
+        } }
         // Robots that carry something without a place for it.
         let mut stuck = None;
         for i in lost {
@@ -450,7 +453,7 @@ impl Game {
         true
     }
     /// The chest closest to a place that has some of an item to spare.
-    fn source(&self, sh: &Shelf, i: Id, at: (i32, i32)) -> Option<usize> { sh.stock.get(&i)?.iter().enumerate().filter(|s| s.1.n > 0).min_by_key(|s| (dist2((s.1.x, s.1.y), at), s.1.id)).map(|s| s.0) }
+    fn source(&self, sh: &Shelf, i: Id, at: (i32, i32), n: u32) -> Option<usize> { sh.stock.get(&i)?.iter().enumerate().filter(|s| s.1.n >= n).min_by_key(|s| (dist2((s.1.x, s.1.y), at), s.1.id)).map(|s| s.0) }
 
     fn send_builders(&mut self, sh: &mut Shelf, claims: BTreeMap<Task, u32>, packs: Vec<usize>, stuck: &mut Option<Id>) {
         let p = self.p.clone();
@@ -486,7 +489,7 @@ impl Game {
         for (id, m) in &self.s.player.plans.upgrade { if let (false, Some(i), Some(e)) = (done(Task::Upgrade(*id)), p.ents[m.3 as usize].item, self.s.world.get(*id)) { if here(self, e) && !self.s.player.plans.decon.contains_key(id) { jobs.push((Task::Upgrade(*id), Some((i, 1)))); } } }
         for (id, g) in &self.s.player.plans.ghosts {
             let (w, h) = World::dims(&p, g.p, g.dir);
-            if let (false, Some(i)) = (done(Task::Build(*id)), p.ents[g.p as usize].item) { if self.layout.robots.builds_at(sh.net, 2 * g.x + w, 2 * g.y + h) { jobs.push((Task::Build(*id), Some((i, 1)))); } }
+            if let (false, Some(i)) = (done(Task::Build(*id)), p.ents[g.p as usize].item) { if self.layout.robots.builds_at(sh.net, 2 * g.x + w, 2 * g.y + h) { jobs.push((Task::Build(*id), Some((i, crate::rails::cost(&p, g.p, g.dir))))); } }
         }
         for id in self.s.player.plans.wants.keys() { if let (false, Some(e)) = (done(Task::Fill(*id)), self.s.world.get(*id)) { if here(self, e) { let l = self.lacks(*id); if let Some(i) = l.first() { jobs.push((Task::Fill(*id), Some((*i, (l.iter().filter(|k| *k == i).count() as u32).min(cargo))))); } } } }
         // Floors and things on the ground: up to four to a flight, along a row.
@@ -515,7 +518,7 @@ impl Game {
                 if none.contains(&i) { short(self); continue; }
                 if let Task::Build(k) = task { let g = &self.s.player.plans.ghosts[&k]; if self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { continue; } }
                 let Some(at) = self.spot(task) else { continue };
-                let Some(k) = self.source(sh, i, at) else { none.insert(i); short(self); continue };
+                let Some(k) = self.source(sh, i, at, if matches!(task, Task::Build(_)) { n } else { 1 }) else { none.insert(i); short(self); continue };
                 Some((k, i, n.min(sh.stock[&i][k].n)))
             } else {
                 if let Task::Remove(id) = task { let e = self.s.world.get(id).unwrap(); let q = &p.ents[e.p as usize]; let i = e.slots.iter().find(|s| s.n > 0 && q.kind != Kind::Roboport).map(|s| s.item).or(q.item).or(q.drops.first().map(|d| d.0)); if let Some(i) = i { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); if let Some(at) = self.spot(task) { self.alarm(at.0 / (F / T), at.1 / (F / T), Alarm::NoStorage); } continue; } } }
@@ -531,23 +534,23 @@ impl Game {
     fn send_carriers(&mut self, sh: &mut Shelf) {
         let p = self.p.clone();
         let cargo = self.robot_cargo();
-        // The player comes before all chests.
-        if self.my_net() == Some(sh.net) && self.s.player.logi.on && self.has_logistics() {
-            let at = self.near_me().unwrap();
-            for a in self.s.player.logi.wanted() {
+        // The player comes before all chests, then vehicles.
+        for who in self.rovers() { if self.rover_net(who) == Some(sh.net) && self.logi(who).unwrap().on {
+            let at = self.rover_spot(who).unwrap();
+            for a in self.logi(who).unwrap().wanted() {
                 let i = a.item;
                 while sh.sent < SENDS {
-                    let there = self.carried(i) + sh.coming.get(&(ME, i)).copied().unwrap_or(0);
+                    let there = self.rover_has(who, i) + sh.coming.get(&(who, i)).copied().unwrap_or(0);
                     if there >= a.min { break; }
                     let Some(l) = sh.stock.get(&i) else { break };
-                    let Some(k) = l.iter().enumerate().filter(|s| s.1.n > 0 && s.1.id != ME).min_by_key(|s| (s.1.rank, dist2((s.1.x, s.1.y), at), s.1.id)).map(|s| s.0) else { break };
-                    let m = cargo.min(l[k].n).min(a.max.map_or(u32::MAX, |m| m.saturating_sub(there))).min(self.space_for(i).saturating_sub(sh.full.get(&ME).copied().unwrap_or(0)));
+                    let Some(k) = l.iter().enumerate().filter(|s| s.1.n > 0 && s.1.id != who).min_by_key(|s| (s.1.rank, dist2((s.1.x, s.1.y), at), s.1.id)).map(|s| s.0) else { break };
+                    let m = cargo.min(l[k].n).min(a.max.map_or(u32::MAX, |m| m.saturating_sub(there))).min(self.rover_room(who, i).saturating_sub(sh.full.get(&who).copied().unwrap_or(0)));
                     if m == 0 { break; }
-                    if !self.send(sh, false, Some((k, i, m)), Task::Give(ME)) { return; }
-                    *sh.coming.entry((ME, i)).or_insert(0) += m; *sh.full.entry(ME).or_insert(0) += m;
+                    if !self.send(sh, false, Some((k, i, m)), Task::Give(who)) { return; }
+                    *sh.coming.entry((who, i)).or_insert(0) += m; *sh.full.entry(who).or_insert(0) += m;
                 }
             }
-        }
+        } }
         // Chests that ask, in turns: first those that may also be served from buffers, then the other requesters, then buffers.
         let mut ask: Vec<(u8, u32)> = self.layout.robots.chests.iter().filter(|c| c.1 == sh.net).filter_map(|c| { let e = self.s.world.get(c.0)?; if !e.setup.asks_any() || shut(&e.setup) { return None; } match p.ents[e.p as usize].role? { Role::Requester => Some((!e.setup.from_buffers as u8, c.0)), Role::Buffer => Some((2, c.0)), _ => None } }).collect();
         if !ask.is_empty() { let k = (self.s.world.tick / BEAT) as usize % ask.len(); ask.rotate_left(k); }

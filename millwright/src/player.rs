@@ -48,6 +48,8 @@ pub struct Player {
     /// Held: pick up things nearby; hand things over to every building passed; has this press of the button done something yet.
     pub picking: bool, pub same_press: bool,
     pub plans: Plans, pub history: History,
+    /// How track in the hand is to be laid.
+    #[serde(default)] pub rail: crate::rails::Hand,
     #[serde(default)] pub logi: crate::personal::Logi,
     #[serde(flatten)] pub f: crate::weapons::Fighter,
 }
@@ -57,7 +59,7 @@ impl std::ops::DerefMut for Player { fn deref_mut(&mut self) -> &mut crate::weap
 impl Player {
     pub fn new(p: &Protos, start: (i32, i32)) -> Player {
         let mut pl = Player { notes: Default::default(), x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, mined: false, spent: None, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
-            quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, afar: false, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), logi: Default::default(), f: Default::default() };
+            quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, afar: false, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), rail: Default::default(), logi: Default::default(), f: Default::default() };
         for (i, n) in &p.start_items { pl.add(p, *i, *n); }
         pl
     }
@@ -111,7 +113,7 @@ impl Player {
 }
 
 /// How far an entity's solid part sits inside its tiles; None if it can be walked over.
-pub fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Belt | Kind::Underground | Kind::Splitter | Kind::HeatPipe | Kind::Mine => None, Kind::Pole | Kind::Inserter => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
+pub fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Rail | Kind::Belt | Kind::Underground | Kind::Splitter | Kind::HeatPipe | Kind::Mine => None, Kind::Pole | Kind::Inserter | Kind::Signal | Kind::ChainSignal => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
 const HALF: i32 = 51;
 /// Whether the player must move for something to be built, and where to.
 enum Aside { Stay, To(i32, i32), Stuck }
@@ -122,7 +124,9 @@ pub fn layout_free(p: &Protos, e: Id) -> bool { p.ents[e as usize].crafts.iter()
 impl Game {
     /// Does it stand in the way of walking and of shot?
     pub fn blocks(&self, e: &Ent) -> bool { let k = self.p.ents[e.p as usize].kind; inset(k, e.w).is_some() && !(k == Kind::Gate && e.phase >= crate::gates::OPEN) }
-    pub fn solid(&self, x: i32, y: i32) -> bool {
+    pub fn solid(&self, x: i32, y: i32) -> bool { self.solid_ground(x, y) || (!self.yard.spots.is_empty() && self.coach_blocks(x, y)) }
+    /// The same, but for trains.
+    pub fn solid_ground(&self, x: i32, y: i32) -> bool {
         for ty in (y - HALF).div_euclid(T)..=(y + HALF).div_euclid(T) { for tx in (x - HALF).div_euclid(T)..=(x + HALF).div_euclid(T) {
             if self.s.world.is_water(tx, ty) { return true; }
             if let Some(e) = self.s.world.at(tx, ty).filter(|e| self.blocks(e)) { if let Some(i) = inset(self.p.ents[e.p as usize].kind, e.w) {
@@ -153,7 +157,7 @@ impl Game {
         if self.s.player.kept.is_some() && self.s.player.hand.n == 0 { self.s.player.sort(); }
         let was = (self.s.player.x, self.s.player.y);
         // Walking.
-        let k = if self.driven().is_some() { [false; 4] } else { self.s.player.keys };
+        let k = if self.helm().is_some() || self.driven().is_some() { [false; 4] } else { self.s.player.keys };
         let ride = self.s.garage.riding.is_some();
         let (mut dx, mut dy) = (k[1] as i32 - k[3] as i32, k[2] as i32 - k[0] as i32);
         let at = self.s.player.tile();
@@ -173,6 +177,7 @@ impl Game {
         if self.s.world.tick % 15 == 0 { self.s.world.chart(tx, ty); }
         if self.s.player.left && self.s.player.aim_world { self.build_at_aim(); }
         if self.s.player.picking && self.s.world.tick % 4 == 0 { self.pick_ground(); }
+        if self.s.player.rail.from.is_some() && self.track_in_hand().is_none() { self.s.player.rail.from = None; }
         self.trash_tick();
         self.tidy_plans();
         self.queue_tick();
@@ -198,13 +203,13 @@ impl Game {
             let (dx, dy) = (wx - (x * T + T / 2), wy - (y * T + T / 2));
             if self.p.ents[e.p as usize].kind == Kind::Tree && dx.abs() <= T * 4 / 5 && (-T * 2..=T / 2).contains(&dy) { return e.id; }
         } }
-        0
+        self.track_under(wx, wy)
     }
 
     /// Is there anything under this point that the right button does something with?
     pub fn minable(&self, wx: i32, wy: i32) -> bool {
         let t = (wx.div_euclid(T), wy.div_euclid(T));
-        self.entity_under(wx, wy) != 0 || self.car_under(wx, wy).is_some() || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.s.player.plans.floors.contains_key(&crate::plans::tile(t.0.clamp(0, SIZE - 1), t.1.clamp(0, SIZE - 1))) || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
+        self.entity_under(wx, wy) != 0 || self.coach_under(wx, wy).is_some() || self.car_under(wx, wy).is_some() || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.s.player.plans.floors.contains_key(&crate::plans::tile(t.0.clamp(0, SIZE - 1), t.1.clamp(0, SIZE - 1))) || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
             || self.by_hand(t.0, t.1) || self.fish_near(wx, wy, T).is_some()
     }
 
@@ -215,7 +220,7 @@ impl Game {
             if let Some((id, _, _)) = pl.mining.filter(|m| m.0 != 0) { let k = pl.mine_prog * 100 / self.mine_need().max(1); if k >= 20 { if let Some(e) = self.s.world.get(id) { let n = self.p.ents[e.p as usize].name.to_lowercase(); self.say(format!("Stopped mining the {n} at {k}%: hold until it is gone")); } } }
             self.s.player.mining = None; self.s.player.mine_prog = 0; self.s.player.mined = false; self.s.garage.mining = None; return;
         }
-        if self.mine_car() || self.loot() { return; }
+        if self.mine_coach() || self.mine_car() || self.loot() { return; }
         if self.paving().is_some() { self.unpave(); return; }
         let pl = &self.s.player;
         let (tx, ty) = (pl.aim.0.div_euclid(T), pl.aim.1.div_euclid(T));
@@ -223,7 +228,8 @@ impl Game {
         if self.s.world.get(id).map_or(false, |e| matches!(self.p.ents[e.p as usize].kind, Kind::Nest | Kind::Worm)) { return; }
         if self.s.world.get(id).map_or(false, |e| self.p.ents[e.p as usize].kind == Kind::Cliff) { self.say("Cliffs can't be mined: it takes cliff explosives"); return; }
         if id == 0 && self.s.world.is_water(tx, ty) { self.catch_fish(); return; }
-        let target = if id != 0 { if !self.in_reach(id) { self.say("Too far away to mine"); None } else { Some((id, 0, 0)) } }
+        let target = if id != 0 && self.track_used(id) { self.say("A train is standing on it"); None }
+            else if id != 0 { if !self.in_reach(id) { self.say("Too far away to mine"); None } else { Some((id, 0, 0)) } }
             else if self.s.player.plans.ghost_at(tx, ty).is_some() || matches!(self.s.player.plans.wish(tx, ty), Wish::Lay(_)) { None }
             else if self.by_hand(tx, ty) {
                 if self.dist_to(tx * T + T / 2, ty * T + T / 2) * 10 <= self.p.character.resource_reach_x10 * T { Some((0, tx, ty)) } else { if !self.s.player.mined { self.say("Too far away to mine: walk closer to the ore"); } None }
@@ -278,7 +284,7 @@ impl Game {
         let p = &self.p;
         let q = &p.ents[e.p as usize];
         let mut gain: Vec<Stack> = vec![];
-        if let Some(i) = q.item { gain.push(Stack { item: i, n: 1, hurt: self.wear(e.id) }); }
+        if let Some(i) = q.item { gain.push(Stack { item: i, n: crate::rails::cost(p, e.p, e.dir), hurt: self.wear(e.id) }); }
         for s in e.slots.iter().chain(&e.out).chain(&e.mods).chain([&e.fuel, &e.held]) { if s.n > 0 && !(matches!(q.kind, Kind::Turret | Kind::Reactor) && std::ptr::eq(s, &e.held)) { gain.push(*s); } }
         // A craft cut short gives its ingredients back.
         if e.active && matches!(q.kind, Kind::Furnace | Kind::Assembler | Kind::Silo) { if let Some(r) = e.recipe { gain.extend(p.recipes[r as usize].solid.iter().map(|x| Stack::new(x.0, x.1))); } }
@@ -314,6 +320,7 @@ impl Game {
         let item = match self.s.player.tool { Tool::Ghost(i) => Some(i), _ => self.s.player.hand.get() };
         let e = item.and_then(|i| self.p.items[i as usize].place)?;
         let kind = self.p.ents[e as usize].kind;
+        if kind.rail() { return self.beside_track(e, kind); }
         let dir = if turns(kind) && !(kind == Kind::Assembler && layout_free(&self.p, e)) { self.s.player.hand_dir } else { 0 };
         let (w, h) = World::dims(&self.p, e, dir);
         let (ax, ay) = self.s.player.aim;
@@ -448,8 +455,8 @@ impl Game {
         let pair = |x: Kind, y: Kind| (a.kind, b.kind) == (x, y) || (a.kind, b.kind) == (y, x);
         let mixed = pair(Kind::Pipe, Kind::PipeGround) || pair(Kind::Wall, Kind::Gate);
         if mixed && (o.x, o.y) == (x, y) { return true; }
-        let same = a.kind == b.kind || (is_belt(a.kind) && is_belt(b.kind) && a.w == 1 && b.w == 1);
-        same && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter)))
+        let same = a.kind == b.kind || matches!((a.kind, b.kind), (Kind::Signal, Kind::ChainSignal) | (Kind::ChainSignal, Kind::Signal)) || (is_belt(a.kind) && is_belt(b.kind) && a.w == 1 && b.w == 1);
+        same && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Signal | Kind::ChainSignal) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter)))
     }
 
     pub fn drag_build(&mut self) { self.build_at_aim(); }
@@ -624,7 +631,7 @@ impl Game {
         { let n = self.s.world.get_mut(id).unwrap(); n.entrance = entrance; n.flip = flip; }
         if let Aside::To(px, py) = step { self.s.player.x = px; self.s.player.y = py; }
         if p.ents[e as usize].kind == Kind::Pole { self.s.world.wire_up(&p, id); }
-        (id, (y..y + h).flat_map(|ty| (x..x + w).map(move |tx| (tx, ty))).filter_map(|t| self.s.world.ground.remove(&t).map(|i| Stack::new(i, 1))).collect())
+        (id, cover(&p, &Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip, ties: vec![] }).into_iter().filter_map(|t| self.s.world.ground.remove(&t).map(|i| Stack::new(i, 1))).collect())
     }
     /// Put a building in the place of another of its family, with what that held and was set to. Returns it, and what is left over: the old building and whatever no longer fits.
     pub fn swap_in(&mut self, old: u32, e: Id, dir: u8) -> (u32, Vec<Stack>) {

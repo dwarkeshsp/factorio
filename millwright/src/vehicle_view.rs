@@ -12,7 +12,7 @@ use crate::world::*;
 
 /// The parts of the vehicle and equipment windows that can be clicked.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Part { Trunk(usize), Fuel(usize), Ammo(usize), Cell(u8, u8), /** Open the grid of the vehicle, or go back to it. */ Grid, Back, /** Look for targets by itself: driven, or not. */ Auto(usize), Drive, Color(u8) }
+pub enum Part { Trunk(usize), Fuel(usize), Ammo(usize), Cell(u8, u8), /** Open the grid of the vehicle, or go back to it. */ Grid, Back, /** Look for targets by itself: driven, or not. */ Auto(usize), Drive, Color(u8), /** Show its trunk, or its logistics. */ Page(bool) }
 
 /// The colours a spidertron can be given.
 pub const PAINT: [C; 8] = [rgb(0xe08a2a), rgb(0xd0453c), rgb(0x3f82c4), rgb(0x4fa64e), rgb(0xe0c23a), rgb(0x9a5fc0), rgb(0xe8ecef), rgb(0x3a3f45)];
@@ -34,8 +34,11 @@ impl Ui {
         let make = g.make(c.item).unwrap();
         let rows = (c.trunk.len() as i32 + 9) / 10;
         let tall = make != Make::Car;
+        let pages = |v: &mut Vec<Elem>, on: bool| for (k, (t, l)) in [("Trunk", false), ("Logistics", true)].into_iter().enumerate() { v.push(Elem::Tab { r: R::new(x + 234 + k as i32 * 82, y + 4, 80, 24), text: t.into(), act: Act::Car(Part::Page(l)), on: on == l }); };
+        if tall && self.more.car_page == Some(id) { self.own_logistics(g, id | CAR, x, y, v); pages(v, true); return; }
         let ty = y + if make == Make::Spider { 206 } else if tall { 150 } else { 118 };
         panel(v, R::new(x, y, 432, ty - y + rows * (S + 1) + 12), &g.car_name(c));
+        if tall { pages(v, false); }
         let (now, most) = g.car_health(c);
         let slot = |v: &mut Vec<Elem>, x: i32, y: i32, s: Stack, hint: Option<Id>, part: Part, mark: bool| v.push(Elem::Slot { r: R::new(x, y, S, S), item: s.get().or(hint), n: s.n, act: Act::Car(part), dim: s.n == 0, mark });
         let mut xx = x + 11;
@@ -130,8 +133,9 @@ impl Ui {
         let Some(id) = self.car_meant(g) else { return };
         match part {
             Part::Grid => { self.show(Open::Grid(GridOf::Car(id))); return; }
-            Part::Drive => { g.s.garage.pilot = if g.s.garage.pilot == Some(id) { None } else { Some(id) }; if g.s.garage.pilot.is_some() { self.show(Open::None); g.say("Driving from afar.  Enter or Esc: back to yourself"); } return; }
+            Part::Drive => { g.s.trains.pilot = None; g.s.garage.pilot = if g.s.garage.pilot == Some(id) { None } else { Some(id) }; if g.s.garage.pilot.is_some() { self.show(Open::None); g.say("Driving from afar.  Enter or Esc: back to yourself"); } return; }
             Part::Auto(i) => { if let Some(c) = g.car_mut(id) { c.auto[i] ^= true; } return; }
+            Part::Page(on) => { self.show(Open::Car(id)); self.more.car_page = on.then_some(id); return; }
             Part::Color(k) => { if let Some(c) = g.car_mut(id) { c.color = k; } return; }
             _ => {}
         }
@@ -248,6 +252,8 @@ impl Ui {
         let r = (8 * T / self.map_zoom).max(2 * T);
         if right || g.s.player.tool != Tool::None { return false; }
         let near = g.s.garage.cars.iter().filter(|c| g.make(c.item) != Some(Make::Car) && (c.x - x).abs() < r && (c.y - y).abs() < r).min_by_key(|c| (c.x - x).abs() + (c.y - y).abs()).map(|c| c.id);
+        // A tank does not see for itself: something else must.
+        if let Some(c) = near.and_then(|id| g.car(id)) { if !g.s.world.in_sight(c.x.div_euclid(T), c.y.div_euclid(T)) { g.say("Nothing here can see this place: it takes a radar"); return true; } }
         if let Some(id) = near { self.show(Open::Car(id)); return true; }
         false
     }

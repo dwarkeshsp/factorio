@@ -46,6 +46,8 @@ pub struct Car {
     #[serde(default)] held: bool,
     /// Looks for targets by itself while somebody drives, and while nobody does.
     #[serde(default)] pub auto: [bool; 2], #[serde(default)] pub goals: Vec<Goal>, #[serde(default)] pub feet: Vec<Foot>, #[serde(default)] pub legs_off: bool,
+    /// What it asks robots for, and its trash slots.
+    #[serde(default)] pub logi: crate::personal::Logi,
     /// It moved in the last tick, for the picture.
     #[serde(default)] pub rolled: i64,
 }
@@ -132,6 +134,8 @@ impl Car {
         } }
         n - left
     }
+    /// How many more of an item fit in the trunk.
+    pub fn space(&self, p: &Protos, item: Id) -> u32 { let cap = p.stack(item); self.trunk.iter().enumerate().map(|(i, s)| if s.n > 0 { if s.item == item { cap.saturating_sub(s.n) } else { 0 } } else if self.has_room(i, item) { cap } else { 0 }).sum() }
     pub fn count(&self, item: Id) -> u32 { self.trunk.iter().filter(|s| s.n > 0 && s.item == item).map(|s| s.n).sum() }
     pub fn draw(&mut self, item: Id, n: u32) -> Stack { let mut got = Stack::new(item, 0); for s in self.trunk.iter_mut().rev() { if got.n < n && s.n > 0 && s.item == item { let k = (n - got.n).min(s.n); got.pour(*s, k); s.n -= k; } } got }
 }
@@ -146,7 +150,7 @@ impl Game {
     /// The vehicle that answers to the keys, whether the character sits in it or not.
     pub fn driven(&self) -> Option<u32> { self.s.garage.pilot.or(self.s.garage.riding) }
     /// What the screen is centred on.
-    pub fn eye(&self) -> (i32, i32) { self.s.garage.pilot.and_then(|id| self.car(id)).map_or((self.s.player.x, self.s.player.y), |c| c.at()) }
+    pub fn eye(&self) -> (i32, i32) { if let Some(s) = self.s.trains.pilot.and_then(|id| self.spot_of(id)) { return (s.x, s.y); } self.s.garage.pilot.and_then(|id| self.car(id)).map_or((self.s.player.x, self.s.player.y), |c| c.at()) }
     /// How far a point is from a vehicle's side.
     pub fn car_gap(&self, c: &Car, x: i32, y: i32) -> i32 {
         let (u, (hw, hl)) = (way(c.heading), self.make(c.item).unwrap().half());
@@ -198,13 +202,13 @@ impl Game {
         let k = self.make(item).unwrap();
         self.s.garage.next += 1;
         let id = self.s.garage.next;
-        let mut c = Car { id, item, x, y, heading, turret: heading, quick: 100, fuel: vec![Stack::default(); q.fuel_slots], trunk: vec![Stack::default(); q.slots], guns: vec![Mount::default(); k.guns().len()], grid: kept.grid, name: kept.name, color: kept.color, auto: [false, true], ..Default::default() };
+        let mut c = Car { id, item, x, y, heading, turret: heading, quick: 100, fuel: vec![Stack::default(); q.fuel_slots], trunk: vec![Stack::default(); q.slots], guns: vec![Mount::default(); k.guns().len()], grid: kept.grid, name: kept.name, color: kept.color, logi: kept.logi.unwrap_or_else(|| crate::personal::Logi { trash: vec![Stack::default(); 20], ..Default::default() }), auto: [false, true], ..Default::default() };
         if k == Make::Spider { c.feet = (0..8).map(|i| { let a = self.foot_spot(x, y, 0, i, (0, 0)); Foot { from: a, to: a, at: 0 } }).collect(); }
         self.s.garage.cars.push(c);
         id
     }
     /// Everything in a vehicle.
-    fn car_contents(&self, c: &Car) -> Vec<Stack> { c.trunk.iter().chain(&c.fuel).chain(c.guns.iter().map(|g| &g.ammo)).filter(|s| s.n > 0).copied().collect() }
+    fn car_contents(&self, c: &Car) -> Vec<Stack> { c.trunk.iter().chain(&c.logi.trash).chain(&c.fuel).chain(c.guns.iter().map(|g| &g.ammo)).filter(|s| s.n > 0).copied().collect() }
     /// Hold the right button on a vehicle to take it up with everything in it. True if that is what the button is doing.
     pub fn mine_car(&mut self) -> bool {
         let (ax, ay) = self.s.player.aim;
@@ -222,7 +226,9 @@ impl Game {
         if !self.s.player.fits(&p, &gain.iter().map(|s| (s.item, s.n)).collect::<Vec<_>>()) { self.say("Inventory is full"); return true; }
         self.s.garage.cars.retain(|o| o.id != id);
         self.forget_car(id);
-        let item = self.keep(c.item, Kept { grid: c.grid, name: c.name, color: c.color });
+        let logi = c.logi.sections.iter().any(|s| !s.asks.is_empty() || !s.name.is_empty()) || c.logi.rid || !c.logi.on;
+        let logi = logi.then(|| crate::personal::Logi { trash: vec![Stack::default(); c.logi.trash.len()], ..c.logi });
+        let item = self.keep(c.item, Kept { grid: c.grid, name: c.name, color: c.color, logi });
         gain.last_mut().unwrap().item = item;
         for s in gain { self.s.player.stow(&p, s); self.gained(s.item, s.n); }
         self.s.player.right = false;
@@ -238,9 +244,16 @@ impl Game {
         for c in &mut g.cars { c.goals.retain(|o| *o != Goal::Car(id)); }
     }
     /// Enter: into the nearest vehicle, out of the one the character is in, or back from the remote.
+    pub fn get_in(&mut self) {
+        let (x, y) = (self.s.player.x, self.s.player.y);
+        let car = self.s.garage.cars.iter().map(|c| self.car_gap(c, x, y)).min().filter(|d| *d <= 3 * T);
+        let coach = self.coach_gap(x, y).filter(|d| *d <= 3 * T);
+        let on_foot = self.driven().is_none() && self.s.garage.riding.is_none();
+        if self.s.player.down.is_none() && self.s.garage.pilot.is_none() && self.s.trains.pilot.is_none() && (self.riding() || on_foot && coach.map_or(false, |d| car.map_or(true, |c| d < c))) { self.board(); } else { self.enter(); }
+    }
     pub fn enter(&mut self) {
         if self.s.player.down.is_some() { return; }
-        if self.s.garage.pilot.take().is_some() { return; }
+        if self.s.garage.pilot.take().is_some() || self.s.trains.pilot.take().is_some() { return; }
         if self.s.garage.riding.is_some() { self.get_out(false); return; }
         let (x, y) = (self.s.player.x, self.s.player.y);
         let near = self.s.garage.cars.iter().map(|c| (self.car_gap(c, x, y), c.id)).filter(|k| k.0 <= 3 * T).min();
@@ -353,6 +366,8 @@ impl Game {
             let (w, q) = (way(o.heading), self.make(o.item).unwrap().half());
             if (-2..=2).any(|a| (-1..=1).any(|b| { let (l, s) = (q.1 * a / 2, q.0 * b); meet(u, half, ((o.x - x) as i64 + (w.0 * l - w.1 * s) / F, (o.y - y) as i64 + (w.1 * l + w.0 * s) / F), (20, 20)) })) { v.push(Hit::Car(o.id)); }
         } }
+        // Locomotives and wagons.
+        if self.yard.spots.values().flatten().any(|s| (s.x - x).abs() < 6 * T && (s.y - y).abs() < 6 * T && (-4..=4).any(|a| (-1..=1).any(|b| { let (l, k) = (a * crate::trains::HALF as i64 * T as i64 / 4, b * T as i64 * 3 / 4); meet(u, half, ((s.x - x) as i64 + (s.dir.0 as i64 * l - s.dir.1 as i64 * k) / F, (s.y - y) as i64 + (s.dir.1 as i64 * l + s.dir.0 as i64 * k) / F), (60, 60)) }))) && !v.contains(&Hit::Wall) { v.push(Hit::Wall); }
         for k in &self.s.combat.units { if k.health > 0 && (k.x - x).abs() < r + 2 * T && (k.y - y).abs() < r + 2 * T { let s = (self.p.combat.units[k.kind as usize].scale * T / 260) as i64; if meet(u, half, ((k.x - x) as i64, (k.y - y) as i64), (s, s)) { v.push(Hit::Unit(k.id)); } } }
         v
     }
@@ -494,13 +509,16 @@ impl Game {
                 Some((x, y)) => { let (dx, dy) = ((x - c.x) as i64, (y - c.y) as i64); let d = isqrt(dx * dx + dy * dy); if d <= (off + 24) as i64 { arrived = off == 0; } else { let v = top.min((d - off as i64) * 256 / 14 + 600); wx = dx * v / d; wy = dy * v / d; } }
             }
         } }
-        if !steered && wx == 0 && wy == 0 && c.vel == (0, 0) && !arrived { return; }
+        // Feet that stand on belts are carried along, and the body with them.
+        let mut drift = (0i64, 0i64);
+        if !c.aid.still { for f in &c.feet { if let Some(e) = self.s.world.at(f.to.0.div_euclid(T), f.to.1.div_euclid(T)) { let q = &self.p.ents[e.p as usize]; if is_belt(q.kind) { drift.0 += DX[e.dir as usize] as i64 * q.speed as i64 * 32; drift.1 += DY[e.dir as usize] as i64 * q.speed as i64 * 32; } } } }
+        if !steered && wx == 0 && wy == 0 && c.vel == (0, 0) && !arrived && drift == (0, 0) { return; }
         let mut c = c.clone();
         if steered { c.goals.clear(); }
         if arrived { c.goals.remove(0); }
         let ease = (top / 24).max(1);
         c.vel.0 += (wx - c.vel.0).clamp(-ease, ease); c.vel.1 += (wy - c.vel.1).clamp(-ease, ease);
-        let (nx, ny) = (c.x as i64 * 256 + c.rest.0 as i64 + c.vel.0, c.y as i64 * 256 + c.rest.1 as i64 + c.vel.1);
+        let (nx, ny) = (c.x as i64 * 256 + c.rest.0 as i64 + c.vel.0 + drift.0, c.y as i64 * 256 + c.rest.1 as i64 + c.vel.1 + drift.1);
         let to = (nx.div_euclid(256) as i32, ny.div_euclid(256) as i32);
         if self.footing(to.0, to.1) || !self.footing(c.x, c.y) { (c.x, c.y) = to; c.rest = (nx.rem_euclid(256) as i32, ny.rem_euclid(256) as i32); }
         else if self.footing(to.0, c.y) { c.x = to.0; c.vel.1 = 0; } else if self.footing(c.x, to.1) { c.y = to.1; c.vel.0 = 0; }

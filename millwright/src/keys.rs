@@ -57,8 +57,7 @@ impl Ui {
     /// Keys pressed with Alt held. Those that take a tool in the hand go with the shortcut bar.
     pub fn alt_key(&mut self, g: &mut Game, k: &str) {
         match k {
-            "b" => self.shortcut(g, Glyph::Print, false), "d" => self.shortcut(g, Glyph::Decon, false), "u" => self.shortcut(g, Glyph::Upgrade, false), "t" => self.shortcut(g, Glyph::Artillery, false),
-            "e" => self.shortcut(g, Glyph::Legs, false), "f" => self.shortcut(g, Glyph::Port, false), "a" => self.shortcut(g, Glyph::Spider, false),
+            "b" => self.shortcut(g, Glyph::Print, false), "d" => self.shortcut(g, Glyph::Decon, false), "u" => self.shortcut(g, Glyph::Upgrade, false), "t" => self.shortcut(g, Glyph::Artillery, false), "e" => self.shortcut(g, Glyph::Legs, false), "f" => self.shortcut(g, Glyph::Port, false), "a" => self.shortcut(g, Glyph::Spider, false),
             "l" => if g.has_logistics() { let l = &mut g.s.player.logi; l.on = !l.on; let t = if l.on { "Personal logistics: on" } else { "Personal logistics: off" }; g.say(t); } else { g.say("Logistic robotics has to be researched first") },
             "left" => self.go_back(g, false), "right" => self.go_back(g, true),
             _ => {}
