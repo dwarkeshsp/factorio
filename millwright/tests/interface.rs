@@ -863,3 +863,19 @@ fn the_place_of_a_stack_in_hand_is_not_filled_by_other_things() {
     assert_eq!(s.g.s.player.hand.n, 5);
     assert!(s.g.messages.iter().any(|m| m.0.starts_with("Inventory is full")));
 }
+
+#[test]
+fn q_over_what_is_worn_leaves_the_hand_empty() {
+    let mut s = field();
+    give(&mut s.g, "heavy-armor", 2);
+    let i = s.g.p.item("heavy-armor");
+    s.g.grab(i);
+    s.g.armor_click(false);
+    assert_eq!(s.g.s.player.armor.get(), Some(i));
+    key(&mut s, "q");
+    // The slot beside the guns, at the bottom right.
+    let (x, y) = (1240, 669);
+    s.event(&Event::Move { x, y, ticks: 2 });
+    key(&mut s, "q");
+    assert_eq!(s.g.s.player.hand.get(), None);
+}
