@@ -507,7 +507,7 @@ impl Game {
         t.group = name;
         if let Some(p) = plan { let same = t.plan == p; t.plan = p; t.at = 0; if !same && t.auto { self.send_again(id); } }
     }
-    pub fn groups(&self) -> BTreeMap<String, usize> { let mut m = BTreeMap::new(); for t in &self.s.trains.list { if let Some(g) = &t.group { *m.entry(g.clone()).or_insert(0) += 1; } } m }
+    pub fn train_groups(&self) -> BTreeMap<String, usize> { let mut m = BTreeMap::new(); for t in &self.s.trains.list { if let Some(g) = &t.group { *m.entry(g.clone()).or_insert(0) += 1; } } m }
     /// A stop on the open track, for once: it goes there next and waits five seconds.
     pub fn send_to_spot(&mut self, id: u32, j: Joint) {
         let Some(t) = self.train_mut(id) else { return };

@@ -28,18 +28,18 @@ impl Stack {
 pub struct Track { pub lanes: [Vec<(Id, i32)>; 2] }
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Debug)]
-pub enum Status { #[default] Idle, Working, NoFuel, NoPower, LowPower, NoIngredients, OutputFull, NoRecipe, NoResources, NoWater, NoSteam, NoScience, NoResearch, NoFluid, WrongFluid, Ready, Marked, NoAmmo, Disabled }
+pub enum Status { #[default] Idle, Working, NoFuel, NoPower, LowPower, NoIngredients, OutputFull, NoRecipe, NoResources, NoWater, NoSteam, NoScience, NoResearch, NoFluid, WrongFluid, Ready, Marked, NoAmmo, TooCold, TooLong, NoAcid, Disabled }
 impl Status {
     pub fn text(&self) -> &'static str {
         use Status::*;
         match self {
             Idle => "Idle", Working => "Working", NoFuel => "No fuel", NoPower => "No power: not connected", LowPower => "Low power", NoIngredients => "Waiting for ingredients",
             OutputFull => "Output full", NoRecipe => "No recipe set", NoResources => "No minable resources", NoWater => "No water", NoSteam => "No steam",
-            NoScience => "Missing science packs", NoResearch => "No research selected", NoAmmo => "No ammunition", Disabled => "Disabled by circuit network",
+            NoScience => "Missing science packs", NoResearch => "No research selected", NoAmmo => "No ammunition", TooCold => "Too cold: works from 500 °C", TooLong => "Pipeline over 320 tiles long: it needs a pump", NoAcid => "No sulfuric acid", Disabled => "Disabled by circuit network",
             NoFluid => "Waiting for fluid", WrongFluid => "Wrong fluid in the pipe", Ready => "Rocket ready to launch", Marked => "Stopped: marked for removal",
         }
     }
-    pub fn bad(&self) -> bool { matches!(self, Status::NoFuel | Status::NoPower | Status::LowPower | Status::NoResources | Status::WrongFluid | Status::NoAmmo) }
+    pub fn bad(&self) -> bool { matches!(self, Status::NoFuel | Status::NoPower | Status::LowPower | Status::NoResources | Status::WrongFluid | Status::NoAmmo | Status::TooLong | Status::NoAcid) }
 }
 
 /// What a player has set on an inserter, splitter or chest.
@@ -59,8 +59,11 @@ pub struct Setup {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub stop: Option<Box<crate::dispatch::Halt>>,
     /// What it does with red and green wires, and what only combinators, lamps and the like have.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub circuit: Option<Box<crate::circuits::Circuit>>,
+    /// The most of each of those that may stay, and further groups of requests.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub caps: Vec<(Id, u32)>, #[serde(default, skip_serializing_if = "Vec::is_empty")] pub groups: Vec<crate::personal::Section>,
 }
 pub fn no(b: &bool) -> bool { !*b }
+fn nil(n: &i64) -> bool { *n == 0 }
 fn none(n: &u32) -> bool { *n == 0 }
 impl Setup {
     pub fn plain(&self) -> bool { *self == Setup::default() }
@@ -95,6 +98,8 @@ pub struct Ent {
     /// What each fluid box holds: the fluid and its amount in thousandths of a unit. A crafting machine has one box for each
     /// fluid of its recipe, inputs first. Pipes and tanks show their share of the pipe network as it was when last rebuilt.
     pub fl: Vec<(Id, i64)>,
+    /// Heat held above that of the surroundings, for reactors and what they warm; and heat in the steam that `fl` holds. In joules.
+    #[serde(default, skip_serializing_if = "nil")] pub heat: i64, #[serde(default, skip_serializing_if = "nil")] pub hot: i64,
     /// Modules in place, and progress towards the next free product, in ten-thousandths.
     pub mods: Vec<Stack>, pub bonus: i64,
     #[serde(default, skip_serializing_if = "Setup::plain")] pub setup: Setup,
@@ -184,7 +189,7 @@ pub fn hash(seed: u64, x: i32, y: i32) -> u32 {
     h as u32
 }
 /// Smooth integer noise in 0..1024 with features about `cell` tiles wide.
-fn noise(seed: u64, x: i32, y: i32, cell: i32) -> i32 {
+pub fn noise(seed: u64, x: i32, y: i32, cell: i32) -> i32 {
     let (gx, gy) = (x.div_euclid(cell), y.div_euclid(cell));
     let (fx, fy) = (x.rem_euclid(cell) * 1024 / cell, y.rem_euclid(cell) * 1024 / cell);
     let s = |t: i32| ((t as i64 * t as i64 * (3 * 1024 - 2 * t as i64)) >> 20) as i32;
@@ -281,6 +286,7 @@ impl World {
                 w.ore[World::ix(x, y).unwrap()] = Ore { item: p.crude, n: 300 * (70 + hash(seed ^ 45, k, j) % 120) * (150 + far) / 300 };
             }
         } }
+        crate::terrain::raise(&mut w, p);
         for y in 1..SIZE - 2 { for x in 1..SIZE - 2 {
             let i = (y * SIZE + x) as usize;
             if w.water[i] || w.grid[i] != 0 || (-1..=1).any(|dy| (-1..=1).any(|dx| { let o = w.ore[World::ix(x + dx, y + dy).unwrap()]; o.n > 0 && (o.item == p.crude || (dx, dy) == (0, 0)) })) { continue; }
@@ -311,10 +317,10 @@ impl World {
         let q = &p.ents[e as usize];
         let id = match self.free.pop() { Some(i) => i, None => { self.ents.push(None); self.ents.len() as u32 - 1 } };
         let (slots, out, tracks) = match q.kind {
-            Kind::Chest | Kind::Pad => (q.slots, 0, 0), Kind::Furnace => (1, 1, 0), Kind::Turret | Kind::Artillery => (1, 0, 0), Kind::Roboport => (2 * q.slots, 0, 0), Kind::Assembler => (0, 1, 0), Kind::Lab => (p.packs.len(), 0, 0), Kind::Silo => (0, 1, 0),
+            Kind::Chest | Kind::Pad => (q.slots, 0, 0), Kind::Furnace => (1, 1, 0), Kind::Turret | Kind::Artillery => (1, 0, 0), Kind::Roboport => (2 * q.slots, 0, 0), Kind::Assembler | Kind::Reactor => (0, 1, 0), Kind::Lab => (p.packs.len(), 0, 0), Kind::Silo => (0, 1, 0),
             Kind::Belt | Kind::Underground => (0, 0, 1), Kind::Splitter => (0, 0, 2), _ => (0, 0, 0),
         };
-        let boxes = match q.kind { Kind::Boiler => 2, Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Engine | Kind::Tank | Kind::Mover | Kind::Pumpjack | Kind::Flame => 1, _ => 0 };
+        let boxes = match q.kind { Kind::Boiler | Kind::Exchanger => 2, Kind::Drill if self.needs_acid(p, e, x, y) => 1, Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Engine | Kind::Turbine | Kind::Tank | Kind::Mover | Kind::Pumpjack | Kind::Flame => 1, _ => 0 };
         let mut ent = Ent { id, p: e, x, y, w, h, dir, slots: vec![Stack::default(); slots], out: vec![Stack::default(); out], tracks: vec![Track::default(); tracks], entrance: true, fl: vec![(0, 0); boxes], mods: vec![Stack::default(); q.modules], ..Ent::default() };
         // A silo makes one thing only, and has a slot more for what the rocket carries.
         if q.kind == Kind::Silo { if let Some(r) = (0..p.recipes.len()).find(|r| p.makes(e, *r)) { ent.recipe = Some(r as u16); ent.slots = vec![Stack::default(); p.recipes[r].solid.len() + 1]; } }
@@ -327,6 +333,13 @@ impl World {
         id
     }
 
+    /// Does any ore under this drill take acid to mine? Only then has the drill pipe openings.
+    pub fn needs_acid(&self, p: &Protos, e: Id, x: i32, y: i32) -> bool {
+        let q = &p.ents[e as usize];
+        if q.kind != Kind::Drill || q.burner { return false; }
+        let k = (q.area - q.w) / 2;
+        (y - k..y - k + q.area).any(|ty| (x - k..x - k + q.area).any(|tx| World::ix(tx, ty).map_or(false, |i| self.ore[i].n > 0 && self.ore[i].item == p.uranium)))
+    }
     /// The landing pad, if one stands anywhere.
     pub fn pad(&self, p: &Protos) -> Option<u32> { self.iter().find(|e| p.ents[e.p as usize].kind == Kind::Pad).map(|e| e.id) }
 
@@ -360,7 +373,7 @@ impl World {
         for ty in y..y + h { for tx in x..x + w { if self.is_water(tx, ty) { return Some("Cannot build on water"); } } }
         if kind == Kind::Pad && self.pad(p).is_some() { return Some("There can be only one landing pad"); }
         if kind == Kind::Pumpjack { let o = self.ore[World::ix(x + 1, y + 1).unwrap()]; if o.n == 0 || o.item != p.crude { return Some("Must be placed on the middle of an oil well"); } }
-        if kind == Kind::Drill { let q = &p.ents[e as usize]; let k = (q.area - q.w) / 2; if !(y - k..y - k + q.area).any(|ty| (x - k..x - k + q.area).any(|tx| World::ix(tx, ty).map_or(false, |i| self.ore[i].n > 0 && self.ore[i].item != p.crude))) { return Some("No ore here to mine"); } }
+        if kind == Kind::Drill { let q = &p.ents[e as usize]; let k = (q.area - q.w) / 2; if !(y - k..y - k + q.area).any(|ty| (x - k..x - k + q.area).any(|tx| World::ix(tx, ty).map_or(false, |i| self.ore[i].n > 0 && p.drills(e, self.ore[i].item)))) { return Some("No ore here to mine"); } }
         None
     }
 

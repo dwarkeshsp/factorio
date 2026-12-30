@@ -76,6 +76,7 @@ impl Game {
         for u in units { for (k, d) in harm.each() { self.hurt_foe(Foe::Unit(u), k, d); } }
         for id in self.standing(x, y, r) { if !spares || !self.s.world.get(id).map_or(false, |e| self.is_ours(e)) { for (k, d) in harm.each() { self.hurt_entity(id, k, d); } } }
         if spares { return; }
+        self.kill_fish(x, y, r);
         for h in self.s.combat.helpers.iter_mut() { if ((h.x - x) as i64).pow(2) + ((h.y - y) as i64).pow(2) <= r2 { for (k, d) in harm.each() { h.health -= self.p.combat.helpers[h.kind as usize].resist.apply(k, d); } } }
         if self.dist_to(x, y) <= r { for (k, d) in harm.each() { self.hurt_player(k, d); } }
     }
@@ -352,6 +353,7 @@ impl Game {
             let (x, y) = (e.cx2() * T / 2, e.cy2() * T / 2);
             if e.prog < r.arms { e.prog += 1; e.status = Status::Idle; continue; }
             e.status = Status::Working;
+            if let Some(now) = self.ruled_by(id) { if now { self.detonate(id); } continue; }
             if !near.contains(&(x.div_euclid(8 * T), y.div_euclid(8 * T))) { continue; }
             if self.s.combat.units.iter().any(|u| u.health > 0 && dist((u.x, u.y), (x, y)) <= reach as i64) { self.detonate(id); }
         }

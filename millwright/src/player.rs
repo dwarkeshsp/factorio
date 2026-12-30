@@ -47,6 +47,7 @@ pub struct Player {
     pub plans: Plans, pub history: History,
     /// How track in the hand is to be laid.
     #[serde(default)] pub rail: crate::rails::Hand,
+    #[serde(default)] pub logi: crate::personal::Logi,
     #[serde(flatten)] pub f: crate::weapons::Fighter,
 }
 impl std::ops::Deref for Player { type Target = crate::weapons::Fighter; fn deref(&self) -> &crate::weapons::Fighter { &self.f } }
@@ -55,7 +56,7 @@ impl std::ops::DerefMut for Player { fn deref_mut(&mut self) -> &mut crate::weap
 impl Player {
     pub fn new(p: &Protos, start: (i32, i32)) -> Player {
         let mut pl = Player { x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, mined: false, spent: None, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
-            quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), rail: Default::default(), f: Default::default() };
+            quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), rail: Default::default(), logi: Default::default(), f: Default::default() };
         for (i, n) in &p.start_items { pl.add(p, *i, *n); }
         pl
     }
@@ -101,7 +102,7 @@ impl Player {
 }
 
 /// How far an entity's solid part sits inside its tiles; None if it can be walked over.
-fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Rail | Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Mine => None, Kind::Pole | Kind::Inserter | Kind::Signal | Kind::ChainSignal => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
+fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Rail | Kind::Belt | Kind::Underground | Kind::Splitter | Kind::HeatPipe | Kind::Mine => None, Kind::Pole | Kind::Inserter | Kind::Signal | Kind::ChainSignal => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
 const HALF: i32 = 51;
 /// Whether the player must move for something to be built, and where to.
 enum Aside { Stay, To(i32, i32), Stuck }
@@ -164,6 +165,7 @@ impl Game {
         if self.s.player.left && self.s.player.aim_world { self.build_at_aim(); }
         if self.s.player.picking && self.s.world.tick % 4 == 0 { self.pick_ground(); }
         if self.s.player.rail.from.is_some() && self.track_in_hand().is_none() { self.s.player.rail.from = None; }
+        self.trash_tick();
         self.tidy_plans();
         self.queue_tick();
         self.history_tick();
@@ -189,7 +191,7 @@ impl Game {
     pub fn minable(&self, wx: i32, wy: i32) -> bool {
         let t = (wx.div_euclid(T), wy.div_euclid(T));
         self.entity_under(wx, wy) != 0 || self.car_under(wx, wy).is_some() || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
-            || World::ix(t.0, t.1).map_or(false, |i| self.s.world.ore[i].n > 0 && self.s.world.ore[i].item != self.p.crude)
+            || self.by_hand(t.0, t.1) || self.fish_near(wx, wy, T).is_some()
     }
 
     fn mine_tick(&mut self) {
@@ -205,9 +207,11 @@ impl Game {
         let (tx, ty) = (pl.aim.0.div_euclid(T), pl.aim.1.div_euclid(T));
         let id = self.entity_under(pl.aim.0, pl.aim.1);
         if self.s.world.get(id).map_or(false, |e| matches!(self.p.ents[e.p as usize].kind, Kind::Nest | Kind::Worm)) { return; }
+        if self.s.world.get(id).map_or(false, |e| self.p.ents[e.p as usize].kind == Kind::Cliff) { self.say("Cliffs can't be mined: it takes cliff explosives"); return; }
+        if id == 0 && self.s.world.is_water(tx, ty) { self.catch_fish(); return; }
         let target = if id != 0 && self.track_used(id) { self.say("A train is standing on it"); None }
             else if id != 0 { if !self.in_reach(id) { self.say("Too far away to mine"); None } else { Some((id, 0, 0)) } }
-            else if World::ix(tx, ty).map_or(false, |i| self.s.world.ore[i].n > 0 && self.s.world.ore[i].item != self.p.crude) {
+            else if self.by_hand(tx, ty) {
                 if self.dist_to(tx * T + T / 2, ty * T + T / 2) * 10 <= self.p.character.resource_reach_x10 * T { Some((0, tx, ty)) } else { if !self.s.player.mined { self.say("Too far away to mine: walk closer to the ore"); } None }
             } else { None };
         if id == 0 { if let Some((k, _)) = self.s.player.plans.ghost_at(tx, ty) { if let Some(g) = self.s.player.plans.drop_ghost(k) { self.did("Removed plans", vec![Step::Del(g)]); } return; } }
@@ -229,7 +233,29 @@ impl Game {
             self.gained(item, 1);
         } else { self.mine_entity(id); self.s.player.mining = None; }
     }
-    pub fn mine_need(&self) -> i64 { match self.s.player.mining { Some((0, _, _)) => 60_000, Some((id, _, _)) => self.s.world.get(id).map_or(1, |e| self.p.ents[e.p as usize].mine_ticks * 1000), None => 1 } }
+    /// Ore here that a pickaxe can get: not oil, and not uranium, which takes acid.
+    pub fn by_hand(&self, x: i32, y: i32) -> bool { World::ix(x, y).map_or(false, |i| { let o = self.s.world.ore[i]; o.n > 0 && o.item != self.p.crude && o.item != self.p.uranium }) }
+    /// Holding the right button on a fish: it counts as the one being mined for as long as the pointer keeps to it.
+    fn catch_fish(&mut self) {
+        let (x, y) = self.s.player.aim;
+        let Some(k) = self.fish_near(x, y, T) else { self.s.player.mining = None; self.s.player.mine_prog = 0; return };
+        if self.dist_to(x, y) > self.p.character.reach * T { self.say("Too far away to catch"); return; }
+        let home = self.fish()[k];
+        let it = Some((0, home.0, home.1));
+        if self.s.player.mining != it { self.s.player.mining = it; self.s.player.mine_prog = 0; }
+        self.s.player.mine_prog += self.p.character.mining_speed_pm * self.s.player.mining_pct / 100;
+        if self.s.player.mine_prog < self.mine_need() { return; }
+        self.s.player.mine_prog = 0; self.s.player.mining = None; self.s.player.mined = true;
+        let (p, fish) = (self.p.clone(), self.p.find_item("raw-fish").unwrap());
+        let n = crate::terrain::CATCH;
+        if !self.s.player.fits(&p, &[(fish, n)]) { self.say("Inventory is full"); return; }
+        self.lose_fish(k);
+        self.s.player.add(&p, fish, n);
+        self.s.stats.hand_mined[fish as usize] += n as u64;
+        self.made(fish, n, false);
+        self.gained(fish, n);
+    }
+    pub fn mine_need(&self) -> i64 { match self.s.player.mining { Some((0, x, y)) => if self.s.world.is_water(x, y) { 24_000 } else { 60_000 }, Some((id, _, _)) => self.s.world.get(id).map_or(1, |e| self.p.ents[e.p as usize].mine_ticks * 1000), None => 1 } }
 
     /// What taking something down gives back, the thing itself first.
     pub fn contents(&self, e: &Ent) -> Vec<(Id, u32)> {
@@ -237,7 +263,7 @@ impl Game {
         let q = &p.ents[e.p as usize];
         let mut gain: Vec<(Id, u32)> = vec![];
         if let Some(i) = q.item { gain.push((i, crate::rails::cost(p, e.p, e.dir))); }
-        for s in e.slots.iter().chain(&e.out).chain(&e.mods).chain([&e.fuel, &e.held]) { if s.n > 0 && !(q.kind == Kind::Turret && std::ptr::eq(s, &e.held)) { gain.push((s.item, s.n)); } }
+        for s in e.slots.iter().chain(&e.out).chain(&e.mods).chain([&e.fuel, &e.held]) { if s.n > 0 && !(matches!(q.kind, Kind::Turret | Kind::Reactor) && std::ptr::eq(s, &e.held)) { gain.push((s.item, s.n)); } }
         // A craft cut short gives its ingredients back.
         if e.active && matches!(q.kind, Kind::Furnace | Kind::Assembler | Kind::Silo) { if let Some(r) = e.recipe { gain.extend(p.recipes[r as usize].solid.iter().copied()); } }
         for t in &e.tracks { for l in &t.lanes { for it in l { gain.push((it.0, 1)); } } }
@@ -310,7 +336,7 @@ impl Game {
         let g = &mut self.layout.segs[s];
         let (Some(f), true) = (g.fluid, g.amount > 0) else { return };
         let n = g.amount / 1000;
-        (g.amount, g.fluid) = (0, None);
+        (g.amount, g.fluid, g.hot) = (0, None, 0);
         self.s.world.version += 1;
         let name = self.p.items[f as usize].name.to_lowercase();
         self.say(format!("Flushed {n} {name}"));
@@ -353,7 +379,7 @@ impl Game {
         let mut steps = vec![];
         for ty in y..y + n { for tx in x..x + n {
             if self.s.player.hand.n == 0 || !self.can_pave(i, tx, ty) { continue; }
-            if p.items[i as usize].fills { self.s.world.water[World::ix(tx, ty).unwrap()] = false; self.s.world.version += 1; steps.push(Step::Fill); }
+            if p.items[i as usize].fills { self.s.world.water[World::ix(tx, ty).unwrap()] = false; self.s.world.version += 1; self.s.terrain.filled.insert((tx, ty)); while let Some(k) = self.fish_on(tx, ty) { self.lose_fish(k); } steps.push(Step::Fill); }
             else { let old = self.s.world.floor.insert((tx, ty), i); if let Some(old) = old { self.s.player.add(&p, old, 1); } steps.push(Step::Floor { x: tx, y: ty, from: old, to: Some(i) }); }
             self.s.player.hand.n -= 1;
             if self.s.player.hand.n == 0 { let k = self.s.player.take(i, p.stack(i)); self.s.player.hand = Stack::new(i, k); }
@@ -365,6 +391,7 @@ impl Game {
         let p = self.p.clone();
         let (x, y, n) = self.brush();
         if self.dist_to(x * T + n * T / 2, y * T + n * T / 2) > p.character.reach * T { return; }
+        if let Some(i) = self.paving().filter(|i| p.items[*i as usize].fills) { let k = self.dig(i, x, y, n); if k > 0 { self.gained(i, k as u32); } return; }
         let mut steps = vec![];
         'all: for ty in y..y + n { for tx in x..x + n { if let Some(i) = self.s.world.floor.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 0 { self.say("Inventory is full"); break 'all; } self.s.world.floor.remove(&(tx, ty)); steps.push(Step::Floor { x: tx, y: ty, from: Some(i), to: None }); } } }
         if !steps.is_empty() { self.did("Took up floor", steps); }

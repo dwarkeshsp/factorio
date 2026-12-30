@@ -711,7 +711,7 @@ fn requests_are_set_typed_pasted_and_brought() {
     assert_eq!(s.g.insert(from, gear, 80, true), 80);
     // Choose an item in the window, then type how many.
     click(&mut s, &[], "left", 2, 0);
-    press(&mut s, |a| a == Act::Ask(0), false);
+    press(&mut s, |a| a == Act::Ask(0, 0), false);
     key(&mut s, "ctrl+f"); for k in "gear".chars() { key(&mut s, &k.to_string()); }
     press(&mut s, |a| a == Act::Choose(gear), false);
     assert_eq!(s.g.s.world.get(ask).unwrap().setup.asks, vec![(gear, s.g.p.stack(gear))]);
@@ -733,7 +733,7 @@ fn requests_are_set_typed_pasted_and_brought() {
     assert_eq!(s.g.s.world.get(ask).unwrap().setup.asks, vec![(gear, 30)]);
     // The right button takes a request off.
     click(&mut s, &[], "left", 2, 0);
-    press(&mut s, |a| a == Act::Ask(0), true);
+    press(&mut s, |a| a == Act::Ask(0, 0), true);
     assert!(s.g.s.world.get(ask).unwrap().setup.asks.is_empty());
 }
 

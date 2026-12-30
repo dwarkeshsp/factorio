@@ -88,6 +88,14 @@ pub struct EntP {
     /// How many items an inserter's hand holds before research, module slots, recipe categories, and joules an accumulator stores.
     pub hand: u32, pub modules: usize, pub crafts: Vec<String>, pub store: i64, pub role: Option<Role>,
 }
+impl EntP {
+    /// Runs on electricity.
+    pub fn wired(&self) -> bool { !self.burner && !matches!(self.kind, Kind::Reactor | Kind::Exchanger) }
+    /// Burns this item.
+    pub fn burns(&self, i: &Item) -> bool { i.fuel_j > 0 && (self.burner || self.kind == Kind::Reactor) && (i.fuel_kind == "nuclear") == (self.kind == Kind::Reactor) }
+    /// Makes electricity from steam.
+    pub fn turns_steam(&self) -> bool { matches!(self.kind, Kind::Engine | Kind::Turbine) }
+}
 pub struct Tech { pub id: String, pub name: String, pub prereqs: Vec<usize>, /// Recipes, by index.
     pub unlocks: Vec<usize>, pub trigger: Option<(Id, u32)>, pub count: u32, pub unit_ticks: i64, pub packs: Vec<Id>, pub bonus: BTreeMap<String, i64>,
     /// The trigger is a launch into space, not the making of the thing.
@@ -101,7 +109,7 @@ impl Tech {
 
 pub struct Protos {
     pub name: String, pub items: Vec<Item>, pub recipes: Vec<Recipe>, pub ents: Vec<EntP>, pub techs: Vec<Tech>, pub character: Character,
-    pub start_items: Vec<(Id, u32)>, pub price: Vec<i64>, pub combat: crate::combat::Rules, pub water: Id, pub steam: Id, pub crude: Id, pub packs: Vec<Id>, /** The place of each item in the game's lists. */ pub order: Vec<u16>, item_ix: HashMap<String, Id>, ent_ix: HashMap<String, Id>,
+    pub start_items: Vec<(Id, u32)>, pub price: Vec<i64>, pub combat: crate::combat::Rules, pub water: Id, pub steam: Id, pub crude: Id, /** Uranium ore, and the acid it takes to mine it. */ pub uranium: Id, pub acid: Id, pub packs: Vec<Id>, /** The place of each item in the game's lists. */ pub order: Vec<u16>, item_ix: HashMap<String, Id>, ent_ix: HashMap<String, Id>,
 }
 
 fn hex(s: &str) -> [u8; 3] { let v = u32::from_str_radix(&s[1..], 16).expect("colour"); [(v >> 16) as u8, (v >> 8) as u8, v as u8] }
@@ -173,10 +181,11 @@ impl Protos {
         let start_items = list(&raw.start_items)?;
         let find = |s: &str| item_ix.get(s).copied().unwrap_or(Id::MAX);
         let (water, steam, crude) = (find("water"), find("steam"), find("crude-oil"));
+        let (uranium, acid) = (find("uranium-ore"), find("sulfuric-acid"));
         let packs: Vec<Id> = (0..items.len() as Id).filter(|i| techs.iter().any(|t: &Tech| t.packs.contains(i))).collect();
         let mut combat = raw.combat; combat.index(&ents, &items)?;
         let order = crate::circuits::order(&items);
-        let mut p = Protos { order, combat, water, steam, crude, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix };
+        let mut p = Protos { order, combat, water, steam, crude, uranium, acid, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix };
         p.set_prices();
         Ok(p)
     }
@@ -206,5 +215,7 @@ impl Protos {
     /// Can this machine make this recipe?
     pub fn makes(&self, e: Id, r: usize) -> bool { self.ents[e as usize].crafts.contains(&self.recipes[r].cat) }
     pub fn fluid(&self, item: Id) -> bool { self.items.get(item as usize).map_or(false, |i| i.fluid) }
+    /// Can this drill mine this at all? Uranium takes acid, and so an electric drill.
+    pub fn drills(&self, e: Id, ore: Id) -> bool { ore != self.crude && (ore != self.uranium || !self.ents[e as usize].burner) }
     pub fn stack(&self, item: Id) -> u32 { self.items[item as usize].stack }
 }

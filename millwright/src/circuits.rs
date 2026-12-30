@@ -206,7 +206,7 @@ pub fn rows(p: &Protos, e: Id) -> &'static [Row] {
         Kind::Reactor => const { &[row(Fuel, "Read fuel"), with(Heat, "Read temperature", "T")] },
         Kind::HeatPipe => const { &[start(with(Heat, "Read temperature", "T"))] },
         Kind::Drill | Kind::Pumpjack => const { &[row(Ore, "Read expected resources")] },
-        Kind::Lab => const { &[row(Contents, "Read contents"), row(Cost, "Read technology cost"), with(Level, "Read technology level", "L")] },
+        Kind::Lab => const { &[row(SetResearch, "Set research"), row(Contents, "Read contents"), row(Cost, "Read technology cost"), with(Level, "Read technology level", "L")] },
         Kind::Turret | Kind::Laser | Kind::Flame | Kind::Artillery => const { &[row(Ammo, "Read ammunition")] },
         Kind::Roboport => PORT,
         Kind::Accumulator => const { &[start(with(Charge, "Read charge", "A"))] },
@@ -233,11 +233,11 @@ pub fn heeds(k: Kind) -> Option<&'static str> {
     use Kind::*;
     match k {
         Belt | Inserter | Assembler | Furnace | Chest | Mover | Pump | Boiler | Exchanger | Drill | Pumpjack | Turret | Laser | Flame | Artillery | Lamp | Speaker | TrainStop => Some("Enable if"),
-        Switch => Some("Switch on if"), Wall => Some("Open gate if"), Mine => Some("Detonate if"), Signal => Some("Close signal if"), _ => None,
+        Switch => Some("Switch on if"), Wall => Some("Open gate if"), Mine => Some("Detonate if"), Lab => Some("Set research if"), Signal => Some("Close signal if"), _ => None,
     }
 }
 /// Can it be switched by what the logistic network around it holds?
-pub fn heeds_robots(k: Kind) -> bool { use Kind::*; matches!(k, Belt | Inserter | Assembler | Furnace | Mover | Pump | Drill | Pumpjack | Turret | Laser | Flame | Artillery | Lamp | Switch | TrainStop) }
+pub fn heeds_robots(k: Kind) -> bool { use Kind::*; matches!(k, Belt | Inserter | Assembler | Furnace | Mover | Pump | Drill | Pumpjack | Turret | Laser | Flame | Artillery | Lamp | Switch | TrainStop | Mine) }
 
 /// An operand of a combinator: which wires its signal is read from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -311,6 +311,8 @@ pub struct Circuit {
     /// A splitter's conditions for its left and right input and its left and right output.
     #[serde(skip_serializing_if = "blank")] pub sides: [Cond; 4],
     pub part: Part, #[serde(skip_serializing_if = "String::is_empty")] pub note: String,
+    /// The technology a lab chooses when its condition holds.
+    #[serde(skip_serializing_if = "Option::is_none")] pub tech: Option<u16>,
     /// A chest that its condition has shut for the robots just now.
     #[serde(skip_serializing_if = "no")] pub shut: bool,
 }
@@ -403,6 +405,8 @@ pub struct Memory {
     pub patches: BTreeMap<u32, (u64, Vec<(Id, i64)>)>,
     /// The end of the wire in hand that was clicked last.
     pub anchor: Option<crate::wires::End>,
+    /// Walls whose gates someone is coming to.
+    pub sensed: std::collections::BTreeSet<u32>,
     /// Speakers sounding: since when, the last time a note began, and its pitch.
     pub sounding: BTreeMap<u32, (u64, u64, i32)>,
 }
@@ -434,6 +438,31 @@ impl Game {
     pub fn off(&self, id: u32) -> bool { self.live.off.get(id as usize).copied().unwrap_or(false) }
     /// Is its circuit condition, of a kind that acts when met (a gate to open, a mine to go off, a signal to close), met now?
     pub fn told_to(&self, id: u32) -> bool { let Some(c) = self.s.world.get(id).and_then(|e| e.setup.circuit.as_deref()) else { return false }; c.enable && self.wired(id) && c.cond.test(&self.signals(id)) }
+    /// Whether something that acts on its condition is in the charge of one, and if so whether that holds now.
+    pub fn ruled_by(&self, id: u32) -> Option<bool> {
+        let e = self.s.world.get(id)?; let c = e.setup.circuit.as_deref()?;
+        if !self.ruled(e, c) { return None; }
+        Some((!(c.enable && self.wired(id)) || c.cond.test(&self.signals(id))) && (!c.robots || self.stock_at(e).map_or(true, |s| c.stock.test(&s))))
+    }
+    /// A row of gates that someone is at (or not): should it be open, and is that the doing of a circuit network?
+    pub fn gate_rule(&mut self, row: &[u32], comes: bool) -> (bool, bool) {
+        if !self.layout.web.any { return (comes, false); }
+        let (mut open, mut held) = (comes, false);
+        let walls: Vec<u32> = row.iter().filter_map(|i| self.s.world.get(*i)).flat_map(|e| (0..4).map(move |d| (e.x + DX[d], e.y + DY[d]))).filter_map(|t| self.s.world.at(t.0, t.1)).filter(|o| self.p.ents[o.p as usize].kind == Kind::Wall).map(|o| o.id).filter(|i| self.wired(*i)).collect();
+        for w in walls {
+            if comes { self.s.circuits.sensed.insert(w); } else { self.s.circuits.sensed.remove(&w); }
+            if let Some(on) = self.ruled_by(w) { open = if held { open || on } else { on }; held = true; }
+        }
+        (open, held)
+    }
+    /// Does a lab choose what is researched?
+    pub fn research_ruled(&self) -> bool { self.layout.web.any && self.layout.web.users.iter().any(|i| self.lab_choice(*i).is_some()) }
+    fn lab_choice(&self, id: u32) -> Option<(usize, bool)> { let e = self.s.world.get(id)?; if self.p.ents[e.p as usize].kind != Kind::Lab || !self.wired(id) { return None; } let c = e.setup.circuit.as_deref()?; if !c.has(Op::SetResearch) { return None; } Some((c.tech? as usize, c.cond.test(&self.signals(id)))) }
+    /// Labs that choose the research put it first when their condition holds.
+    pub fn research_told(&mut self, q: &mut Vec<usize>) {
+        if !self.layout.web.any { return; }
+        for id in &self.layout.web.users { if let Some((t, true)) = self.lab_choice(*id) { let x = &self.p.techs[t]; if q.first() != Some(&t) && !self.s.research.done[t] && x.trigger.is_none() && x.prereqs.iter().all(|k| self.s.research.done[*k]) { q.retain(|k| *k != t); q.insert(0, t); q.truncate(7); self.s.research.current = Some(t); } return; } }
+    }
     /// What the logistic network that covers a building holds, or None outside one.
     pub fn stock_at(&self, e: &Ent) -> Option<Signals> {
         let o = self.layout.robots.ports.iter().find(|o| (e.cx2() - o.cx).abs().max((e.cy2() - o.cy).abs()) < o.reach)?;
@@ -473,7 +502,7 @@ impl Game {
             match k {
                 Kind::Switch => { let by_hand = matches!(c.part, Part::Switch { on: true }); let asked = (c.enable && wired) || c.robots; let to = if asked { on } else { by_hand }; if e.active != to { self.s.world.get_mut(id).unwrap().active = to; switched = true; } }
                 Kind::Speaker => {}
-                Kind::Wall | Kind::Mine | Kind::Signal => {}
+                Kind::Wall | Kind::Mine | Kind::Signal | Kind::Lab => {}
                 Kind::Chest => { let shut = !on; if c.shut != shut { if let Some(c) = self.s.world.get_mut(id).unwrap().setup.circuit.as_deref_mut() { c.shut = shut; } } }
                 Kind::Belt => { self.live.off[id as usize] = !on; self.layout.hold(id, !on); }
                 _ => self.live.off[id as usize] = !on,
@@ -482,6 +511,8 @@ impl Game {
         }
         if switched { let mut l = std::mem::take(&mut self.layout); l.power(&self.s.world, &self.p); self.layout = l; }
     }
+    /// Belts that a condition stopped stay so when the map has changed.
+    pub fn hold_belts(&mut self) { for id in self.layout.web.users.clone() { if self.off(id) && self.s.world.get(id).map_or(false, |e| self.p.ents[e.p as usize].kind == Kind::Belt) { self.layout.hold(id, true); } } }
     /// Let signals choose recipes, filters and the like.
     fn heed_settings(&mut self, id: u32, k: Kind, sig: &Signals) {
         let e = self.s.world.get(id).unwrap();
@@ -497,7 +528,7 @@ impl Game {
                 if let Some(s) = c.sig(Op::SetHand) { set.hand = sig.get(s).clamp(1, hand.max(1) as i32) as u8; }
             }
             Kind::Mover if c.has(Op::SetFilter) => set.filters = items(true, 1),
-            Kind::Chest | Kind::Pad if c.has(Op::SetRequests) => { let mut v: Vec<(Sig, i32)> = sig.listed(&p); v.retain(|x| x.1 > 0 && x.0.item().map_or(false, |i| !p.fluid(i))); set.asks = v.iter().map(|x| (x.0.item().unwrap(), x.1 as u32)).collect(); }
+            Kind::Chest | Kind::Pad if c.has(Op::SetRequests) => { let mut v: Vec<(Sig, i32)> = sig.listed(&p); v.retain(|x| x.1 > 0 && x.0.item().map_or(false, |i| !p.fluid(i))); set.asks = v.iter().map(|x| (x.0.item().unwrap(), x.1 as u32)).collect(); set.caps.clear(); set.groups.clear(); }
             Kind::Splitter => {
                 let side = |a: &Cond, b: &Cond| match (a.test(sig), b.test(sig)) { (true, _) => -1, (_, true) => 1, _ => 0 };
                 if c.has(Op::InSides) { set.prio[0] = side(&c.sides[0], &c.sides[1]); }
@@ -548,6 +579,7 @@ impl Game {
         }
         self.s.circuits.sent = sent;
         self.s.circuits.picks.retain(|id, _| self.layout.web.users.binary_search(id).is_ok());
+        self.s.circuits.sensed.retain(|id| self.layout.web.at.contains_key(id));
         self.s.circuits.sounding.retain(|id, _| self.layout.web.users.binary_search(id).is_ok());
         self.circuits_add_up();
     }
@@ -597,12 +629,15 @@ impl Game {
                 (Op::Contents, Kind::Chest | Kind::Pad | Kind::Lab) => stacks(&mut o, &e.slots),
                 (Op::Contents, Kind::Pipe | Kind::PipeGround | Kind::Tank) => if let Some(s) = self.layout.seg_of.get(&(e.id, 0)) { let g = &self.layout.segs[s]; if let Some(f) = g.fluid { o.add(Sig::Item(f), whole(if c.mode == 1 { g.amount } else { g.amount * q.fluid * 1000 / g.cap.max(1) })); } },
                 (Op::Contents, Kind::Roboport) => if let Some(n) = self.layout.robots.port(e.id).map(|r| r.net) { for (i, k) in if c.mode == 0 { self.robot_stock(n) } else { self.unmet(n) } { o.add(Sig::Item(i), k as i32); } },
-                (Op::Fuel, Kind::Boiler | Kind::Reactor) => fuel(&mut o),
+                (Op::Fuel, Kind::Reactor) => stacks(&mut o, &[e.fuel, e.held]),
+                (Op::Fuel, Kind::Boiler) => fuel(&mut o),
+                (Op::Heat, _) => tell(&mut o, self.degrees(e)),
+                (Op::Player, _) => if self.s.circuits.sensed.contains(&e.id) { tell(&mut o, 1) },
                 (Op::Ingredients, _) => if let Some(r) = e.recipe.filter(|_| q.kind != Kind::Furnace || e.active) { for x in &p.recipes[r as usize].ingr { o.add(Sig::Item(x.0), x.1 as i32); } } else if let Some(r) = e.slots.first().and_then(|s| s.get()).filter(|_| q.kind == Kind::Furnace).and_then(|i| self.smelts(i)) { for x in &p.recipes[r].ingr { o.add(Sig::Item(x.0), x.1 as i32); } },
                 (Op::Working, _) => if e.active && !self.off(e.id) && matches!(e.status, Status::Working | Status::LowPower) { tell(&mut o, 1) },
                 (Op::Empty, _) => tell(&mut o, e.slots[..e.setup.open(e.slots.len())].iter().filter(|s| s.n == 0).count() as i64),
                 (Op::Charge, _) => tell(&mut o, (e.energy * 200 / q.store.max(1) + 1) / 2),
-                (Op::FluidHeat, _) => if let Some(g) = self.layout.seg_of.get(&(e.id, 0)).map(|s| &self.layout.segs[s]).filter(|g| g.amount > 0) { if let Some(f) = g.fluid { tell(&mut o, if f == p.steam { 165 } else { 15 }); } },
+                (Op::FluidHeat, _) => if let Some(g) = self.layout.seg_of.get(&(e.id, 0)).map(|s| &self.layout.segs[s]).filter(|g| g.amount > 0) { if let Some(f) = g.fluid { tell(&mut o, if f == p.steam { crate::heat::steam_degrees(g.warmth()) } else { 15 }); } },
                 (Op::Ammo, _) => stacks(&mut o, &e.slots),
                 (Op::Ore, Kind::Pumpjack) => o.add(Sig::Item(p.crude), (self.well(e) * q.rate / 100) as i32),
                 (Op::Ore, _) => {
@@ -737,7 +772,7 @@ impl Game {
                 let list = both.listed(&p);
                 let mut k = self.s.circuits.picks.get(&id).copied().unwrap_or((s.every, None));
                 k.0 -= 1;
-                if k.0 <= 0 || k.0 > s.every { k = (s.every.max(1), if list.is_empty() { None } else { Some(list[hash(seed ^ tick, id as i32, 17) as usize % list.len()].0) }); }
+                if k.0 <= 0 || k.0 > s.every || k.1.is_none() { k = (s.every.max(1), if list.is_empty() { None } else { Some(list[hash(seed ^ tick, id as i32, 17) as usize % list.len()].0) }); }
                 self.s.circuits.picks.insert(id, k);
                 Signals::of(&k.1.map(|x| (x, both_get(&list, x))).into_iter().collect::<Vec<_>>())
             }

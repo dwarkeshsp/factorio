@@ -29,7 +29,7 @@ pub fn step(w: &mut World, l: &mut Layout) {
     for id in std::mem::take(&mut w.touched) { for t in 0..2 { if let Some(i) = l.link_ix.get(&(id, t)) { l.wake(i); } } }
     for i in 0..l.links.len() {
         if !l.awake[i] { continue; }
-        let k = l.links[i];
+        let k = open_to(l, i);
         if l.held[i] { continue; }
         let e = raw(w, k.id).unwrap();
         if e.tracks.len() == 2 {
@@ -44,6 +44,8 @@ pub fn step(w: &mut World, l: &mut Layout) {
         if moved { l.wake(i); } else { l.awake[i] = false; }
     }
 }
+/// Where a belt leads now: nothing moves on to one that a condition has stopped.
+fn open_to(l: &Layout, i: usize) -> Link { let mut k = l.links[i]; if l.any_held && l.link_ix.get(&(k.next, k.next_track)).map_or(false, |n| l.held[n]) { k.join = Join::End; } k }
 /// An item has just moved on to the next belt: note it if that belt tells its network.
 fn enters(w: &mut World, l: &Layout, k: &Link) { if l.web.at.contains_key(&k.next) { if let Some(i) = w.last_moved { w.entered.push((k.next, i)); } } }
 fn wake_next(l: &mut Layout, k: &Link) { if let Some(n) = l.link_ix.get(&(k.next, k.next_track)) { l.wake(n); } }
@@ -87,7 +89,7 @@ fn splitter(w: &mut World, l: &mut Layout, id: u32) {
     let speed = l.links[l.link_ix.get(&(id, 0)).unwrap()].speed;
     let side = |p: i8| (p > 0) as usize;
     for lane in 0..2 {
-        for t in 0..2 { let i = l.link_ix.get(&(id, t)).unwrap(); let k = l.links[i]; if advance(w, &k, lane, &mut tr[t].lanes[lane], MID).1 { wake_next(l, &k); if l.web.any { enters(w, l, &k); } } l.wake(i); }
+        for t in 0..2 { let i = l.link_ix.get(&(id, t)).unwrap(); let k = open_to(l, i); if advance(w, &k, lane, &mut tr[t].lanes[lane], MID).1 { wake_next(l, &k); if l.web.any { enters(w, l, &k); } } l.wake(i); }
         let lead = if set.prio[0] != 0 { side(set.prio[0]) } else { (toggle[lane] >> 1) as usize };
         for t in [lead, 1 - lead] {
             let Some(mut j) = tr[t].lanes[lane].iter().position(|x| x.1 < MID) else { continue };
