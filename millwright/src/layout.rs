@@ -255,6 +255,9 @@ impl Layout {
     /// Stop a belt, or let it run.
     pub fn hold(&mut self, id: u32, on: bool) { if let Some(i) = self.link_ix.get(&(id, 0)) { if self.held[i] != on { self.held[i] = on; self.any_held = self.held.contains(&true); self.wake(i); } } }
 
+    /// Belts, undergrounds and splitters marked for removal stand still.
+    pub fn hold_all<'a>(&mut self, ids: impl Iterator<Item = &'a u32>) { for id in ids { for t in 0..2 { if let Some(i) = self.link_ix.get(&(*id, t)) { self.held[i] = true; self.any_held = true; } } } }
+
     fn pair_undergrounds(&self, w: &mut World, p: &Protos) {
         let ids: Vec<u32> = w.iter().filter(|e| matches!(p.ents[e.p as usize].kind, Kind::Underground | Kind::PipeGround)).map(|e| e.id).collect();
         for id in &ids { w.get_mut(*id).unwrap().pair = 0; }

@@ -1,11 +1,13 @@
 //! The blueprint library: blueprints, books and planners, the pointer's use of them, and the strings they are passed around as.
 //! The strings are those of the real game, as far as it and this game have the same things: a zero, then base64 of deflated JSON.
+use crate::circuits::Hue;
 use crate::plans::*;
 use crate::proto::*;
 use crate::sim::Game;
 use crate::world::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 /// Things without an item of their own that a deconstruction planner can be set to, with their names in strings.
 pub const SORTS: [(&str, &str); 8] = [("Trees", "tree"), ("Rocks", "big-rock"), ("Cliffs", "cliff"), ("Fish", "fish"), ("Dropped", "item-on-ground"), ("Ghosts", "entity-ghost"), ("Floor ghosts", "tile-ghost"), ("Trains", "locomotive")];
@@ -43,17 +45,27 @@ impl Sheet {
     pub fn title(&self) -> String { if self.name().trim().is_empty() { ["Blueprint", "Deconstruction planner", "Upgrade planner", "Blueprint book"][self.kind() as usize].into() } else { self.name().into() } }
 }
 
+/// Sheets with this number or a higher one are the player's own and belong to all games; the others stay with the game.
+pub const OWN: usize = 1 << 20;
+
 impl Plans {
     /// Put a sheet at the end of its book, or of the library. Returns its number.
     pub fn file(&mut self, mut s: Sheet) -> usize {
-        let id = self.shelf.keys().last().map_or(0, |k| k + 1);
-        s.at = self.shelf.values().filter(|o| o.within == s.within).map(|o| o.at + 1).max().unwrap_or(0);
+        let own = s.within.map_or(!self.game_tab, |b| b >= OWN);
+        let id = self.free(own);
+        s.at = self.last_in(s.within, own);
         if let Some(What::Book(open)) = s.within.and_then(|b| self.shelf.get_mut(&b)).map(|b| &mut b.what) { if open.is_none() { *open = Some(id); } }
         self.shelf.insert(id, s);
         id
     }
-    /// What lies in a book, or at the top, in its order.
-    pub fn sheets_in(&self, within: Option<usize>) -> Vec<usize> { let mut v: Vec<(u32, usize)> = self.shelf.iter().filter(|s| s.1.within == within).map(|s| (s.1.at, *s.0)).collect(); v.sort(); v.into_iter().map(|x| x.1).collect() }
+    fn free(&self, own: bool) -> usize { if own { self.shelf.keys().last().map_or(OWN, |k| (k + 1).max(OWN)) } else { self.shelf.range(..OWN).last().map_or(0, |k| k.0 + 1) } }
+    fn last_in(&self, within: Option<usize>, own: bool) -> u32 { self.shelf.iter().filter(|o| o.1.within == within && (*o.0 >= OWN) == own).map(|o| o.1.at + 1).max().unwrap_or(0) }
+    /// The player's own sheets, which go along into every game.
+    pub fn own(&self) -> BTreeMap<usize, Sheet> { self.shelf.range(OWN..).map(|(k, s)| (*k, s.clone())).collect() }
+    /// Bring them into this game, in place of those it was saved with.
+    pub fn bring(&mut self, own: BTreeMap<usize, Sheet>) { self.shelf.retain(|k, _| *k < OWN); self.shelf.extend(own.into_iter().filter(|s| s.0 >= OWN)); }
+    /// What lies in a book, or at the top of the open tab, in its order.
+    pub fn sheets_in(&self, within: Option<usize>) -> Vec<usize> { let mut v: Vec<(u32, usize)> = self.shelf.iter().filter(|s| s.1.within == within && (within.is_some() || (*s.0 >= OWN) != self.game_tab)).map(|s| (s.1.at, *s.0)).collect(); v.sort(); v.into_iter().map(|x| x.1).collect() }
     /// Follow books to the sheet that is meant.
     pub fn meant(&self, id: usize) -> Option<usize> { let mut id = id; for _ in 0..12 { match &self.shelf.get(&id)?.what { What::Book(open) => id = (*open)?, _ => return Some(id) } } None }
     /// Throw a sheet away, a book with all that is in it.
@@ -67,11 +79,16 @@ impl Plans {
     }
     /// A book whose chosen sheet has gone stands for its first.
     fn settle(&mut self, b: Option<usize>) { let Some(b) = b else { return }; let l = self.sheets_in(Some(b)); if let Some(What::Book(open)) = self.shelf.get_mut(&b).map(|s| &mut s.what) { if open.map_or(true, |o| !l.contains(&o)) { *open = l.first().copied(); } } }
-    /// Move a sheet into a book, or to the top. A book cannot go into itself.
-    pub fn move_to(&mut self, id: usize, to: Option<usize>) -> bool {
+    /// Move a sheet into a book, or to the top of the open tab. A book cannot go into itself. From one library to the other it gets a new number, which comes back.
+    pub fn move_to(&mut self, id: usize, to: Option<usize>) -> Option<usize> {
+        let own = to.map_or(!self.game_tab, |b| b >= OWN);
+        if (id >= OWN) != own && self.shelf.contains_key(&id) { let new = self.copy(id, to)?; self.throw(id); return Some(new); }
+        self.shift(id, to).then_some(id)
+    }
+    fn shift(&mut self, id: usize, to: Option<usize>) -> bool {
         let mut up = to;
         while let Some(b) = up { if b == id { return false; } up = self.shelf.get(&b).and_then(|s| s.within); }
-        let at = self.shelf.values().filter(|o| o.within == to).map(|o| o.at + 1).max().unwrap_or(0);
+        let at = self.last_in(to, id >= OWN);
         let Some(s) = self.shelf.get_mut(&id) else { return false };
         let from = std::mem::replace(&mut s.within, to); s.at = at;
         self.settle(from); self.settle(to);
@@ -98,11 +115,19 @@ impl Plans {
 }
 
 impl Game {
+    /// A sheet went to the other library under a new number: the quickbar follows it.
+    pub fn moved_sheet(&mut self, old: usize, new: usize) { let pl = &mut self.s.player; for q in pl.quick.iter_mut() { if let Some(crate::player::Link::Tool(Tool::Print(i))) = q { if *i == old { *i = new; } else if !pl.plans.shelf.contains_key(i) { *q = None; } } } }
     /// The sheet the pointer carries, with books followed to the one that is meant.
     pub fn held_sheet(&self) -> Option<(usize, &Sheet)> { let Tool::Print(i) = self.s.player.tool else { return None }; let l = &self.s.player.plans; let id = l.meant(i)?; l.shelf.get(&id).map(|s| (id, s)) }
     /// What the pointer does: a planner out of the library works as the tool it is.
     pub fn tool(&self) -> Tool { match self.held_sheet().map(|s| s.1.kind()) { Some(1) => Tool::Decon, Some(2) => Tool::Upgrade, _ => self.s.player.tool } }
-    pub fn decon_rules(&self) -> &Decon { match self.held_sheet().map(|s| &s.1.what) { Some(What::Decon(d)) => d, _ => &self.s.player.plans.decon_rules } }
+    pub fn decon_rules(&self) -> Decon {
+        let mut d = match self.held_sheet().map(|s| &s.1.what) { Some(What::Decon(d)) => d.clone(), _ => self.s.player.plans.decon_rules.clone() };
+        let t = self.s.player.plans.twist;
+        if t & 1 != 0 { if d.wild || d.set() { d.except ^= true; } if !d.tiles.is_empty() { d.tiles_except ^= true; } }
+        if t & 2 != 0 && d.mode == 0 { d.mode = 1; }
+        d
+    }
     pub fn upgrade_rules(&self) -> &Pairs { match self.held_sheet().map(|s| &s.1.what) { Some(What::Upgrade(d)) => d, _ => &self.s.player.plans.upgrade_rules } }
     /// A planner's rules, to be changed: those of a sheet, or of the tool on the shortcut bar.
     pub fn decon_of(&mut self, id: Option<usize>) -> &mut Decon { let l = &mut self.s.player.plans; match id.and_then(|i| l.shelf.get_mut(&i)).map(|s| &mut s.what) { Some(What::Decon(d)) => d, _ => &mut l.decon_rules } }
@@ -158,6 +183,8 @@ impl Game {
         // Trains the way the real game notes them: a turn is one, and north is nought.
         let ents: Vec<Value> = ents.into_iter().chain(p.cars.iter().enumerate().map(|(k, c)| json!({ "entity_number": p.parts.len() + k + 1, "name": self.p.items[c.set.item as usize].id, "position": { "x": c.x as f64 / T as f64, "y": c.y as f64 / T as f64 }, "orientation": ((c.way + 16) % 64) as f64 / 64.0, "millwright": self.names_in(json!(c)) }))).collect();
         let mut v = json!({ "item": "blueprint", "label": p.name, "icons": self.icons_json(&p.icons), "entities": ents, "version": VERSION });
+        let wires = wires_out(&self.p, &p.parts); if !wires.is_empty() { v["wires"] = json!(wires); }
+        if p.parts.iter().any(|g| g.strung) { v["millwright-strung"] = json!(true); }
         if !p.tiles.is_empty() { v["tiles"] = json!(p.tiles.iter().map(|(x, y, i)| json!({ "position": { "x": x, "y": y }, "name": self.p.items[*i as usize].id })).collect::<Vec<_>>()); }
         if let Some(g) = &p.grid { v["snap-to-grid"] = json!({ "x": g.w, "y": g.h }); if g.fixed { v["absolute-snapping"] = json!(true); if (g.dx, g.dy) != (0, 0) { v["position-relative-to-grid"] = json!({ "x": g.dx, "y": g.dy }); } } if (g.ox, g.oy) != (0, 0) { v["millwright-offset"] = json!([g.ox, g.oy]); } }
         if !p.params.is_empty() { v["millwright-parameters"] = json!(p.params.iter().map(|q| { let mut v = json!(q); if let Asked::Item(i) = q.what { v["what"] = json!({ "Item": self.p.items[i as usize].id }); } v }).collect::<Vec<_>>()); }
@@ -233,6 +260,7 @@ impl Game {
             (c.x, c.y, c.way, c.set.item) = (place(&e["position"]["x"]), place(&e["position"]["y"]), ((e["orientation"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 64.0).round() as i32 + 48) % 64, i);
             cars.push(c);
         }
+        let mut number: Vec<Option<u64>> = vec![];
         for e in b["entities"].as_array().into_iter().flatten() {
             let Some(id) = e["name"].as_str().and_then(|n| p.ents.iter().position(|q| q.id == n)).map(|i| i as Id) else { continue };
             let q = &p.ents[id as usize];
@@ -256,8 +284,11 @@ impl Game {
                 if let Some(n) = e["bar"].as_u64() { setup.limit = Some(n as u16); }
                 for (k, t) in ["input_priority", "output_priority"].iter().enumerate() { setup.prio[k] = match e[*t].as_str() { Some("left") => -1, Some("right") => 1, _ => 0 }; }
             }
-            parts.push(Ghost { p: id, x: place(&e["position"]["x"], w), y: place(&e["position"]["y"], h), dir, entrance: e["type"].as_str() != Some("output"), set: Settings { recipe, setup }, mods, flip: e["mirror"].as_bool() == Some(true), ties: vec![] });
+            number.push(e["entity_number"].as_u64());
+            parts.push(Ghost { p: id, x: place(&e["position"]["x"], w), y: place(&e["position"]["y"], h), dir, entrance: e["type"].as_str() != Some("output"), set: Settings { recipe, setup }, mods, flip: e["mirror"].as_bool() == Some(true), ties: vec![], strung: false });
         }
+        let strung = wires_in(p, &mut parts, &number, &b["wires"]) || b["millwright-strung"] == json!(true);
+        for g in &mut parts { g.strung = strung && p.ents[g.p as usize].kind == Kind::Pole; }
         let tiles: Vec<(i32, i32, Id)> = b["tiles"].as_array().into_iter().flatten().filter_map(|t| Some((t["position"]["x"].as_f64()? as i32, t["position"]["y"].as_f64()? as i32, tile_item(p, t["name"].as_str()?)?))).collect();
         if parts.is_empty() && tiles.is_empty() && cars.is_empty() { return None; }
         let mut d = Print { parts, tiles, cars, ..Default::default() };
@@ -269,19 +300,47 @@ impl Game {
     }
 }
 
+/// The number the real game gives a wire's end: red and green in, red and green out, then copper left and right.
+fn connector(t: &crate::circuits::Tie, k: u8) -> u64 { match t.hue { Hue::Red => 1 + 2 * k as u64, Hue::Green => 2 + 2 * k as u64, Hue::Copper => 5 + k as u64 } }
+/// The wires within a print as the real game lists them: a part and its connector, twice.
+fn wires_out(p: &Protos, parts: &[Ghost]) -> Vec<[u64; 4]> {
+    let mut at = std::collections::BTreeMap::new();
+    for (k, g) in parts.iter().enumerate() { if p.ents[g.p as usize].kind != Kind::Rail { for t in cover(p, g) { at.insert(t, k as u64 + 1); } } }
+    let mut out = std::collections::BTreeSet::new();
+    for (k, g) in parts.iter().enumerate() { for t in &g.ties { if let Some(o) = at.get(&(t.x, t.y)).filter(|_| !t.fixed) { let (a, b) = ((k as u64 + 1, connector(t, t.from)), (*o, connector(t, t.into))); let (a, b) = (a.min(b), a.max(b)); out.insert([a.0, a.1, b.0, b.1]); } } }
+    out.into_iter().collect()
+}
+/// Read them back. Returns whether there were any between poles.
+fn wires_in(p: &Protos, parts: &mut [Ghost], number: &[Option<u64>], v: &Value) -> bool {
+    let mut copper = false;
+    let find: std::collections::BTreeMap<u64, usize> = number.iter().enumerate().filter_map(|(k, n)| Some(((*n)?, k))).collect();
+    for w in v.as_array().into_iter().flatten() {
+        let n: Vec<u64> = w.as_array().into_iter().flatten().filter_map(|n| n.as_u64()).collect();
+        let [a, i, b, j] = n[..] else { continue };
+        let (Some(&a), Some(&b)) = (find.get(&a), find.get(&b)) else { continue };
+        let end = |n: u64| match n { 1 => Some((Hue::Red, 0)), 2 => Some((Hue::Green, 0)), 3 => Some((Hue::Red, 1)), 4 => Some((Hue::Green, 1)), 5 => Some((Hue::Copper, 0)), 6 => Some((Hue::Copper, 1)), _ => None };
+        let (Some((h, from)), Some((k, into))) = (end(i), end(j)) else { continue };
+        if h != k || (a, from) == (b, into) { continue; }
+        let pole = |k: usize| p.ents[parts[k].p as usize].kind == Kind::Pole;
+        copper |= h == Hue::Copper && pole(a) && pole(b);
+        for (a, b, from, into) in [(a, b, from, into), (b, a, into, from)] { let (x, y) = (parts[b].x, parts[b].y); parts[a].ties.push(crate::circuits::Tie { hue: h, from, into, x, y, fixed: false }); }
+    }
+    copper
+}
+
 /// Version 2.0.0.0 in the way the real game packs it.
 const VERSION: u64 = 2 << 48;
 /// The real game names some floors by how they lie.
 fn tile_item(p: &Protos, n: &str) -> Option<Id> { p.find_item(match n { "stone-path" => "stone-brick", "hazard-concrete-left" | "hazard-concrete-right" => "hazard-concrete", "refined-hazard-concrete-left" | "refined-hazard-concrete-right" => "refined-hazard-concrete", n => n }).filter(|i| { let k = &p.items[*i as usize]; k.floor > 0 || k.fills }) }
 
 const CODE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-fn pack(v: &Value) -> String {
+pub fn pack(v: &Value) -> String {
     let z = miniz_oxide::deflate::compress_to_vec_zlib(v.to_string().as_bytes(), 9);
     let mut s = String::from("0");
     for c in z.chunks(3) { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; for k in 0..4 { s.push(if k <= c.len() { CODE[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' }); } }
     s
 }
-fn unpack(t: &str) -> Result<Value, String> {
+pub fn unpack(t: &str) -> Result<Value, String> {
     let t = t.trim();
     let bad = || "This is not a blueprint string".to_string();
     let rest = t.strip_prefix('0').ok_or_else(bad)?;

@@ -13,7 +13,7 @@ pub struct Settings { pub recipe: Option<u16>, #[serde(default, skip_serializing
 
 /// Something planned: where it goes, or in a blueprint where it stands from the top left corner.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
-pub struct Ghost { pub p: Id, pub x: i32, pub y: i32, pub dir: u8, pub entrance: bool, pub set: Settings, /** Modules it is to hold. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub mods: Vec<Id>, #[serde(default, skip_serializing_if = "no")] pub flip: bool, /** Its red and green wires, and copper ones to power switches. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub ties: Vec<crate::circuits::Tie> }
+pub struct Ghost { pub p: Id, pub x: i32, pub y: i32, pub dir: u8, pub entrance: bool, pub set: Settings, /** Modules it is to hold. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub mods: Vec<Id>, #[serde(default, skip_serializing_if = "no")] pub flip: bool, /** Its red and green wires, and copper ones to power switches. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub ties: Vec<crate::circuits::Tie>, /** A pole whose copper wires are all among those: it strings none by itself. */ #[serde(default, skip_serializing_if = "no")] pub strung: bool }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, Debug)]
 pub struct Print { pub name: String, pub icons: Vec<Id>, pub parts: Vec<Ghost>, pub w: i32, pub h: i32,
@@ -68,8 +68,12 @@ pub struct Plans {
     /// Modules that machines built from a plan still wait for, with what and where the machines are.
     #[serde(default)] pub wants: BTreeMap<u32, (Id, i32, i32, Vec<Id>)>,
     pub clips: Vec<Print>, pub clip: usize,
+    /// While the deconstruction planner is dragged: 1 for its filters the other way round, 2 for floors along with things.
+    #[serde(skip)] pub twist: u8,
     /// The library, and what it was before it had books.
     #[serde(default)] pub shelf: BTreeMap<usize, Sheet>, #[serde(default, skip_serializing_if = "Vec::is_empty")] prints: Vec<Print>,
+    /// The library is open at the sheets of this game instead of the player's own.
+    #[serde(default)] pub game_tab: bool,
     /// Floors to be laid and taken up, and things on the ground to be picked up, by tile.
     #[serde(default)] pub floors: BTreeMap<u32, Id>, #[serde(default)] pub lifts: BTreeSet<u32>, #[serde(default)] pub litter: BTreeSet<u32>,
     /// Machines whose modules are to be exchanged for those they wait for.
@@ -187,13 +191,18 @@ impl Print {
 }
 
 /// Things of one family can be swapped for each other: belts with belts, inserters with inserters.
-pub fn family(p: &Protos, a: Id, b: Id) -> bool { let (a, b) = (&p.ents[a as usize], &p.ents[b as usize]); a.item.is_some() && b.item.is_some() && a.kind == b.kind && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler) && (a.w, a.h) == (b.w, b.h) && a.burner == b.burner | matches!(a.kind, Kind::Inserter | Kind::Furnace) }
+pub fn family(p: &Protos, a: Id, b: Id) -> bool {
+    let (a, b) = (&p.ents[a as usize], &p.ents[b as usize]);
+    // Belts change places with undergrounds, signals with chain signals, engines with turbines.
+    let group = |k: Kind| match k { Kind::Belt | Kind::Underground => 1, Kind::Signal | Kind::ChainSignal => 2, Kind::Engine | Kind::Turbine => 3, Kind::Splitter => 4, Kind::Inserter => 5, Kind::Chest => 6, Kind::Furnace => 7, Kind::Assembler => 8, Kind::Pole => 9, _ => 0 };
+    a.item.is_some() && b.item.is_some() && group(a.kind) != 0 && group(a.kind) == group(b.kind) && a.crafts.first() == b.crafts.first() && (a.w, a.h) == (b.w, b.h) && (a.kind != Kind::Pole || a.w == 1)
+}
 /// The next better version of a thing, as a blank upgrade planner sees it.
 pub fn better(p: &Protos, e: Id) -> Option<Id> {
     let id = p.ents[e as usize].id.as_str();
     let up = match id {
         "transport-belt" => "fast-transport-belt", "fast-transport-belt" => "express-transport-belt", "underground-belt" => "fast-underground-belt", "fast-underground-belt" => "express-underground-belt",
-        "splitter" => "fast-splitter", "fast-splitter" => "express-splitter", "burner-inserter" => "inserter", "inserter" => "fast-inserter", "fast-inserter" => "bulk-inserter",
+        "splitter" => "fast-splitter", "fast-splitter" => "express-splitter", "inserter" => "fast-inserter", "fast-inserter" => "bulk-inserter",
         "assembling-machine-1" => "assembling-machine-2", "assembling-machine-2" => "assembling-machine-3", "stone-furnace" => "steel-furnace", _ => return None,
     };
     p.ents.iter().position(|x| x.id == up).map(|i| i as Id)
@@ -209,7 +218,7 @@ impl Game {
     /// What blows up cliffs, once that is known.
     pub fn blaster(&self) -> Option<Id> { let i = self.p.items.iter().position(|i| i.id == "cliff-explosives")?; self.p.recipes.iter().enumerate().any(|(r, q)| q.item as usize == i && self.s.research.enabled[r]).then_some(i as Id) }
     pub fn settings(&self, e: &Ent) -> Settings { Settings { recipe: if self.p.ents[e.p as usize].kind == Kind::Assembler { e.recipe } else { None }, setup: e.setup.clone() } }
-    pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e), mods: e.mods.iter().filter(|m| m.n > 0).map(|m| m.item).chain(self.lacks(e.id)).collect(), flip: e.flip, ties: self.ties(e) } }
+    pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e), mods: e.mods.iter().filter(|m| m.n > 0).map(|m| m.item).chain(self.lacks(e.id)).collect(), flip: e.flip, ties: self.ties(e), strung: self.p.ents[e.p as usize].kind == Kind::Pole } }
     /// Modules a machine still needs to be as it was planned.
     pub fn lacks(&self, id: u32) -> Vec<Id> {
         let (Some(w), Some(e)) = (self.s.player.plans.wants.get(&id), self.s.world.get(id)) else { return vec![] };
@@ -301,7 +310,7 @@ impl Game {
         if let Some(o) = self.s.world.at(g.x, g.y) {
             if (o.x, o.y, o.w, o.h) == (g.x, g.y, w, h) && !self.s.player.plans.decon.contains_key(&o.id) {
                 if o.p == g.p && (o.dir, o.flip) == (g.dir, g.flip) { return Fit::Same; }
-                if (o.p == g.p || family(p, o.p, g.p)) && p.ents[o.p as usize].kind != Kind::Underground { return if (o.dir, o.flip) == (g.dir, g.flip) { Fit::Swap } else { Fit::Turn }; }
+                if (o.p == g.p || p.ents[o.p as usize].kind == p.ents[g.p as usize].kind && family(p, o.p, g.p)) && p.ents[o.p as usize].kind != Kind::Underground { return if (o.dir, o.flip) == (g.dir, g.flip) { Fit::Swap } else { Fit::Turn }; }
             }
         }
         let mut worst = Fit::Free;
@@ -381,7 +390,9 @@ impl Game {
         if wild(q) && !self.clears(q) { return false; }
         let k = (e.p, e.x, e.y);
         self.s.player.plans.upgrade.remove(&id);
-        self.s.player.plans.decon.insert(id, k).is_none()
+        let new = self.s.player.plans.decon.insert(id, k).is_none();
+        if new && crate::layout::is_belt(q) { self.s.world.version += 1; }
+        new
     }
 
     // ---- placing plans ----
@@ -397,8 +408,10 @@ impl Game {
         if force == 0 && floors.iter().any(|t| t.3 == Fit::Blocked) { self.say("Some of the floor cannot go there. Hold Shift to lay the rest"); return false; }
         if force == 0 && fits.iter().any(|f| matches!(f, Fit::Wild | Fit::Turn | Fit::Blocked | Fit::Fill)) { self.say("Something is in the way. Hold Shift to build around it"); return false; }
         let mut steps = vec![];
+        let ducks = if force == 2 { self.ducks(&parts, &fits) } else { vec![] };
         for (x, y, i, f) in floors { if f != Fit::Blocked { self.plan_floor(x, y, Wish::Lay(i), &mut steps); } }
-        for (g, f) in parts.into_iter().zip(fits) {
+        let mine: std::collections::BTreeSet<(i32, i32)> = parts.iter().map(|g| (g.x, g.y)).collect();
+        for (mut g, f) in parts.into_iter().zip(fits) {
             let on = cover(&p, &g);
             match f {
                 Fit::Same => { let o = self.stands(&g).unwrap(); let (id, from) = (o.id, self.settings(o)); if g.set != Settings::default() && from != g.set { self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } steps.extend(self.tie_up(id, &g.ties)); if !g.mods.is_empty() { let near = self.in_reach(id); self.ask_modules(id, g.mods, near); } }
@@ -422,16 +435,43 @@ impl Game {
                         for id in under.into_iter().chain((id != 0).then_some(id)) { if self.mark(id) { let e = self.s.world.get(id).unwrap(); if !wild(p.ents[e.p as usize].kind) { steps.push(Step::Del(self.as_ghost(e))); } } }
                     }
                     for o in self.s.player.plans.clear(&p, &g) { steps.push(Step::Del(o)); }
+                    if kind == Kind::Pole { self.string_plan(&mut g, &mine); }
                     self.s.player.plans.add(&p, g.clone());
+                    if kind == Kind::Pole { self.tie_back(&g); }
                     steps.push(Step::Add(g));
                 }
             }
+        }
+        // Belts that were cut go on below ground.
+        for g in ducks {
+            if let Some(o) = self.stands(&g).map(|o| o.id) { if self.mark(o) { steps.push(Step::Del(self.as_ghost(self.s.world.get(o).unwrap()))); } }
+            for o in self.s.player.plans.clear(&p, &g) { steps.push(Step::Del(o)); }
+            self.s.player.plans.add(&p, g.clone()); steps.push(Step::Add(g));
         }
         self.place_cars(pr, tx, ty, &mut steps);
         if steps.is_empty() { return false; }
         let n = steps.len();
         self.did(&format!("{verb} {}", if pr.w == 0 && !pr.parts.is_empty() { p.ents[pr.parts[0].p as usize].name.to_lowercase() } else { format!("{n} thing{}", if n == 1 { "" } else { "s" }) }), steps);
         true
+    }
+    /// Straight belts that a print forced down would cut: the undergrounds that lead them below it, where one pair reaches far enough.
+    fn ducks(&self, parts: &[Ghost], fits: &[Fit]) -> Vec<Ghost> {
+        let p = &self.p;
+        let over: BTreeSet<(i32, i32)> = parts.iter().flat_map(|g| cover(p, g)).collect();
+        let belt = |x: i32, y: i32| self.s.world.at(x, y).filter(|o| p.ents[o.p as usize].kind == Kind::Belt && !self.s.player.plans.decon.contains_key(&o.id)).map(|o| (o.p, o.dir));
+        let mut out: Vec<Ghost> = vec![];
+        for (g, _) in parts.iter().zip(fits).filter(|k| *k.1 == Fit::Blocked && !crate::layout::is_belt(p.ents[k.0.p as usize].kind)) { for (x, y) in cover(p, g) {
+            let Some((b, dir)) = belt(x, y) else { continue };
+            let Some(under) = p.ents.iter().position(|e| e.id == p.ents[b as usize].id.replace("transport-belt", "underground-belt")) else { continue };
+            let d = (DX[dir as usize], DY[dir as usize]);
+            // The first tile each way that stays free, with another free one behind it.
+            let end = |s: i32| (1..=p.ents[under].range).map(|k| (x + d.0 * k * s, y + d.1 * k * s)).find(|q| !over.contains(q) && !over.contains(&(q.0 + d.0 * s, q.1 + d.1 * s)));
+            let (Some(i), Some(o)) = (end(-1), end(1)) else { continue };
+            let far = (o.0 - i.0).abs() + (o.1 - i.1).abs();
+            if far > p.ents[under].range || !(0..=far).all(|k| belt(i.0 + d.0 * k, i.1 + d.1 * k) == Some((b, dir))) { continue; }
+            for (q, entrance) in [(i, true), (o, false)] { if !out.iter().any(|g| (g.x, g.y) == q) { out.push(Ghost { p: under as Id, x: q.0, y: q.1, dir, entrance, set: Settings::default(), mods: vec![], flip: false, ties: vec![], strung: false }); } }
+        } }
+        out
     }
     fn plan_upgrade(&mut self, id: u32, to: Id) -> bool { let Some(e) = self.s.world.get(id) else { return false }; let m = (e.p, e.x, e.y, to); self.s.player.plans.upgrade.insert(id, m) != Some(m) }
 
@@ -550,7 +590,7 @@ impl Game {
             for (x, y) in &lying { let k = tile(*x, *y); if other { self.s.player.plans.litter.remove(&k); } else { self.s.player.plans.litter.insert(k); } }
         }
         match t {
-            Tool::Decon if other => for i in ids { let g = self.as_ghost(self.s.world.get(i).unwrap()); let w = wild(self.p.ents[g.p as usize].kind); self.s.player.plans.decon.remove(&i); if !w { steps.push(Step::Add(g)); } },
+            Tool::Decon if other => for i in ids { let g = self.as_ghost(self.s.world.get(i).unwrap()); let w = wild(self.p.ents[g.p as usize].kind); if self.s.player.plans.decon.remove(&i).is_some() { self.s.world.version += 1; } if !w { steps.push(Step::Add(g)); } },
             Tool::Decon | Tool::Cut => {
                 for i in ids { let g = self.as_ghost(self.s.world.get(i).unwrap()); let w = wild(self.p.ents[g.p as usize].kind); if self.mark(i) && !w { steps.push(Step::Del(g)); } }
                 for i in gs { if let Some(g) = self.s.player.plans.drop_ghost(i) { steps.push(Step::Del(g)); } }

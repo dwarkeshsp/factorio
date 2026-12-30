@@ -3,7 +3,7 @@ mod common;
 use common::*;
 use millwright::{plans::*, session::*, standin::*, ui::*, world::*};
 
-fn plan(s: &mut Session, id: &str, x: i32, y: i32) { let (tx, ty) = s.g.s.player.tile(); let g = Ghost { p: s.g.p.ent(id), x: tx + x, y: ty + y, dir: 0, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![] }; assert!(s.g.place_ghost(g, 0)); s.g.s.player.tool = Tool::None; }
+fn plan(s: &mut Session, id: &str, x: i32, y: i32) { let (tx, ty) = s.g.s.player.tile(); let g = Ghost { p: s.g.p.ent(id), x: tx + x, y: ty + y, dir: 0, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![], strung: false }; assert!(s.g.place_ghost(g, 0)); s.g.s.player.tool = Tool::None; }
 
 #[test]
 fn a_plan_opens_like_the_machine_it_stands_for() {
@@ -92,7 +92,7 @@ fn the_map_shows_the_layers_asked_for() {
     key(&mut s, "m"); for _ in 0..5 { s.event(&Event::Scroll { up: true }); } show(&mut s, "layers");
     let before = s.frame().to_vec();
     press(&mut s, |a| a == Act::Layer(POWER), false); s.event(&Event::Move { x: 5, y: 400, ticks: 0 });
-    assert!(s.frame() != before && !s.ui.layer(POWER));
+    assert!(s.frame() != before && s.ui.layer(POWER));
 }
 #[test]
 fn over_ore_q_takes_a_plan_of_the_best_drill_known() {
@@ -101,4 +101,66 @@ fn over_ore_q_takes_a_plan_of_the_best_drill_known() {
     let d = s.g.p.item("electric-mining-drill"); let n = s.g.s.player.count(d); s.g.s.player.take(d, n); let b = s.g.p.item("burner-mining-drill"); let n = s.g.s.player.count(b); s.g.s.player.take(b, n);
     let (x, y) = px(&s, 3, 3); s.event(&Event::Move { x, y, ticks: 1 }); key(&mut s, "q");
     assert_eq!(s.g.s.player.tool, Tool::Ghost(d));
+}
+#[test]
+fn two_clicks_on_a_technology_queue_it() {
+    let mut s = Session::new(include_str!("../data/base.json"), 1).unwrap();
+    for k in 0..s.g.p.techs.len() { if s.g.p.techs[k].trigger.is_some() { s.g.finish_tech(k); } }
+    let t = s.g.p.techs.iter().position(|t| t.id == "automation").unwrap();
+    key(&mut s, "t"); s.ui.tech = t; let p = s.g.p.clone(); s.ui.show_tech(&p); s.run(100);
+    assert!(s.g.s.research.current.is_none() && s.g.s.player.plans.queue.is_empty());
+    let twice = |s: &mut Session, gap: u32| { press(s, |a| a == Act::Tech(t), false); s.run(gap); press(s, |a| a == Act::Tech(t), false); };
+    twice(&mut s, 60); assert!(s.g.s.research.current.is_none() && s.g.s.player.plans.queue.is_empty(), "slow clicks only choose it");
+    s.run(60); twice(&mut s, 5); assert!(s.g.s.research.current == Some(t) || s.g.s.player.plans.queue.contains(&t));
+}
+#[test]
+fn the_roboport_window_sets_how_many_robots_it_keeps() {
+    let mut s = field();
+    let q = put(&mut s, "roboport", 3, 3, 0); power(&mut s, q);
+    click(&mut s, &[], "left", 4, 4);
+    for _ in 0..2 { press(&mut s, |a| a == Act::Berth(1, 10), false); } press(&mut s, |a| a == Act::Berth(1, -1), false); press(&mut s, |a| a == Act::Berth(0, 1), false);
+    assert_eq!(s.g.s.world.get(q).unwrap().setup.berths, [1, 19]); show(&mut s, "roboport");
+}
+#[test]
+fn a_robot_is_caught_in_the_air_and_let_go_again() {
+    let mut s = field();
+    let p = s.g.p.clone();
+    let r = p.item("logistic-robot");
+    give(&mut s.g, "logistic-robot", 1);
+    hold(&mut s, "logistic-robot");
+    click(&mut s, &[], "left", 3, -3);
+    assert_eq!((s.g.s.robots.list.len(), s.g.s.player.hand.n), (1, 0));
+    s.run(30);
+    assert_eq!(s.g.s.robots.list.len(), 1, "with no roboport it waits where it is");
+    s.g.s.world.tick += 0;
+    click(&mut s, &[], "right", 3, -3);
+    assert_eq!((s.g.s.robots.list.len(), s.g.s.player.count(r)), (0, 1));
+    // With a roboport about it goes home.
+    let port = put(&mut s, "roboport", -6, 2, 0);
+    s.g.s.world.get_mut(port).unwrap().energy = 50_000_000;
+    put(&mut s, "roboport", -20, 14, 0);
+    hold(&mut s, "logistic-robot");
+    click(&mut s, &[], "left", 3, -3);
+    let q = px(&s, -5, 3); s.event(&Event::Move { x: q.0, y: q.1, ticks: 1 });
+    show(&mut s, "ports");
+    s.run(900);
+    assert!(s.g.s.robots.list.is_empty());
+    assert_eq!(s.g.s.world.get(port).unwrap().slots.iter().filter(|k| k.n > 0 && k.item == r).count(), 1);
+    let night = (0..60 * 60 * 10).step_by(600).max_by_key(|t| millwright::view::darkness(*t)).unwrap();
+    s.g.s.world.tick = night; show(&mut s, "night");
+}
+#[test]
+fn belts_marked_for_removal_stand_still_until_the_mark_is_taken_off() {
+    let mut s = field();
+    let ids: Vec<u32> = (0..6).map(|x| put(&mut s, "transport-belt", x, 3, 1)).collect();
+    let i = s.g.p.item("iron-plate");
+    s.g.s.world.get_mut(ids[0]).unwrap().tracks[0].lanes[0].push((i, 0));
+    s.g.s.world.version += 1;
+    let far = |s: &Session| ids.iter().position(|b| !s.g.s.world.get(*b).unwrap().tracks[0].lanes[0].is_empty()).unwrap();
+    s.run(40); assert_eq!(far(&s), 1);
+    key(&mut s, "alt+d"); drag(&mut s, &[], "left", &[(3, 3), (3, 3)]);
+    assert!(s.g.s.player.plans.decon.contains_key(&ids[3]));
+    s.run(300); assert_eq!(far(&s), 2);
+    key(&mut s, "q"); key(&mut s, "ctrl+z");
+    s.run(300); assert_eq!(far(&s), 5);
 }

@@ -262,7 +262,7 @@ impl Ui {
     pub fn own_press(&mut self, g: &mut Game, o: Own, right: bool) {
         let who = self.asker();
         match o {
-            Own::Page(k) => { self.more.page = k; self.asking = None; self.field = None; self.rows = [0, 0]; self.more.names = None; self.search.clear(); }
+            Own::Page(k) => { self.more.page = k; self.asking = None; self.field = None; self.rows = [0; 3]; self.more.names = None; self.search.clear(); }
             Own::Logistics => if let Some(l) = who.and_then(|w| g.logi_mut(w)) { l.on = !l.on; },
             Own::RidAll => if let Some(l) = who.and_then(|w| g.logi_mut(w)) { l.rid = !l.rid; },
             Own::Trash(i) => if let Some(w) = who { self.trash_click(g, w, i, right) },
@@ -329,6 +329,7 @@ impl Ui {
     }
     /// The text box is left: a name that was typed takes effect, and a name already in use brings its requests along.
     pub fn leave_field(&mut self, g: &mut Game) {
+        if self.field == Some(Field::Exchange) && self.open == Open::World { if let Err(e) = crate::terms::exchanged(&self.search) { g.say(e); } self.search.clear(); }
         if let Some(Field::Circuit(crate::circuit_view::Text::Group(k))) = self.field { self.name_group(g, k); }
         if let (Some(Field::Group(k)), Some(who)) = (self.field, self.asker()) {
             let name = self.search.trim().to_string();

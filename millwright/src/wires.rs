@@ -4,6 +4,7 @@ use crate::plans::*;
 use crate::proto::*;
 use crate::sim::Game;
 use crate::world::*;
+use std::collections::BTreeSet;
 
 /// One end of a wire being strung: whatever covers this tile, standing or planned, and its terminal.
 pub type End = (i32, i32, u8);
@@ -34,7 +35,8 @@ pub fn swap_sides(p: &Protos, parts: &mut [Ghost]) {
 
 impl Game {
     /// The wires of something that stands, as a plan keeps them.
-    pub fn ties(&self, e: &Ent) -> Vec<Tie> { e.cables.iter().filter_map(|c| { let o = self.s.world.get(c.to)?; Some(Tie { hue: c.hue, from: c.from, into: c.into, x: o.x, y: o.y, fixed: false }) }).collect() }
+    pub fn ties(&self, e: &Ent) -> Vec<Tie> { e.cables.iter().filter_map(|c| { let o = self.s.world.get(c.to)?; Some(Tie { hue: c.hue, from: c.from, into: c.into, x: o.x, y: o.y, fixed: false }) })
+        .chain(e.wires.iter().filter_map(|w| { let o = self.s.world.get(*w)?; Some(Tie { hue: Hue::Copper, from: 0, into: 0, x: o.x, y: o.y, fixed: false }) })).collect() }
     /// Keep in a print only wires within it, or, when its things are being moved, also those to what stays.
     pub fn trim_ties(&self, parts: &mut [Ghost], keep: bool) {
         let at: Vec<(i32, i32, i32, i32)> = parts.iter().map(|g| { let (w, h) = World::dims(&self.p, g.p, g.dir); (g.x, g.y, w, h) }).collect();
@@ -46,14 +48,78 @@ impl Game {
         for t in ties {
             let Some(e) = self.s.world.get(id) else { break };
             let a = (e.x, e.y, t.from);
-            let Some(o) = self.s.world.at(t.x, t.y) else { continue };
-            let (o, b) = (o.id, (o.x, o.y, t.into));
-            if (o == id && t.from == t.into) || !self.reaches((id, t.from), (o, t.into), t.hue) || self.s.world.joined((id, t.from), (o, t.into), t.hue) { continue; }
-            self.s.world.cable((id, t.from), (o, t.into), t.hue, true);
-            self.wire_settings(id); self.wire_settings(o);
+            let b = match self.end_at((t.x, t.y, 0)) {
+                Some((_, _, _, Ok(o))) => { let o = self.s.world.get(o).unwrap(); (o.x, o.y, t.into) }
+                // What it was tied to is itself only planned: that keeps the wire until it stands.
+                Some((_, _, _, Err(n))) => { let g = &self.s.player.plans.ghosts[&n]; let b = (g.x, g.y, t.into); if self.wire_fits(a, b, t.hue) { self.set_wire(a, b, t.hue, true); } continue; }
+                None => continue,
+            };
+            if a == b || !self.wire_fits(a, b, t.hue) || self.is_tied(a, b, t.hue) { continue; }
+            self.set_wire(a, b, t.hue, true);
             done.push(Step::Wire { a, b, hue: t.hue, on: true });
         }
         done
+    }
+    /// The poles, standing or planned, that a new pole strings copper to by itself: the nearest first, none that share a neighbour with one it already has.
+    fn own_wires(&self, g: &Ghost, not: &BTreeSet<(i32, i32)>) -> Vec<Tie> {
+        let p = &self.p;
+        let pole = |i: Id| p.ents[i as usize].kind == Kind::Pole;
+        let l = &self.s.player.plans;
+        let (w, h) = World::dims(p, g.p, g.dir);
+        let me = (g.p, g.x * 2 + w, g.y * 2 + h);
+        let at = |t: &Tie| self.end_at((t.x, t.y, 0)).map(|q| match q.3 { Ok(i) => { let o = self.s.world.get(i).unwrap(); (o.x, o.y) } Err(n) => (l.ghosts[&n].x, l.ghosts[&n].y) });
+        let copper = |g: &Ghost| g.ties.iter().filter(|t| t.hue == Hue::Copper).filter_map(at).collect::<Vec<_>>();
+        let mut near: Vec<(i64, (i32, i32), Vec<(i32, i32)>)> = vec![];
+        let far = |x: i32, y: i32| ((x - me.1) as i64).pow(2) + ((y - me.2) as i64).pow(2);
+        for o in self.s.world.iter().filter(|o| pole(o.p) && (o.x, o.y) != (g.x, g.y) && !l.decon.contains_key(&o.id)) {
+            if self.spans(me, (o.p, o.cx2(), o.cy2()), Hue::Copper) { near.push((far(o.cx2(), o.cy2()), (o.x, o.y), o.wires.iter().filter_map(|i| self.s.world.get(*i)).map(|o| (o.x, o.y)).collect())); }
+        }
+        let plans: Vec<(&Ghost, Vec<(i32, i32)>)> = l.ghosts.values().filter(|o| pole(o.p) && (o.x, o.y) != (g.x, g.y)).map(|o| (o, copper(o))).collect();
+        for n in &mut near { n.2.extend(plans.iter().filter(|o| o.1.contains(&n.1)).map(|o| (o.0.x, o.0.y))); }
+        for (o, c) in &plans { let (w, h) = World::dims(p, o.p, o.dir); let q = (o.p, o.x * 2 + w, o.y * 2 + h); if self.spans(me, q, Hue::Copper) { near.push((far(q.1, q.2), (o.x, o.y), c.clone())); } }
+        near.sort();
+        let mut linked: Vec<(i32, i32)> = g.ties.iter().filter(|t| t.hue == Hue::Copper).map(|t| (t.x, t.y)).collect();
+        let mut out = vec![];
+        for (_, q, others) in near {
+            if not.contains(&q) || linked.contains(&q) || linked.len() >= WIRES || others.len() >= WIRES || others.iter().any(|k| linked.contains(k)) { continue; }
+            linked.push(q); out.push(Tie { hue: Hue::Copper, from: 0, into: 0, x: q.0, y: q.1, fixed: false });
+        }
+        out
+    }
+    /// A pole about to be planned: besides the wires it came with, it strings some to poles that are not part of the same print.
+    pub fn string_plan(&self, g: &mut Ghost, mine: &BTreeSet<(i32, i32)>) {
+        // Prints made before their copper was kept string everything anew.
+        let t = if g.strung { self.own_wires(g, mine) } else { self.own_wires(g, &BTreeSet::new()) };
+        g.ties.extend(t); g.strung = true;
+    }
+    /// Planned things at the other ends of a new plan's copper keep it too, whichever is built first.
+    pub fn tie_back(&mut self, g: &Ghost) {
+        for t in g.ties.iter().filter(|t| t.hue == Hue::Copper) { if let Some((_, _, _, Err(_))) = self.end_at((t.x, t.y, 0)) { if !self.is_tied((t.x, t.y, t.into), (g.x, g.y, t.from), t.hue) { self.set_wire((t.x, t.y, t.into), (g.x, g.y, t.from), t.hue, true); } } }
+    }
+    /// A pole has been set down: string its copper, unless the plan for it here says what it is tied to.
+    pub fn string_pole(&mut self, id: u32) {
+        let Some(e) = self.s.world.get(id) else { return };
+        let g = Ghost { strung: false, ..self.as_ghost(e) };
+        if self.s.player.plans.ghost_at(g.x, g.y).map_or(false, |(_, o)| o.strung && (o.p, o.x, o.y) == (g.p, g.x, g.y)) { return; }
+        for t in self.own_wires(&g, &BTreeSet::new()) { self.set_wire((g.x, g.y, 0), (t.x, t.y, 0), Hue::Copper, true); }
+    }
+    /// A pole that took the place of another also strings copper to those the old one could not reach.
+    pub fn string_further(&mut self, id: u32, was: Id) {
+        let Some(e) = self.s.world.get(id) else { return };
+        let g = self.as_ghost(e);
+        let old = (was, e.cx2(), e.cy2());
+        for t in self.own_wires(&g, &BTreeSet::new()) { if self.end_at((t.x, t.y, 0)).map_or(false, |q| !self.spans(old, (q.0, q.1, q.2), Hue::Copper)) { self.set_wire((g.x, g.y, 0), (t.x, t.y, 0), Hue::Copper, true); } }
+    }
+    /// Dragging on from a pole with red or green wires strings them to the next one too.
+    pub fn drag_wires(&mut self, from: Option<(i32, i32)>, to: (i32, i32)) {
+        let Some((x, y)) = from else { return };
+        let (a, b) = ((x, y, 0), (to.0, to.1, 0));
+        let hues: Vec<Hue> = match self.end_at(a) {
+            Some((p, _, _, who)) if self.p.ents[p as usize].kind == Kind::Pole => { let has = |h: Hue| match who { Ok(i) => self.s.world.get(i).unwrap().cables.iter().any(|c| c.hue == h), Err(n) => self.s.player.plans.ghosts[&n].ties.iter().any(|t| t.hue == h) }; [Hue::Red, Hue::Green].into_iter().filter(|h| has(*h)).collect() }
+            _ => return,
+        };
+        if self.end_at(b).map_or(true, |q| self.p.ents[q.0 as usize].kind != Kind::Pole) { return; }
+        for h in hues { if a != b && self.wire_fits(a, b, h) && !self.is_tied(a, b, h) { self.set_wire(a, b, h, true); } }
     }
     /// A building gets its circuit settings when it is first wired.
     fn wire_settings(&mut self, id: u32) {

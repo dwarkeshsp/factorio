@@ -179,6 +179,12 @@ impl Ui {
         let away = self.shift || self.ctrl;
         if right && !away && s.n > 0 && g.s.player.hand.n == 0 && p.items[s.item as usize].grid.is_some() { self.show(Open::Grid(GridOf::Item(s.item))); return true; }
         if !away { return false; }
+        // Shift on an empty slot is about its filter: the right button copies it, the left pastes it.
+        if s.n == 0 && self.shift && !self.ctrl && g.s.player.hand.n == 0 {
+            if right { if let Some(k) = g.s.player.notes.only.get(&i) { self.more.sieve = Some(*k); g.say("Filter copied"); } }
+            else if let Some(k) = self.more.sieve { g.s.player.notes.only.insert(i, k); g.s.player.sort(); }
+            return true;
+        }
         match self.open {
             Open::Grid(of) => {
                 if s.n == 0 { return true; }
