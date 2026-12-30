@@ -66,7 +66,7 @@ pub fn bits(p: &Protos, s: &str) -> Vec<Bit> {
     let (mut out, mut rest) = (vec![], s);
     let mut say = String::new();
     while !rest.is_empty() {
-        if rest.starts_with('[') { let from = if rest.starts_with("[virtual-signal=]") { 17 } else { 0 }; if let Some(end) = rest[from..].find(']').map(|k| k + from) { if let Some((k, v)) = rest[1..end].split_once('=') {
+        if rest.starts_with('[') { let from = if rest.starts_with("[virtual-signal=]") { 17 } else if rest.starts_with("[virtual-signal=signal-]") { 24 } else { 0 }; if let Some(end) = rest[from..].find(']').map(|k| k + from) { if let Some((k, v)) = rest[1..end].split_once('=') {
             let sig = match k { "item" | "fluid" => p.find_item(v).map(Sig::Item), "entity" => p.ents.iter().find(|e| e.id == v).and_then(|e| e.item).map(Sig::Item).or_else(|| VIRTUAL.iter().position(|x| x.0 == v).map(|i| Sig::Virt(i as u8))), "virtual-signal" => VIRTUAL.iter().position(|x| x.0 == v).or_else(|| VIRTUAL.iter().position(|x| Some(x.0) == v.strip_prefix("signal-"))).map(|i| Sig::Virt(i as u8)), _ => None };
             if let Some(x) = sig { if !say.is_empty() { out.push(Bit::Text(std::mem::take(&mut say))); } out.push(Bit::Sign(x)); rest = &rest[end + 1..]; continue; }
         } } }
@@ -327,7 +327,7 @@ impl Ui {
                 for (n, k) in (0..VIRTUAL.len()).filter(|k| wild || !VIRTUAL[*k].0.ends_with("-parameter")).enumerate() { self.sign(v, R::new(x + 11 + (n as i32 % 14) * 29, y + 76 + (n as i32 / 14) * 29, 28, 28), Some(Sig::Virt(k as u8)), Rail::Sign(Sig::Virt(k as u8))); }
             } else {
                 let only = self.wanted(g).map(|w| w.1);
-                let list: Vec<(Id, usize)> = (0..g.p.items.len() as Id).filter(|i| { let it = &g.p.items[*i as usize]; match only { Some(5) => !it.fluid, Some(6) => it.fluid, Some(8 | 9) => it.fuel_j > 0 && it.fuel_kind != "nuclear", _ => !matches!(m, Menu::Sieve(_)) || !it.fluid } }).map(|i| (i, i as usize)).collect();
+                let list: Vec<(Id, usize)> = (0..g.p.raw_items as Id).filter(|i| { let it = &g.p.items[*i as usize]; match only { Some(5) => !it.fluid, Some(6) => it.fluid, Some(8 | 9) => it.fuel_j > 0 && it.fuel_kind != "nuclear", _ => !matches!(m, Menu::Sieve(_)) || !it.fluid } }).map(|i| (i, i as usize)).collect();
                 self.shelves(g, x + 11, y + 74, 370, v, list, &|i| g.p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: act(Rail::Sign(Sig::Item(i))), dim: false, mark: false }));
                 // The four signs that stand for whatever there is.
                 if self.rail().editing.is_some() { if let Some(k) = match only { Some(5) => Some(0), Some(6) => Some(2), Some(8 | 9) => Some(1), _ => None } { let s = Sig::virt(WILD[k]); self.sign(v, R::new(x + 232, y + 108, 24, 24), Some(s), Rail::Sign(s)); v.push(Elem::Label { x: x + 262, y: y + 111, size: 12, bold: false, text: "Whichever there is".into(), c: SOFT }); } }

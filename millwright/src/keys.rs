@@ -37,7 +37,7 @@ pub fn settle(inv: &mut [Stack], only: &BTreeMap<usize, Id>) {
 impl Ui {
     /// Remember a window that opens, for the way back.
     pub fn remember(&mut self, o: Open) {
-        if matches!(o, Open::None | Open::Map | Open::Menu | Open::Files(_) | Open::Settings | Open::World | Open::Tag(_) | Open::Draft | Open::Answers | Open::Victory) { return; }
+        if matches!(o, Open::None | Open::Map | Open::Menu | Open::Files(_) | Open::Settings | Open::Keys | Open::World | Open::Tag(_) | Open::Draft | Open::Answers | Open::Victory) { return; }
         let m = &mut self.more;
         if m.trail.last() != Some(&o) { m.trail.push(o); if m.trail.len() > 30 { m.trail.remove(0); } }
     }
@@ -57,7 +57,7 @@ impl Ui {
     /// Keys pressed with Alt held. Those that take a tool in the hand go with the shortcut bar.
     pub fn alt_key(&mut self, g: &mut Game, k: &str) {
         match k {
-            "b" => self.shortcut(g, Glyph::Print, false), "d" => self.shortcut(g, Glyph::Decon, false), "u" => self.shortcut(g, Glyph::Upgrade, false), "t" => self.shortcut(g, Glyph::Artillery, false), "y" => self.shortcut(g, Glyph::Zap, false), "r" => self.shortcut(g, Glyph::RedWire, false), "g" => self.shortcut(g, Glyph::GreenWire, false), "c" => self.shortcut(g, Glyph::CopperWire, false), "e" => self.shortcut(g, Glyph::Legs, false), "f" => self.shortcut(g, Glyph::Port, false), "a" => self.shortcut(g, Glyph::Spider, false),
+            "b" => self.shortcut(g, Glyph::Print, false), "d" => self.shortcut(g, Glyph::Decon, false), "u" => self.shortcut(g, Glyph::Upgrade, false), "t" => self.shortcut(g, Glyph::Artillery, false), "r" => self.shortcut(g, Glyph::RedWire, false), "g" => self.shortcut(g, Glyph::GreenWire, false), "c" => self.shortcut(g, Glyph::CopperWire, false), "e" => self.shortcut(g, Glyph::Legs, false), "f" => self.shortcut(g, Glyph::Port, false), "a" => self.shortcut(g, Glyph::Spider, false), "y" => self.shortcut(g, Glyph::Zap, false),
             "l" => if g.has_logistics() { let l = &mut g.s.player.logi; l.on = !l.on; let t = if l.on { "Personal logistics: on" } else { "Personal logistics: off" }; g.say(t); } else { g.say("Logistic robotics has to be researched first") },
             "left" => self.go_back(g, false), "right" => self.go_back(g, true),
             _ => {}
@@ -66,6 +66,7 @@ impl Ui {
     /// Keys that do nothing else. Says whether this was one.
     pub fn window_key(&mut self, g: &mut Game, k: &str) -> bool {
         match k {
+            "f9" => if self.shift { self.zoom = ZOOMS.len() - 1; } else { self.zoom = 5; },
             "f1" => self.page(1), "f2" => self.page(2), "f3" => self.page(0),
             "l" => { let o = if self.open == Open::Nets { Open::None } else { Open::Nets }; self.show(o); }
             // E says yes to a window that asks something.

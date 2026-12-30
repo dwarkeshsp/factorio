@@ -88,13 +88,14 @@ impl Session {
             Event::Wait { ticks } => self.run(*ticks),
         }
         self.ui.keep_ghost(&mut self.g);
+        self.g.hold_paper();
         if let Some(o) = self.ui.more.order.take() { self.obey(o); }
     }
     /// Let the menu do more than play: save and load, begin new worlds, stop the clock.
     pub fn allow(&mut self, h: Host) { self.host = h; self.show_slots(); }
     fn show_slots(&mut self) { self.ui.more.host = self.host; self.ui.more.files = self.slots.iter().map(|s| (s.name.clone(), s.tick)).collect(); }
     /// Go on with another game in the same seat.
-    fn go_on(&mut self, mut n: Session) { n.host = self.host; n.slots = std::mem::take(&mut self.slots); let (open, m, mouse) = (n.ui.open, &self.ui.more, self.ui.mouse); n.ui.mouse = mouse; if self.ui.in_menu() && matches!(open, crate::ui::Open::Files(_) | crate::ui::Open::Menu) { n.ui.show(crate::ui::Open::None); } (n.ui.more.file, n.ui.more.options) = (m.file.clone(), m.options); n.ui.set_quickbars(self.ui.quickbars()); n.bring(self.g.s.player.plans.own()); *self = n; self.show_slots(); }
+    fn go_on(&mut self, mut n: Session) { n.host = self.host; n.slots = std::mem::take(&mut self.slots); let (open, m, mouse) = (n.ui.open, &self.ui.more, self.ui.mouse); n.ui.mouse = mouse; if self.ui.in_menu() && matches!(open, crate::ui::Open::Files(_) | crate::ui::Open::Menu) { n.ui.show(crate::ui::Open::None); } (n.ui.more.file, n.ui.more.options, n.ui.more.bound) = (m.file.clone(), m.options, m.bound.clone()); n.ui.set_quickbars(self.ui.quickbars()); n.bring(self.g.s.player.plans.own()); *self = n; self.show_slots(); }
     /// The player's own blueprints come along; what the quickbar pointed at may no longer be there.
     pub fn bring(&mut self, own: std::collections::BTreeMap<usize, crate::sheets::Sheet>) {
         use crate::{plans::Tool, player::Link};

@@ -9,7 +9,7 @@ use crate::windows::*;
 pub const STRIP: [(Glyph, &str); 20] = [(Glyph::Info, "Show what machines make  Alt"), (Glyph::Undo, "Undo  Ctrl+Z"), (Glyph::Redo, "Redo  Ctrl+Y"), (Glyph::Copy, "Copy an area  Ctrl+C"), (Glyph::Cut, "Cut an area  Ctrl+X"), (Glyph::Paste, "Paste  Ctrl+V"),
     (Glyph::Import, "Import a string"), (Glyph::Print, "New blueprint  Alt+B"), (Glyph::Book, "New blueprint book"), (Glyph::Decon, "Mark for removal  Alt+D  (right-click: settings)"), (Glyph::Upgrade, "Mark for upgrade  Alt+U  (right-click: settings)"),
     (Glyph::CopperWire, "Copper wire  Alt+C"), (Glyph::RedWire, "Red wire  Alt+R"), (Glyph::GreenWire, "Green wire  Alt+G"), (Glyph::Legs, "Exoskeletons on or off  Alt+E"), (Glyph::Port, "Personal roboport on or off  Alt+F"), (Glyph::Logi, "Personal logistics on or off  Alt+L"),
-    (Glyph::Spider, "Spidertron remote  Alt+A"), (Glyph::Zap, "Discharge defense remote"), (Glyph::Artillery, "Artillery targeting remote  Alt+T")];
+    (Glyph::Spider, "Spidertron remote  Alt+A"), (Glyph::Zap, "Discharge defense remote  Alt+Y"), (Glyph::Artillery, "Artillery targeting remote  Alt+T")];
 /// Buttons side by side.
 pub const WIDE: i32 = 5;
 /// What a click on the bar's own parts does: open or close the list, show or hide a button, take a row to move it, and put all back.

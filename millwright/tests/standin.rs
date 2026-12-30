@@ -164,3 +164,28 @@ fn belts_marked_for_removal_stand_still_until_the_mark_is_taken_off() {
     key(&mut s, "q"); key(&mut s, "ctrl+z");
     s.run(300); assert_eq!(far(&s), 5);
 }
+#[test]
+fn roboports_of_one_name_keep_the_same_number_of_robots() {
+    let mut s = field();
+    let a = put(&mut s, "roboport", 4, 2, 0); let b = put(&mut s, "roboport", -6, 2, 0); let c = put(&mut s, "roboport", 4, -6, 0);
+    let of = |s: &Session, id: u32| s.g.s.world.get(id).unwrap().setup.berths;
+    s.ui.show(Open::Entity(a)); press(&mut s, |k| k == Act::Berth(1, 10), false);
+    press(&mut s, |k| k == Act::Focus(Field::Berth), false); word(&mut s, "wall"); key(&mut s, "enter"); show(&mut s, "berths");
+    s.ui.show(Open::Entity(b)); press(&mut s, |k| k == Act::Focus(Field::Berth), false); word(&mut s, "wall"); key(&mut s, "enter");
+    assert_eq!([of(&s, a), of(&s, b), of(&s, c)], [[0, 10], [0, 10], [0, 0]], "the second takes over what the name stands for");
+    press(&mut s, |k| k == Act::Berth(0, 1), false);
+    assert_eq!([of(&s, a), of(&s, b), of(&s, c)], [[1, 10], [1, 10], [0, 0]]);
+}
+#[test]
+fn the_artillery_remote_counts_the_guns_that_reach() {
+    let mut s = field();
+    let shell = s.g.p.item("artillery-shell");
+    let a = put(&mut s, "artillery-turret", 6, 0, 0); put(&mut s, "artillery-turret", 10, 0, 0); s.g.insert(a, shell, 3, true);
+    key(&mut s, "alt+t"); press_with(&mut s, &[], "left", |k| k == Act::Quick(0));
+    assert_eq!(s.g.s.player.quick[0], Some(millwright::player::Link::Tool(Tool::Artillery)));
+    let shown = |s: &Session| { let l = s.ui.scene(&s.g); let i = l.iter().position(|e| matches!(e, Elem::Glyph { tip: "Artillery remote", .. })).unwrap(); if let Elem::Label { text, .. } = &l[i + 1] { text.clone() } else { String::new() } };
+    s.run(2); let far = px(&s, -12, 0); s.event(&Event::Move { x: far.0, y: far.1, ticks: 1 });
+    let (x, y) = s.g.s.player.aim; let n = s.g.guns_for(x, y);
+    assert_eq!(shown(&s), n.to_string());
+    let t = s.g.s.player.tile(); assert_eq!(s.g.guns_for((t.0 + 60) * T, t.1 * T), 1, "only the loaded one");
+}

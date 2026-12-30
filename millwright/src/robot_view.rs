@@ -163,7 +163,10 @@ impl Ui {
             v.push(Elem::Label { x: x + 318, y: ly + 3, size: 13, bold: true, text: e.setup.berths[k].to_string(), c: TEXT });
             ly += 28;
         }
-        ly += 4;
+        let on = self.field == Some(Field::Berth);
+        label(v, x + 14, ly + 5, "One name, one set of numbers");
+        v.push(Elem::Field { r: R::new(x + 240, ly, 182, 24), text: if on { self.search.clone() } else { e.setup.berth_name.clone() }, hint: "Name", field: Field::Berth, on, all: self.all && on });
+        ly += 32;
         v.push(Elem::Line { x0: x + 12, y0: ly + 2, x1: x + 420, y1: ly + 2, c: rgb(0x3a444e) });
         let stock = g.layout.robots.port(e.id).map_or(vec![], |o| g.robot_stock(o.net));
         label(v, x + 14, ly + 10, if stock.is_empty() { "Nothing in the network's logistic chests" } else { "In the network's logistic chests" });

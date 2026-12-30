@@ -21,26 +21,29 @@ Shared checks: item stack sizes, health, sizes and resistances are compared with
 | What | State | Test or where |
 |---|---|---|
 | Pistol and submachine gun range and rate of fire | same | none, tools/combat_rules.py |
-| Shotgun and combat shotgun range, rate, 1.5 times damage for the combat shotgun | same | a_shotgun_hits_hard_up_close_and_takes_only_shells |
+| Shotgun 1 shot a second, combat shotgun 2 a second and 1.2 times damage (2.0; the 2.1 numbers are higher) | same | shotguns_are_those_of_version_two, a_shotgun_hits_hard_up_close_and_takes_only_shells |
+| Shooting slows the player, by the gun | simplified (the wiki says so but gives no amounts; those here are from memory) | shooting_slows_the_player_by_the_gun |
 | Rocket launcher range and rate | same | a_rocket_does_two_hundred_to_one_and_an_explosive_one_a_hundred_to_all |
 | Flamethrower: a canister lasts 100 ticks and sets a forest on fire | same | a_flamethrower_empties_a_canister_in_a_hundred_ticks_and_burns_a_forest |
 | Flamethrower: damage of the stream itself | same | none, src/weapons.rs |
 | Flamethrower: stream hurts the player's own buildings | simplified (only the fire left on the ground does) | none, src/weapons.rs |
 | Flamethrower: fire spreads wider the longer it sprays | same | none, src/weapons.rs |
 | Vehicle guns | elsewhere | |
+| Tank flamethrower sets nothing alight | same | the_flamethrower_of_a_tank_sets_nothing_alight |
+| Blasts hurt a vehicle once, driven or not | same | a_blast_hurts_a_vehicle_once_whether_or_not_somebody_drives_it |
 
 ## Ammunition pages: Firearm, Piercing and Uranium magazines, Shotgun shells, Rockets, Atomic bomb, Cannon shells, Flamethrower ammo
 
 | What | State | Test or where |
 |---|---|---|
 | Magazines 5, 8 and 24 damage, 10 shots each | same | a_turret_uses_ten_shots_a_magazine_and_kills_small_biters (plain magazine), others none, tools/combat_rules.py |
-| Shotgun shells 12 pellets of 8, piercing 18 pellets of 12 | same | none, tools/combat_rules.py |
+| Shotgun shells 12 pellets of 8, piercing 16 pellets of 8 (2.0) | same | shotguns_are_those_of_version_two |
 | Shot hits the player's own walls, cannon shells pass over them | same | a_shell_passes_over_the_players_own_walls_but_shot_does_not |
 | Rocket 200 to one target | same | a_rocket_does_two_hundred_to_one_and_an_explosive_one_a_hundred_to_all |
 | Explosive rocket 50 and 100 around it within 6.5 | same | a_rocket_does_two_hundred_to_one_and_an_explosive_one_a_hundred_to_all |
 | Atomic bomb: direct hit, inner and outer blast, 1.5 times range, slow rocket | same | an_atomic_bomb_leaves_nothing_within_reach |
 | Atomic bomb: cliffs within 12 gone, lasting scorch mark | same | none, src/ordnance.rs |
-| Atomic bomb: nuclear ground as a ground type, less smog taken in, landfill there cannot be dug out | missing | none, src/ordnance.rs |
+| Atomic bomb: burnt ground that takes in less smog, floors gone, landfill there cannot be dug out | same | an_atomic_bomb_leaves_burnt_ground |
 | Cannon shells: damage and going on through what they kill | same | a_shell_goes_on_through_what_it_kills_until_its_force_is_spent |
 
 ## Capsules: Grenade, Cluster grenade, Poison, Slowdown, Cliff explosives
@@ -51,6 +54,9 @@ Shared checks: item stack sizes, health, sizes and resistances are compared with
 | Grenade 35 within 6.5, range 15 | same | an_explosion_hurts_all_around_it_and_can_spare_what_is_the_players |
 | Cluster grenade bursts into seven | same | a_cluster_grenade_bursts_into_seven |
 | Poison cloud radius 11, 20 seconds, spares nests, machines and robots | same | poison_kills_what_lives_over_twenty_seconds_and_leaves_nests_and_machines |
+| Poison spares vehicles and whoever sits in them | same | poison_harms_neither_vehicles_nor_who_sits_in_them |
+| Holding the button goes on throwing | same | holding_the_right_button_goes_on_throwing |
+| Alt+Y takes the discharge remote | same | alt_y_takes_the_discharge_remote |
 | Slowdown to a quarter of the pace, radius 9, 30 seconds | same | slowed_creatures_walk_at_a_quarter_of_their_pace_for_half_a_minute |
 | Cliff explosives: range 10, 2 a second, radius 1.5, only on cliffs, nothing else hurt | same | cliffs_stand_in_lines_away_from_the_start_and_explosives_clear_them |
 | Robots clear marked cliffs, once researched, using explosives from the network | same | robots_blow_up_cliffs_catch_fish_and_dig_out_landfill |
@@ -94,7 +100,7 @@ Shared checks: item stack sizes, health, sizes and resistances are compared with
 | Mine stuns for 3 seconds and leaves a ghost for robots | same | none, src/ordnance.rs |
 | Armed mines can be walked over and go off when shot | same | an_armed_mine_that_is_shot_goes_off_and_can_be_walked_over |
 | Creatures do not become angry from mine damage | same | a_mine_angers_nobody |
-| Mines may be placed off the tile grid | missing | none, src/world.rs |
+| Mines may be placed off the tile grid | same | mines_lie_where_they_are_put_and_not_on_a_grid |
 
 ## Turrets: Gun turret, Laser turret, Flamethrower turret
 
@@ -115,6 +121,9 @@ Shared checks: item stack sizes, health, sizes and resistances are compared with
 | Aims where the enemy was and so misses fast ones | same | none, src/weapons.rs |
 | Own fluid buffer of 100 besides 100 passing through | simplified (one box of 100) | none, src/layout.rs |
 | Flamethrower turret can face diagonally | missing (came with version 2.1) | none |
+| Target priorities, dragged into order, and "ignore others" | same | turrets_aim_at_what_their_list_says, a_turret_changes_over_when_something_higher_in_its_list_comes_near, the_window_of_a_turret_holds_its_list_and_copies_carry_it |
+| A turret in hand shows the ranges of those that stand | same | none, src/combat_view.rs |
+| "Turret fighting" sign off unless asked for | same | a_turret_that_fights_raises_no_sign_unless_it_is_asked_for |
 | Turret circuits | elsewhere | |
 
 ## Radar (military side)
@@ -140,18 +149,18 @@ Shared checks: item stack sizes, health, sizes and resistances are compared with
 | Worm rate of fire, one spit in 1.5 seconds | same | none, src/creatures.rs |
 | Nest health, ten times as much at full evolution | same | none, src/combat.rs |
 | Spawning gets faster with evolution, 360 to 150 ticks, and which kinds hatch | same | none, tools/combat_rules.py |
-| Acid puddles for 32 seconds, slowing | same | none, src/weapons.rs |
+| Acid puddles for 32 seconds, slowing players and vehicles and hurting both, empty vehicles too | same | acid_on_the_ground_eats_at_vehicles_and_slows_them |
 | Acid goes on hurting for 2 seconds after leaving the puddle | same | none, src/weapons.rs |
 | Evolution from time, smog and destroyed nests | same | evolution_follows_time (time), others none, src/combat.rs |
 | The player can look up evolution and kill counts | same (at the foot of the kills tab; the real game has a console command) | none, src/windows.rs |
-| Settings for enemies, smog, expansion and evolution at the start of a game | missing (only a prepared scenario without enemies) | none, src/scenario.rs |
+| Settings for enemies, smog, expansion and evolution at the start of a game | same | none, src/terms.rs |
 | Smog sends attacks, the more the larger | same | a_nest_fed_with_smog_sends_an_attack_that_arrives, an_attack_is_announced_and_grows_with_the_smog_that_reaches_the_nest |
 | Groups gather for 1 to 10 minutes, 2 more for stragglers | same | a_group_waits_out_its_time_even_when_many_have_come |
 | Walk around walls when there is a gap | same | walls_are_walked_around_when_there_is_a_gap |
 | Go for turrets and players on sight | same | creatures_leave_radars_alone_and_go_for_turrets_from_home |
 | Go for combat robots in a fight | same | creatures_in_a_fight_go_for_robots |
-| Expansion every 10 to 60 minutes, sooner with evolution | same | none, src/combat.rs |
-| First expansion after 10 to 60 minutes | same | none, src/combat.rs |
+| Expansion every 4 to 60 minutes, sooner with evolution | same | enemies_wait_four_minutes_to_an_hour_between_new_nests |
+| First expansion after 4 to 60 minutes | same | none, src/combat.rs |
 | Settlers are creatures from nearby nests, 5 to 20 | same (nests far from everything sleep, so their settlers hatch for the purpose) | a_party_comes_from_the_nests_nearby_and_breaks_what_is_in_its_way |
 | Settling place: 3 to 5 chunks off, scored down near buildings | same | none, src/combat.rs |
 | New nests break the player's things standing in the way | same | a_party_comes_from_the_nests_nearby_and_breaks_what_is_in_its_way |
@@ -166,7 +175,7 @@ Shared checks: item stack sizes, health, sizes and resistances are compared with
 | Machines smoke by their numbers, also with modules, none without power | same | a_burner_drill_smokes_twelve_a_minute, productivity_modules_smoke_more, a_factory_without_power_does_not_smoke |
 | Nests take in 20 and 1% | same | none, src/combat.rs |
 | Smog cost of each creature | same | none, tools/combat_rules.py |
-| Ground takes in smog by its kind | simplified (one kind of ground, as grass; pavement and landfill take in nothing; no sand or nuclear ground) | paved_ground_takes_in_no_pollution |
+| Ground takes in smog by its kind | simplified (one kind of ground, as grass, and burnt ground; pavement and landfill take in nothing; no sand) | paved_ground_takes_in_no_pollution, an_atomic_bomb_leaves_burnt_ground |
 | Fire makes smog as long as it burns | same | none, src/weapons.rs |
 | Water turns green | missing (picture only) | none, src/view.rs |
 | Smog on the map can be switched off | same | none, src/ui.rs |
@@ -195,7 +204,9 @@ Shared checks: item stack sizes, health, sizes and resistances are compared with
 | 250 health, heals 10 seconds after the last hit | same | none, tools/combat_rules.py |
 | Comes back at the start after 10 seconds with a pistol | same | dying_leaves_a_body_and_brings_back_a_pistol |
 | The body keeps everything, armor included | same | armor_takes_its_share_and_stays_with_the_body |
-| The body can be opened and things picked out | same (gone after a quarter of an hour, a time the wiki does not give) | a_body_can_be_picked_through, a_grenade_goes_with_the_right_button_and_a_body_opens_with_the_left |
+| The body can be opened and things picked out, and stays until then | same | the_body_stays_for_good, a_body_can_be_picked_through, a_grenade_goes_with_the_right_button_and_a_body_opens_with_the_left |
+| Ruins stay where things were destroyed until something is built there | same (at most 20,000) | ruins_stay_until_something_is_built_on_them_and_dead_enemies_lie_a_quarter_of_an_hour |
+| Dead enemies lie about 15 minutes | same (at most 4,000) | ruins_stay_until_something_is_built_on_them_and_dead_enemies_lie_a_quarter_of_an_hour |
 | The body shows the armor worn | missing (picture only) | none, src/combat_view.rs |
 
 ## Military research

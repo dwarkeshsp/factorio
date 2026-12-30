@@ -53,7 +53,7 @@ impl Glimpse {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Menu { Go(Open), New, Dice, Preset(usize), Page(usize), Whole(bool), Term(usize, usize), Switch(usize), Start, Save, File(usize), Drop(usize), Tell(usize), Rows(usize), Opt(usize) }
+pub enum Menu { Go(Open), New, Dice, Preset(usize), Page(usize), Whole(bool), Term(usize, usize), Switch(usize), Start, Save, File(usize), Drop(usize), Tell(usize), /** A control to be put on another key, and all of them back on theirs. */ Key(usize), Usual, Rows(usize), Opt(usize) }
 /// Rows of the pages of the new-game window: a name, the setting that turns the row on and off, and its sliders.
 type Row = (&'static str, Option<&'static str>, &'static [&'static str]);
 const PAGES: [(&str, &[Row]); 4] = [
@@ -84,7 +84,7 @@ pub const OPTIONS: [(&str, bool); 4] = [("Show the small map", true), ("Take a g
 impl Ui {
     pub fn option(&self, k: usize) -> bool { (self.more.options >> k & 1 == 1) != OPTIONS[k].1 }
     /// Whether the menu or a window that belongs to it is open: the game may stand still then.
-    pub fn in_menu(&self) -> bool { matches!(self.open, Open::Menu | Open::Files(_) | Open::World | Open::Settings | Open::Help) }
+    pub fn in_menu(&self) -> bool { matches!(self.open, Open::Menu | Open::Files(_) | Open::World | Open::Settings | Open::Keys | Open::Help) }
     pub fn menu(&self, g: &Game, v: &mut Vec<Elem>) {
         let h = &self.more.host;
         let list: Vec<(&str, Menu)> = [("Go on playing", Menu::Go(Open::None), true), ("Save the game", Menu::Go(Open::Files(true)), h.saves), ("Load a game", Menu::Go(Open::Files(false)), h.saves), ("New game", Menu::New, h.worlds), ("Settings", Menu::Go(Open::Settings), true), ("All controls", Menu::Go(Open::Help), true)].into_iter().filter(|b| b.2).map(|b| (b.0, b.1)).collect();
@@ -139,6 +139,8 @@ impl Ui {
             label(v, x + 16, yy + 6, 13, false, TEXT, o.0);
             v.push(Elem::Tab { r: R::new(x + 390, yy, 154, 28), text: match (k == HEADING, self.option(k)) { (true, true) => "Heading", (true, false) => "Steering", (_, true) => "Yes", _ => "No" }.into(), act: Act::Menu(Menu::Opt(k)), on: self.option(k) });
         }
+        v.push(Elem::Button { r: R::new(x + 390, y + 84 + OPTIONS.len() as i32 * 34, 154, 30), text: "Change the keys".into(), act: Act::Menu(Menu::Go(Open::Keys)), on: true });
+        label(v, x + 16, y + 90 + OPTIONS.len() as i32 * 34, 13, false, TEXT, "Keys of the controls");
         v.push(Elem::Button { r: R::new(x + 16, y + h - 42, 120, 30), text: "Back".into(), act: Act::Menu(Menu::Go(Open::Menu)), on: true });
     }
     /// The window that makes a new world.
@@ -231,6 +233,7 @@ impl Ui {
             Menu::Save => self.more.order = Some(Order::Save(self.file_name())),
             Menu::File(k) => self.more.order = Some(if self.open == Open::Files(true) { Order::Save(self.more.files[k].0.clone()) } else { Order::Load(k) }),
             Menu::Drop(k) => if self.more.sure == Some(k) { self.more.sure = None; self.more.order = Some(Order::Drop(k)); } else { self.more.sure = Some(k); },
+            Menu::Usual => self.more.bound = Default::default(),
             Menu::Tell(k) => self.more.order = Some(Order::Tell(k)),
             Menu::Rows(n) => self.set_quickbars(n),
             Menu::Opt(k) => self.more.options ^= 1 << k,
