@@ -66,7 +66,10 @@ python3 -m millwright.run OUT --plan ../data/plans/hand-321-calm.json --handover
                                                                               # a factory built by hand on the screen, lacking only the rocket, with its builder's notes; hand-321.json has enemies
 python3 -m millwright.worlds RULES.json --seed 7                              # other recipes at about the same total cost; play it with run --rules RULES.json
 python3 -m millwright.baseline ../data/plans/green-1.json --minutes 60        # what the factory scores if nobody builds anything
+python3 -m millwright.run OUT --plan ../data/plans/blue-1.json --minutes 5 --usd 5 --model codex:gpt-6.1-sol
+                                                                              # a test game on a Codex (codex:) or Claude Code (cc:) plan; needs the clocktower package. Never rated, never resumed
 python3 -m millwright.diagnose OUT                                            # a finished game: breakages, recovery, repeated mistakes, where the time went
+python3 -m millwright.table OUT OUT ... --usd 25                                 # diagnosed games as one ranking for each world: margin, launch minute, cost
 python3 -m millwright.film OUT                                                # a finished game as a video, with what the player was thinking; web/watch.html shows several
 ```
 

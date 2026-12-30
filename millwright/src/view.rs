@@ -49,7 +49,7 @@ fn ore_color(p: &Protos, i: Id) -> C { if p.items[i as usize].id == "iron-ore" {
 pub fn draw(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     if ui.more.chart { map(cv, g, ui); crate::remote::chart(cv, g, ui); } else { world(cv, sp, g, ui); }
     let scene = ui.scene(g);
-    if !ui.more.chart { minimap(cv, sp, g); }
+    if !ui.more.chart { minimap(cv, sp, g, ui); }
     interface(cv, sp, g, ui, &scene);
 }
 
@@ -377,30 +377,32 @@ fn plain_color(g: &Game, x: i32, y: i32) -> C {
     if o.n > 0 { return ore_color(&g.p, o.item); }
     if w.is_water(x, y) { rgb(0x1f5573) } else { LAND }
 }
-fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
+fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let (x, y, n) = (cv.w - 211, 9, 200);
     let (px, py) = { let e = g.eye(); (e.0.div_euclid(T), e.1.div_euclid(T)) };
     // Redrawn a few times a second; it covers 200 tiles each way at one pixel a tile.
-    let key = g.s.world.tick / 20 * 1_000_003 + (px * 1000 + py) as u64;
-    if sp.small_map.as_ref().map_or(true, |m| m.0 != key) { let mut v = Vec::with_capacity((n * n) as usize); for j in 0..n { for i in 0..n { v.push(map_color(g, px + i - n / 2, py + j - n / 2)); } } sp.small_map = Some((key, v)); }
+    let key = (g.s.world.tick / 20 * 1_000_003 + (px * 1000 + py) as u64) * 4 + (ui.more.small + 1) as u64;
+    if sp.small_map.as_ref().map_or(true, |m| m.0 != key) { let mut v = Vec::with_capacity((n * n) as usize); for j in 0..n { for i in 0..n { v.push(map_color(g, px + ui.small_tiles(i - n / 2), py + ui.small_tiles(j - n / 2))); } } sp.small_map = Some((key, v)); }
     cv.rect(x - 3, y - 3, n + 6, n + 6, EDGE);
     let v = &sp.small_map.as_ref().unwrap().1;
     for j in 0..n { for i in 0..n { cv.dot(x + i, y + j, v[(j * n + i) as usize]); } }
-    { let was = cv.clip; cv.clip = (x, y, x + n, y + n); let (ox, oy) = (px * T, py * T); crate::train_view::on_map(cv, g, &|a, b| (x + n / 2 + (a - ox).div_euclid(T), y + n / 2 + (b - oy).div_euclid(T)), 1, false, None); cv.clip = was; }
-    for (t, c, s) in combat_view::dots(g).into_iter().chain(crate::alerts::dots(g, None)) { let (i, j) = ((t.0 - px + n / 2).clamp(0, n - 1), (t.1 - py + n / 2).clamp(0, n - 1)); if s < 7 && (i, j) != (t.0 - px + n / 2, t.1 - py + n / 2) { continue; } cv.rect((x + i - s / 2).max(x), (y + j - s / 2).max(y), s, s, c); }
+    { let was = cv.clip; cv.clip = (x, y, x + n, y + n); let (ox, oy) = (px * T, py * T); crate::train_view::on_map(cv, g, &|a, b| (x + n / 2 + ui.small_pixels((a - ox).div_euclid(T)), y + n / 2 + ui.small_pixels((b - oy).div_euclid(T))), 1, false, None); cv.clip = was; }
+    for (t, c, s) in combat_view::dots(g).into_iter().chain(crate::alerts::dots(g, None)) { let at = (ui.small_pixels(t.0 - px) + n / 2, ui.small_pixels(t.1 - py) + n / 2); let (i, j) = (at.0.clamp(0, n - 1), at.1.clamp(0, n - 1)); if s < 7 && (i, j) != at { continue; } cv.rect((x + i - s / 2).max(x), (y + j - s / 2).max(y), s, s, c); }
     cv.rect(x + n / 2 - 2, y + n / 2 - 2, 5, 5, EDGE);
     cv.rect(x + n / 2 - 1, y + n / 2 - 1, 3, 3, rgb(0xffffff));
 }
 pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let q = ui.to_world(g, m); (q.0.div_euclid(T), q.1.div_euclid(T)) }
 fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
-    for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
-    crate::robot_view::map(cv, g, ui);
+    let smog = ui.layer(crate::standin::POLLUTION);
+    for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, if smog || !g.s.world.is_charted(t.0, t.1) { map_color(g, t.0, t.1) } else { plain_color(g, t.0, t.1) }); } cv.dot(x, y, last.1); } }
+    if ui.layer(crate::standin::ROBOTS) { crate::robot_view::map(cv, g, ui); }
     { let z = ui.map_zoom; crate::train_view::on_map(cv, g, &|x, y| ui.to_screen(g, x, y), z, z >= 2, g.helm().and_then(|c| g.car_at(c)).map(|x| x.0.id)); }
     crate::ordnance_view::map(cv, g, ui);
     crate::vehicle_view::map(cv, g, ui);
     let z = ui.map_zoom;
+    crate::keys::layers(cv, g, ui);
     let (cx, cy) = ui.to_screen(g, g.s.player.x, g.s.player.y);
-    for (t, c, s) in combat_view::dots(g).into_iter().chain(crate::alerts::dots(g, Some(ui))) { let (x, y) = ui.to_screen(g, t.0 * T + T / 2, t.1 * T + T / 2); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
+    for (t, c, s) in combat_view::dots(g).into_iter().chain(if ui.layer(crate::standin::TROUBLE) { crate::alerts::dots(g, Some(ui)) } else { vec![] }) { let (x, y) = ui.to_screen(g, t.0 * T + T / 2, t.1 * T + T / 2); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
     cv.rect(cx - 5, cy - 5, 11, 11, EDGE); cv.rect(cx - 3, cy - 3, 7, 7, rgb(0xffffff));
     cv.text_o(cx + 9, cy - 8, "You", 12, TEXT);
     let t = map_tile(g, ui, ui.mouse);
@@ -426,8 +428,8 @@ fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
         let smog = g.s.combat.smog(t.0, t.1) / crate::combat::UNIT;
         if smog > 0 { s += &format!(".  Pollution {smog}"); }
         let tw = cv.text_width(&s, 13, true);
-        let by = if g.s.player.tool == crate::plans::Tool::None { 16 } else { 48 };
-        let (x, y) = ((ui.mouse.0 + by).min(ui.w - tw - 16), (ui.mouse.1 + 16).min(ui.h - 40));
+        let off = if g.s.player.hand.n > 0 || g.s.player.tool != crate::plans::Tool::None { 48 } else { 16 };
+        let (x, y) = ((ui.mouse.0 + off).min(ui.w - tw - 16), (ui.mouse.1 + 16).min(ui.h - 40));
         cv.rect(x - 6, y - 4, tw + 12, 26, a(PANEL, 235)); cv.text(x, y, &s, 13, true, TEXT);
     }
 }

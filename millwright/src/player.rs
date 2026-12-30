@@ -19,6 +19,7 @@ pub enum Link { Item(Id), Tool(Tool) }
 pub struct Player {
     /// Position of the character's feet, in 1/256 of a tile.
     pub x: i32, pub y: i32, pub face: u8, pub walking: bool,
+    #[serde(default)] pub notes: crate::keys::Notes,
     pub inv: Vec<Stack>, pub hand: Stack, pub hand_dir: u8, #[serde(default)] pub hand_flip: bool,
     /// Tiles across that a floor or landfill in hand covers, less two.
     #[serde(default)] pub brush: i32, /// Ten quickbars of ten slots.
@@ -57,7 +58,7 @@ impl std::ops::DerefMut for Player { fn deref_mut(&mut self) -> &mut crate::weap
 
 impl Player {
     pub fn new(p: &Protos, start: (i32, i32)) -> Player {
-        let mut pl = Player { x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, mined: false, spent: None, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
+        let mut pl = Player { notes: Default::default(), x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, mined: false, spent: None, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
             quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, afar: false, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), rail: Default::default(), logi: Default::default(), f: Default::default() };
         for (i, n) in &p.start_items { pl.add(p, *i, *n); }
         pl
@@ -71,7 +72,8 @@ impl Player {
         let mut left = n;
         let cap = p.stack(item);
         let kept = self.reserved();
-        for pass in 0..2 { for (i, s) in self.inv.iter_mut().enumerate() { if left > 0 && Some(i) != kept && ((pass == 0 && s.n > 0 && s.item == item && s.n < cap) || (pass == 1 && s.n == 0)) { let k = left.min(cap - s.n); s.pour(more, k); left -= k; } } }
+        let only = &self.notes.only;
+        for pass in 0..2 { for (i, s) in self.inv.iter_mut().enumerate() { if left > 0 && Some(i) != kept && ((pass == 0 && s.n > 0 && s.item == item && s.n < cap) || (pass == 1 && s.n == 0 && only.get(&i).map_or(true, |k| *k == item))) { let k = left.min(cap - s.n); s.pour(more, k); left -= k; } } }
         self.sort();
         n - left
     }
@@ -87,12 +89,15 @@ impl Player {
     fn reserved(&self) -> Option<usize> { self.kept.filter(|i| self.hand.n > 0 && self.inv.get(*i).map_or(false, |s| s.n == 0)) }
     /// Whether all of this would fit in the inventory.
     pub fn fits(&self, p: &Protos, gain: &[(Id, u32)]) -> bool {
-        let mut free = self.inv.iter().filter(|s| s.n == 0).count() as u32 - self.reserved().is_some() as u32;
+        let only = &self.notes.only;
+        let mut free = self.inv.iter().enumerate().filter(|(k, s)| s.n == 0 && !only.contains_key(k)).count() as u32;
+        free = free.saturating_sub(self.reserved().is_some() as u32);
         let mut sum: std::collections::BTreeMap<Id, u32> = Default::default();
         for (i, n) in gain { *sum.entry(*i).or_insert(0) += n; }
-        sum.into_iter().all(|(i, n)| { let cap = p.stack(i); let open: u32 = self.inv.iter().filter(|s| s.n > 0 && s.item == i).map(|s| cap.saturating_sub(s.n)).sum(); let more = n.saturating_sub(open).div_ceil(cap); if more > free { return false; } free -= more; true })
+        sum.into_iter().all(|(i, n)| { let cap = p.stack(i); let open: u32 = self.inv.iter().filter(|s| s.n > 0 && s.item == i).map(|s| cap.saturating_sub(s.n)).sum(); let own = self.inv.iter().enumerate().filter(|(k, s)| s.n == 0 && only.get(k) == Some(&i)).count() as u32; let more = n.saturating_sub(open).div_ceil(cap).saturating_sub(own); if more > free { return false; } free -= more; true })
     }
     pub fn sort(&mut self) {
+        if !self.notes.only.is_empty() { self.kept = None; self.inv.sort_by_key(|s| if s.n == 0 { (u16::MAX, 0) } else { (s.item, u32::MAX - s.n) }); crate::keys::settle(&mut self.inv, &self.notes.only); return; }
         self.inv.sort_by_key(|s| if s.n == 0 { (u16::MAX, 0) } else { (s.item, u32::MAX - s.n) });
         if self.hand.n == 0 { self.kept = None; }
         if let Some(i) = self.kept { if self.inv.last().map_or(false, |s| s.n == 0) { let s = self.inv.pop().unwrap(); self.inv.insert(i.min(self.inv.len()), s); } }
@@ -330,7 +335,11 @@ impl Game {
         let (e, x, y, dir) = self.ghost()?;
         let (w, h) = World::dims(&self.p, e, dir);
         if !self.s.player.afar && self.dist_to(x * T + w * T / 2, y * T + h * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
-        if self.replaceable(e, x, y, dir) || self.belts_under(e, x, y, dir).is_some() { return None; }
+        if self.replaceable(e, x, y, dir) || self.belts_under(e, x, y, dir).is_some() {
+            if self.p.ents[e as usize].kind != Kind::PipeGround { return None; }
+            let mut e2 = Ent { p: e, x, y, w, h, dir, ..Ent::default() }; e2.fl = vec![(0, 0)];
+            return would_mix(&self.s.world, &self.p, &self.layout, &e2).map(|_| "That would join pipes holding different fluids");
+        }
         self.no_room(e, x, y, dir, self.flip_for(e))
     }
     /// The thing in hand would take the place of what is under the pointer, were it within reach.
@@ -443,6 +452,9 @@ impl Game {
     fn replaceable(&self, e: Id, x: i32, y: i32, dir: u8) -> bool {
         let Some(o) = self.s.world.at(x, y) else { return false };
         let (a, b) = (&self.p.ents[e as usize], &self.p.ents[o.p as usize]);
+        let pair = |x: Kind, y: Kind| (a.kind, b.kind) == (x, y) || (a.kind, b.kind) == (y, x);
+        let mixed = pair(Kind::Pipe, Kind::PipeGround) || pair(Kind::Wall, Kind::Gate);
+        if mixed && (o.x, o.y) == (x, y) { return true; }
         let same = a.kind == b.kind || matches!((a.kind, b.kind), (Kind::Signal, Kind::ChainSignal) | (Kind::ChainSignal, Kind::Signal)) || (is_belt(a.kind) && is_belt(b.kind) && a.w == 1 && b.w == 1);
         same && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Signal | Kind::ChainSignal) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter)))
     }
@@ -460,10 +472,30 @@ impl Game {
         if self.s.player.last_built == Some((x, y)) { return; }
         if let Some(f) = self.s.player.planning { self.plan_at_aim(f); return; }
         if self.p.ents[e as usize].kind == Kind::Belt && self.drag_belt(e, x, y) { return; }
+        if matches!(self.p.ents[e as usize].kind, Kind::Underground | Kind::PipeGround) && self.drag_under(e) { return; }
         let q = &self.p.ents[e as usize];
         // While dragging, poles are spaced as far apart as their wires allow.
         if q.kind == Kind::Pole { if let Some((lx, ly)) = self.s.player.last_built { let d = ((x - lx).pow(2) + (y - ly).pow(2)) * 100; let step = q.wire_x10 - 5; if d < (step - 10).max(10).pow(2) { return; } } }
         self.build(true);
+    }
+    /// Dragging on with something that runs below ground: each piece goes as far from the last as it reaches, and the next pair starts right behind it. Returns whether there is nothing more to do.
+    fn drag_under(&mut self, e: Id) -> bool {
+        let Some((lx, ly)) = self.s.player.last_built else { return false };
+        let p = self.p.clone();
+        let q = &p.ents[e as usize];
+        let Some(o) = self.s.world.at(lx, ly).filter(|o| o.p == e) else { return false };
+        let pipe = q.kind == Kind::PipeGround;
+        // The way the line goes on: a belt runs its way, a pipe goes below ground away from its opening and comes up the other way round.
+        let open = if pipe { o.pair == 0 } else { o.entrance && o.pair == 0 };
+        let d = if pipe && open { (o.dir + 2) % 4 } else { o.dir } as usize;
+        let aim = self.s.player.aim;
+        let k = (aim.0.div_euclid(T) - lx) * DX[d] + (aim.1.div_euclid(T) - ly) * DY[d];
+        let step = if open { if pipe { q.range - 1 } else { q.range } } else { 1 };
+        if k < step { return true; }
+        self.s.player.aim = ((lx + DX[d] * step) * T + T / 2, (ly + DY[d] * step) * T + T / 2);
+        self.build(true);
+        self.s.player.aim = aim;
+        true
     }
     /// Dragging a belt on: leave belts that cross the line alone, and once past something in the way, pass under it if there are underground belts to do it with. Returns whether that was all there was to do here.
     fn drag_belt(&mut self, e: Id, x: i32, y: i32) -> bool {
@@ -564,6 +596,7 @@ impl Game {
             let (id, spare) = self.swap_in(old.id, e, dir);
             self.worn(id, self.s.player.hand.hurt);
             for s in spare { self.s.player.stow(&p, s); }
+            if kind == Kind::PipeGround { dir = (dir + 2) % 4; self.s.player.hand_dir = dir; }
             if let Some(w) = self.s.player.plans.wants.get(&id) { let m = w.3.clone(); self.ask_modules(id, m, true); }
         } else {
             let entrance = self.goes_down(e, x, y, dir);
@@ -768,7 +801,7 @@ impl Game {
     pub fn cancel_job(&mut self, i: usize) {
         if i >= self.s.player.jobs.len() { return; }
         let j = self.s.player.jobs.remove(i);
-        for (k, n) in j.used { self.s.player.add(&self.p.clone(), k, n); }
+        for (k, n) in self.refund(&j) { self.s.player.add(&self.p.clone(), k, n); }
     }
     pub fn job_ticks(&self, j: &Job) -> i64 { j.steps.iter().map(|(r, n)| self.p.recipes[*r as usize].ticks * *n as i64).sum() }
     fn craft_tick(&mut self) {

@@ -5,7 +5,7 @@ fn main() {
     for t in 0..p.techs.len() { if p.techs[t].id != "rocket-silo" { g.finish_tech(t); } }
     let ids: Vec<u32> = g.s.world.within(cx - 40, cy - 30, cx + 40, cy + 30).iter().map(|e| e.id).collect(); for i in ids { g.s.world.remove(i); }
     for y in cy - 25..cy + 25 { for x in cx - 35..cx + 35 { let i = World::ix(x, y).unwrap(); g.s.world.water[i] = false; g.s.world.ore[i] = Ore::default(); } }
-    let mut put = |g: &mut millwright::sim::Game, e: &str, x: i32, y: i32, d: u8| { let id = g.s.world.place_raw(&p, p.ent(e), cx + x, cy + y, d); if p.ents[p.ent(e) as usize].kind == Kind::Pole { g.s.world.wire_up(&p, id); } id };
+    let put = |g: &mut millwright::sim::Game, e: &str, x: i32, y: i32, d: u8| { let id = g.s.world.place_raw(&p, p.ent(e), cx + x, cy + y, d); if p.ents[p.ent(e) as usize].kind == Kind::Pole { g.s.world.wire_up(&p, id); } id };
     for (x, y) in [(-15, 6), (-9, 7), (-14, 0), (-8, 1)] { let i = World::ix(cx + x, cy + y).unwrap(); g.s.world.ore[i] = Ore { item: p.crude, n: 300 * (60 + 40 * (x + 16) as u32) }; }
     put(g, "pumpjack", -16, 5, 1); put(g, "pumpjack", -10, 6, 1);
     // Refinery facing north, pipe from the jacks along y=5..9

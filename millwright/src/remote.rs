@@ -49,6 +49,7 @@ impl Ui {
         let kind = g.s.world.get(id).map(|e| g.p.ents[e.p as usize].kind);
         if self.ctrl && kind.is_some() { g.say("Things can't be moved from afar"); return; }
         if id != 0 && !self.touch(g, id) { g.say("Nothing here can see this place: it takes a radar"); return; }
+        if id == 0 && !self.more.chart && self.open_ghost(g, (ax.div_euclid(T), ay.div_euclid(T))) { return; }
         if kind == Some(Kind::Pole) { self.show(Open::Power(id)); } else if kind.map_or(false, |k| openable(k) || holds_fluid(k)) { self.show(Open::Entity(id)); } else { self.panning = Some(self.mouse); }
     }
     /// Things don't move from afar, so nothing that would hand some to the character works there.

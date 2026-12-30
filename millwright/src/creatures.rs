@@ -124,7 +124,7 @@ impl Game {
             let speed = if t < u.slowed.0 { (q.speed * u.slowed.1 as i32 / 100).max(1) } else { q.speed };
             let from_player = { let (dx, dy) = ((u.x - px) as i64, (u.y - py) as i64); (isqrt(dx * dx + dy * dy) as i32 - if riding { T } else { 0 }).max(0) };
             // Look about for the player and anything that shoots.
-            if (t + u.id as u64) % 16 == 0 && u.patience == 0 && matches!(u.mode, Mode::Rest | Mode::Home | Mode::March | Mode::Hunt) {
+            if !p.combat.peace && (t + u.id as u64) % 16 == 0 && u.patience == 0 && matches!(u.mode, Mode::Rest | Mode::Home | Mode::March | Mode::Hunt) {
                 let armed = |k: Target| match k { Target::Player | Target::Helper(_) | Target::Robot(_) | Target::Car(_) | Target::Coach(_) => true, Target::Ent(i) => military.iter().any(|m| m.0 == i), Target::None => false };
                 if !(u.mode == Mode::Hunt && armed(u.target)) {
                     let mut best = if alive && from_player < sight { Some((from_player, Target::Player)) } else { None };
@@ -133,7 +133,7 @@ impl Game {
                     for c in self.s.garage.cars.iter().filter(|c| self.s.garage.riding != Some(c.id)) { let d = self.car_gap(c, u.x, u.y); if d < sight && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Car(c.id))); } }
                     for h in &self.s.combat.helpers { let d = crate::ordnance::dist((u.x, u.y), (h.x, h.y)) as i32; if d < sight && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Helper(h.id))); } }
                     // Robots at work draw nobody, but those already fighting go for them too.
-                    if u.mode == Mode::Hunt { for r in self.s.robots.list.iter().filter(|r| p.items[r.item as usize].robot.map_or(false, |q| q.builds)) { let d = crate::ordnance::dist((u.x, u.y), (r.x / 256, r.y / 256)) as i32; if d < 12 * T && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Robot(r.id))); } } }
+                    if u.mode == Mode::Hunt { for r in self.s.robots.list.iter().chain(&self.s.garage.squad).filter(|r| p.items[r.item as usize].robot.map_or(false, |q| q.builds)) { let d = crate::ordnance::dist((u.x, u.y), (r.x / 256, r.y / 256)) as i32; if d < 12 * T && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Robot(r.id))); } } }
                     if let Some(b) = best { u.target = b.1; u.mode = Mode::Hunt; u.path.clear(); u.step = 0; }
                 }
             }
@@ -306,7 +306,7 @@ impl Game {
     }
 
     /// Where a flying robot is.
-    fn flier(&self, k: Target) -> Option<(i32, i32)> { match k { Target::Helper(id) => self.helper(id).map(|h| (h.x, h.y)), Target::Robot(id) => self.s.robots.list.iter().find(|r| r.id == id).map(|r| (r.x / 256, r.y / 256)), Target::Car(id) => self.car(id).map(|c| c.at()), Target::Coach(id) => self.spot_of(id).map(|s| (s.x, s.y)), _ => None } }
+    fn flier(&self, k: Target) -> Option<(i32, i32)> { match k { Target::Helper(id) => self.helper(id).map(|h| (h.x, h.y)), Target::Robot(id) => self.s.robots.list.iter().chain(&self.s.garage.squad).find(|r| r.id == id).map(|r| (r.x / 256, r.y / 256)), Target::Car(id) => self.car(id).map(|c| c.at()), Target::Coach(id) => self.spot_of(id).map(|s| (s.x, s.y)), _ => None } }
     fn hurt_flier(&mut self, k: Target, harm: Harm, d: i64) {
         let p = self.p.clone();
         match k { Target::Helper(id) => if let Some(h) = self.s.combat.helpers.iter_mut().find(|h| h.id == id) { h.health -= p.combat.helpers[h.kind as usize].resist.apply(harm, d); }, Target::Robot(id) => self.hurt_robot(id, harm, d), Target::Car(id) => self.hurt_car(id, harm, d), Target::Coach(id) => self.hurt_coach(id, harm, d), _ => {} }
@@ -345,6 +345,8 @@ impl Game {
             if e.prog > 0 { self.s.world.get_mut(id).unwrap().prog -= 1; continue; }
             if (t + id as u64) % 10 != 0 { continue; }
             let Some(k) = p.combat.worm_of[e.p as usize] else { continue };
+            // At peace a worm only answers whoever hurt it.
+            if p.combat.peace && !self.s.world.hurt.contains_key(&id) || p.combat.quiet { continue; }
             let q = &p.combat.worms[k];
             let reach = q.range_x100 * T / 100;
             let mut best = None;
@@ -365,6 +367,6 @@ impl Game {
         let near = |a: i32, b: i32, d: i32| (a - x).abs().max((b - y).abs()) < d;
         let (px, py) = self.s.player.tile();
         let target = if self.s.player.down.is_none() && near(px, py, 50) { Target::Player } else { match self.military().into_iter().filter(|m| near(m.1 .0, m.1 .1, 40)).min_by_key(|m| (gap(x * T, y * T, m.1), m.0)) { Some(m) => Target::Ent(m.0), None => return } };
-        for u in self.s.combat.units.iter_mut() { if matches!(u.mode, Mode::Rest | Mode::Home) && near(u.x / T, u.y / T, 50) && u.patience == 0 { u.mode = Mode::Hunt; u.target = target; u.path.clear(); u.step = 0; } }
+        for u in self.s.combat.units.iter_mut() { if matches!(u.mode, Mode::Rest | Mode::Home) && near(u.x / T, u.y / T, if self.p.combat.peace { 12 } else { 50 }) && u.patience == 0 { u.mode = Mode::Hunt; u.target = target; u.path.clear(); u.step = 0; } }
     }
 }

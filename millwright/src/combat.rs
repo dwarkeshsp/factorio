@@ -132,6 +132,8 @@ pub struct Rules {
     pub evolution: EvolutionP, pub units: Vec<UnitP>, pub worms: Vec<UnitP>, pub nests: Vec<NestP>, pub nest_cooldown: (i64, i64),
     ammo: BTreeMap<String, AmmoP>, guns: BTreeMap<String, GunP>, pub turret: TurretP, armors: BTreeMap<String, Resist>, pub laser: LaserP, pub flame: FlameP, grenade: GrenadeP, capsules: BTreeMap<String, CapsuleP>, pub helpers: Vec<HelperP>, pub mine: MineP, pub artillery: ArtilleryP, pub repair: RepairP, pub player: PlayerP,
     pub groups: GroupsP, pub expansion: ExpansionP, pub map: MapP,
+    // What the settings of the world make of it: nests that send nobody, enemies that only fight back, enemies that found new bases, and percent of pollution the land takes up.
+    #[serde(skip)] pub quiet: bool, #[serde(skip)] pub peace: bool, #[serde(skip)] pub settle: bool, #[serde(skip)] pub absorbed: i64,
     // The same by entity and by item number, filled in by `index`.
     #[serde(skip)] pub hp: Vec<i64>, #[serde(skip)] pub armor: Vec<Resist>, #[serde(skip)] pub smoke: Vec<i64>, #[serde(skip)] pub ammo_of: Vec<Option<AmmoP>>, #[serde(skip)] pub gun_of: Vec<Option<GunP>>, #[serde(skip)] pub armor_of: Vec<Option<Resist>>, /** Percent of full fire damage, for fluids that burn. */ #[serde(skip)] pub fuel_of: Vec<i64>,
     /// Which nest or worm rule an entity follows.
@@ -354,9 +356,9 @@ impl Game {
         // One chunk is counted again every tick, so felled trees are noticed within half a minute.
         { let p = self.p.clone(); self.s.combat.survey(&p, &self.s.world, (t % (CHUNKS * CHUNKS) as u64) as i32); }
         if self.p.combat.enemies && !self.s.combat.calm {
-            if t % 10 == 0 { self.nests_tick(); }
+            if t % 10 == 0 && !self.p.combat.quiet { self.nests_tick(); }
             self.groups_tick();
-            if t >= self.s.combat.expand_at { self.expand(); }
+            if t >= self.s.combat.expand_at && self.p.combat.settle { self.expand(); }
             self.creatures_tick();
             self.worms_tick();
         }
@@ -388,6 +390,7 @@ impl Game {
         let ev = &p.combat.evolution;
         c.evo[0] += ev.second_e12 * BEAT / 60;
         c.evo[1] += (made as i128 * ev.pollution_e12 as i128 / UNIT as i128) as i64;
+        let absorbed = p.combat.absorbed;
         // Spread: from 15 units on, two in every hundred go to each neighbour.
         let old: Vec<i64> = c.areas.iter().map(|a| a.smog).collect();
         for y in 0..CHUNKS { for x in 0..CHUNKS {
@@ -401,8 +404,8 @@ impl Game {
         for (i, a) in c.areas.iter_mut().enumerate() {
             if a.smog <= 0 { continue; }
             let leaves = a.trees as i64 * 3 - a.bare as i64;
-            let part = [a.water as i64 * 25 * BEAT / 60, ((CHUNK * CHUNK) as i64 - a.water as i64 - a.paved as i64).max(0) * 18 * BEAT / 60];
-            let soak = (a.water as i64 * 25 + ((CHUNK * CHUNK) as i64 - a.water as i64 - a.paved as i64).max(0) * 18 + leaves * 1000 / 3 + a.dead as i64 * 100) * BEAT / 60;
+            let part = [a.water as i64 * 25 * BEAT / 60 * absorbed / 100, ((CHUNK * CHUNK) as i64 - a.water as i64 - a.paved as i64).max(0) * 18 * BEAT / 60 * absorbed / 100];
+            let soak = (a.water as i64 * 25 + ((CHUNK * CHUNK) as i64 - a.water as i64 - a.paved as i64).max(0) * 18 + leaves * 1000 / 3 + a.dead as i64 * 100) * BEAT / 60 * absorbed / 100;
             // When there is less than all of them could take, each gets its share.
             let had = a.smog; let took = soak.min(had); let mut left = took;
             for (n, w) in [(POND, part[0]), (SOIL, part[1])] { let k = if soak > 0 { (w as i128 * took as i128 / soak as i128) as i64 } else { 0 }; soaked[(n == SOIL) as usize] += k; left -= k; }
@@ -479,6 +482,7 @@ impl Game {
             }
             // The one that has waited longest joins an attack once it can be paid for from the pollution eaten. Taking whoever is
             // cheapest would send only small creatures and leave the others at home.
+            if p.combat.peace { continue; }
             let ready = ready.get(&id).into_iter().flatten().filter_map(|k| self.s.combat.units.binary_search_by_key(k, |u| u.id).ok()).next().filter(|i| p.combat.units[self.s.combat.units[*i].kind as usize].cost * UNIT <= fed);
             if let Some(i) = ready {
                 if let Some(g) = self.muster(cx, cy) {

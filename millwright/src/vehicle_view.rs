@@ -252,6 +252,8 @@ impl Ui {
         let r = (8 * T / self.map_zoom).max(2 * T);
         if right || g.s.player.tool != Tool::None { return false; }
         let near = g.s.garage.cars.iter().filter(|c| g.make(c.item) != Some(Make::Car) && (c.x - x).abs() < r && (c.y - y).abs() < r).min_by_key(|c| (c.x - x).abs() + (c.y - y).abs()).map(|c| c.id);
+        // A tank does not see for itself: something else must.
+        if let Some(c) = near.and_then(|id| g.car(id)) { if !g.s.world.in_sight(c.x.div_euclid(T), c.y.div_euclid(T)) { g.say("Nothing here can see this place: it takes a radar"); return true; } }
         if let Some(id) = near { self.show(Open::Car(id)); return true; }
         false
     }
