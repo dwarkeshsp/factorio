@@ -112,7 +112,9 @@ pub fn layout_free(p: &Protos, e: Id) -> bool { p.ents[e as usize].crafts.iter()
 impl Game {
     /// Does it stand in the way of walking and of shot?
     pub fn blocks(&self, e: &Ent) -> bool { let k = self.p.ents[e.p as usize].kind; inset(k, e.w).is_some() && !(k == Kind::Gate && e.phase >= crate::gates::OPEN) }
-    pub fn solid(&self, x: i32, y: i32) -> bool {
+    pub fn solid(&self, x: i32, y: i32) -> bool { self.solid_ground(x, y) || (!self.yard.spots.is_empty() && self.car_blocks(x, y)) }
+    /// The same, but for trains.
+    pub fn solid_ground(&self, x: i32, y: i32) -> bool {
         for ty in (y - HALF).div_euclid(T)..=(y + HALF).div_euclid(T) { for tx in (x - HALF).div_euclid(T)..=(x + HALF).div_euclid(T) {
             if self.s.world.is_water(tx, ty) { return true; }
             if let Some(e) = self.s.world.at(tx, ty).filter(|e| self.blocks(e)) { if let Some(i) = inset(self.p.ents[e.p as usize].kind, e.w) {
@@ -142,7 +144,7 @@ impl Game {
         if self.s.player.kept.is_some() && self.s.player.hand.n == 0 { self.s.player.sort(); }
         let was = (self.s.player.x, self.s.player.y);
         // Walking.
-        let k = self.s.player.keys;
+        let k = if self.riding() { [false; 4] } else { self.s.player.keys };
         let (mut dx, mut dy) = (k[1] as i32 - k[3] as i32, k[2] as i32 - k[0] as i32);
         let at = self.s.player.tile();
         let floor = self.s.world.floor.get(&at).map_or(100, |i| self.p.items[*i as usize].floor.max(100));
@@ -186,7 +188,7 @@ impl Game {
     /// Is there anything under this point that the right button does something with?
     pub fn minable(&self, wx: i32, wy: i32) -> bool {
         let t = (wx.div_euclid(T), wy.div_euclid(T));
-        self.entity_under(wx, wy) != 0 || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
+        self.entity_under(wx, wy) != 0 || self.car_under(wx, wy).is_some() || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
             || World::ix(t.0, t.1).map_or(false, |i| self.s.world.ore[i].n > 0 && self.s.world.ore[i].item != self.p.crude)
     }
 
@@ -197,13 +199,14 @@ impl Game {
             if let Some((id, _, _)) = pl.mining.filter(|m| m.0 != 0) { let k = pl.mine_prog * 100 / self.mine_need().max(1); if k >= 20 { if let Some(e) = self.s.world.get(id) { let n = self.p.ents[e.p as usize].name.to_lowercase(); self.say(format!("Stopped mining the {n} at {k}%: hold until it is gone")); } } }
             self.s.player.mining = None; self.s.player.mine_prog = 0; self.s.player.mined = false; return;
         }
-        if self.loot() { return; }
+        if self.loot() || self.mine_car() { return; }
         if self.paving().is_some() { self.unpave(); return; }
         let pl = &self.s.player;
         let (tx, ty) = (pl.aim.0.div_euclid(T), pl.aim.1.div_euclid(T));
         let id = self.entity_under(pl.aim.0, pl.aim.1);
         if self.s.world.get(id).map_or(false, |e| matches!(self.p.ents[e.p as usize].kind, Kind::Nest | Kind::Worm)) { return; }
-        let target = if id != 0 { if !self.in_reach(id) { self.say("Too far away to mine"); None } else { Some((id, 0, 0)) } }
+        let target = if id != 0 && self.track_used(id) { self.say("A train is standing on it"); None }
+            else if id != 0 { if !self.in_reach(id) { self.say("Too far away to mine"); None } else { Some((id, 0, 0)) } }
             else if World::ix(tx, ty).map_or(false, |i| self.s.world.ore[i].n > 0 && self.s.world.ore[i].item != self.p.crude) {
                 if self.dist_to(tx * T + T / 2, ty * T + T / 2) * 10 <= self.p.character.resource_reach_x10 * T { Some((0, tx, ty)) } else { if !self.s.player.mined { self.say("Too far away to mine: walk closer to the ore"); } None }
             } else { None };

@@ -55,6 +55,8 @@ pub struct Setup {
     #[serde(default)] pub auto: bool,
     /// What a requester or buffer chest asks the logistic robots for, whether it may be served from buffer chests, and whether they take away the rest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub asks: Vec<(Id, u32)>, #[serde(default, skip_serializing_if = "no")] pub from_buffers: bool, #[serde(default, skip_serializing_if = "no")] pub trash: bool,
+    /// A train stop's name and the rest that is set on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub stop: Option<Box<crate::dispatch::Halt>>,
     /// What it does with red and green wires, and what only combinators, lamps and the like have.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub circuit: Option<Box<crate::circuits::Circuit>>,
 }
@@ -317,6 +319,7 @@ impl World {
         // A silo makes one thing only, and has a slot more for what the rocket carries.
         if q.kind == Kind::Silo { if let Some(r) = (0..p.recipes.len()).find(|r| p.makes(e, *r)) { ent.recipe = Some(r as u16); ent.slots = vec![Stack::default(); p.recipes[r].solid.len() + 1]; } }
         if q.kind.rail() { self.rail_version += 1; }
+        if q.kind == Kind::TrainStop { ent.setup.stop = Some(Box::new(crate::dispatch::Halt::fresh(hash(self.seed ^ self.tick, x, y)))); }
         if q.kind == Kind::Rail { self.index_rail(id, dir, x, y, true); } else { for ty in y..y + h { for tx in x..x + w { self.grid[(ty * SIZE + tx) as usize] = id; } } }
         if matches!(q.kind, Kind::Combinator | Kind::Switch | Kind::Speaker | Kind::Panel) { ent.setup.circuit = Some(Box::new(crate::circuits::Circuit::fresh(p, e))); }
         self.ents[id as usize] = Some(ent);

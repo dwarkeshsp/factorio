@@ -184,6 +184,8 @@ pub struct Net {
     /// The pieces and length of each block.
     pub blocks: Vec<(Vec<u32>, i64)>,
     /// The last answer of the rail planner, and what it was asked.
+    /// The signals a train may meet next after passing a chain signal.
+    pub exits: BTreeMap<u32, Vec<u32>>,
     last: std::cell::RefCell<Option<(Asked, Laid)>>,
 }
 type Asked = (Joint, (i32, i32), Option<u8>, Over, bool, u64);
@@ -235,6 +237,12 @@ impl Net {
             let b = |k: &Joint| n.ends.get(k).and_then(|v| v.first()).map(|r| n.block[r]);
             let (before, after) = if n.signals.get(&j) == Some(&id) { (b(&j), b(&(j.0, j.1, back(j.2)))) } else { (None, None) };
             let s = n.signs.get_mut(&id).unwrap(); s.before = before; s.after = after;
+        }
+        let chains: Vec<(u32, Joint)> = n.signs.iter().filter(|s| s.1.chain && s.1.good()).map(|s| (*s.0, s.1.joint)).collect();
+        for (id, j) in chains {
+            let (mut open, mut seen, mut out) = (n.from(j), BTreeSet::new(), BTreeSet::new());
+            while let Some(r) = open.pop() { if !seen.insert(r) { continue; } for k in n.next(r) { match n.gate(k) { (Some(s), _) => { out.insert(s); } (None, true) => open.push(k), _ => {} } } }
+            n.exits.insert(id, out.into_iter().collect());
         }
         n
     }

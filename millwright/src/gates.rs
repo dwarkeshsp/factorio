@@ -41,7 +41,7 @@ impl Game {
         for row in self.arms.gates.clone() {
             let ents: Vec<&Ent> = row.iter().filter_map(|i| self.s.world.get(*i)).collect();
             // Those standing close hold it open; those coming towards it get it opened in time, sooner the faster they are.
-            let open = ents.iter().any(|e| e.active || who.iter().any(|(at, v)| {
+            let open = ents.iter().any(|e| e.active || self.yard.gates.contains(&e.id) || who.iter().any(|(at, v)| {
                 let m = (e.x * T + T / 2, e.y * T + T / 2);
                 let d = dist(*at, m);
                 let speed = isqrt((v.0 as i64).pow(2) + (v.1 as i64).pow(2));
