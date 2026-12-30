@@ -120,6 +120,8 @@ pub struct Protos {
     pub start_items: Vec<(Id, u32)>, pub price: Vec<i64>, pub combat: crate::combat::Rules, pub water: Id, pub steam: Id, pub crude: Id, /** Uranium ore, and the acid it takes to mine it. */ pub uranium: Id, pub acid: Id, pub packs: Vec<Id>, /** The place of each item in the game's lists. */ pub order: Vec<u16>, item_ix: HashMap<String, Id>, ent_ix: HashMap<String, Id>,
     /// How many items the rules file has; those after them stand for single armors and vehicles with things in them.
     pub raw_items: usize,
+    /// Where the sheets begin among the items: blueprints, books and planners that lie about as things. See `papers.rs`.
+    pub papers: usize,
 }
 
 fn hex(s: &str) -> [u8; 3] { let v = u32::from_str_radix(&s[1..], 16).expect("colour"); [(v >> 16) as u8, (v >> 8) as u8, v as u8] }
@@ -197,9 +199,10 @@ impl Protos {
         let (mut combat, mut techs) = (raw.combat, techs); combat.index(&ents, &items)?;
         raw.world.apply(&mut techs, &mut combat);
         let order = crate::circuits::order(&items);
-        let mut p = Protos { terms: raw.world, order, combat, water, steam, crude, uranium, acid, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix, raw_items };
+        let mut p = Protos { terms: raw.world, order, combat, water, steam, crude, uranium, acid, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix, raw_items, papers: 0 };
         p.set_prices();
         p.add_loaded();
+        p.add_papers();
         Ok(p)
     }
 
