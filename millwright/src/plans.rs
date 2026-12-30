@@ -135,7 +135,7 @@ impl Game {
     pub fn apply(&mut self, id: u32, s: &Settings) {
         let Some(e) = self.s.world.get(id) else { return };
         if self.p.ents[e.p as usize].kind == Kind::Assembler { if let Some(r) = s.recipe { if self.s.research.enabled[r as usize] && self.p.makes(e.p, r as usize) { crate::ui::set_recipe(self, id, r as usize); } } }
-        else if can_set(self.p.ents[e.p as usize].kind) { self.s.world.get_mut(id).unwrap().setup = s.setup.clone(); }
+        else if can_set(self.p.ents[e.p as usize].kind) { let mut n = s.setup.clone(); self.adopt_groups(&mut n); self.s.world.get_mut(id).unwrap().setup = n; }
     }
     /// Change what is set on an entity from its window.
     pub fn adjust(&mut self, id: u32, f: impl FnOnce(&mut Setup)) {
@@ -143,6 +143,8 @@ impl Game {
         let (x, y, from) = (e.x, e.y, self.settings(e));
         f(&mut self.s.world.get_mut(id).unwrap().setup);
         let to = self.settings(self.s.world.get(id).unwrap());
+        // Changes to one thing, one after the other, are undone together.
+        if let Some(Step::Set { x: a, y: b, to: t, .. }) = self.s.player.plans.undo.last_mut().filter(|d| d.name == "Changed settings" && d.steps.len() == 1).and_then(|d| d.steps.last_mut()) { if (*a, *b) == (x, y) && *t == from { *t = to; self.s.player.plans.redo.clear(); return; } }
         if from != to { self.did("Changed settings", vec![Step::Set { x, y, from, to }]); }
     }
     /// Copy one entity's settings onto another by hand.
@@ -153,7 +155,7 @@ impl Game {
         let asks = if let (Some(r), true) = (s.recipe, o.kind == Kind::Assembler && q.role.map_or(false, |r| r.asks())) { Some(self.half_minute(of, r as usize)) } else { None };
         if q.kind != o.kind && asks.is_none() { return; }
         let (x, y, from) = (e.x, e.y, self.settings(e));
-        if let Some(v) = asks { self.s.world.get_mut(id).unwrap().setup.asks = v; } else { self.apply(id, s); }
+        if let Some(v) = asks { let s = &mut self.s.world.get_mut(id).unwrap().setup; s.asks = v; s.caps.clear(); } else { self.apply(id, s); }
         let to = self.settings(self.s.world.get(id).unwrap());
         if from != to { self.did("Pasted settings", vec![Step::Set { x, y, from, to }]); }
     }

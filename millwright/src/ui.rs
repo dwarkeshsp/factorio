@@ -21,7 +21,7 @@ pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask }
 /// The text box being typed in.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Field { Search, Name, Amount }
+pub enum Field { Search, Name, Amount, Most, Group(usize) }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Glyph { Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
@@ -34,7 +34,8 @@ pub enum Act {
     /// Empty the pipes the open thing is part of.
     Flush,
     /// A chest's requests: a slot, more or fewer, and the two switches.
-    Ask(usize), AskMore(i32), Buffers, Rid,
+    Ask(usize, usize), AskMore(i32), Buffers, Rid,
+    Own(crate::personal::Own),
 }
 pub enum Elem {
     Panel { r: R, title: String },
@@ -61,7 +62,7 @@ pub enum Elem {
     Clip(Option<R>),
 }
 impl Elem {
-    fn target(&self) -> Option<(R, Act)> {
+    pub fn target(&self) -> Option<(R, Act)> {
         match self {
             Elem::Slot { r, act, .. } | Elem::Button { r, act, .. } | Elem::Area { r, act } | Elem::Tab { r, act, .. } | Elem::Glyph { r, act, .. } | Elem::Paper { r, act, .. } => Some((*r, *act)),
             Elem::TechCard { r, t, .. } => Some((*r, Act::Tech(*t))), Elem::Field { r, field, .. } => Some((*r, Act::Focus(*field))),
@@ -79,6 +80,15 @@ pub enum Sweep { Give { half: bool, last: u32 }, Paste { last: u32 } }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mouse { Left, Right, Middle }
 
+/// What came to the interface later.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct More {
+    /// The page of the character window: crafting, logistics, abilities.
+    pub page: u8,
+    /// The group of requests the chosen request is in, and the group for which the list of names is open.
+    pub section: usize, pub names: Option<usize>,
+}
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Ui {
     pub w: i32, pub h: i32, pub open: Open, pub mouse: (i32, i32), pub shift: bool, pub ctrl: bool, pub zoom: usize,
@@ -104,6 +114,7 @@ pub struct Ui {
     #[serde(default)] pub won: u64,
     /// The request of a chest whose number is being changed.
     #[serde(default)] pub asking: Option<usize>,
+    #[serde(default)] pub more: More,
     /// Everything in the text box is selected, so the next letter replaces it.
     #[serde(default)] pub all: bool,
     /// The technology window's scroll bar being dragged: down, or across.
@@ -129,7 +140,7 @@ pub fn holds_fluid(k: Kind) -> bool { matches!(k, Kind::Pipe | Kind::PipeGround 
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
         Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, alt_down: false, alt_used: false, tech: 0, tech_pan: (0, 0), map_zoom: 3, map_pan: (0, 0), panning: None,
-            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, rows: [0, 0], won: 0, asking: None, all: false, bar: None, card: None }
+            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, rows: [0, 0], won: 0, asking: None, more: Default::default(), all: false, bar: None, card: None }
     }
     pub fn scale(&self) -> i32 { ZOOMS[self.zoom] }
     pub fn to_world(&self, g: &Game, m: (i32, i32)) -> (i32, i32) { let z = self.scale(); (g.s.player.x + (m.0 - self.w / 2) * T / z, g.s.player.y + (m.1 - self.h / 2) * T / z) }
@@ -148,7 +159,7 @@ impl Ui {
         crate::combat_view::scene(g, self, &mut v);
         match self.open {
             Open::None => {}
-            Open::Character => { self.inventory(g, ax, ay, &mut v, "Character"); self.crafting(g, ax + 436, ay, full, &mut v); v.push(close(ax + 864, ay)); }
+            Open::Character => { self.inventory(g, ax, ay, &mut v, "Character"); self.person(g, ax + 436, ay, full, &mut v); v.push(close(ax + 864, ay)); }
             Open::Entity(id) => if g.s.world.get(id).is_some() { self.inventory(g, ax, ay, &mut v, "Inventory"); self.entity(g, id, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); },
             Open::Tech => self.techs(g, &mut v),
             Open::Map => { v.push(Elem::Area { r: R::new(0, 0, w, h), act: Act::MapArea }); v.push(Elem::Label { x: 14, y: 10, size: 14, bold: true, text: "Map. Drag to move, scroll to zoom, M or E to close".into(), c: TEXT }); }
@@ -199,7 +210,7 @@ impl Ui {
         }
         if last.is_none() { v.push(Elem::Label { x, y: yy + 4, size: 12, bold: false, text: if searching { self.locked_name(g, &words).map_or("Nothing by that name".into(), |t| format!("{t} is not researched yet")) } else { "Nothing here yet".into() }, c: SOFT }); }
     }
-    fn crafting(&self, g: &Game, x: i32, y: i32, full: bool, v: &mut Vec<Elem>) {
+    pub fn crafting(&self, g: &Game, x: i32, y: i32, full: bool, v: &mut Vec<Elem>) {
         panel(v, R::new(x, y, 432, 440), "Crafting");
         self.recipes(g, x + 11, y + 40, v, Act::Recipe, full, &|r| g.p.recipes[r].hand);
         v.push(Elem::Label { x: x + 11, y: y + 416, size: 11, bold: false, text: "Click: craft 1.  Right-click: 5.  Shift+click: all.".into(), c: SOFT });
@@ -450,6 +461,7 @@ impl Ui {
         let n = if up { 1 } else { -1 };
         if self.open == Open::Map { self.map_zoom = (self.map_zoom + n).clamp(1, 10); }
         else if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
+        else if self.pick.is_none() && self.under(g).is_some() && match self.open { Open::Character => self.more.page == 1, Open::Entity(id) => g.s.world.get(id).and_then(|e| g.p.ents[e.p as usize].role).map_or(false, |r| r.asks()), _ => false } { self.move_groups(g, -n); }
         else if matches!(self.open, Open::Stats | Open::Power(_)) { let i = self.list_side(); self.move_list(g, i, -n); }
         else if self.open != Open::None && self.under(g).is_some() && !matches!(self.under(g), Some(Act::Quick(_) | Act::Bar(_) | Act::Do(_) | Act::OpenTech)) {}
         else if self.shift && g.s.player.tool == Tool::Paste { let l = &mut g.s.player.plans; let k = l.clips.len(); if k > 0 { l.clip = (l.clip + if up { 1 } else { k - 1 }) % k; g.say(format!("Copy {} of {k}", g.s.player.plans.clip + 1)); } }
@@ -478,7 +490,8 @@ impl Ui {
         g.s.player.same_press = false;
         let act = self.under(g);
         self.all = false;
-        if !matches!(act, Some(Act::Focus(_))) { self.field = None; }
+        if self.field.map_or(false, |f| act != Some(Act::Focus(f))) { self.leave_field(g); }
+        if self.more.names.is_some() && !matches!(act, Some(Act::Own(_))) { self.more.names = None; }
         if self.bar_menu.is_some() && !matches!(act, Some(Act::SetBar(..) | Act::Bar(_))) { self.bar_menu = None; }
         if let Some(act) = act { self.press(g, act, b); return; }
         let right = b == Mouse::Right;
@@ -514,7 +527,7 @@ impl Ui {
         if id != 0 && kind.map_or(false, |k| openable(k) || holds_fluid(k)) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
     }
     /// Open a window, or close them all.
-    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; }
+    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; }
 
     pub fn press(&mut self, g: &mut Game, act: Act, b: Mouse) {
         let right = b == Mouse::Right;
@@ -550,7 +563,10 @@ impl Ui {
             Act::Tab(k) => { if self.open == Open::Stats { self.stat_tab = k; self.only.clear(); self.rows = [0, 0]; } else { self.tab = k; self.search.clear(); } }
             Act::Span(k) => { self.span = k; self.rows = [0, 0]; }
             Act::ListBar(i) => self.jump_list(g, i),
-            Act::Focus(Field::Amount) => if let Some(k) = self.asking { if let Open::Entity(id) = self.open { self.ask_click(g, id, k, false); } },
+            Act::Focus(Field::Amount) => if let Some(k) = self.asking { self.ask_click(g, self.more.section, k, false); },
+            Act::Focus(Field::Most) => { let most = self.asker().zip(self.asking).and_then(|(w, k)| g.sections(w).get(self.more.section)?.asks.get(k)?.max); self.search = most.map_or(String::new(), |m| m.to_string()); self.field = Some(Field::Most); self.all = most.is_some(); }
+            Act::Focus(Field::Group(k)) => { if self.field != Some(Field::Group(k)) { self.search = self.asker().and_then(|w| g.sections(w).get(k).map(|s| s.name.clone())).unwrap_or_default(); self.field = Some(Field::Group(k)); self.all = !self.search.is_empty(); } }
+            Act::Own(o) => self.own_press(g, o, right),
             Act::Focus(f) => { self.field = Some(f); if right { self.text_mut().clear(); } }
             Act::Only(i) => if let Some(k) = self.only.iter().position(|x| *x == i) { self.only.remove(k); } else { self.only.push(i); },
             Act::AllLines => self.only.clear(),
@@ -563,7 +579,7 @@ impl Ui {
                     let one = g.s.world.get(id).map_or(false, |e| p.ents[e.p as usize].kind == Kind::Splitter);
                     g.adjust(id, |s| { if one && s.prio[1] == 0 { s.prio[1] = -1; } s.filters.retain(|x| *x != i); if k < s.filters.len() { s.filters[k] = i; } else { s.filters.push(i); } });
                 },
-                Some(Pick::Ask) => if let Open::Entity(id) = self.open { return self.ask_for(g, id, i); },
+                Some(Pick::Ask) => return self.ask_for(g, i),
                 Some(Pick::Icon(k)) => if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons[k] = i; } else { d.icons.push(i); } },
                 None => {}
             } self.pick = None; self.search.clear(); }
@@ -586,7 +602,7 @@ impl Ui {
                 let held = g.s.player.hand.get();
                 if right { g.adjust(id, |s| if k < s.filters.len() { s.filters.remove(k); }); } else { self.pick = Some(Pick::Set(k)); self.search.clear(); if let Some(i) = held { self.press(g, Act::Choose(i), b); } }
             },
-            Act::Ask(k) => if let Open::Entity(id) = self.open { self.ask_click(g, id, k, right); },
+            Act::Ask(k, i) => self.ask_click(g, k, i, right),
             Act::AskMore(n) => self.ask_more(g, n),
             Act::Buffers => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.from_buffers = !s.from_buffers); },
             Act::Rid => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.trash = !s.trash); },
@@ -748,13 +764,13 @@ impl Ui {
         match k { "shift" => { self.shift = true; return; } "ctrl" => { self.ctrl = true; return; } "alt" => { self.alt_down = true; self.alt_used = false; return; } _ => {} }
         g.s.player.same_press = false;
         // Anything but a digit ends the typing of a number and does what it always does.
-        if self.field == Some(Field::Amount) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete") && !(k.len() == 1 && k.as_bytes()[0].is_ascii_digit()) { self.field = None; self.all = false; }
+        if matches!(self.field, Some(Field::Amount | Field::Most)) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete") && !(k.len() == 1 && k.as_bytes()[0].is_ascii_digit()) { self.field = None; self.all = false; }
         if self.field.is_some() && !self.ctrl && !self.alt_down {
             match k {
-                "enter" | "escape" | "tab" => { self.field = None; self.all = false; }, "backspace" | "delete" => if std::mem::take(&mut self.all) { self.text_mut().clear(); } else { self.text_mut().pop(); },
+                "enter" | "escape" | "tab" => self.leave_field(g), "backspace" | "delete" => if std::mem::take(&mut self.all) { self.text_mut().clear(); } else { self.text_mut().pop(); },
                 _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { k.to_uppercase() } else { k.to_string() }, _ => return }; let all = std::mem::take(&mut self.all); let t = self.text_mut(); if all { t.clear(); } if t.len() < 40 { *t += &c; } }
             }
-            if self.field == Some(Field::Amount) { self.typed_amount(g); }
+            if matches!(self.field, Some(Field::Amount | Field::Most)) { self.typed_amount(g); }
             return;
         }
         if self.ctrl {
