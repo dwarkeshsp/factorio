@@ -17,9 +17,21 @@ pub const DX: [i32; 4] = [0, 1, 0, -1];
 pub const DY: [i32; 4] = [-1, 0, 1, 0];
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Debug)]
-pub struct Stack { pub item: Id, pub n: u32 }
+pub struct Stack {
+    pub item: Id, pub n: u32,
+    /// Health a building lost before it was picked up, in thousandths: the average over the stack.
+    #[serde(default, skip_serializing_if = "unhurt")] pub hurt: u32,
+}
+fn unhurt(h: &u32) -> bool { *h == 0 }
 impl Stack {
-    pub fn new(item: Id, n: u32) -> Stack { Stack { item, n } }
+    pub fn new(item: Id, n: u32) -> Stack { Stack { item, n, hurt: 0 } }
+    /// `n` of the same, as worn as these.
+    pub fn some(&self, n: u32) -> Stack { Stack { n, ..*self } }
+    /// Put `k` more on top, or start the stack with them. Damage is shared out over all of it.
+    pub fn pour(&mut self, more: Stack, k: u32) {
+        let hurt = if self.n == 0 { more.hurt } else { ((self.n as u64 * self.hurt as u64 + k as u64 * more.hurt as u64) / (self.n + k).max(1) as u64) as u32 };
+        *self = Stack { item: more.item, n: self.n + k, hurt };
+    }
     pub fn get(&self) -> Option<Id> { if self.n > 0 { Some(self.item) } else { None } }
 }
 

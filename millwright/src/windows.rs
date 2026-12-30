@@ -146,12 +146,15 @@ impl Ui {
             v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + row * (S + 2) - if row < 0 { 6 } else { 0 }, S, S), g: gl, act: Act::Do(gl), on, tip });
         }
         // What the buttons do with the tool in hand.
-        let hint = match t {
+        let paged = matches!(t, Tool::Print(i) if pl.plans.shelf.get(&i).map_or(false, |s| s.kind() == 3));
+        let hint = match g.tool() {
             Tool::None => "",
             Tool::Copy => "Copy: drag over buildings.  Shift: make it a blueprint.  Q: stop", Tool::Cut => "Cut: drag over buildings to copy them and mark them for removal.  Q: stop",
             Tool::Paste => "Paste: click to plan it.  R: turn.  H, V: flip.  Shift: build around obstacles.  Shift+wheel: older copies.  Q: stop",
-            Tool::NewPrint => "New blueprint: drag over buildings.  Q: stop", Tool::Print(_) => "Blueprint: click to plan it here.  R: turn.  H, V: flip.  Shift: build around obstacles.  Q: stop",
-            Tool::Decon => "Mark for removal: drag over things.  Shift or right button: take marks off.  Q: stop", Tool::Upgrade => "Mark for upgrade: drag over things.  Shift or right button: take marks off.  Q: stop",
+            Tool::NewPrint => "New blueprint: drag over buildings.  Q: stop", Tool::Print(_) if !paged => "Blueprint: click to plan it here.  R: turn.  H, V: flip.  Shift: build around obstacles.  Q: stop",
+            Tool::Print(_) => "Book: click to plan its blueprint here.  Shift+wheel: turn the pages.  R: turn.  H, V: flip.  Q: stop",
+            Tool::Downgrade => "",
+            Tool::Decon => "Mark for removal: drag over things.  Shift or right button: take marks off.  Q: stop", Tool::Upgrade => "Mark for upgrade: drag over things.  Right button: the way back.  Shift: take marks off.  Q: stop",
             Tool::Wire(_) => "Wire: click one thing, then the next.  The same again takes the wire off.  Q: stop",
             Tool::Artillery => "Artillery remote: click a spot, here or on the map (M), for one shell.  Q or right button: stop",
             Tool::Ghost(_) => "You have none, so this places a ghost to fill in later.  R: turn.  Q: stop",
@@ -171,7 +174,7 @@ impl Ui {
     fn link(&self, g: &Game, v: &mut Vec<Elem>, r: R, l: Option<Link>, act: Act) {
         let pl = &g.s.player;
         match l {
-            Some(Link::Tool(Tool::Print(i))) => v.push(Elem::Paper { r, icons: pl.plans.prints.get(i).map_or(vec![], |d| d.icons.clone()), act, name: pl.plans.prints.get(i).map_or(String::new(), |d| d.name.clone()), mark: pl.tool == Tool::Print(i) }),
+            Some(Link::Tool(Tool::Print(i))) => { let s = pl.plans.shelf.get(&i); v.push(Elem::Paper { r, icons: s.map_or(vec![], |d| d.icons().clone()), act, name: s.map_or(String::new(), |d| d.title()), mark: pl.tool == Tool::Print(i), what: s.map_or(0, |d| d.kind()) }) }
             Some(Link::Tool(t)) => { let (g, tip) = match t { Tool::Copy => (Glyph::Copy, "Copy"), Tool::Cut => (Glyph::Cut, "Cut"), Tool::NewPrint => (Glyph::Print, "New blueprint"), Tool::Upgrade => (Glyph::Upgrade, "Mark for upgrade"), _ => (Glyph::Decon, "Mark for removal") }; v.push(Elem::Glyph { r, g, act, on: pl.tool == t, tip }); }
             l => { let item = match l { Some(Link::Item(i)) => Some(i), _ => None }; let n = item.map_or(0, |k| pl.count(k) + if pl.hand.get() == Some(k) { pl.hand.n } else { 0 }); v.push(Elem::Slot { r, item, n, act, dim: n == 0, mark: item.is_some() && item == pl.hand.get() }); }
         }
@@ -380,56 +383,8 @@ impl Ui {
         self.side(v, x + 14, y + 84, "Consumption", s.map(|s| &s.0), &name, &watts, 60); self.side(v, x + 456, y + 84, "Production", s.map(|s| &s.1), &name, &watts, 60);
     }
 
-    pub fn library(&self, g: &Game, v: &mut Vec<Elem>) {
-        let (x, y) = self.place(620, 440);
-        panel(v, R::new(x, y, 620, 440), "Blueprint library");
-        v.push(close(x + 616, y));
-        v.push(Elem::Button { r: R::new(x + 14, y + 42, 150, 28), text: "New blueprint".into(), act: Act::Do(Glyph::Print), on: true });
-        label(v, x + 176, y + 48, 12, false, SOFT, "Click: take in hand.  Right-click: open.");
-        for (i, d) in g.s.player.plans.prints.iter().enumerate().take(28) {
-            let (cx, cy) = (x + 14 + i as i32 % 7 * 85, y + 82 + i as i32 / 7 * 88);
-            v.push(Elem::Paper { r: R::new(cx + 8, cy, 64, 64), icons: d.icons.clone(), act: Act::Take(i), name: d.name.clone(), mark: false });
-            label(v, cx, cy + 66, 11, false, TEXT, if d.name.chars().count() > 12 { d.name.chars().take(11).collect::<String>() + "." } else { d.name.clone() });
-        }
-        if g.s.player.plans.prints.is_empty() { for (k, t) in ["No blueprints yet.", "Press New blueprint, then drag over buildings to save their layout.", "Placing one lays out ghosts, which you fill in by building over them."].iter().enumerate() { label(v, x + 14, y + 90 + k as i32 * 20, 12, false, SOFT, *t); } }
-    }
-
-    pub fn drafting(&self, g: &Game, v: &mut Vec<Elem>) {
-        let Some(d) = &self.draft else { return };
-        let (x, y) = self.place(720, 480);
-        panel(v, R::new(x, y, 720, 480), if self.draft_of.is_some() { "Blueprint" } else { "New blueprint" });
-        v.push(close(x + 716, y));
-        label(v, x + 14, y + 46, 12, true, SOFT, "Name");
-        v.push(Elem::Field { r: R::new(x + 64, y + 42, 236, 26), text: d.name.clone(), hint: "Click to name it", field: Field::Name, on: self.field == Some(Field::Name), all: self.all });
-        label(v, x + 14, y + 86, 12, true, SOFT, "Icons");
-        for k in 0..4 { let r = R::new(x + 64 + k * 42, y + 76, S, S); v.push(Elem::Slot { r, item: d.icons.get(k as usize).copied(), n: 0, act: Act::DraftIcon(k as usize), dim: false, mark: false }); }
-        label(v, x + 14, y + 128, 12, true, SOFT, format!("{} things, {} by {} tiles", d.parts.len(), d.w, d.h));
-        let things: Vec<(Option<Id>, u32)> = d.count().iter().map(|(e, n)| (g.p.ents[*e as usize].item, *n)).chain(d.modules().iter().map(|(i, n)| (Some(*i), *n))).collect();
-        for (k, (item, n)) in things.iter().take(42).enumerate() { v.push(Elem::Slot { r: R::new(x + 14 + k as i32 % 7 * 42, y + 150 + k as i32 / 7 * 42, S, S), item: *item, n: *n, act: Act::Panel, dim: false, mark: false }); }
-        v.push(Elem::Plan { r: R::new(x + 320, y + 42, 386, 380), print: d.clone() });
-        let by = y + 440;
-        v.push(Elem::Button { r: R::new(x + 556, by, 150, 28), text: if self.draft_of.is_some() { "Save" } else { "Create blueprint" }.into(), act: Act::SaveDraft, on: true });
-        v.push(Elem::Button { r: R::new(x + 14, by, 100, 28), text: if self.draft_of.is_some() { "Delete" } else { "Discard" }.into(), act: Act::DropDraft, on: true });
-        v.push(Elem::Button { r: R::new(x + 124, by, 180, 28), text: "Upgrade its things".into(), act: Act::UpgradeDraft, on: true });
-    }
-
-    pub fn planner(&self, g: &Game, up: bool, v: &mut Vec<Elem>) {
-        let l = &g.s.player.plans;
-        let (x, y) = self.place(460, 356);
-        panel(v, R::new(x, y, 460, 356), if up { "Upgrade planner" } else { "Deconstruction planner" });
-        v.push(close(x + 456, y));
-        let slot = |v: &mut Vec<Elem>, r: R, e: Option<Id>, act: Act| v.push(Elem::Slot { r, item: e.and_then(|e| g.p.ents[e as usize].item), n: 0, act, dim: false, mark: false });
-        if up {
-            for (k, t) in ["Left: what to change. Right: what it becomes. Right-click clears.", "With nothing set, everything goes up one step where it can."].iter().enumerate() { label(v, x + 14, y + 42 + k as i32 * 18, 12, false, SOFT, *t); }
-            for k in 0..12 { let (cx, cy) = (x + 14 + k as i32 % 3 * 148, y + 90 + k as i32 / 3 * 54); let q = l.rules.get(k); slot(v, R::new(cx, cy, S, S), q.map(|q| q.0), Act::Rule(k, false)); v.push(Elem::Line { x0: cx + 46, y0: cy + 20, x1: cx + 62, y1: cy + 20, c: SOFT }); v.push(Elem::Line { x0: cx + 57, y0: cy + 15, x1: cx + 62, y1: cy + 20, c: SOFT }); v.push(Elem::Line { x0: cx + 57, y0: cy + 25, x1: cx + 62, y1: cy + 20, c: SOFT }); slot(v, R::new(cx + 68, cy, S, S), q.and_then(|q| q.1), Act::Rule(k, true)); }
-        } else {
-            for (k, t) in ["Only these are marked. With nothing set, everything is.", "Click to choose, right-click to clear."].iter().enumerate() { label(v, x + 14, y + 42 + k as i32 * 18, 12, false, SOFT, *t); }
-            for k in 0..20 { slot(v, R::new(x + 14 + k as i32 % 10 * 42, y + 90 + k as i32 / 10 * 42, S, S), l.decon_only.get(k).copied(), Act::Filter(k)); }
-            v.push(Elem::Tab { r: R::new(x + 14, y + 192, 200, 28), text: "Trees and rocks only".into(), act: Act::Wild, on: l.wild_only });
-        }
-        v.push(Elem::Button { r: R::new(x + 300, y + 314, 146, 28), text: "Take in hand".into(), act: Act::Do(if up { Glyph::Upgrade } else { Glyph::Decon }), on: true });
-    }
-
+    /// The first half of a pair of the upgrade planner that is open.
+    fn pair(&self, g: &Game, k: usize) -> Option<Id> { let l = &g.s.player.plans; match self.more.planner.and_then(|i| l.shelf.get(&i)).map(|s| &s.what) { Some(crate::sheets::What::Upgrade(d)) => d, _ => &l.upgrade_rules }.get(k).map(|r| r.0) }
     /// The item selection window, over whatever is open.
     pub fn picker(&self, g: &Game, v: &mut Vec<Elem>) {
         let p = &g.p;
@@ -438,7 +393,8 @@ impl Ui {
         v.push(Elem::Area { r: R::new(0, 0, self.w, self.h), act: Act::Panel });
         v.push(Elem::Panel { r: R::new(x, y, 432, 440), title: title.into() });
         let list: Vec<(Id, usize)> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; match self.pick {
-            Some(Pick::Only(_) | Pick::From(_)) => e.is_some(), Some(Pick::To(k)) => match (e, g.s.player.plans.rules.get(k)) { (Some(e), Some(r)) => e != r.0 && family(p, r.0, e), _ => false }, Some(Pick::Set(_) | Pick::Ask) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
+            Some(Pick::Only(k)) if k >= 100 => p.items[*i as usize].floor > 0 || p.items[*i as usize].fills, Some(Pick::Only(_)) => e.is_some(), Some(Pick::From(_)) => e.is_some() || p.items[*i as usize].module.is_some(),
+            Some(Pick::To(k)) => match self.pair(g, k) { Some(r) => *i != r && match (e, p.items[r as usize].place) { (Some(e), Some(r)) => family(p, r, e), _ => p.items[r as usize].module.is_some() && p.items[*i as usize].module.is_some() }, None => false }, Some(Pick::Set(_) | Pick::Ask) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
         self.shelves(g, x + 11, y + 40, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
         v.push(close(x + 428, y));
     }

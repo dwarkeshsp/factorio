@@ -65,10 +65,11 @@ impl Game {
     /// How many more of an item fit in the inventory.
     pub fn space_for(&self, i: Id) -> u32 { let cap = self.p.stack(i); let free = self.s.player.inv.iter().filter(|s| s.n == 0).count().saturating_sub((self.s.player.hand.n > 0 && self.s.player.kept.is_some()) as usize) as u32; free * cap + self.s.player.inv.iter().filter(|s| s.n > 0 && s.item == i).map(|s| cap.saturating_sub(s.n)).sum::<u32>() }
     /// Move something to the trash slots. Returns how much went.
-    pub fn to_trash(&mut self, i: Id, n: u32) -> u32 {
+    pub fn to_trash(&mut self, more: Stack) -> u32 {
+        let Stack { item: i, n, .. } = more;
         let cap = self.p.stack(i);
         let mut left = n;
-        for pass in 0..2 { for s in &mut self.s.player.logi.trash { if left > 0 && ((pass == 0 && s.n > 0 && s.item == i && s.n < cap) || (pass == 1 && s.n == 0)) { let k = left.min(cap - s.n); *s = Stack::new(i, s.n + k); left -= k; } } }
+        for pass in 0..2 { for s in &mut self.s.player.logi.trash { if left > 0 && ((pass == 0 && s.n > 0 && s.item == i && s.n < cap) || (pass == 1 && s.n == 0)) { let k = left.min(cap - s.n); s.pour(more, k); left -= k; } } }
         n - left
     }
     /// What the player has too much of goes to the trash slots, for robots to take away.
@@ -82,7 +83,7 @@ impl Game {
         for (i, n) in sum {
             let most = match want.iter().find(|a| a.item == i) { Some(a) => match a.max { Some(m) => m, None => continue }, None if self.s.player.logi.rid => 0, None => continue };
             let over = (n + self.s.player.hand.get().filter(|h| *h == i).map_or(0, |_| self.s.player.hand.n)).saturating_sub(most).min(n);
-            if over > 0 { let k = self.to_trash(i, over); self.s.player.take(i, k); }
+            if over > 0 { let got = self.s.player.draw(i, over); let k = self.to_trash(got); if k < got.n { let p = self.p.clone(); self.s.player.stow(&p, got.some(got.n - k)); } }
         }
     }
 
@@ -242,13 +243,13 @@ impl Ui {
         let half = |n: u32| if right { (n + 1) / 2 } else { n };
         if self.shift || self.ctrl {
             if s.n == 0 { return; }
-            if self.ctrl { for j in 0..g.s.player.logi.trash.len() { let t = g.s.player.logi.trash[j]; if t.n > 0 && t.item == s.item { let k = g.s.player.add(&p, t.item, half(t.n)); g.s.player.logi.trash[j].n -= k; } } }
-            else { let k = g.s.player.add(&p, s.item, half(s.n)); g.s.player.logi.trash[i].n -= k; }
+            if self.ctrl { for j in 0..g.s.player.logi.trash.len() { let t = g.s.player.logi.trash[j]; if t.n > 0 && t.item == s.item { let k = g.s.player.stow(&p, t.some(half(t.n))); g.s.player.logi.trash[j].n -= k; } } }
+            else { let k = g.s.player.stow(&p, s.some(half(s.n))); g.s.player.logi.trash[i].n -= k; }
             return;
         }
-        if h.n == 0 { if s.n > 0 { let k = half(s.n); g.s.player.logi.trash[i].n -= k; g.s.player.hand = Stack::new(s.item, k); g.s.player.tool = crate::plans::Tool::None; } return; }
+        if h.n == 0 { if s.n > 0 { let k = half(s.n); g.s.player.logi.trash[i].n -= k; g.s.player.hand = s.some(k); g.s.player.tool = crate::plans::Tool::None; } return; }
         let k = if right { 1 } else { h.n };
-        if s.n == 0 || s.item == h.item { let k = k.min(p.stack(h.item).saturating_sub(s.n)); g.s.player.logi.trash[i] = Stack::new(h.item, s.n + k); g.s.player.hand.n -= k; }
+        if s.n == 0 || s.item == h.item { let k = k.min(p.stack(h.item).saturating_sub(s.n)); g.s.player.logi.trash[i].pour(h, k); g.s.player.hand.n -= k; }
         else if !right { g.s.player.logi.trash[i] = h; g.s.player.hand = s; }
     }
 

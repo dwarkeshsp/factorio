@@ -57,16 +57,17 @@ pub fn run(w: &World, e: &Ent) -> u8 { (0..4).fold(0, |m, d| if w.at(e.x + DX[d]
 
 impl Game {
     pub fn fish(&self) -> &[(i32, i32)] { self.s.terrain.fish.as_deref().unwrap_or(&[]) }
+    /// Where a fish is now. One that is marked to be caught holds still.
+    pub fn swims(&self, home: (i32, i32)) -> (i32, i32, bool) { swim(home, self.s.player.plans.fish.get(&crate::plans::tile(home.0, home.1)).copied().unwrap_or(self.s.world.tick)) }
     /// The fish at a point, if one is within `r` of it.
     pub fn fish_near(&self, x: i32, y: i32, r: i32) -> Option<usize> {
-        let t = self.s.world.tick;
         let f = self.fish();
         // They are kept in rows, so only a few of them need looking at.
         let row = y.div_euclid(T);
         let (a, b) = (f.partition_point(|h| h.1 < row - 3), f.partition_point(|h| h.1 <= row + 3));
-        (a..b).filter(|i| (f[*i].0 * T - x).abs() < 4 * T).map(|i| { let q = swim(f[i], t); ((q.0 - x).pow(2) + (q.1 - y).pow(2), i) }).filter(|q| q.0 <= r * r).min().map(|q| q.1)
+        (a..b).filter(|i| (f[*i].0 * T - x).abs() < 4 * T).map(|i| { let q = self.swims(f[i]); ((q.0 - x).pow(2) + (q.1 - y).pow(2), i) }).filter(|q| q.0 <= r * r).min().map(|q| q.1)
     }
-    pub fn fish_on(&self, tx: i32, ty: i32) -> Option<usize> { let t = self.s.world.tick; let f = self.fish(); let (a, b) = (f.partition_point(|h| h.1 < ty - 2), f.partition_point(|h| h.1 <= ty + 2)); (a..b).find(|i| { let q = swim(f[*i], t); (q.0.div_euclid(T), q.1.div_euclid(T)) == (tx, ty) }) }
+    pub fn fish_on(&self, tx: i32, ty: i32) -> Option<usize> { let f = self.fish(); let (a, b) = (f.partition_point(|h| h.1 < ty - 2), f.partition_point(|h| h.1 <= ty + 2)); (a..b).find(|i| { let q = self.swims(f[*i]); (q.0.div_euclid(T), q.1.div_euclid(T)) == (tx, ty) }) }
     pub fn lose_fish(&mut self, i: usize) { if let Some(f) = &mut self.s.terrain.fish { f.remove(i); } }
     /// Everything alive in the water within `r` of a point dies.
 pub fn kill_fish(&mut self, x: i32, y: i32, r: i32) {
@@ -108,16 +109,17 @@ pub fn kill_fish(&mut self, x: i32, y: i32, r: i32) {
         }
     }
     fn spend(&mut self, i: Id, n: u32) { self.s.player.hand.n -= n; if self.s.player.hand.n == 0 { let k = self.s.player.take(i, self.p.stack(i)); self.s.player.hand = Stack::new(i, k); } }
+    /// Is there landfill here with nothing on it?
+    pub fn can_dig(&self, tx: i32, ty: i32) -> bool { self.s.terrain.filled.contains(&(tx, ty)) && self.s.world.id_at(tx, ty) == 0 && !self.s.world.floor.contains_key(&(tx, ty)) && !self.s.world.ground.contains_key(&(tx, ty)) && self.s.player.tile() != (tx, ty) }
+    pub fn dig_out(&mut self, tx: i32, ty: i32) { self.s.terrain.filled.remove(&(tx, ty)); self.s.world.water[World::ix(tx, ty).unwrap()] = true; self.s.world.version += 1; }
     /// Dig landfill out again under the brush, where nothing stands on it. Gives the tiles.
     pub fn dig(&mut self, i: Id, x: i32, y: i32, n: i32) -> usize {
         let p = self.p.clone();
         let mut dug = 0;
         for ty in y..y + n { for tx in x..x + n {
-            if !self.s.terrain.filled.contains(&(tx, ty)) || self.s.world.id_at(tx, ty) != 0 || self.s.world.floor.contains_key(&(tx, ty)) || self.s.world.ground.contains_key(&(tx, ty)) || self.s.player.tile() == (tx, ty) { continue; }
+            if !self.can_dig(tx, ty) { continue; }
             if self.s.player.add(&p, i, 1) == 0 { self.say("Inventory is full"); return dug; }
-            self.s.terrain.filled.remove(&(tx, ty));
-            self.s.world.water[World::ix(tx, ty).unwrap()] = true;
-            self.s.world.version += 1;
+            self.dig_out(tx, ty);
             dug += 1;
         } }
         dug

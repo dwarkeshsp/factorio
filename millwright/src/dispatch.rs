@@ -227,7 +227,7 @@ impl Game {
         let need = Game::to_stop(t.speed, d.brake) + 3 * t.speed + FX;
         let mut blocked = false;
         loop {
-            if t.held >= t.route.len() { if left > need || !self.go_on(t) { break; } continue; }
+            if t.held >= t.route.len() { if left > need || !self.next_leg(t) { break; } continue; }
             if self.net.gate(t.route[t.held]).0.is_none() { left += self.net.len(t.route[t.held].0); t.held += 1; continue; }
             if left > need { break; }
             let was = t.held;
@@ -287,7 +287,7 @@ impl Game {
         }
     }
     /// A stop without conditions is only passed: go on to the next before getting there. False if it must stop.
-    fn go_on(&mut self, t: &mut Train) -> bool {
+    fn next_leg(&mut self, t: &mut Train) -> bool {
         let Some(o) = self.order_of(t) else { return false };
         if !o.waits.is_empty() || (t.extra.is_empty() && t.plan.orders.iter().all(|o| o.waits.is_empty()) && t.plan.orders.len() < 2) || t.route.len() > 4000 { return false; }
         let (at, extra, stop) = (t.at, t.extra.clone(), t.stop.take());

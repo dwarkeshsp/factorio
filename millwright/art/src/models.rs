@@ -6,14 +6,15 @@ pub struct Job { pub key: String, pub w: f32, pub h: f32, pub top: f32, pub s: S
 type Jobs = Vec<Job>;
 const F: u32 = 8;
 
-fn put(j: &mut Jobs, key: String, w: f32, h: f32, top: f32, s: Solid) { j.push(Job { key, w, h, top, s, shadow: true, scale: 1.0 }); }
-fn turned(j: &mut Jobs, name: &str, w: f32, h: f32, top: f32, dirs: u8, f: u32, state: &str, s: &Solid) {
+pub(crate) fn put(j: &mut Jobs, key: String, w: f32, h: f32, top: f32, s: Solid) { j.push(Job { key, w, h, top, s, shadow: true, scale: 1.0 }); }
+pub(crate) fn turned(j: &mut Jobs, name: &str, w: f32, h: f32, top: f32, dirs: u8, f: u32, state: &str, s: &Solid) {
     for d in 0..dirs { let (tw, th) = if d % 2 == 1 { (h, w) } else { (w, h) }; put(j, format!("{name}/{d}/{f}{state}"), tw, th, top, s.quarter(w, h, d)); }
 }
-struct Pal { iron: Mat, dark: Mat, black: Mat, bright: Mat, copper: Mat, yellow: Mat, rubber: Mat, brass: Mat, glass: Mat, fire: Mat, ember: Mat }
-fn pal() -> Pal { Pal { iron: mat(0x8a8d8c, 0.7), dark: mat(0x4a4a48, 0.55), black: mat(0x1d1c1b, 0.2), bright: mat(0x9a9d9b, 0.75), copper: mat(0xb8713f, 0.8), yellow: mat(0xd9a02b, 0.3), rubber: mat(0x2b2a29, 0.05), brass: mat(0xb39a55, 0.8), glass: mat(0x3d86a8, 0.6).clean(), fire: mat(0xff7a14, 0.0).clean().glow(1.3), ember: mat(0x2a1712, 0.0) } }
+#[allow(dead_code)]
+pub(crate) struct Pal { pub iron: Mat, pub dark: Mat, pub black: Mat, pub bright: Mat, pub copper: Mat, pub yellow: Mat, pub rubber: Mat, pub brass: Mat, pub glass: Mat, pub fire: Mat, pub ember: Mat }
+pub(crate) fn pal() -> Pal { Pal { iron: mat(0x8a8d8c, 0.7), dark: mat(0x4a4a48, 0.55), black: mat(0x1d1c1b, 0.2), bright: mat(0x9a9d9b, 0.75), copper: mat(0xb8713f, 0.8), yellow: mat(0xd9a02b, 0.3), rubber: mat(0x2b2a29, 0.05), brass: mat(0xb39a55, 0.8), glass: mat(0x3d86a8, 0.6).clean(), fire: mat(0xff7a14, 0.0).clean().glow(1.3), ember: mat(0x2a1712, 0.0) } }
 
-fn flange(s: &mut Solid, x: f32, y: f32, d: u8, p: &Pal) {
+pub(crate) fn flange(s: &mut Solid, x: f32, y: f32, d: u8, p: &Pal) {
     // A pipe stub leaving the edge of a machine: (x, y) is the middle of the edge tile's outer side.
     let (dx, dy) = [(0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)][d as usize];
     s.tube([x - dx * 0.55, y - dy * 0.55, 0.3], [x, y, 0.3], 0.18, p.iron).tube([x - dx * 0.13, y - dy * 0.13, 0.3], [x - dx * 0.02, y - dy * 0.02, 0.3], 0.245, p.dark);
@@ -344,7 +345,7 @@ fn wall(mask: u32) -> Solid {
 }
 
 fn r1(i: u32, k: u32) -> f32 { noise([i as f32 * 7.31 + 0.5, k as f32 * 3.17 + 0.5, 0.5]).fract() }
-fn rnd(i: u32, k: u32) -> f32 { let mut h = i.wrapping_mul(0x9E3779B1) ^ k.wrapping_mul(0x85EBCA77); h ^= h >> 15; h = h.wrapping_mul(0x2C1B3C6D); h ^= h >> 12; h = h.wrapping_mul(0x297A2D39); h ^= h >> 15; (h & 0xffff) as f32 / 65535.0 }
+pub(crate) fn rnd(i: u32, k: u32) -> f32 { let mut h = i.wrapping_mul(0x9E3779B1) ^ k.wrapping_mul(0x85EBCA77); h ^= h >> 15; h = h.wrapping_mul(0x2C1B3C6D); h ^= h >> 12; h = h.wrapping_mul(0x297A2D39); h ^= h >> 15; (h & 0xffff) as f32 / 65535.0 }
 
 fn tree(k: u32) -> (Solid, f32) {
     let mut s = Solid::new(); let _ = r1; let bark = mat([0x5b4630, 0x6a5a48, 0x4b3b2c][k as usize % 3], 0.0);
@@ -365,7 +366,7 @@ fn tree(k: u32) -> (Solid, f32) {
 }
 fn rock(k: u32) -> Solid { let mut s = Solid::new(); let c = mat([0x81786a, 0x736a5b][k as usize % 2], 0.0); s.bx([0.42, 0.42, -0.3], [1.16, 1.16, 1.05], 0.18, c).yaw(k as f32 * 0.7 + 0.3); for i in 0..6 { let a = i as f32 * 1.13 + k as f32 * 0.8; let r = 0.28 + rnd(i, k) * 0.2; s.bx([1.0 + a.cos() * 0.5 - r, 1.0 + a.sin() * 0.45 - r, -0.2], [r * 2.0, r * 1.7, 0.5 + rnd(i, k + 5) * 0.6], 0.1, c).yaw(a * 1.7).melt(0.05); } s }
 /// A broken lump: a few blunt blocks run together at odd angles.
-fn lump(s: &mut Solid, x: f32, y: f32, z: f32, r: f32, k: u32, m: Mat) { for q in 0..3u32 { let (a, h) = (rnd(k, q + 5) * 3.0, r * (0.75 + 0.5 * rnd(k, q + 9))); let (dx, dy) = ((rnd(k, q + 13) - 0.5) * r * 0.9, (rnd(k, q + 17) - 0.5) * r * 0.9); s.bx([x + dx - r * 0.72, y + dy - r * 0.6, z - h], [r * 1.44, r * 1.2, h * 2.0], r * 0.16, m).yaw(a); } }
+pub(crate) fn lump(s: &mut Solid, x: f32, y: f32, z: f32, r: f32, k: u32, m: Mat) { for q in 0..3u32 { let (a, h) = (rnd(k, q + 5) * 3.0, r * (0.75 + 0.5 * rnd(k, q + 9))); let (dx, dy) = ((rnd(k, q + 13) - 0.5) * r * 0.9, (rnd(k, q + 17) - 0.5) * r * 0.9); s.bx([x + dx - r * 0.72, y + dy - r * 0.6, z - h], [r * 1.44, r * 1.2, h * 2.0], r * 0.16, m).yaw(a); } }
 fn ore(color: u32, level: u32, v: u32) -> Solid {
     let mut s = Solid::new(); let n = [3, 6, 11, 18][level as usize];
     for i in 0..n { let k = v * 50 + i + level * 900; let r = 0.06 + 0.055 * rnd(k, 1) + level as f32 * 0.01; let f = 0.78 + 0.45 * rnd(k, 4); let m = mat(color, 0.25); lump(&mut s, 0.07 + 0.86 * rnd(k, 2), 0.07 + 0.86 * rnd(k, 3), r * 0.3, r, k, Mat { c: [m.c[0] * f, m.c[1] * f, m.c[2] * f], ..m }); }
@@ -633,7 +634,7 @@ pub fn all(icons: &[(String, String, u32)]) -> Jobs {
     for k in 0..5 { turned(&mut j, "flamethrower-turret", 2.0, 3.0, 1.4, 4, k, "", &flame_turret(k)); }
     for k in 0..8 { let (s, t) = tree(k); put(&mut j, format!("tree/{k}/0"), 1.0, 1.0, t, s); }
     for k in 0..4 { put(&mut j, format!("rock/{k}/0"), 2.0, 2.0, 1.1, rock(k)); }
-    for (n, c) in [("iron-ore", 0x51758f), ("copper-ore", 0xb2602f), ("coal", 0x2a2826), ("stone", 0xa8977a)] { for l in 0..4 { for v in 0..4 { put(&mut j, format!("ore:{n}/{l}/{v}"), 1.0, 1.0, 0.3, ore(c, l, v)); } } }
+    for (n, c) in [("iron-ore", 0x51758f), ("copper-ore", 0xb2602f), ("coal", 0x2a2826), ("stone", 0xa8977a), ("uranium-ore", 0x6fae3c)] { for l in 0..4 { for v in 0..4 { put(&mut j, format!("ore:{n}/{l}/{v}"), 1.0, 1.0, 0.3, ore(c, l, v)); } } }
     for d in 0..8 { put(&mut j, format!("person/{d}/idle"), 1.0, 1.0, 1.65, person(d, None)); for f in 0..8 { put(&mut j, format!("person/{d}/{f}"), 1.0, 1.0, 1.65, person(d, Some(f))); for (t, n) in ["small-biter", "medium-biter"].iter().enumerate() { put(&mut j, format!("{n}/{d}/{f}"), 1.0, 1.0, 0.8, biter(d, f, t)); } } }
     for f in 0..F { put(&mut j, format!("biter-spawner/0/{f}"), 5.0, 5.0, 2.2, nest(f, false)); put(&mut j, format!("spitter-spawner/0/{f}"), 5.0, 5.0, 2.2, nest(f, true)); }
     for (n, c) in ARMS { j.push(Job { key: format!("item:{n}"), w: 2.5, h: 1.0, top: 1.4, s: inserter_icon(c, if n.starts_with("long") { 1.7 } else { 1.05 }), shadow: false, scale: 1.0 }); }
@@ -651,8 +652,10 @@ pub fn all(icons: &[(String, String, u32)]) -> Jobs {
     for d in 0..8 { for f in 0..8 { beast(format!("small-spitter/{d}/{f}"), 1.0, 0.9, spitter(d, f, 0)); } for f in (0..8).step_by(2) { beast(format!("medium-spitter/{d}/{f}"), 1.3, 0.9, spitter(d, f, 1)); beast(format!("big-spitter/{d}/{f}"), 1.8, 0.9, spitter(d, f, 2)); beast(format!("behemoth-spitter/{d}/{f}"), 2.5, 0.9, spitter(d, f, 3)); beast(format!("big-biter/{d}/{f}"), 1.8, 0.95, biter(d, f, 2)); beast(format!("behemoth-biter/{d}/{f}"), 2.5, 0.95, biter(d, f, 3)); }
         for f in 0..4 { beast(format!("worm/{d}/{f}"), 2.0, 1.4, worm(d, f)); } }
     for (t, n) in ["small", "medium", "big", "behemoth"].iter().enumerate() { beast(format!("{n}-dead"), [1.0, 1.0, 1.8, 2.5][t], 0.4, dead(t)); } beast("fallen".into(), 1.0, 0.5, fallen());
+    crate::weapons::all(&mut j);
     for k in 0..8 { put(&mut j, format!("decal:{k}"), 1.0, 1.0, 0.6, decal(k)); }
-    for (id, kind, c) in icons { if let Some(s) = item(kind, *c) { j.push(Job { key: format!("item:{id}"), w: 1.0, h: 1.0, top: 1.0, s, shadow: false, scale: 1.0 }); } }
     crate::trains::all(&mut j);
+    crate::nuclear::all(&mut j);
+    for (id, kind, c) in icons { if let Some(s) = if id == "land-mine" { Some(crate::weapons::mine(false)) } else { crate::items::look(id, *c) }.or_else(|| item(kind, *c)) { j.push(Job { key: format!("item:{id}"), w: 1.0, h: 1.0, top: 1.0, s, shadow: false, scale: 1.0 }); } }
     j
 }

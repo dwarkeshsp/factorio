@@ -295,7 +295,7 @@ fn blueprints_are_named_kept_and_placed() {
     for k in ["shift+r", "o", "w", "space", "2", "enter"] { key(&mut s, k); }
     assert!(s.g.s.player.keys == [false; 4], "typing must not walk");
     s.ui.press(&mut s.g, Act::SaveDraft, Mouse::Left);
-    assert_eq!((s.g.s.player.plans.prints[0].name.as_str(), s.g.s.player.tool, s.ui.open), ("Row 2", Tool::Print(0), Open::None));
+    assert_eq!((s.g.s.player.plans.shelf[&0].name(), s.g.s.player.tool, s.ui.open), ("Row 2", Tool::Print(0), Open::None));
     click(&mut s, &[], "left", 4, 3);
     assert_eq!(s.g.s.player.plans.ghosts.len(), 3);
 }
@@ -600,16 +600,15 @@ fn floors_can_be_undone_and_landfill_says_it_stays() {
     drag(&mut s, &[], "left", &[(3, 3), (7, 3)]);
     let laid = s.g.s.world.floor.len();
     assert!(laid >= 8, "{laid}");
+    // Undoing marks the floor to be taken up, doing it again takes the marks off, and so it works from far away too.
     key(&mut s, "ctrl+z");
-    assert_eq!((s.g.s.world.floor.len(), s.g.s.player.count(c) + s.g.s.player.hand.n), (0, 20));
-    key(&mut s, "ctrl+y");
-    assert_eq!((s.g.s.world.floor.len(), s.g.s.player.count(c) + s.g.s.player.hand.n), (laid, 20 - laid as u32));
-    // From far away nothing changes, and the deed can still be undone later.
+    assert_eq!((s.g.s.world.floor.len(), s.g.s.player.plans.lifts.len()), (laid, laid));
     let x = s.g.s.player.x; s.g.s.player.x += 60 * T;
-    key(&mut s, "ctrl+z");
-    assert!(s.g.messages.iter().any(|m| m.0.contains("Too far away to undo")));
+    key(&mut s, "ctrl+y");
+    assert_eq!(s.g.s.player.plans.lifts.len(), 0);
     s.g.s.player.x = x;
-    key(&mut s, "ctrl+z");
+    assert_eq!(s.g.s.player.count(c) + s.g.s.player.hand.n, 20 - laid as u32);
+    drag(&mut s, &[], "right", &[(3, 3), (7, 3)]);
     assert_eq!(s.g.s.world.floor.len(), 0);
     let i = World::ix(tx + 5, ty + 5).unwrap(); s.g.s.world.water[i] = true;
     give(&mut s.g, "landfill", 5);
