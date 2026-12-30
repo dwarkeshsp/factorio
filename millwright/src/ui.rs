@@ -25,7 +25,7 @@ pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), 
 pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize) }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Glyph { Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
+pub enum Glyph { Alerts, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, /** The small map. */ Small, TechArea,
@@ -36,7 +36,7 @@ pub enum Act {
     Flush,
     /// A chest's requests: a slot, more or fewer, and the two switches.
     Ask(usize, usize), AskMore(i32), Buffers, Rid,
-    Own(crate::personal::Own), Lib(crate::library::Lib),
+    Own(crate::personal::Own), Lib(crate::library::Lib), /** A sign that something is wrong, and the switch for its kind. */ Alert(crate::alerts::Alarm, usize), AlertOn(crate::alerts::Alarm),
 }
 pub enum Elem {
     Panel { r: R, title: String },
@@ -91,7 +91,7 @@ pub struct More {
     pub section: usize, pub names: Option<usize>,
     /// The book that is open in the library, the planner that is open, and the sheet that a second click throws away.
     /// The middle of the view while looking from afar, in world units.
-    pub far: Option<(i32, i32)>, /** The map instead of the world itself. */ pub chart: bool, pub keys: [bool; 4],
+    pub far: Option<(i32, i32)>, /** The map instead of the world itself. */ pub chart: bool, /** The switches for alerts are shown; the place the next click on an alert goes to. */ pub alerts: bool, pub next_alert: usize, pub keys: [bool; 4],
     pub folder: Option<usize>, pub planner: Option<usize>, pub sure: Option<usize>,
     /// Left out of the blueprint being set up; its questions are shown instead of its parts.
     pub no_tiles: bool, pub no_mods: bool, pub params: bool,
@@ -575,6 +575,8 @@ impl Ui {
         let p = g.p.clone();
         match act {
             Act::Panel | Act::Look(_) | Act::Rack | Act::Alarm => {}
+            Act::Alert(a, i) => self.alert_click(g, a, i, right),
+            Act::AlertOn(a) => g.s.alerts.off ^= 1 << a as u8,
             Act::Armor => g.armor_click(self.shift || self.ctrl),
             Act::Gun(i) | Act::Ammo(i) => g.rack_click(i, matches!(act, Act::Gun(_)), self.shift || self.ctrl),
             Act::Title => self.moving = Some(self.mouse),
@@ -792,6 +794,7 @@ impl Ui {
             Glyph::Paste => if g.s.player.plans.clips.is_empty() { g.say("Nothing copied yet") } else { tool(self, g, Tool::Paste) },
             Glyph::Decon => if right { self.planners(false); } else { tool(self, g, Tool::Decon) }, Glyph::Upgrade => if right { self.planners(true); } else { tool(self, g, Tool::Upgrade) },
             Glyph::Library => self.toggle(g, Open::Library), Glyph::Tech => self.toggle(g, Open::Tech), Glyph::Stats => self.toggle(g, Open::Stats), Glyph::Map => self.toggle_map(g), Glyph::Help => self.toggle(g, Open::Help),
+            Glyph::Alerts => self.more.alerts = !self.more.alerts,
             // The remote also works on the map, so that stays open.
             Glyph::Artillery => if g.has_artillery() { if g.s.player.tool == Tool::Artillery { g.s.player.tool = Tool::None; } else { self.show(Open::None); self.hold(g, Tool::Artillery); } } else { g.say("Artillery has to be researched first") },
             Glyph::Trash => {}

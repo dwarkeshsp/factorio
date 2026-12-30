@@ -363,7 +363,7 @@ fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
     cv.rect(x - 3, y - 3, n + 6, n + 6, EDGE);
     let v = &sp.small_map.as_ref().unwrap().1;
     for j in 0..n { for i in 0..n { cv.dot(x + i, y + j, v[(j * n + i) as usize]); } }
-    for (t, c, s) in combat_view::dots(g) { let (i, j) = ((t.0 - px + n / 2).clamp(0, n - 1), (t.1 - py + n / 2).clamp(0, n - 1)); if s < 7 && (i, j) != (t.0 - px + n / 2, t.1 - py + n / 2) { continue; } cv.rect((x + i - s / 2).max(x), (y + j - s / 2).max(y), s, s, c); }
+    for (t, c, s) in combat_view::dots(g).into_iter().chain(crate::alerts::dots(g, None)) { let (i, j) = ((t.0 - px + n / 2).clamp(0, n - 1), (t.1 - py + n / 2).clamp(0, n - 1)); if s < 7 && (i, j) != (t.0 - px + n / 2, t.1 - py + n / 2) { continue; } cv.rect((x + i - s / 2).max(x), (y + j - s / 2).max(y), s, s, c); }
     cv.rect(x + n / 2 - 2, y + n / 2 - 2, 5, 5, EDGE);
     cv.rect(x + n / 2 - 1, y + n / 2 - 1, 3, 3, rgb(0xffffff));
 }
@@ -374,7 +374,7 @@ fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     crate::ordnance_view::map(cv, g, ui);
     let z = ui.map_zoom;
     let (cx, cy) = ui.to_screen(g, g.s.player.x, g.s.player.y);
-    for (t, c, s) in combat_view::dots(g) { let (x, y) = ui.to_screen(g, t.0 * T + T / 2, t.1 * T + T / 2); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
+    for (t, c, s) in combat_view::dots(g).into_iter().chain(crate::alerts::dots(g, Some(ui))) { let (x, y) = ui.to_screen(g, t.0 * T + T / 2, t.1 * T + T / 2); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
     cv.rect(cx - 5, cy - 5, 11, 11, EDGE); cv.rect(cx - 3, cy - 3, 7, 7, rgb(0xffffff));
     cv.text_o(cx + 9, cy - 8, "You", 12, TEXT);
     let t = map_tile(g, ui, ui.mouse);

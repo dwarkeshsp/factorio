@@ -102,7 +102,7 @@ impl Game {
         let (x, y) = (e.cx2() * T / 2, e.cy2() * T / 2);
         let empty = e.held.n == 0 && e.slots[0].n == 0;
         let aim = self.pick(id, (x, y), r.range * T + T, &|_, _| true);
-        if empty && aim.is_some() { self.alarm(x, y, Alarm::NoAmmo); }
+        if aim.is_some() { self.alarm(x, y, if empty { Alarm::NoAmmo } else { Alarm::Firing }); }
         let rate = self.s.combat.rate_pct;
         let e = self.s.world.get_mut(id).unwrap();
         e.status = if empty { Status::NoAmmo } else if aim.is_some() { Status::Working } else { Status::Idle };

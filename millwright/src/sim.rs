@@ -31,7 +31,7 @@ pub struct Research { pub done: Vec<bool>, pub progress: Vec<i64>, pub current: 
     #[serde(default)] pub levels: Vec<u32>, #[serde(default)] pub bonus: BTreeMap<String, i64> }
 
 #[derive(Clone, Serialize, Deserialize)]
-pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub research: Research, pub power: Vec<(i64, i64)>, #[serde(default)] pub combat: crate::combat::Combat,
+pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub research: Research, pub power: Vec<(i64, i64)>, #[serde(default)] pub combat: crate::combat::Combat, #[serde(default)] pub alerts: crate::alerts::Alerts,
     /// Machines without any power, and all machines that need it, when last counted.
     #[serde(default)] pub dark: (u32, u32),
     #[serde(default)] pub robots: crate::robots::Robots, #[serde(default)] pub terrain: crate::terrain::Terrain }
@@ -69,7 +69,7 @@ impl Game {
         let stats = Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
         let research = Research { done: vec![false; p.techs.len()], progress: vec![0; p.techs.len()], current: None, enabled: p.recipes.iter().map(|r| r.enabled).collect(), lab_speed_pct: 100, hand: 0, bulk_hand: 0, drill_productivity_pct: 0, levels: vec![0; p.techs.len()], bonus: Default::default() };
         let combat = crate::combat::Combat::new(&p, &world);
-        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, dark: (0, 0), robots: Default::default(), terrain: Default::default() }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default() };
+        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, alerts: Default::default(), dark: (0, 0), robots: Default::default(), terrain: Default::default() }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default() };
         g.load_up();
         g
     }
@@ -337,7 +337,7 @@ impl Game {
         }
         belts::step(&mut self.s.world, &mut self.layout);
         self.combat_tick();
-        self.robots_tick();
+        self.robots_tick(); self.alerts_tick();
         self.terrain_tick();
         if self.s.world.tick % 3600 == 0 {
             let st = &mut self.s.stats;
