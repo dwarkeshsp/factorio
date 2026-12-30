@@ -151,7 +151,7 @@ fn a_print_asks_for_its_recipe_each_time() {
     press(&mut s, |k| k == Act::SaveDraft, false);
     click(&mut s, &[], "left", 3, 3);
     assert_eq!(s.ui.open, Open::Answers);
-    lib(&mut s, Lib::Answer(0)); let i = s.g.p.item("copper-cable"); choose(&mut s, i); show(&mut s, "answers"); lib(&mut s, Lib::Build);
+    lib(&mut s, Lib::Answer(0)); let i = s.g.p.item("copper-cable"); key(&mut s, "ctrl+f"); word(&mut s, "copper cable"); press(&mut s, |k| k == Act::Rail(millwright::train_ui::Rail::Sign(millwright::circuits::Sig::Item(i))), false); show(&mut s, "answers"); lib(&mut s, Lib::Build);
     assert_eq!(s.g.s.player.plans.ghosts.values().map(|g| g.set.recipe).collect::<Vec<_>>(), vec![Some(cable)]);
 }
 

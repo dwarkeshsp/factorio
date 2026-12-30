@@ -34,11 +34,6 @@ impl Trim {
     pub fn of(c: &Car) -> Trim {
         Trim { only: c.kept.clone(), limit: c.limit, asks: if c.logi.sections.iter().any(|s| !s.asks.is_empty() || !s.name.is_empty()) { c.logi.sections.clone() } else { vec![] }, quiet: !c.logi.on, rid: c.logi.rid, color: c.color, name: c.name.clone(), auto: (c.auto != [false, true]).then_some(c.auto), gear: c.grid.gear.iter().map(|g| (g.id, g.x, g.y)).collect() }
     }
-    /// The same with a blueprint's questions answered.
-    pub fn answered(&mut self, item: &dyn Fn(Id) -> Id, count: &dyn Fn(u32) -> u32) {
-        for i in self.only.values_mut() { *i = item(*i); }
-        for a in self.asks.iter_mut().flat_map(|s| &mut s.asks) { a.item = item(a.item); a.min = count(a.min); }
-    }
 }
 /// Turn the vehicles of a print a quarter clockwise; `h` is its height in tiles before.
 pub fn turn_cars(l: &mut [CarPlan], h: i32) { for c in l { (c.x, c.y) = (h * T - c.y, c.x); c.heading = (c.heading + 16384) & 65535; } }

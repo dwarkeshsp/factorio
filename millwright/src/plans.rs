@@ -27,9 +27,9 @@ pub struct Print { pub name: String, pub icons: Vec<Id>, pub parts: Vec<Ghost>, 
 /// The grid a print snaps to: its cells, where the print lies in one, and, if the grid is fixed to the world, how far that is shifted.
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
 pub struct Grid { pub w: i32, pub h: i32, pub ox: i32, pub oy: i32, pub fixed: bool, pub dx: i32, pub dy: i32 }
-/// What a blueprint may ask for: an item it is set to, or a number of one of its requests.
+/// What a blueprint may ask for: an item, a number or another signal that its buildings are set to.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Debug)]
-pub enum Asked { Item(Id), Count(u32) }
+pub enum Asked { Item(Id), Count(i64), /** A signal that is no item. */ Virt(u8) }
 /// One such question. An item can follow from another: the nth ingredient of what was answered there. A number can have a name, for the formulas of later ones, or follow from a formula itself.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 pub struct Param { pub what: Asked, pub name: String, #[serde(default)] pub of: Option<(usize, usize)>, #[serde(default)] pub var: String, #[serde(default)] pub formula: String }

@@ -294,7 +294,7 @@ impl Game {
         d.square(p);
         let g = &b["snap-to-grid"];
         if let (Some(w), Some(h)) = (g["x"].as_i64(), g["y"].as_i64()) { let o = &b["position-relative-to-grid"]; let f = &b["millwright-offset"]; d.grid = Some(Grid { w: w.clamp(1, 1000) as i32, h: h.clamp(1, 1000) as i32, fixed: b["absolute-snapping"].as_bool() == Some(true), dx: o["x"].as_i64().unwrap_or(0) as i32, dy: o["y"].as_i64().unwrap_or(0) as i32, ox: f[0].as_i64().unwrap_or(0) as i32, oy: f[1].as_i64().unwrap_or(0) as i32 }); }
-        for q in b["millwright-parameters"].as_array().into_iter().flatten() { let mut q = q.clone(); if let Some(i) = q["what"]["Item"].as_str().and_then(|n| p.find_item(n)) { q["what"] = json!({ "Item": i }); } if let Ok(q) = serde_json::from_value(q) { d.params.push(q); } }
+        for q in b["millwright-parameters"].as_array().into_iter().flatten() { let mut q = q.clone(); if let Some(i) = q["what"]["Item"].as_str().and_then(|n| p.find_item(n)) { q["what"] = json!({ "Item": i }); } if let Ok(q) = serde_json::from_value::<Param>(q) { if !matches!(q.what, Asked::Virt(v) if v as usize >= crate::circuits::VIRTUAL.len()) { d.params.push(q); } } }
         Some(d)
     }
 }

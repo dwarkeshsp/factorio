@@ -7,7 +7,7 @@ use crate::sheets::*;
 use crate::sim::Game;
 use crate::ui::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Lib {
@@ -23,6 +23,8 @@ pub enum Lib {
     /// Icons of the sheet that is open.
     Icon(usize),
 }
+/// Rows of the list of parameters on screen.
+const PARAMS: usize = 7;
 /// A blueprint waiting for its answers, and where it is to go.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Asking { pub print: Print, pub at: (i32, i32), pub force: u8, pub said: Vec<Asked> }
@@ -31,41 +33,6 @@ fn label(v: &mut Vec<Elem>, x: i32, y: i32, bold: bool, c: C, t: impl Into<Strin
 fn button(v: &mut Vec<Elem>, x: i32, y: i32, w: i32, t: &str, act: Act) { v.push(Elem::Button { r: R::new(x, y, w, 28), text: t.into(), act, on: true }); }
 fn tab(v: &mut Vec<Elem>, x: i32, y: i32, w: i32, t: &str, act: Act, on: bool) { v.push(Elem::Tab { r: R::new(x, y, w, 26), text: t.into(), act, on }); }
 fn short(t: &str, n: usize) -> String { if t.chars().count() > n { t.chars().take(n - 1).collect::<String>() + "." } else { t.into() } }
-
-impl Print {
-    /// The items and numbers this print is set to, each once: what it could ask for.
-    pub fn askable(&self, p: &Protos) -> Vec<Asked> {
-        let mut m = BTreeSet::new();
-        for g in &self.parts {
-            if let Some(r) = g.set.recipe { m.insert(Asked::Item(p.recipes[r as usize].item)); }
-            for i in &g.set.setup.filters { m.insert(Asked::Item(*i)); }
-            for s in g.set.setup.sections() { for a in s.asks { m.insert(Asked::Item(a.item)); m.insert(Asked::Count(a.min)); } }
-        }
-        for t in self.cars.iter().map(|c| &c.trim) {
-            for i in t.only.values() { m.insert(Asked::Item(*i)); }
-            for a in t.asks.iter().flat_map(|s| &s.asks) { m.insert(Asked::Item(a.item)); m.insert(Asked::Count(a.min)); }
-        }
-        m.into_iter().collect()
-    }
-    /// The same print with its questions answered.
-    pub fn answered(&self, p: &Protos, said: &[Asked]) -> Print {
-        let mut d = self.clone(); d.params.clear();
-        let (mut items, mut counts): (BTreeMap<Id, Id>, BTreeMap<u32, u32>) = Default::default();
-        for (q, a) in self.params.iter().zip(said) { match (q.what, *a) { (Asked::Item(i), Asked::Item(j)) => { items.insert(i, j); } (Asked::Count(i), Asked::Count(j)) => { counts.insert(i, j); } _ => {} } }
-        let item = |i: Id| items.get(&i).copied().unwrap_or(i);
-        for g in &mut d.parts {
-            if let Some(r) = g.set.recipe { let was = p.recipes[r as usize].item; let to = item(was); if to != was { g.set.recipe = (0..p.recipes.len()).find(|k| p.recipes[*k].item == to && p.makes(g.p, *k)).map(|k| k as u16); } }
-            for i in &mut g.set.setup.filters { *i = item(*i); }
-            let s = &mut g.set.setup;
-            for a in &mut s.asks { *a = (item(a.0), counts.get(&a.1).copied().unwrap_or(a.1)); }
-            for c in &mut s.caps { c.0 = item(c.0); }
-            for l in &mut s.groups { for a in &mut l.asks { a.item = item(a.item); a.min = counts.get(&a.min).copied().unwrap_or(a.min); } }
-        }
-        for c in &mut d.cars { c.trim.answered(&item, &|n| counts.get(&n).copied().unwrap_or(n)); }
-        for i in &mut d.icons { *i = item(*i); }
-        d
-    }
-}
 
 /// Work out a formula: whole numbers, + - * / ^ and brackets, and names.
 pub fn formula(t: &str, names: &BTreeMap<String, i64>) -> Option<i64> {
@@ -91,8 +58,8 @@ fn follow(p: &Protos, a: &mut Asking) {
     for k in 0..a.print.params.len() {
         let q = a.print.params[k].clone();
         if let (Asked::Item(_), Some((of, n))) = (q.what, q.of) { if of < k { if let Asked::Item(i) = a.said[of] { if let Some(j) = p.recipe_for(i).and_then(|r| p.recipes[r].ingr.get(n)) { a.said[k] = Asked::Item(j.0); } } } }
-        if !q.formula.is_empty() { if let Some(v) = formula(&q.formula, &names) { a.said[k] = Asked::Count(v.clamp(0, 999_999) as u32); } }
-        match a.said[k] { Asked::Item(i) => { names.insert(format!("p{k}_s"), p.stack(i) as i64); } Asked::Count(n) => if !q.var.is_empty() { names.insert(q.var.to_lowercase(), n as i64); } }
+        if !q.formula.is_empty() { if let Some(v) = formula(&q.formula, &names) { a.said[k] = Asked::Count(v.clamp(i32::MIN as i64, u32::MAX as i64)); } }
+        match a.said[k] { Asked::Item(i) => { names.insert(format!("p{k}_s"), p.stack(i) as i64); } Asked::Count(n) => if !q.var.is_empty() { names.insert(q.var.to_lowercase(), n); } _ => {} }
     }
 }
 
@@ -193,19 +160,26 @@ impl Ui {
     /// What the blueprint is to ask for each time it is placed.
     fn params(&self, g: &Game, d: &Print, x: i32, y: i32, v: &mut Vec<Elem>) {
         label(v, x + 14, y + 126, true, SOFT, "Asked for each time it is placed");
-        let all = d.askable(&g.p);
-        if all.is_empty() { label(v, x + 14, y + 150, false, SOFT, "It has no recipes, filters or requests to ask for"); }
+        let found = d.asks(&g.p);
+        let all: Vec<Asked> = found.keys().copied().collect();
+        if all.is_empty() { label(v, x + 14, y + 150, false, SOFT, "It has no recipes, filters, signals or numbers to ask for"); }
         // Those asked for first, in their order, then the others.
+        let from = self.param_row(g);
+        if all.len() > PARAMS { label(v, x + 214, y + 126, false, SOFT, format!("{} to {} of {}", from + 1, (from + PARAMS).min(all.len()), all.len())); }
         let rest: Vec<Asked> = all.iter().copied().filter(|a| !d.params.iter().any(|q| q.what == *a)).collect();
-        for (k, a) in d.params.iter().map(|q| q.what).chain(rest).take(7).enumerate() {
-            let yy = y + 148 + k as i32 * 44;
+        for (k, a) in d.params.iter().map(|q| q.what).chain(rest).enumerate().skip(from).take(PARAMS) {
+            let yy = y + 148 + (k - from) as i32 * 44;
             let q = d.params.get(k);
             v.push(Elem::Tab { r: R::new(x + 14, yy + 6, 34, 26), text: if q.is_some() { format!("{k}") } else { "-".into() }, act: Act::Lib(Lib::Param(k)), on: q.is_some() });
-            match a { Asked::Item(i) => v.push(Elem::Slot { r: R::new(x + 54, yy, S - 2, S - 2), item: Some(i), n: 0, act: Act::Panel, dim: false, mark: false }), Asked::Count(n) => label(v, x + 54, yy + 10, true, TEXT, n.to_string()) }
+            match a { Asked::Item(i) => v.push(Elem::Slot { r: R::new(x + 54, yy, S - 2, S - 2), item: Some(i), n: 0, act: Act::Panel, dim: false, mark: false }), Asked::Count(n) => label(v, x + 54, yy + 10, true, TEXT, n.to_string()),
+                Asked::Virt(s) => v.push(Elem::Circuit(crate::circuit_view::Bit::Sign { r: R::new(x + 54, yy, S - 2, S - 2), sig: Some(crate::circuits::Sig::Virt(s)), n: None, act: Act::Panel, mark: false })) }
+            let at = found.get(&a).map_or("no longer there".to_string(), |(at, n)| if *n > 1 { format!("in {at}, {n} places") } else { format!("in {at}") });
+            v.push(Elem::Label { x: x + 98, y: yy + if q.is_some() { 32 } else { 12 }, size: if q.is_some() { 10 } else { 12 }, bold: false, text: short(&at, 40), c: SOFT });
             let Some(q) = q else { continue };
             let field = |v: &mut Vec<Elem>, x: i32, w: i32, f: Field, t: &str, hint: &'static str| { let on = self.field == Some(f); v.push(Elem::Field { r: R::new(x, yy + 6, w, 26), text: if on { self.search.clone() } else { t.into() }, hint, field: f, on, all: self.all }); };
             field(v, x + 98, 84, Field::ParamName(k), &q.name, "Name");
             match a {
+                Asked::Virt(_) => {}
                 Asked::Item(_) => { let t = q.of.map_or("Ask".into(), |(o, n)| format!("Part {} of {o}", n + 1)); if k > 0 { v.push(Elem::Tab { r: R::new(x + 186, yy + 6, 90, 26), text: t, act: Act::Lib(Lib::Of(k)), on: q.of.is_some() }); } }
                 Asked::Count(_) => { field(v, x + 186, 34, Field::ParamVar(k), &q.var, "x"); field(v, x + 224, 62, Field::ParamRule(k), &q.formula, "rule"); }
             }
@@ -224,6 +198,7 @@ impl Ui {
             let fixed = q.of.is_some() || !q.formula.is_empty();
             label(v, x + 14, yy + 12, true, TEXT, if q.name.is_empty() { format!("Parameter {k}") } else { short(&q.name, 20) });
             match s {
+                Asked::Virt(s) => { v.push(Elem::Circuit(crate::circuit_view::Bit::Sign { r: R::new(x + 180, yy, S, S), sig: Some(crate::circuits::Sig::Virt(*s)), n: None, act: Act::Lib(Lib::Answer(k)), mark: false })); label(v, x + 228, yy + 12, false, SOFT, crate::circuits::VIRTUAL[*s as usize].1); }
                 Asked::Item(i) => { v.push(Elem::Slot { r: R::new(x + 180, yy, S, S), item: Some(*i), n: 0, act: Act::Lib(Lib::Answer(k)), dim: fixed, mark: false }); label(v, x + 228, yy + 12, false, SOFT, short(&g.p.items[*i as usize].name, 24)); }
                 Asked::Count(n) => { let on = self.field == Some(Field::Answer(k)); v.push(Elem::Field { r: R::new(x + 180, yy + 6, 90, 26), text: if on { self.search.clone() } else { n.to_string() }, hint: "0", field: Field::Answer(k), on, all: self.all }); }
             }
@@ -351,7 +326,7 @@ impl Ui {
             Lib::Sort(k) => g.decon_of(self.more.planner).sorts ^= 1 << k,
             Lib::TilesExcept => { let d = g.decon_of(self.more.planner); d.tiles_except = !d.tiles_except; }
             Lib::TileMode(m) => g.decon_of(self.more.planner).mode = m,
-            Lib::Answer(k) => if self.more.asking.as_ref().map_or(false, |a| a.print.params[k].of.is_none()) { self.pick = Some(Pick::Answer(k)); self.search.clear(); },
+            Lib::Answer(k) => if self.more.asking.as_ref().map_or(false, |a| a.print.params[k].of.is_none()) { self.open_menu(crate::train_ui::Menu::Answer(k)); },
             Lib::Build => if let Some(a) = self.more.asking.take() { let d = a.print.answered(&g.p, &a.said); self.show(Open::None); g.place_print(&d, a.at.0, a.at.1, a.force, "Planned"); },
             _ => self.draft_press(g, a, right),
         }
@@ -402,11 +377,14 @@ impl Ui {
             _ => {}
         }
     }
+    /// The first parameter in sight.
+    fn param_row(&self, g: &Game) -> usize { self.draft.as_ref().map_or(0, |d| (self.rows[0].max(0) as usize).min(d.askable(&g.p).len().max(d.params.len()).saturating_sub(PARAMS))) }
+    pub fn param_scroll(&mut self, g: &Game, by: i32) { self.rows[0] = self.param_row(g) as i32 + by; self.rows[0] = self.param_row(g) as i32; }
+    pub fn answer_with(&mut self, g: &Game, k: usize, s: crate::circuits::Sig) { if let Some(a) = &mut self.more.asking { a.said[k] = match s { crate::circuits::Sig::Item(i) => Asked::Item(i), crate::circuits::Sig::Virt(v) => Asked::Virt(v) }; follow(&g.p, a); } }
     /// Something was chosen in the item window for one of the library's windows.
     pub fn lib_choose(&mut self, g: &mut Game, i: Id) {
         match self.pick {
             Some(Pick::SheetIcon(k)) => if let Some(s) = self.opened().and_then(|s| g.s.player.plans.shelf.get_mut(&s)) { let l = s.icons_mut(); if k < l.len() { l[k] = i; } else { l.push(i); } },
-            Some(Pick::Answer(k)) => if let Some(a) = &mut self.more.asking { a.said[k] = Asked::Item(i); follow(&g.p, a); },
             _ => {}
         }
     }
