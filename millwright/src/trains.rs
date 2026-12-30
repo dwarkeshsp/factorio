@@ -2,6 +2,7 @@
 //! Where trains go by themselves is in `dispatch`.
 use crate::artillery::Barrel;
 use crate::combat::{Harm, Show};
+use crate::creatures::{Mode, Target};
 use crate::dispatch::{Doing, Order, Plan};
 use crate::proto::*;
 use crate::rails::*;
@@ -312,7 +313,7 @@ impl Game {
         if hit.is_none() && t.cars.len() > 2 { if let Some(v) = self.yard.spots.get(&t.id) { for s in v.iter().skip(2) { let d = off_line(b, s.a, s.b); if d < NEAR && d < off_line(a, s.a, s.b) { hit = Some(s.id); } } } }
         let Some(other) = hit else { return false };
         let weight: i64 = t.cars.iter().map(|c| self.p.items[c.item as usize].vehicle.as_ref().unwrap().weight).sum();
-        let blow = blow(weight, t.speed) / 5;
+        let blow = blow(weight, t.speed);
         t.speed = 0;
         if blow > 1000 {
             let own = t.cars[0].id;
@@ -330,10 +331,9 @@ impl Game {
     }
     /// Harm to a car, in thousandths. A car that is wrecked leaves its train in two.
     pub fn hurt_coach(&mut self, id: u32, harm: Harm, d: i64) {
-        let _ = harm;
         let p = self.p.clone();
         let Some(c) = self.coach_mut(id) else { return };
-        c.hurt += d;
+        c.hurt += p.items[c.item as usize].vehicle.as_ref().unwrap().resist.apply(harm, d);
         if c.hurt < p.items[c.item as usize].vehicle.as_ref().unwrap().health * 1000 { return; }
         let (name, key) = (p.items[c.item as usize].name.to_lowercase(), p.items[c.item as usize].id.clone());
         *self.s.combat.lost.entry(key).or_insert(0) += 1;
@@ -377,11 +377,20 @@ impl Game {
                 if side && f > HALF * T as i64 - step as i64 - 64 && f < HALF * T as i64 + 96 { dead.push(i); }
             }
             for i in dead { if left <= 0 { break; } let h = self.s.combat.units[i].health; let d = h.min(left); left -= d; self.strike_unit(i, Harm::Impact, d); }
+            if left < whole && !self.s.combat.units.is_empty() { self.anger(id, &head); }
             if left < whole { if let Some(t) = self.train_mut(id) { t.speed = isqrt(((t.speed as i128 * t.speed as i128) * left.max(0) as i128 / whole.max(1) as i128) as i64); } }
         }
         // A standing train is a wall; nobody is left inside one.
         if !self.riding() { let all: Vec<Spot> = self.yard.spots.values().flatten().copied().collect(); for s in all { self.push_aside(&s); } }
     }
+    /// Whoever was hit by a train and lives turns on it, and so do the others around.
+    fn anger(&mut self, id: u32, head: &Spot) {
+        let Some(car) = self.train(id).and_then(|t| t.cars.first()).map(|c| c.id) else { return };
+        for u in &mut self.s.combat.units { if u.health > 0 && (u.x - head.x).abs() < 12 * T && (u.y - head.y).abs() < 12 * T && !(u.mode == Mode::Hunt && u.target != Target::None) { u.target = Target::Coach(car); u.mode = Mode::Hunt; u.path.clear(); u.step = 0; } }
+    }
+    /// How far a place is from the side of a car.
+    pub fn coach_dist(&self, s: &Spot, x: i32, y: i32) -> i32 { (isqrt(off_line((x, y), s.a, s.b)) as i32 - T).max(0) }
+    pub fn mend_coach(&mut self, id: u32, by: i64) -> i64 { let Some(c) = self.coach_mut(id) else { return 0 }; let k = by.min(c.hurt); c.hurt -= k; k }
     fn strike_unit(&mut self, i: usize, harm: Harm, d: i64) { let t = self.s.world.tick; let _ = harm; let u = &mut self.s.combat.units[i]; u.health -= d; let (x, y) = (u.x, u.y); self.s.combat.show(x, y, t, Show::Bite); }
     /// Move the player out of a car they stand in, to the nearer side.
     fn push_aside(&mut self, s: &Spot) {
@@ -827,5 +836,7 @@ pub struct Berth { pub item: Id, pub way: Vec<Run>, pub d: i64, pub back: bool, 
 pub fn along_across(s: &Spot, x: i32, y: i32) -> (i64, i64) { let (dx, dy) = ((x - s.x) as i64, (y - s.y) as i64); ((dx * s.dir.0 + dy * s.dir.1) / 65536, (dy * s.dir.0 - dx * s.dir.1) / 65536) }
 /// The harm a train does, in thousandths: half its weight times its speed squared.
 pub fn blow(weight: i64, speed: i64) -> i64 { let v = speed / (FX / 4096); weight * 500 * (v * v / 4096) / 4096 }
+/// Marks a robot's task as being about a car of a train, not a building.
+pub const COACH: u32 = 1 << 29;
 /// A train's speed in km/h, as the game shows it.
 pub fn kmh(speed: i64) -> i64 { speed * 216 / FX }

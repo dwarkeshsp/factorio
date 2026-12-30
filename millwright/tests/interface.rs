@@ -343,7 +343,7 @@ fn graphs_count_what_was_made_and_used() {
 }
 
 #[test]
-fn every_window_draws_and_escape_leads_to_the_controls() {
+fn every_window_draws_and_escape_opens_the_menu() {
     let mut s = field();
     for k in ["e", "e", "t", "t", "p", "p", "b", "b", "m", "m", "tab", "tab", "l", "l", "escape", "escape"] { key(&mut s, k); s.frame(); }
     assert_eq!(s.ui.open, Open::None);

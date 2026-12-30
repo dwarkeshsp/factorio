@@ -205,3 +205,13 @@ fn a_train_wrecks_a_car_on_the_track() {
     s.run(30); s.event(&Event::KeyUp { key: "w".into() });
     assert!(s.g.s.garage.cars.is_empty(), "{:?} nose {} {}", s.g.s.garage.cars.iter().map(|c| (c.x, c.y, c.harm)).collect::<Vec<_>>(), nose.x, train(&s).speed); assert!(train(&s).speed > 0, "a wreck costs only part of the speed");
 }
+
+#[test]
+fn enter_takes_the_name_that_was_typed() {
+    let mut s = yard(40);
+    put_car(&mut s, "locomotive", 0); click(&mut s, &[], "left", 0, L);
+    rail(&mut s, Rail::Open(Menu::Interrupts)); word(&mut s, "low fuel"); key(&mut s, "enter");
+    assert_eq!(train(&s).plan.interrupts, vec!["low fuel".to_string()]); assert!(s.ui.more.rail.menu.is_none());
+    rail(&mut s, Rail::Done); rail(&mut s, Rail::Open(Menu::NewOrder)); word(&mut s, "ore"); key(&mut s, "enter");
+    assert_eq!(train(&s).plan.orders.len(), 1);
+}

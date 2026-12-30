@@ -4,7 +4,7 @@ use crate::windows::*;
 
 type Row = (&'static str, &'static str);
 const PAGES: [&str; 3] = ["Moving and building", "Windows and items", "Plans, map and fighting"];
-const WORLD: [Row; 27] = [("W A S D", "Walk, or drive"), ("Enter", "Get into the vehicle or train next to you, or out"), ("Left click", "Open a building, or build what is in your hand; hold and drag for a row"), ("Right click (hold)", "Mine ore, trees, rocks and buildings"),
+const WORLD: [Row; 27] = [("W A S D", "Walk, or drive; at a fork in the track A and D choose the way"), ("Enter", "Get into the vehicle or train next to you, or out"), ("Left click", "Open a building, or build what is in your hand; hold and drag for a row"), ("Right click (hold)", "Mine ore, trees, rocks and buildings"),
     ("Q", "Empty your hand, or take one like what is under the pointer"), ("R, Shift+R", "Turn what is in your hand or under the pointer"), ("H, V", "Flip it sideways, or top to bottom"), ("F (hold)", "Pick up things on the ground and belts near you"), ("Z", "Drop one from your hand: on the ground, a belt, into a machine"), ("Mouse wheel", "Zoom; all the way out is the map"), ("Alt", "Show or hide what machines make"), ("- and =", "With floor or landfill in hand: size of the patch"),
     ("", ""), ("Ctrl+click", "On a building: put in what you hold, or take what it made"), ("Ctrl+right click", "The same with half of it"), ("Ctrl+drag", "The same for every building you pass over"), ("Shift+right click", "Copy a building's settings"), ("Shift+left click", "Paste them on another; on a pole, take its wires off"),
     ("", ""), ("Click a pole", "Power of its network"), ("Alt+C, Alt+R, Alt+G", "Copper, red and green wire: click one thing, then the next"),

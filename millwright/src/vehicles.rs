@@ -340,6 +340,8 @@ impl Game {
     }
     /// Vehicles within `r` of an explosion or of acid coming down. The one that is driven counts too.
     pub fn hurt_cars(&mut self, x: i32, y: i32, r: i32, harm: Harm, d: i64) {
+        let coaches: Vec<u32> = self.yard.spots.values().flatten().filter(|s| (s.x - x).abs() < r + 5 * T && (s.y - y).abs() < r + 5 * T && self.coach_dist(s, x, y) <= r).map(|s| s.id).collect();
+        for id in coaches { self.hurt_coach(id, harm, d); }
         if self.s.garage.cars.is_empty() { return; }
         let hit: Vec<u32> = self.s.garage.cars.iter().filter(|c| (c.x - x).abs() < r + 2 * T && (c.y - y).abs() < r + 2 * T && self.car_gap(c, x, y) <= r).map(|c| c.id).collect();
         for id in hit { self.hurt_car(id, harm, d); }

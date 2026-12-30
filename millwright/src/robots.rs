@@ -234,6 +234,7 @@ impl Game {
             Task::Build(g) => { let g = l.ghosts.get(&g)?; let (w, h) = World::dims(&self.p, g.p, g.dir); return Some(mid(2 * g.x + w, 2 * g.y + h)); }
             Task::Upgrade(id) => { if !l.upgrade.contains_key(&id) { return None; } id } Task::Fill(id) => { if !l.wants.contains_key(&id) { return None; } id }
             Task::Remove(id) => { if !l.decon.contains_key(&id) { return None; } id } Task::Mend(id) if id & crate::vehicles::CAR != 0 => { let c = self.car(id ^ crate::vehicles::CAR).filter(|c| c.harm > 0)?; return Some((c.x * (F / T), c.y * (F / T))); }
+            Task::Mend(id) if id & crate::trains::COACH != 0 => { let s = self.spot_of(id ^ crate::trains::COACH).filter(|s| self.coach(s.id).map_or(false, |c| c.hurt > 0) && self.car_at(s.id).map_or(false, |t| t.0.speed == 0))?; return Some((s.x * (F / T), s.y * (F / T))); }
             Task::Mend(id) => { if !self.s.world.hurt.contains_key(&id) { return None; } id } Task::Give(id) if id == ME || id & crate::vehicles::CAR != 0 => return self.rover_spot(id),
             Task::Floor(t) => return l.floors.contains_key(&t).then(|| tile_mid(t)), Task::Lift(t) => return l.lifts.contains(&t).then(|| tile_mid(t)), Task::Litter(t) => return l.litter.contains(&t).then(|| tile_mid(t)), Task::Fish(t) => return l.fish.contains_key(&t).then(|| { let q = self.swims(untile(t)); at_units(q.0, q.1) }), Task::Give(id) => id,
         };
@@ -270,6 +271,11 @@ impl Game {
                 if self.lacks(id).is_empty() { self.s.player.plans.wants.remove(&id); self.s.player.plans.swaps.remove(&id); }
             }
             Task::Mend(id) => {
+                if id & crate::trains::COACH != 0 {
+                    let c = id ^ crate::trains::COACH; let k = self.mend_coach(c, p.combat.repair.per_tick); r.used += k;
+                    if r.used >= p.combat.repair.per_pack { r.used = 0; r.load[0].n -= 1; r.load.retain(|s| s.n > 0); }
+                    return r.load.is_empty() || self.coach(c).map_or(true, |c| c.hurt == 0);
+                }
                 let car = (id & crate::vehicles::CAR != 0).then_some(id ^ crate::vehicles::CAR);
                 let k = match car { Some(c) => self.mend_car(c, p.combat.repair.per_tick), None => self.mend(id, p.combat.repair.per_tick) };
                 r.used += k;
@@ -530,6 +536,7 @@ impl Game {
         if let Some(pack) = p.combat.repair_item {
             let mut hurt: Vec<u32> = self.s.world.hurt.keys().copied().filter(|id| !done(Task::Mend(*id)) && !self.s.player.plans.decon.contains_key(id) && self.s.world.get(*id).map_or(false, |e| self.is_ours(e) && here(self, e))).collect();
             hurt.extend(self.s.garage.cars.iter().filter(|c| c.harm > 0 && !done(Task::Mend(c.id | crate::vehicles::CAR)) && self.layout.robots.builds_at(sh.net, c.x * 2 / T, c.y * 2 / T)).map(|c| c.id | crate::vehicles::CAR));
+            for s in self.s.trains.list.iter().filter(|t| t.speed == 0 && t.cars.iter().any(|c| c.hurt > 0)).filter_map(|t| self.yard.spots.get(&t.id)).flatten() { if self.coach(s.id).map_or(false, |c| c.hurt > 0) && !done(Task::Mend(s.id | crate::trains::COACH)) && self.layout.robots.builds_at(sh.net, s.x * 2 / T, s.y * 2 / T) { hurt.push(s.id | crate::trains::COACH); } }
             for k in packs { if hurt.is_empty() { break; } let r = &mut self.s.robots.list[k]; r.job = Job::Work(Task::Mend(hurt.remove(0))); }
             if !hurt.is_empty() {
                 for o in self.layout.robots.ports.iter().filter(|o| o.net == sh.net) {

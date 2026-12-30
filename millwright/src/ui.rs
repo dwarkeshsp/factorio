@@ -957,6 +957,7 @@ impl Ui {
             match k {
                 "enter" if circuit == Some(crate::circuit_view::Text::Num) => return self.circuit_press(g, crate::circuit_view::Do::Set, false),
                 "escape" if circuit == Some(crate::circuit_view::Text::Num) => return self.circuit_close(),
+                "enter" if self.naming() => { self.field = None; self.press(g, Act::Rail(crate::train_ui::Rail::Typed), Mouse::Left); return; }
                 "enter" | "escape" | "tab" => self.leave_field(g), "backspace" | "delete" => if std::mem::take(&mut self.all) { self.text_mut().clear(); } else { self.text_mut().pop(); },
                 _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { shifted(k) } else { k.to_string() }, _ => return }; if self.digits_only(&c) { return; } let all = std::mem::take(&mut self.all); let t = self.text_mut(); if all { t.clear(); } if t.len() < most { *t += &c; } }
             }

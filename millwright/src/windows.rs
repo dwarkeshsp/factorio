@@ -424,6 +424,7 @@ impl Ui {
         v.push(Elem::Button { r: R::new(x + 240, y + h - 50, 200, 34), text: "Production graphs".into(), act: Act::Do(Glyph::Stats), on: true });
     }
 
+
 }
 /// The item whose picture stands for a technology.
 pub fn art_of(p: &Protos, t: usize) -> Option<Id> {

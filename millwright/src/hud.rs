@@ -55,6 +55,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
             Elem::Area { .. } => {}
             Elem::Glimpse { r } => crate::menu::glimpse(cv, ui, r),
             Elem::Circuit(b) => crate::circuit_draw::bit(cv, sp, p, b, ui.mouse),
+
             Elem::Box { r, c } => cv.rect(r.x, r.y, r.w, r.h, *c),
             Elem::Piece { r, item, .. } => {
                 cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if r.has(ui.mouse) { rgb(0x5a6a76) } else { SLOT });
