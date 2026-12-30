@@ -64,7 +64,7 @@ impl Ui {
     /// From afar the right button takes plans away and marks what stands there for removal.
     pub fn mark_afar(&mut self, g: &mut Game) {
         let t = (g.s.player.aim.0.div_euclid(T), g.s.player.aim.1.div_euclid(T));
-        if { let a = g.s.player.aim; g.unplan_car(a.0, a.1) } { return; }
+        if { let a = g.s.player.aim; g.unplan_coach(a.0, a.1) } { return; }
         if g.s.player.plans.ghost_at(t.0, t.1).is_some() || matches!(g.s.player.plans.wish(t.0, t.1), Wish::Lay(_)) { g.unplan(t.0, t.1); return; }
         let id = g.s.world.id_at(t.0, t.1);
         let Some(Sweep::Mark { last }) = self.sweep else { return };

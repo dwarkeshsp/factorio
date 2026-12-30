@@ -602,7 +602,7 @@ impl Ui {
         if let Some(pr) = made {
             // With Shift the new blueprint is in the hand at once, without its window.
             if t == Tool::NewPrint && self.shift { let id = g.s.player.plans.file(crate::sheets::Sheet::new(crate::sheets::What::Print(pr), None)); g.s.player.tool = Tool::Print(id); }
-            else if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { g.s.player.tool = Tool::None; self.show(Open::Draft); self.more.no_tiles = !pr.parts.is_empty() || !pr.cars.is_empty(); self.draft = Some(pr); self.draft_of = None; }
+            else if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { g.s.player.tool = Tool::None; self.show(Open::Draft); self.more.no_tiles = !pr.parts.is_empty() || !pr.coaches.is_empty(); self.draft = Some(pr); self.draft_of = None; }
             else { g.keep_clip(pr); g.s.player.tool = Tool::Paste; }
         }
     }

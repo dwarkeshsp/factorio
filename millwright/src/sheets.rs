@@ -181,7 +181,7 @@ impl Game {
             v
         }).collect();
         // Trains the way the real game notes them: a turn is one, and north is nought.
-        let ents: Vec<Value> = ents.into_iter().chain(p.cars.iter().enumerate().map(|(k, c)| json!({ "entity_number": p.parts.len() + k + 1, "name": self.p.items[c.set.item as usize].id, "position": { "x": c.x as f64 / T as f64, "y": c.y as f64 / T as f64 }, "orientation": ((c.way + 16) % 64) as f64 / 64.0, "millwright": self.names_in(json!(c)) }))).collect();
+        let ents: Vec<Value> = ents.into_iter().chain(p.coaches.iter().enumerate().map(|(k, c)| json!({ "entity_number": p.parts.len() + k + 1, "name": self.p.items[c.set.item as usize].id, "position": { "x": c.x as f64 / T as f64, "y": c.y as f64 / T as f64 }, "orientation": ((c.way + 16) % 64) as f64 / 64.0, "millwright": self.names_in(json!(c)) }))).collect();
         let mut v = json!({ "item": "blueprint", "label": p.name, "icons": self.icons_json(&p.icons), "entities": ents, "version": VERSION });
         let wires = wires_out(&self.p, &p.parts); if !wires.is_empty() { v["wires"] = json!(wires); }
         if p.parts.iter().any(|g| g.strung) { v["millwright-strung"] = json!(true); }
@@ -252,13 +252,13 @@ impl Game {
         // Directions came in eighths before version 2, and in sixteenths since.
         let step = if b["version"].as_u64().map_or(true, |v| v >> 48 >= 2) { 4 } else { 2 };
         let mut parts: Vec<Ghost> = vec![];
-        let mut cars: Vec<crate::train_plans::CarPlan> = vec![];
+        let mut coaches: Vec<crate::train_plans::CoachPlan> = vec![];
         for e in b["entities"].as_array().into_iter().flatten() {
             let Some(i) = e["name"].as_str().and_then(|n| p.find_item(n)).filter(|i| crate::trains::car_kind(p, *i).is_some()) else { continue };
-            let mut c: crate::train_plans::CarPlan = self.setup_ids(&e["millwright"]);
+            let mut c: crate::train_plans::CoachPlan = self.setup_ids(&e["millwright"]);
             let place = |v: &Value| (v.as_f64().unwrap_or(0.0).clamp(-100_000.0, 100_000.0) * T as f64).round() as i32;
             (c.x, c.y, c.way, c.set.item) = (place(&e["position"]["x"]), place(&e["position"]["y"]), ((e["orientation"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 64.0).round() as i32 + 48) % 64, i);
-            cars.push(c);
+            coaches.push(c);
         }
         let mut number: Vec<Option<u64>> = vec![];
         for e in b["entities"].as_array().into_iter().flatten() {
@@ -290,8 +290,8 @@ impl Game {
         let strung = wires_in(p, &mut parts, &number, &b["wires"]) || b["millwright-strung"] == json!(true);
         for g in &mut parts { g.strung = strung && p.ents[g.p as usize].kind == Kind::Pole; }
         let tiles: Vec<(i32, i32, Id)> = b["tiles"].as_array().into_iter().flatten().filter_map(|t| Some((t["position"]["x"].as_f64()? as i32, t["position"]["y"].as_f64()? as i32, tile_item(p, t["name"].as_str()?)?))).collect();
-        if parts.is_empty() && tiles.is_empty() && cars.is_empty() { return None; }
-        let mut d = Print { parts, tiles, cars, ..Default::default() };
+        if parts.is_empty() && tiles.is_empty() && coaches.is_empty() { return None; }
+        let mut d = Print { parts, tiles, coaches, ..Default::default() };
         d.square(p);
         let g = &b["snap-to-grid"];
         if let (Some(w), Some(h)) = (g["x"].as_i64(), g["y"].as_i64()) { let o = &b["position-relative-to-grid"]; let f = &b["millwright-offset"]; d.grid = Some(Grid { w: w.clamp(1, 1000) as i32, h: h.clamp(1, 1000) as i32, fixed: b["absolute-snapping"].as_bool() == Some(true), dx: o["x"].as_i64().unwrap_or(0) as i32, dy: o["y"].as_i64().unwrap_or(0) as i32, ox: f[0].as_i64().unwrap_or(0) as i32, oy: f[1].as_i64().unwrap_or(0) as i32 }); }

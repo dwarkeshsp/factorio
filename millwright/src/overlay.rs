@@ -138,8 +138,8 @@ pub fn plans(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         for t in &fi { let q = g.swims(untile(*t)); let q = at(q.0.div_euclid(T), q.1.div_euclid(T)); cv.frame(q.0, q.1, z, z, 2, color); }
         for t in fl.iter().chain(&ly) { let q = at(t.0, t.1); cv.rect(q.0 + 1, q.1 + 1, z - 2, z - 2, a(color, 70)); }
         crate::train_view::plans(cv, sp, g, ui, Some((tool, other, from, aim, color)));
-        let cars = g.chosen_cars(tool, other, from, aim);
-        let n = ids.len() + gs.len() + fl.len() + ly.len() + fi.len() + cars.0.len() + cars.1.len();
+        let coaches = g.chosen_coaches(tool, other, from, aim);
+        let n = ids.len() + gs.len() + fl.len() + ly.len() + fi.len() + coaches.0.len() + coaches.1.len();
         cv.text_o(s0.0.max(6), (s0.1 - 20).max(6), &format!("{} by {}: {n} thing{}", b0.0 - a0.0, b0.1 - a0.1, if n == 1 { "" } else { "s" }), 12, color);
     }
     // A blueprint in the hand: green where it fits, blue where it stands already, yellow for a tree to clear, red where it cannot go.
@@ -150,7 +150,7 @@ pub fn plans(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         for t in &pr.tiles { let c = match g.fit_floor(t.2, t.0 + x, t.1 + y) { Fit::Same => rgb(0x58a0ff), Fit::Blocked => rgb(0xff3a2a), _ => rgb(0x58f08a) }; floors(cv, sp, p, &[*t], s.0, s.1, z, 170, Some(c)); }
         if let Some(q) = pr.grid { cv.frame(s.0 - q.ox * z, s.1 - q.oy * z, q.w * z, q.h * z, 1, rgb(0xffd75a)); }
         parts(cv, sp, p, &pr.parts, s.0, s.1, z, &|i| (190, Some(looks[i])));
-        crate::train_view::planned(cv, sp, p, &pr.cars, s.0, s.1, z, 190, Some(rgb(0x58f08a)));
+        crate::train_view::planned(cv, sp, p, &pr.coaches, s.0, s.1, z, 190, Some(rgb(0x58f08a)));
         for (q, c) in pr.parts.iter().zip(&looks) { let d = World::dims(p, q.p, q.dir); cv.frame(s.0 + q.x * z, s.1 + q.y * z, d.0 * z, d.1 * z, 1, a(*c, 170)); }
     }
 }

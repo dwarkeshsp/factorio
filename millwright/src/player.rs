@@ -209,7 +209,7 @@ impl Game {
     /// Is there anything under this point that the right button does something with?
     pub fn minable(&self, wx: i32, wy: i32) -> bool {
         let t = (wx.div_euclid(T), wy.div_euclid(T));
-        self.entity_under(wx, wy) != 0 || self.coach_under(wx, wy).is_some() || self.car_under(wx, wy).is_some() || self.car_ghost_at(wx, wy).is_some() || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.s.player.plans.floors.contains_key(&crate::plans::tile(t.0.clamp(0, SIZE - 1), t.1.clamp(0, SIZE - 1))) || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
+        self.entity_under(wx, wy) != 0 || self.coach_under(wx, wy).is_some() || self.car_under(wx, wy).is_some() || self.coach_ghost_at(wx, wy).is_some() || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.s.player.plans.floors.contains_key(&crate::plans::tile(t.0.clamp(0, SIZE - 1), t.1.clamp(0, SIZE - 1))) || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
             || self.by_hand(t.0, t.1) || self.fish_near(wx, wy, T).is_some()
     }
 
@@ -220,7 +220,7 @@ impl Game {
             if let Some((id, _, _)) = pl.mining.filter(|m| m.0 != 0) { let k = pl.mine_prog * 100 / self.mine_need().max(1); if k >= 20 { if let Some(e) = self.s.world.get(id) { let n = self.p.ents[e.p as usize].name.to_lowercase(); self.say(format!("Stopped mining the {n} at {k}%: hold until it is gone")); } } }
             self.s.player.mining = None; self.s.player.mine_prog = 0; self.s.player.mined = false; self.s.garage.mining = None; return;
         }
-        if self.coach_under(self.s.player.aim.0, self.s.player.aim.1).is_none() && self.unplan_car(self.s.player.aim.0, self.s.player.aim.1) { self.s.player.right = false; return; }
+        if self.coach_under(self.s.player.aim.0, self.s.player.aim.1).is_none() && self.unplan_coach(self.s.player.aim.0, self.s.player.aim.1) { self.s.player.right = false; return; }
         if self.mine_coach() || self.mine_car() || self.loot() { return; }
         if self.paving().is_some() { self.unpave(); return; }
         let pl = &self.s.player;

@@ -1058,7 +1058,7 @@ fn planned_loop(g: &mut Game) -> (u32, millwright::plans::Print) {
     { let l = g.coach_mut(c[0]).unwrap(); l.color = Some([10, 200, 30]); l.painted = true; }
     { let w = g.coach_mut(c[1]).unwrap(); w.limit = Some(3); if w.sieve.is_empty() { w.sieve = vec![None; 40]; } w.sieve[1] = Some(p.item("coal")); }
     let pr = g.use_tool(Tool::Copy, false, (270, 270), (350, 330)).unwrap();
-    assert_eq!((pr.cars.len(), pr.count_cars().len()), (2, 2));
+    assert_eq!((pr.coaches.len(), pr.count_coaches().len()), (2, 2));
     (id, pr)
 }
 /// Every plan for a building carried out at once.
@@ -1073,7 +1073,7 @@ fn raise_all(g: &mut Game) -> Vec<u32> {
 #[test]
 fn headings_go_there_and_back() {
     use millwright::train_plans::*;
-    for way in 0..64 { let c = CarPlan { way, ..Default::default() }; let d = c.dir(); assert_eq!(heading(d), way); assert!((d.0 * d.0 + d.1 * d.1 - (1 << 32)).abs() < 1 << 18, "{d:?}"); }
+    for way in 0..64 { let c = CoachPlan { way, ..Default::default() }; let d = c.dir(); assert_eq!(heading(d), way); assert!((d.0 * d.0 + d.1 * d.1 - (1 << 32)).abs() < 1 << 18, "{d:?}"); }
 }
 
 #[test]
@@ -1134,7 +1134,7 @@ fn a_train_in_a_blueprint_goes_through_text() {
     let id = g.import(&text, None).unwrap();
     let millwright::sheets::What::Print(q) = &g.s.player.plans.shelf[&id].what else { panic!() };
     for (a, b) in q.parts.iter().zip(&pr.parts) { assert_eq!((a.p, a.x, a.y, a.dir), (b.p, b.x, b.y, b.dir)); }
-    assert_eq!(q.cars, pr.cars);
+    assert_eq!(q.coaches, pr.coaches);
     assert_eq!((q.w, q.h, q.parts.len()), (pr.w, pr.h, pr.parts.len()));
 }
 
@@ -1151,7 +1151,7 @@ fn a_train_without_track_is_not_planned_and_one_that_stands_takes_the_settings()
     // Over itself: nothing new, but what has changed since is as it was copied.
     let c = g.train(id).unwrap().cars[0].id;
     g.coach_mut(c).unwrap().color = None;
-    let at = pr.cars.iter().find(|q| q.set.item == g.coach(c).unwrap().item).unwrap(); let s = *g.spot_of(c).unwrap();
+    let at = pr.coaches.iter().find(|q| q.set.item == g.coach(c).unwrap().item).unwrap(); let s = *g.spot_of(c).unwrap();
     g.place_print(&pr, (s.x - at.x) / T, (s.y - at.y) / T, 0, "Planned");
     assert!(g.s.trains.plans.is_empty());
     assert_eq!(g.coach(c).unwrap().color, Some([10, 200, 30]));
@@ -1180,7 +1180,7 @@ fn robots_take_a_train_away_and_build_it_again() {
     let w = g.train(id).unwrap().cars[1].id;
     g.load_coach(w, p.item("iron-plate"), 130, true);
     let pr = g.use_tool(Tool::Cut, false, (298, 465), (303, 482)).unwrap();
-    assert_eq!((pr.cars.len(), g.s.trains.marked.len()), (2, 2));
+    assert_eq!((pr.coaches.len(), g.s.trains.marked.len()), (2, 2));
     // Keep the track: only the marks on the cars stay.
     g.s.player.plans.decon.clear();
     // Undone and redone the marks go and come.
@@ -1190,8 +1190,8 @@ fn robots_take_a_train_away_and_build_it_again() {
     assert!(g.s.trains.list.is_empty());
     assert_eq!(["locomotive", "cargo-wagon", "coal", "iron-plate"].map(|i| held(&g, chest, i)), [1, 1, 20, 130]);
     // The same train pasted on the same track.
-    let at = (301 * T - pr.cars.iter().find(|c| c.set.item == p.item("locomotive")).unwrap().x) / T;
-    let y = 470 - pr.cars.iter().find(|c| c.set.item == p.item("locomotive")).unwrap().y / T;
+    let at = (301 * T - pr.coaches.iter().find(|c| c.set.item == p.item("locomotive")).unwrap().x) / T;
+    let y = 470 - pr.coaches.iter().find(|c| c.set.item == p.item("locomotive")).unwrap().y / T;
     let only = Print { parts: vec![], ..pr.clone() };
     assert!(g.place_print(&only, at, y, 0, "Planned"));
     assert_eq!(g.s.trains.plans.len(), 2);

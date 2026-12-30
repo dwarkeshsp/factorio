@@ -229,7 +229,7 @@ impl Game {
     fn near_port(&self, at: (i32, i32), room: Option<Id>) -> Option<u32> { self.layout.robots.ports.iter().filter(|o| room.map_or(true, |i| self.port_room(o.id, i))).min_by_key(|o| (dist2(mid(o.cx, o.cy), at), o.id)).map(|o| o.id) }
     /// Where a task is done, if it still needs doing.
     pub fn spot(&self, t: Task) -> Option<(i32, i32)> {
-        if let Some(at) = self.car_task(t) { return at.map(|q| at_units(q.0, q.1)); }
+        if let Some(at) = self.coach_task(t) { return at.map(|q| at_units(q.0, q.1)); }
         let l = &self.s.player.plans;
         let id = match t {
             Task::Build(g) => { let g = l.ghosts.get(&g)?; let (w, h) = World::dims(&self.p, g.p, g.dir); return Some(mid(2 * g.x + w, 2 * g.y + h)); }
@@ -244,7 +244,7 @@ impl Game {
 
     /// Do what the robot came for. True when there is no more to do.
     pub fn work(&mut self, r: &mut Robot, task: Task) -> bool {
-        if let Some(done) = self.work_car(r, task) { return done; }
+        if let Some(done) = self.work_coach(r, task) { return done; }
         let p = self.p.clone();
         match task {
             Task::Build(k) => {
@@ -566,7 +566,7 @@ impl Game {
             let (w, h) = World::dims(&p, g.p, g.dir);
             if let (false, Some(i)) = (done(Task::Build(*id)), p.ents[g.p as usize].item) { if self.layout.robots.builds_at(sh.net, 2 * g.x + w, 2 * g.y + h) { jobs.push((Task::Build(*id), Some((i, crate::rails::cost(&p, g.p, g.dir))))); } }
         }
-        for (t, need) in self.car_jobs() { if done(t) { continue; } if let Some((x, y)) = self.car_task(t).flatten() { if self.layout.robots.builds_at(sh.net, x * 2 / T, y * 2 / T) { jobs.push((t, need)); } } }
+        for (t, need) in self.coach_jobs() { if done(t) { continue; } if let Some((x, y)) = self.coach_task(t).flatten() { if self.layout.robots.builds_at(sh.net, x * 2 / T, y * 2 / T) { jobs.push((t, need)); } } }
         for id in self.s.player.plans.wants.keys() { if let (false, Some(e)) = (done(Task::Fill(*id)), self.s.world.get(*id)) { if here(self, e) { let l = self.lacks(*id); if let Some(i) = l.first() { jobs.push((Task::Fill(*id), Some((*i, (l.iter().filter(|k| *k == i).count() as u32).min(cargo))))); } } } }
         // Floors and things on the ground: up to four to a flight, along a row.
         let mut flights: BTreeMap<Task, Vec<u32>> = BTreeMap::new();
@@ -597,7 +597,7 @@ impl Game {
                 let Some(k) = self.source(sh, i, at, if matches!(task, Task::Build(_)) { n } else { 1 }) else { none.insert(i); short(self); continue };
                 Some((k, i, n.min(sh.stock[&i][k].n)))
             } else {
-                if let Task::Remove(id) = task { let i = if crate::trains::is_coach(id) { self.car_yields(id) } else { let e = self.s.world.get(id).unwrap(); let q = &p.ents[e.p as usize]; e.slots.iter().find(|s| s.n > 0 && q.kind != Kind::Roboport).map(|s| s.item).or(q.item).or(q.drops.first().map(|d| d.0)) }; if let Some(i) = i { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); if let Some(at) = self.spot(task) { self.alarm(at.0 / (F / T), at.1 / (F / T), Alarm::NoStorage); } continue; } } }
+                if let Task::Remove(id) = task { let i = if crate::trains::is_coach(id) { self.coach_yields(id) } else { let e = self.s.world.get(id).unwrap(); let q = &p.ents[e.p as usize]; e.slots.iter().find(|s| s.n > 0 && q.kind != Kind::Roboport).map(|s| s.item).or(q.item).or(q.drops.first().map(|d| d.0)) }; if let Some(i) = i { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); if let Some(at) = self.spot(task) { self.alarm(at.0 / (F / T), at.1 / (F / T), Alarm::NoStorage); } continue; } } }
                 if let Some(i) = match task { Task::Lift(t) => self.s.world.floor.get(&untile(t)).copied().or(self.landfill()), Task::Fish(_) => p.find_item("raw-fish"), Task::Litter(t) => self.s.world.ground.get(&untile(t)).copied(), _ => None } { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); if let Some(at) = self.spot(task) { self.alarm(at.0 / (F / T), at.1 / (F / T), Alarm::NoStorage); } continue; } }
                 None
             };

@@ -94,7 +94,7 @@ pub struct Trains {
     /// What was copied from a car, to be given to others.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub copied: Option<crate::train_plans::CarSet>,
     /// Cars that are planned, and those that are to be taken away.
-    pub plans: BTreeMap<u32, crate::train_plans::CarPlan>, pub marked: BTreeSet<u32>,
+    pub plans: BTreeMap<u32, crate::train_plans::CoachPlan>, pub marked: BTreeSet<u32>,
     /// The car driven from afar.
     #[serde(default)] pub pilot: Option<u32>,
 }
@@ -671,7 +671,7 @@ impl Game {
         let item = self.car_in_hand()?;
         let (ax, ay) = self.s.player.aim;
         // On the plan for one like it, it goes just as planned.
-        if let Some((k, c)) = self.car_ghost_at(ax, ay).and_then(|k| Some((k, self.s.trains.plans.get(&k)?))).filter(|c| c.1.set.item == item) {
+        if let Some((k, c)) = self.coach_ghost_at(ax, ay).and_then(|k| Some((k, self.s.trains.plans.get(&k)?))).filter(|c| c.1.set.item == item) {
             if let Some((way, d, back)) = self.berth_of(c) { let s = self.spot_at(&way, d, 0); return Some(Berth { item, spot: s, d, way, back, join: None, plan: k, wrong: if self.dist_to(s.x, s.y) > (self.p.character.reach + 3) * T { Some("Too far away to build") } else { None } }); }
         }
         // By a train's end it is coupled on.
@@ -779,7 +779,7 @@ impl Game {
         let mut c = self.new_car(b.item);
         let id = c.id;
         match b.join {
-            None => { c.back = b.back; let t = self.new_train(vec![c], b.way, b.d - HALF * FX); self.trim_train(t); if b.plan != 0 { self.fill_car_ghost(b.plan, id); } }
+            None => { c.back = b.back; let t = self.new_train(vec![c], b.way, b.d - HALF * FX); self.trim_train(t); if b.plan != 0 { self.fill_coach_ghost(b.plan, id); } }
             Some((tid, front)) => {
                 let i = self.s.trains.list.iter().position(|t| t.id == tid).unwrap();
                 let mut t = std::mem::take(&mut self.s.trains.list[i]);
