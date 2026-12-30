@@ -91,6 +91,8 @@ pub enum Mouse { Left, Right, Middle }
 pub struct More {
     /// The page of the character window: crafting, logistics, abilities.
     pub page: u8,
+    /// The vehicle whose window shows its logistics instead of its trunk.
+    pub car_page: Option<u32>,
     /// The group of requests the chosen request is in, and the group for which the list of names is open.
     pub section: usize, pub names: Option<usize>,
     /// The book that is open in the library, the planner that is open, and the sheet that a second click throws away.
@@ -507,7 +509,7 @@ impl Ui {
         let n = if up { 1 } else { -1 };
         if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
         else if self.open == Open::Library && self.pick.is_none() { let n0 = g.s.player.plans.sheets_in(self.more.folder).len() as i32; self.rows[0] = (self.rows[0] - n).clamp(0, ((n0 + 6) / 7 - 3).max(0)); }
-        else if self.pick.is_none() && self.under(g).is_some() && match self.open { Open::Character => self.more.page == 1, Open::Entity(id) => g.s.world.get(id).and_then(|e| g.p.ents[e.p as usize].role).map_or(false, |r| r.asks()), _ => false } { self.move_groups(g, -n); }
+        else if self.pick.is_none() && self.under(g).is_some() && match self.open { Open::Character => self.more.page == 1, Open::Car(_) => self.asker().is_some(), Open::Entity(id) => g.s.world.get(id).and_then(|e| g.p.ents[e.p as usize].role).map_or(false, |r| r.asks()), _ => false } { self.move_groups(g, -n); }
         else if matches!(self.open, Open::Stats | Open::Power(_)) { let i = self.list_side(); self.move_list(g, i, -n); }
         else if self.open != Open::None && self.under(g).is_some() && !matches!(self.under(g), Some(Act::MapArea | Act::Quick(_) | Act::Bar(_) | Act::Do(_) | Act::OpenTech)) {}
         else if self.shift && g.s.player.tool == Tool::Paste { let l = &mut g.s.player.plans; let k = l.clips.len(); if k > 0 { l.clip = (l.clip + if up { 1 } else { k - 1 }) % k; g.say(format!("Copy {} of {k}", g.s.player.plans.clip + 1)); } }
