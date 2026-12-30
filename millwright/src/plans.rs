@@ -47,7 +47,7 @@ pub struct Deed { pub name: String, pub steps: Vec<Step> }
 
 /// What the pointer carries when it is not an item.
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Tool { #[default] None, Copy, Cut, Paste, NewPrint, /** A sheet of the library, by its number: a blueprint, a planner or a book. */ Print(usize), Decon, Upgrade, Ghost(Id), /** The upgrade planner backwards. */ Downgrade }
+pub enum Tool { #[default] None, Copy, Cut, Paste, NewPrint, /** A sheet of the library, by its number: a blueprint, a planner or a book. */ Print(usize), Decon, Upgrade, Ghost(Id), /** The upgrade planner backwards. */ Downgrade, /** The remote for the artillery. */ Artillery }
 impl Tool { pub fn selects(&self) -> bool { matches!(self, Tool::Copy | Tool::Cut | Tool::NewPrint | Tool::Decon | Tool::Upgrade) } }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -64,6 +64,8 @@ pub struct Plans {
     #[serde(default)] pub floors: BTreeMap<u32, Id>, #[serde(default)] pub lifts: BTreeSet<u32>, #[serde(default)] pub litter: BTreeSet<u32>,
     /// Machines whose modules are to be exchanged for those they wait for.
     #[serde(default)] pub swaps: BTreeSet<u32>,
+    /// Fish to be caught, by the middle tile of their round, and since when they hold still.
+    #[serde(default)] pub fish: BTreeMap<u32, u64>,
     pub undo: Vec<Deed>, pub redo: Vec<Deed>,
     /// The planners of the shortcut bar.
     #[serde(default)] pub decon_rules: Decon, #[serde(default)] pub upgrade_rules: Pairs,
@@ -77,7 +79,7 @@ pub struct Plans {
 pub enum Fit { Free, Same, Swap, Turn, Wild, Blocked, /** Once landfill has been laid. */ Fill }
 
 /// Does it matter which way this faces?
-pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Pad | Kind::Wall | Kind::Turret | Kind::Laser | Kind::Radar | Kind::Roboport | Kind::Tree | Kind::Rock) }
+pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Pad | Kind::Wall | Kind::Turret | Kind::Laser | Kind::Mine | Kind::Artillery | Kind::Radar | Kind::Roboport | Kind::Reactor | Kind::HeatPipe | Kind::Tree | Kind::Rock) }
 /// The same for a planned thing: an ordinary assembling machine has a front only when its recipe needs pipes.
 fn faces(p: &Protos, g: &Ghost) -> bool { let k = p.ents[g.p as usize].kind; turns(k) && !(k == Kind::Assembler && crate::player::layout_free(p, g.p) && !g.set.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid())) }
 pub fn tile(x: i32, y: i32) -> u32 { (y * SIZE + x) as u32 }
@@ -158,6 +160,10 @@ pub fn can_set(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Splitter | 
 pub fn wild(k: Kind) -> bool { k.wild() }
 
 impl Game {
+    /// Can it be cleared away for a plan: trees and rocks, and cliffs once there are explosives for them.
+    pub fn clears(&self, k: Kind) -> bool { matches!(k, Kind::Tree | Kind::Rock) || k == Kind::Cliff && self.blaster().is_some() }
+    /// What blows up cliffs, once that is known.
+    pub fn blaster(&self) -> Option<Id> { let i = self.p.items.iter().position(|i| i.id == "cliff-explosives")?; self.p.recipes.iter().enumerate().any(|(r, q)| q.item as usize == i && self.s.research.enabled[r]).then_some(i as Id) }
     pub fn settings(&self, e: &Ent) -> Settings { Settings { recipe: if self.p.ents[e.p as usize].kind == Kind::Assembler { e.recipe } else { None }, setup: e.setup.clone() } }
     pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e), mods: e.mods.iter().filter(|m| m.n > 0).map(|m| m.item).chain(self.lacks(e.id)).collect(), flip: e.flip } }
     /// Modules a machine still needs to be as it was planned.
@@ -237,6 +243,8 @@ impl Game {
         l.wants.retain(|id, m| w.get(*id).map_or(false, |e| (e.p, e.x, e.y) == (m.0, m.1, m.2) && (l.swaps.contains(id) || e.mods.iter().any(|s| s.n == 0))));
         let wants = &l.wants; l.swaps.retain(|id| wants.contains_key(id));
         l.litter.retain(|t| w.ground.contains_key(&untile(*t)));
+        let f = &self.s.terrain.fish;
+        l.fish.retain(|t, _| { let q = untile(*t); f.as_ref().map_or(false, |f| f.binary_search_by_key(&(q.1, q.0), |h| (h.1, h.0)).is_ok()) });
     }
 
     /// How a planned thing fits where it is meant to go. Other ghosts never stand in the way.
@@ -251,12 +259,12 @@ impl Game {
         }
         let mut worst = Fit::Free;
         if p.ents[g.p as usize].kind != Kind::Pump && (g.y..g.y + h).any(|y| (g.x..g.x + w).any(|x| World::ix(x, y).is_some() && self.s.world.is_water(x, y))) {
-            let clear = (g.y..g.y + h).all(|y| (g.x..g.x + w).all(|x| World::ix(x, y).is_some() && self.s.world.is_charted(x, y) && self.s.world.at(x, y).map_or(true, |o| wild(p.ents[o.p as usize].kind))));
+            let clear = (g.y..g.y + h).all(|y| (g.x..g.x + w).all(|x| World::ix(x, y).is_some() && self.s.world.is_charted(x, y) && self.s.world.at(x, y).map_or(true, |o| self.clears(p.ents[o.p as usize].kind))));
             return if clear && self.landfill().is_some() { Fit::Fill } else { Fit::Blocked };
         }
         for y in g.y..g.y + h { for x in g.x..g.x + w {
             if World::ix(x, y).is_none() || !self.s.world.is_charted(x, y) { return Fit::Blocked; }
-            match self.s.world.at(x, y) { Some(o) if wild(p.ents[o.p as usize].kind) => worst = Fit::Wild, Some(_) => return Fit::Blocked, None => {} }
+            match self.s.world.at(x, y) { Some(o) if self.clears(p.ents[o.p as usize].kind) => worst = Fit::Wild, Some(_) => return Fit::Blocked, None => {} }
         } }
         // The shore and water rules, asked as if the trees were gone.
         if worst == Fit::Free { if self.s.world.blocked(p, g.p, g.x, g.y, g.dir).is_some() { return Fit::Blocked; } }
@@ -277,7 +285,7 @@ impl Game {
     /// Plan the floor of a tile, noting the change.
     fn plan_floor(&mut self, x: i32, y: i32, to: Wish, steps: &mut Vec<Step>) {
         let from = self.s.player.plans.wish(x, y);
-        let to = match to { Wish::Lay(i) if self.fit_floor(i, x, y) == Fit::Same => Wish::None, Wish::Lift if !self.s.world.floor.contains_key(&(x, y)) => Wish::None, t => t };
+        let to = match to { Wish::Lay(i) if self.fit_floor(i, x, y) == Fit::Same => Wish::None, Wish::Lift if !self.s.world.floor.contains_key(&(x, y)) && !self.s.terrain.filled.contains(&(x, y)) => Wish::None, t => t };
         if from == to { return; }
         self.s.player.plans.set_wish(x, y, to);
         steps.push(Step::Wish { x, y, from, to });
@@ -308,6 +316,8 @@ impl Game {
     }
     fn mark(&mut self, id: u32) -> bool {
         let Some(e) = self.s.world.get(id) else { return false };
+        let q = self.p.ents[e.p as usize].kind;
+        if wild(q) && !self.clears(q) { return false; }
         let k = (e.p, e.x, e.y);
         self.s.player.plans.upgrade.remove(&id);
         self.s.player.plans.decon.insert(id, k).is_none()
@@ -387,8 +397,8 @@ impl Game {
             Tool::Decon if other => (ids.into_iter().filter(|i| l.decon.contains_key(i)).collect(), vec![]),
             Tool::Decon => {
                 let r = self.decon_rules();
-                let ok = |e: Id| r.takes(&self.p, e);
-                (ids.into_iter().filter(|i| ok(kind(i).0) && !l.decon.contains_key(i)).collect(), gs.into_iter().filter(|i| ok(l.ghosts[i].p)).collect())
+                let ok = |e: Id| r.takes(&self.p, e) && { let k = self.p.ents[e as usize].kind; !wild(k) || self.clears(k) };
+                (ids.into_iter().filter(|i| ok(kind(i).0) && !l.decon.contains_key(i)).collect(), gs.into_iter().filter(|i| ok(l.ghosts[i].p) || r.takes_sort(5)).collect())
             }
             Tool::Upgrade | Tool::Downgrade if other => (ids.into_iter().filter(|i| l.upgrade.contains_key(i)).collect(), vec![]),
             Tool::Upgrade | Tool::Downgrade => {
@@ -397,6 +407,14 @@ impl Game {
             }
             _ => (ids.into_iter().filter(|i| !wild(kind(i).1) && !l.decon.contains_key(i)).collect(), gs),
         }
+    }
+    /// The fish in an area that the deconstruction planner takes, or with `other` those it lets go.
+    pub fn fish_in(&self, other: bool, a: (i32, i32), b: (i32, i32)) -> Vec<u32> {
+        let (x0, x1, y0, y1) = (a.0.min(b.0), a.0.max(b.0), a.1.min(b.1), a.1.max(b.1));
+        if !other && !self.decon_rules().takes_sort(3) { return vec![]; }
+        let f = self.fish();
+        let (i, j) = (f.partition_point(|h| h.1 < y0 - 2), f.partition_point(|h| h.1 <= y1 + 2));
+        f[i..j].iter().filter(|h| { let q = self.swims(**h); let (x, y) = (q.0.div_euclid(T), q.1.div_euclid(T)); (x0..=x1).contains(&x) && (y0..=y1).contains(&y) && self.s.world.is_charted(x, y) && self.s.player.plans.fish.contains_key(&tile(h.0, h.1)) == other }).map(|h| tile(h.0, h.1)).collect()
     }
     /// What the upgrade planner turns a thing into: its own rules if it has any, else the next better version that is unlocked.
     pub fn upgrade_for(&self, e: Id) -> Option<Id> {
@@ -425,20 +443,22 @@ impl Game {
         let (x0, x1, y0, y1) = (a.0.min(b.0).max(0), a.0.max(b.0).min(SIZE - 1), a.1.min(b.1).max(0), a.1.max(b.1).min(SIZE - 1));
         let l = &self.s.player.plans;
         let r = self.decon_rules();
-        if (l.floors.is_empty() && l.lifts.is_empty() && self.s.world.floor.is_empty() && self.s.world.ground.is_empty()) || matches!(t, Tool::Upgrade | Tool::Downgrade) { return (vec![], vec![]); }
+        if (l.floors.is_empty() && l.lifts.is_empty() && self.s.world.floor.is_empty() && self.s.world.ground.is_empty() && self.s.terrain.filled.is_empty()) || matches!(t, Tool::Upgrade | Tool::Downgrade) { return (vec![], vec![]); }
         // Floors come along only when there is nothing else in the area, unless the planner says otherwise. A new blueprint notes them in any case.
-        let floors = match t { Tool::Decon => match r.mode { 0 => !things, 1 | 3 => true, _ => false }, Tool::NewPrint => true, _ => !things };
+        let floors = match t { Tool::Decon => match r.mode { 0 => !things && !(y0..=y1).any(|y| (x0..=x1).any(|x| matches!(l.wish(x, y), Wish::Lay(_)))), 1 | 3 => true, _ => false }, Tool::NewPrint => true, _ => !things };
         let (mut out, mut lying) = (vec![], vec![]);
         for y in y0..=y1 { for x in x0..=x1 {
             if !self.s.world.is_charted(x, y) { continue; }
-            let (w, f) = (l.wish(x, y), self.s.world.floor.get(&(x, y)).copied());
+            let (w, mut f) = (l.wish(x, y), self.s.world.floor.get(&(x, y)).copied());
+            // Landfill is taken up only by a planner that names it.
+            if f.is_none() && t == Tool::Decon && !r.tiles_except && self.s.terrain.filled.contains(&(x, y)) { f = r.tiles.iter().copied().find(|i| self.p.items[*i as usize].fills); }
             let hit = match t {
                 Tool::Decon if other => w == Wish::Lift,
-                Tool::Decon => floors && match w { Wish::Lay(i) => r.takes_tile(i), Wish::Lift => false, Wish::None => f.map_or(false, |i| r.takes_tile(i)) },
+                Tool::Decon => match w { Wish::Lay(_) => r.takes_sort(6), Wish::Lift => false, Wish::None => floors && f.map_or(false, |i| r.takes_tile(i)) },
                 _ => floors && w != Wish::Lift && (f.is_some() || matches!(w, Wish::Lay(_))),
             };
             if hit { out.push((x, y)); }
-            if t == Tool::Decon && self.s.world.ground.contains_key(&(x, y)) && if other { l.litter.contains(&tile(x, y)) } else { r.only.is_empty() && !r.wild && r.mode != 3 && !l.litter.contains(&tile(x, y)) } { lying.push((x, y)); }
+            if t == Tool::Decon && self.s.world.ground.contains_key(&(x, y)) && if other { l.litter.contains(&tile(x, y)) } else { r.takes_sort(4) && !l.litter.contains(&tile(x, y)) } { lying.push((x, y)); }
         } }
         (out, lying)
     }
@@ -446,12 +466,15 @@ impl Game {
     pub fn use_tool(&mut self, t: Tool, other: bool, a: (i32, i32), b: (i32, i32)) -> Option<Print> {
         let (ids, gs) = self.chosen(t, other, a, b);
         let (floors, lying) = self.chosen_tiles(t, other, a, b, !ids.is_empty() || !gs.is_empty());
-        if ids.is_empty() && gs.is_empty() && floors.is_empty() && lying.is_empty() { return None; }
+        let fish = if t == Tool::Decon { self.fish_in(other, a, b) } else { vec![] };
+        if ids.is_empty() && gs.is_empty() && floors.is_empty() && lying.is_empty() && fish.is_empty() { return None; }
+        let now = self.s.world.tick;
+        for k in &fish { if other { self.s.player.plans.fish.remove(k); } else { self.s.player.plans.fish.insert(*k, now); } }
         let mut steps = vec![];
         let mut out = None;
         if matches!(t, Tool::Copy | Tool::Cut | Tool::NewPrint) { out = Some(self.make_print(&ids, &gs, &floors)); }
         if matches!(t, Tool::Decon | Tool::Cut) {
-            for (x, y) in &floors { let f = self.s.world.floor.contains_key(&(*x, *y)); self.plan_floor(*x, *y, if other || !f { Wish::None } else { Wish::Lift }, &mut steps); }
+            for (x, y) in &floors { let f = self.s.world.floor.contains_key(&(*x, *y)); let lay = matches!(self.s.player.plans.wish(*x, *y), Wish::Lay(_)); self.plan_floor(*x, *y, if other || (!f && lay) { Wish::None } else { Wish::Lift }, &mut steps); }
             for (x, y) in &lying { let k = tile(*x, *y); if other { self.s.player.plans.litter.remove(&k); } else { self.s.player.plans.litter.insert(k); } }
         }
         match t {
@@ -541,7 +564,7 @@ impl Game {
     }
     pub fn undo(&mut self) {
         let Some(d) = self.s.player.plans.undo.pop() else { self.say("Nothing to undo"); return };
-        if d.steps.iter().all(|s| matches!(s, Step::Fill)) { self.say("Cannot undo landfill: it stays"); return; }
+        if d.steps.iter().all(|s| matches!(s, Step::Fill)) { self.say("Cannot undo landfill: hold the right button with landfill in hand to dig it out"); return; }
         for s in d.steps.iter().rev() { self.step(s, false); }
         // What was built stays until it is taken away, and what was taken away is only planned again.
         let there = |s: &Step| match s { Step::Add(g) => self.s.player.plans.decon.contains_key(&self.s.world.id_at(g.x, g.y)), Step::Floor { x, y, .. } => self.s.player.plans.wish(*x, *y) == Wish::Lift, _ => false };

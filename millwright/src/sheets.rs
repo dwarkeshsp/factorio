@@ -7,12 +7,22 @@ use crate::world::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+/// Things without an item of their own that a deconstruction planner can be set to, with their names in strings.
+pub const SORTS: [(&str, &str); 7] = [("Trees", "tree"), ("Rocks", "big-rock"), ("Cliffs", "cliff"), ("Fish", "fish"), ("Dropped", "item-on-ground"), ("Ghosts", "entity-ghost"), ("Floor ghosts", "tile-ghost")];
 /// What a deconstruction planner takes. Tiles: 0 if nothing else is in the area, 1 always, 2 never, 3 nothing but tiles.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, Debug)]
 #[serde(default)]
-pub struct Decon { pub only: Vec<Id>, pub except: bool, pub wild: bool, pub tiles: Vec<Id>, pub tiles_except: bool, pub mode: u8 }
+pub struct Decon { pub only: Vec<Id>, /** Filters that are not buildings, from `SORTS`, a bit each. */ pub sorts: u8, pub except: bool, pub wild: bool, pub tiles: Vec<Id>, pub tiles_except: bool, pub mode: u8 }
 impl Decon {
-    pub fn takes(&self, p: &Protos, e: Id) -> bool { let w = wild(p.ents[e as usize].kind); self.mode != 3 && if self.wild { w } else { self.only.is_empty() || self.only.contains(&e) != self.except } }
+    fn set(&self) -> bool { !self.only.is_empty() || self.sorts != 0 }
+    pub fn takes(&self, p: &Protos, e: Id) -> bool {
+        let k = p.ents[e as usize].kind;
+        if self.wild { return self.mode != 3 && matches!(k, Kind::Tree | Kind::Rock) != self.except; }
+        let sort = match k { Kind::Tree => 0, Kind::Rock => 1, Kind::Cliff => 2, _ => 7 };
+        self.mode != 3 && (!self.set() || (self.only.contains(&e) || self.sorts >> sort & 1 == 1) != self.except)
+    }
+    /// The same for things that are not buildings.
+    pub fn takes_sort(&self, k: usize) -> bool { self.mode != 3 && if self.wild { self.except } else { !self.set() || (self.sorts >> k & 1 == 1) != self.except } }
     pub fn takes_tile(&self, i: Id) -> bool { self.mode != 2 && !self.wild && (self.tiles.is_empty() || self.tiles.contains(&i) != self.tiles_except) }
 }
 /// An upgrade planner's pairs, as items: buildings or modules. A pair without its second half is not finished.
@@ -121,7 +131,7 @@ impl Game {
         let list = |v: &Vec<String>| v.iter().enumerate().map(|(k, n)| json!({ "name": n, "index": k + 1 })).collect::<Vec<_>>();
         match &s.what {
             What::Print(p) => { let mut v = self.print_json(p); if !s.notes.is_empty() { v["description"] = json!(s.notes); } json!({ "blueprint": v }) }
-            What::Decon(d) => json!({ "deconstruction_planner": head("deconstruction-planner", json!({ "settings": { "entity_filters": list(&d.only.iter().map(|e| ent(*e)).collect()), "entity_filter_mode": d.except as u8, "trees_and_rocks_only": d.wild, "tile_filters": list(&d.tiles.iter().map(|i| item(*i)).collect()), "tile_filter_mode": d.tiles_except as u8, "tile_selection_mode": d.mode } })) }),
+            What::Decon(d) => json!({ "deconstruction_planner": head("deconstruction-planner", json!({ "settings": { "entity_filters": list(&d.only.iter().map(|e| ent(*e)).chain((0..SORTS.len()).filter(|k| d.sorts >> k & 1 == 1).map(|k| SORTS[k].1.to_string())).collect()), "entity_filter_mode": d.except as u8, "trees_and_rocks_only": d.wild, "tile_filters": list(&d.tiles.iter().map(|i| item(*i)).collect()), "tile_filter_mode": d.tiles_except as u8, "tile_selection_mode": d.mode } })) }),
             What::Upgrade(l) => json!({ "upgrade_planner": head("upgrade-planner", json!({ "settings": { "mappers": l.iter().enumerate().map(|(k, (a, b))| { let one = |i: Id| json!({ "type": if self.p.items[i as usize].module.is_some() { "item" } else { "entity" }, "name": item(i) }); let mut v = json!({ "index": k, "from": one(*a) }); if let Some(b) = b { v["to"] = one(*b); } v }).collect::<Vec<_>>() } })) }),
             What::Book(open) => { let ids = l.sheets_in(Some(id)); let v: Vec<Value> = ids.iter().enumerate().map(|(k, i)| { let mut v = self.sheet_json(*i); v["index"] = json!(k); v }).collect(); json!({ "blueprint_book": head("blueprint-book", json!({ "blueprints": v, "active_index": open.and_then(|o| ids.iter().position(|i| *i == o)).unwrap_or(0) })) }) }
         }
@@ -188,7 +198,8 @@ impl Game {
         if let Some(b) = v.get("deconstruction_planner") {
             let q = &b["settings"];
             let names = |v: &Value| v.as_array().map_or(vec![], |l| l.iter().map(|x| x["name"].clone()).collect::<Vec<_>>());
-            let d = Decon { only: names(&q["entity_filters"]).iter().filter_map(|n| ent(n)).collect(), except: q["entity_filter_mode"].as_u64() == Some(1), wild: q["trees_and_rocks_only"].as_bool() == Some(true), tiles: names(&q["tile_filters"]).iter().filter_map(|n| tile_item(&p, n.as_str()?)).collect(), tiles_except: q["tile_filter_mode"].as_u64() == Some(1), mode: q["tile_selection_mode"].as_u64().unwrap_or(0).min(3) as u8 };
+            let sorts = names(&q["entity_filters"]).iter().filter_map(|n| SORTS.iter().position(|s| Some(s.1) == n.as_str())).fold(0, |m, k| m | 1 << k);
+            let d = Decon { sorts, only: names(&q["entity_filters"]).iter().filter_map(|n| ent(n)).filter(|e| p.ents[*e as usize].item.is_some()).collect(), except: q["entity_filter_mode"].as_u64() == Some(1), wild: q["trees_and_rocks_only"].as_bool() == Some(true), tiles: names(&q["tile_filters"]).iter().filter_map(|n| tile_item(&p, n.as_str()?)).collect(), tiles_except: q["tile_filter_mode"].as_u64() == Some(1), mode: q["tile_selection_mode"].as_u64().unwrap_or(0).min(3) as u8 };
             return Some(self.s.player.plans.file(finish(Sheet::new(What::Decon(d), within), b)));
         }
         if let Some(b) = v.get("upgrade_planner") {

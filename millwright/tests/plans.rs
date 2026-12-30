@@ -189,6 +189,27 @@ fn modules_are_exchanged_by_the_upgrade_planner() {
 }
 
 #[test]
+fn robots_blow_up_cliffs_catch_fish_and_dig_out_landfill() {
+    let mut s = field();
+    let q = put(&mut s, "roboport", 6, 6, 0); power(&mut s, q);
+    let robot = s.g.p.item("construction-robot"); s.g.insert(q, robot, 5, true);
+    let c = put(&mut s, "storage-chest", 11, 6, 0);
+    let (boom, fish, fill) = (s.g.p.item("cliff-explosives"), s.g.p.item("raw-fish"), s.g.p.item("landfill")); s.g.insert(c, boom, 1, true);
+    let cliff = s.g.p.ents.iter().position(|e| e.kind == millwright::proto::Kind::Cliff).unwrap() as u16;
+    let p = s.g.p.clone(); let t = here(&s, -6, 2); s.g.s.world.place_raw(&p, cliff, t.0, t.1, 0);
+    for y in 0..7 { for x in 0..7 { let t = here(&s, x - 8, y - 9); let i = World::ix(t.0, t.1).unwrap(); s.g.s.world.water[i] = true; } }
+    let home = here(&s, -5, -6); s.g.s.terrain.fish = Some(vec![home]);
+    let t = here(&s, 2, -3); s.g.s.terrain.filled.insert(t);
+    s.g.s.player.plans.decon_rules.tiles = vec![fill]; s.g.s.player.plans.decon_rules.mode = 1;
+    key(&mut s, "alt+d"); drag(&mut s, &[], "left", &[(-9, -9), (4, 4)]);
+    { let l = &s.g.s.player.plans; assert_eq!((l.decon.len(), l.fish.len(), l.lifts.len()), (1, 1, 1)); }
+    show(&mut s, "wild");
+    for _ in 0..4000 { s.run(1); if s.g.s.robots.list.is_empty() && s.g.s.player.plans.decon.is_empty() && s.g.s.player.plans.fish.is_empty() { break; } }
+    assert_eq!((held(&s, c, boom), held(&s, c, fish), held(&s, c, fill)), (0, 5, 1), "{:?}", s.g.s.robots.list);
+    assert!(s.g.s.world.is_water(t.0, t.1) && s.g.fish().is_empty() && at(&s, -6, 2).is_none());
+}
+
+#[test]
 fn formulas_count_as_written() {
     let n = [("x".to_string(), 7)].into_iter().collect();
     for (t, v) in [("2+3*4", Some(14)), ("(2+3)*4", Some(20)), ("x*2 - 1", Some(13)), ("2^3^1", Some(8)), ("9/0", None), ("2+", None), ("y", None), ("-x+10", Some(3))] { assert_eq!(millwright::library::formula(t, &n), v, "{t}"); }

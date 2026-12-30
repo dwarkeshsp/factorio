@@ -73,6 +73,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let (sx, sy) = at(x, y); let u = z as f32; let (fx, fy) = (sx as f32 + ((k >> 3) % 10) as f32 * 0.08 * u + t * 0.2 * u, sy as f32 + ((k >> 12) % 10) as f32 * 0.09 * u);
         let l = (0.12 + ((k >> 20) % 5) as f32 * 0.05) * u; cv.line(fx, fy, fx + l, fy - 0.02 * u, 0.045 * u, [186, 214, 208, (g * 62.0) as u8]);
     } } } }
+    crate::overlay::fish(cv, g, &|x, y| ui.to_screen(g, x, y), z, (tx0, ty0, tx1, ty1));
     let ph = (w.tick / 2 % 16) as u8;
     let list: Vec<&Ent> = w.within(tx0 - 5, ty0 - 2, tx1 + 1, ty1 + 6).into_iter().filter(|e| w.is_charted(e.x, e.y)).collect();
     let belts: Vec<&&Ent> = list.iter().filter(|e| is_belt(p.ents[e.p as usize].kind)).collect();
@@ -369,6 +370,7 @@ pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let z = ui.map
 fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
     crate::robot_view::map(cv, g, ui);
+    crate::ordnance_view::map(cv, g, ui);
     let z = ui.map_zoom;
     let (cx, cy) = (ui.w / 2 + ui.map_pan.0 * z / T, ui.h / 2 + ui.map_pan.1 * z / T);
     for (t, c, s) in combat_view::dots(g) { let (x, y) = (ui.w / 2 + ((t.0 * T + T / 2 - g.s.player.x + ui.map_pan.0) * z).div_euclid(T), ui.h / 2 + ((t.1 * T + T / 2 - g.s.player.y + ui.map_pan.1) * z).div_euclid(T)); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }

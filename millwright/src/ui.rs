@@ -25,7 +25,7 @@ pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), 
 pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize) }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Glyph { Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
+pub enum Glyph { Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, TechArea,
@@ -139,7 +139,7 @@ pub const S: i32 = 40;
 
 /// Tabs of the crafting window, in order.
 pub const TABS: [(&str, &str); 5] = [("logistics", "Logistics"), ("production", "Production"), ("intermediate", "Products"), ("combat", "Combat"), ("fluid", "Fluids")];
-pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Pad | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter | Kind::Laser | Kind::Flame | Kind::Turret | Kind::Roboport) }
+pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Pad | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter | Kind::Laser | Kind::Flame | Kind::Turret | Kind::Artillery | Kind::Roboport | Kind::Reactor | Kind::Exchanger | Kind::Turbine) }
 
 /// Pipes and tanks: their window can empty them. With something to build in hand, a click on a pipe goes on building.
 pub fn holds_fluid(k: Kind) -> bool { matches!(k, Kind::Pipe | Kind::PipeGround | Kind::Tank) }
@@ -329,6 +329,11 @@ impl Ui {
                 ly += 54;
             }
             Kind::Roboport => { rule(&mut c, &mut ly); ly = self.roboport(g, e, x, ly, &mut c); }
+            Kind::Artillery => {
+                rule(&mut c, &mut ly); label(&mut c, lx, ly + 12, "Shells"); slot(&mut c, lx + 90, ly, &e.slots[0], None, SlotRef::Slot(0)); ly += 54;
+                // The switch is kept the other way round, so that a new turret looks for targets.
+                c.push(Elem::Tab { r: R::new(lx, ly, 250, 26), text: if e.setup.auto { "Finds targets by itself: off" } else { "Finds targets by itself: on" }.into(), act: Act::Auto, on: !e.setup.auto }); ly += 36;
+            }
             Kind::Turret => { rule(&mut c, &mut ly); label(&mut c, lx, ly + 12, "Ammunition"); slot(&mut c, lx + 90, ly, &e.slots[0], None, SlotRef::Slot(0)); ly += 54; }
             _ => {}
         }
@@ -343,7 +348,8 @@ impl Ui {
         if q.modules > 0 { label(&mut c, lx, ly + 12, "Modules"); let mut lacks = g.lacks(id).into_iter(); for i in 0..e.mods.len() { let hint = if e.mods[i].n == 0 { lacks.next() } else { None }; slot(&mut c, lx + 70 + i as i32 * (S + 2), ly, &e.mods[i], hint, SlotRef::Mod(i)); }
             if e.mods.iter().all(|m| m.n == 0) { let at = lx + 78 + e.mods.len() as i32 * (S + 2); label(&mut c, at, ly + 4, "Shift+click a module"); label(&mut c, at, ly + 20, "to put it in"); }
             ly += 50; }
-        if q.burner { label(&mut c, lx, ly + 12, "Fuel"); slot(&mut c, lx + 70, ly, &e.fuel, None, SlotRef::Fuel); let k = if e.energy_max > 0 { (e.energy * 100 / e.energy_max) as i32 } else { 0 }; c.push(Elem::Bar { r: R::new(lx + 122, ly + 14, 284, 12), k, c: rgb(0xf2a03d) }); ly += 50; }
+        if q.burner || q.kind == Kind::Reactor { label(&mut c, lx, ly + 12, "Fuel"); slot(&mut c, lx + 70, ly, &e.fuel, None, SlotRef::Fuel); let k = if e.energy_max > 0 { (e.energy * 100 / e.energy_max) as i32 } else { 0 }; c.push(Elem::Bar { r: R::new(lx + 122, ly + 14, 284, 12), k, c: rgb(0xf2a03d) }); ly += 50; }
+        if q.kind == Kind::Reactor { label(&mut c, lx, ly + 12, "Used cells"); slot(&mut c, lx + 70, ly, &e.out[0], p.find_item("depleted-uranium-fuel-cell"), SlotRef::Out(0)); ly += 50; }
         panel(v, R::new(x, y, 432, ly - y + 4), &q.name);
         v.append(&mut c);
     }
@@ -361,13 +367,13 @@ impl Ui {
                 for (i, n) in sum { f.push(format!("{}: {} left", g.p.items[i as usize].name, n)); }
                 f.push(format!("Mines {}.{:02} a second", q.speed_pm / 1000, q.speed_pm % 1000 / 10));
             }
-            Kind::Engine => f.push(format!("Output {} of {}", kw(e.prog), kw(q.power * 60))),
+            Kind::Engine | Kind::Turbine => f.push(format!("Output {} of {}", kw(e.prog), kw(q.power * 60))),
             Kind::Pole if net >= 0 => { let (need, can) = g.s.power.get(net as usize).copied().unwrap_or((0, 0)); f.push(format!("Demand {}", kw(need))); f.push(format!("Supply {}", kw(can))); }
-            Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Boiler | Kind::Tank | Kind::Flame => for b in 0..e.fl.len() { if let Some(s) = g.layout.seg_of.get(&(e.id, b)) {
+            Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Boiler | Kind::Exchanger | Kind::Tank | Kind::Flame => for b in 0..e.fl.len() { if let Some(s) = g.layout.seg_of.get(&(e.id, b)) {
                 let s = &g.layout.segs[s];
                 // A tank tells its own share, everything else the whole network it is part of.
                 let k = if q.kind == Kind::Tank { q.fluid * 1000 } else { s.cap };
-                f.push(match s.fluid { Some(i) if s.amount > 0 => format!("{} {} of {}", g.p.items[i as usize].name, s.amount * k / s.cap / 1000, k / 1000), _ if q.kind == Kind::Boiler => if b == 0 { "Water: none" } else { "Steam: none" }.into(), _ => "Empty".into() });
+                f.push(match s.fluid { Some(i) if s.amount > 0 => format!("{} {} of {}{}", g.p.items[i as usize].name, s.amount * k / s.cap / 1000, k / 1000, if i == g.p.steam { format!(", {} °C", crate::heat::steam_degrees(s.warmth())) } else { String::new() }), _ if matches!(q.kind, Kind::Boiler | Kind::Exchanger) => if b == 0 { "Water: none" } else { "Steam: none" }.into(), _ => "Empty".into() });
             } },
             Kind::Pumpjack => f.push(format!("Yield {}%: {}.{} a second", g.well(e), g.well(e) * q.rate / 100, g.well(e) * q.rate / 10 % 10)),
             Kind::Solar => f.push(format!("Output {} of {}", kw(e.prog), kw(q.power * 60))),
@@ -386,6 +392,14 @@ impl Ui {
             f.push(format!("{} {}, but the", if out { "Gives" } else { "Needs" }, n(want))); f.push(format!("pipe there holds {}.", n(got))); f.push("Click the pipe to empty it".into());
         } }
         if q.kind == Kind::Silo && all { if e.phase >= Game::PARTS { f.push("A rocket is ready".into()); } f.push(format!("Rocket parts: {} of {}", if e.phase >= Game::PARTS { e.phase - Game::PARTS } else { e.phase }, Game::PARTS)); }
+        if crate::heat::hot(q.kind) { f.push(format!("Temperature {} °C", g.degrees(e))); }
+        if q.kind == Kind::Reactor {
+            let n = g.neighbours(e.id);
+            f.push(format!("Gives {} of heat", kw(if e.active { q.power * 60 * (1 + n) } else { 0 })));
+            if n > 0 { f.push(format!("+{}% from {n} neighbor{}", n * 100, if n == 1 { "" } else { "s" })); }
+        }
+        if let (Kind::Turbine | Kind::Engine, Some(s)) = (q.kind, g.layout.seg_of.get(&(e.id, 0))) { let s = &g.layout.segs[s]; if s.fluid == Some(g.p.steam) && s.amount > 0 { f.push(format!("Steam of {} °C", crate::heat::steam_degrees(s.warmth()))); } }
+        if q.kind == Kind::Drill && !e.fl.is_empty() { if let Some(s) = g.layout.seg_of.get(&(e.id, 0)) { let s = &g.layout.segs[s]; f.push(format!("Sulfuric acid {} of {}", if s.fluid == Some(g.p.acid) { s.amount / 1000 } else { 0 }, s.cap / 1000)); } }
         let lacks = g.lacks(e.id);
         if !lacks.is_empty() { f.push(format!("Needs {}", g.modules_text(&lacks))); }
         let fx = g.fx(e.id);
@@ -406,7 +420,7 @@ impl Ui {
             f.push(format!("Reaches {n} machine{}", if n == 1 { "" } else { "s" }));
         }
         if q.kind == Kind::Beacon { f.push(format!("Uses {}", kw(q.drain * 60))); }
-        if q.power > 0 && !matches!(q.kind, Kind::Engine | Kind::Solar | Kind::Accumulator) { f.push(format!("Uses {}{}", kw(q.power * (100 + fx.power) / 100 * 60), if q.burner { " of fuel" } else { "" })); }
+        if q.power > 0 && !q.turns_steam() && !matches!(q.kind, Kind::Solar | Kind::Accumulator) { f.push(format!("Uses {}{}", kw(q.power * (100 + fx.power) / 100 * 60), if q.burner || q.kind == Kind::Reactor { " of fuel" } else if q.kind == Kind::Exchanger { " of heat" } else { "" })); }
         crate::robot_view::facts(g, e, all, &mut f);
         crate::combat_view::facts(g, e, &mut f);
         f
@@ -516,6 +530,7 @@ impl Ui {
         let (ax, ay) = g.s.player.aim;
         let force = if self.shift { 1 + self.ctrl as u8 } else { 0 };
         let tool = g.tool();
+        if tool == Tool::Artillery { if right { g.s.player.tool = Tool::None; } else { g.call_fire(ax, ay); } return; }
         if tool.selects() { if self.select.is_none() { self.select = Some(((ax.div_euclid(T), ay.div_euclid(T)), right)); } return; }
         if let (false, Some(pr)) = (right, g.held_print().cloned()) { let c = g.print_corner(&pr); if pr.params.is_empty() { self.sweep = Some(Sweep::Stamp { first: c, last: c, force }); } self.stamp(g, pr, c, force); return; }
         if matches!(tool, Tool::Print(_)) && !right { g.say("This book is empty"); return; }
@@ -537,7 +552,7 @@ impl Ui {
             else if let Some(c) = g.s.player.copied.clone() { self.sweep = Some(Sweep::Paste { last: id }); if reach { g.paste_settings(id, c.0, &c.1); g.say("Settings pasted"); } else { g.say("Too far away to reach"); } }
             return;
         }
-        if right { if !g.minable(ax, ay) { g.say("Nothing to mine there"); } g.s.player.right = true; return; }
+        if right { if !g.minable(ax, ay) { g.say(if World::ix(ax.div_euclid(T), ay.div_euclid(T)).map_or(false, |i| g.s.world.ore[i].n > 0 && g.s.world.ore[i].item == g.p.uranium) { "Uranium ore can't be mined by hand: it takes an electric mining drill and sulfuric acid" } else { "Nothing to mine there" }); } g.s.player.right = true; return; }
         if g.use_hand() { return; }
         if g.paving().is_some() { g.s.player.left = true; g.drag_build(); return; }
         if building && g.upgrade_too_far() { g.say("Too far away to build: walk closer"); return; }
@@ -558,6 +573,7 @@ impl Ui {
             Act::Gun(i) | Act::Ammo(i) => g.rack_click(i, matches!(act, Act::Gun(_)), self.shift || self.ctrl),
             Act::Title => self.moving = Some(self.mouse),
             Act::Close => if self.pick.is_some() { self.pick = None; self.search.clear(); } else { self.show(Open::None); },
+            Act::MapArea if g.s.player.tool == Tool::Artillery && !right => { let (x, y) = crate::view::map_tile(g, self, self.mouse); g.call_fire(x * T + T / 2, y * T + T / 2); }
             Act::MapArea | Act::TechArea => self.panning = Some(self.mouse),
             Act::TechBar(down) => { self.panning = Some(self.mouse); self.bar = Some(down); }
             Act::OpenTech => self.toggle(g, Open::Tech),
@@ -708,7 +724,7 @@ impl Ui {
         for s in if e.out.is_empty() { e.slots.iter_mut() } else { e.out.iter_mut() } { if s.n > 0 { let n = if half { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.add(&p, s.item, n); s.n -= k; if k > 0 { match got.iter_mut().find(|t| t.0 == s.item) { Some(t) => t.1 += k, None => got.push((s.item, k)) } } } }
         // What burns fuel and makes nothing to hold gives up its fuel instead, as a pair of coal drills feeding each other.
         let q = &p.ents[e.p as usize];
-        if got.is_empty() && e.fuel.n > 0 && matches!(q.kind, Kind::Drill | Kind::Boiler | Kind::Inserter) { let i = e.fuel.item; let n = if half { (e.fuel.n + 1) / 2 } else { e.fuel.n }; let k = g.s.player.add(&p, i, n); e.fuel.n -= k; if k > 0 { got.push((i, k)); } }
+        if got.is_empty() && e.fuel.n > 0 && matches!(q.kind, Kind::Drill | Kind::Boiler | Kind::Inserter | Kind::Reactor) { let i = e.fuel.item; let n = if half { (e.fuel.n + 1) / 2 } else { e.fuel.n }; let k = g.s.player.add(&p, i, n); e.fuel.n -= k; if k > 0 { got.push((i, k)); } }
         if got.is_empty() {
             let n = q.name.to_lowercase();
             let some = if e.out.is_empty() { &e.slots } else { &e.out }.iter().any(|s| s.n > 0);
@@ -769,6 +785,8 @@ impl Ui {
             Glyph::Paste => if g.s.player.plans.clips.is_empty() { g.say("Nothing copied yet") } else { tool(self, g, Tool::Paste) },
             Glyph::Decon => if right { self.planners(false); } else { tool(self, g, Tool::Decon) }, Glyph::Upgrade => if right { self.planners(true); } else { tool(self, g, Tool::Upgrade) },
             Glyph::Library => self.toggle(g, Open::Library), Glyph::Tech => self.toggle(g, Open::Tech), Glyph::Stats => self.toggle(g, Open::Stats), Glyph::Map => { self.toggle(g, Open::Map); self.map_pan = (0, 0); } Glyph::Help => self.toggle(g, Open::Help),
+            // The remote also works on the map, so that stays open.
+            Glyph::Artillery => if g.has_artillery() { if g.s.player.tool == Tool::Artillery { g.s.player.tool = Tool::None; } else { if self.open != Open::Map { self.show(Open::None); } self.hold(g, Tool::Artillery); } } else { g.say("Artillery has to be researched first") },
             Glyph::Trash => {}
         }
     }
@@ -813,7 +831,7 @@ impl Ui {
         }
         if self.alt_down {
             self.alt_used = true;
-            match k { "b" => self.shortcut(g, Glyph::Print, false), "d" => self.shortcut(g, Glyph::Decon, false), "u" => self.shortcut(g, Glyph::Upgrade, false), _ => {} }
+            match k { "b" => self.shortcut(g, Glyph::Print, false), "d" => self.shortcut(g, Glyph::Decon, false), "u" => self.shortcut(g, Glyph::Upgrade, false), "t" => self.shortcut(g, Glyph::Artillery, false), _ => {} }
             return;
         }
         match k {
@@ -914,7 +932,7 @@ fn shelf(p: &Protos, i: Id) -> u32 {
     let it = &p.items[i as usize];
     match it.place.map(|e| p.ents[e as usize].kind) {
         Some(Kind::Roboport) => 7, Some(Kind::Chest) if p.ents[it.place.unwrap() as usize].role.is_some() => 7, Some(Kind::Chest | Kind::Tank) => 0, Some(Kind::Belt | Kind::Underground | Kind::Splitter) => 1, Some(Kind::Inserter) => 2, Some(Kind::Pole) => 3, Some(Kind::Pipe | Kind::PipeGround | Kind::Mover) => 4, Some(Kind::Lamp) => 3,
-        Some(Kind::Pump | Kind::Boiler | Kind::Engine | Kind::Solar | Kind::Accumulator) => 10, Some(Kind::Drill | Kind::Pumpjack) => 11, Some(Kind::Furnace) => 12, Some(Kind::Assembler | Kind::Lab) => 13, Some(Kind::Beacon | Kind::Silo | Kind::Pad) => 14,
+        Some(Kind::Pump | Kind::Boiler | Kind::Engine | Kind::Reactor | Kind::HeatPipe | Kind::Exchanger | Kind::Turbine | Kind::Solar | Kind::Accumulator) => 10, Some(Kind::Drill | Kind::Pumpjack) => 11, Some(Kind::Furnace) => 12, Some(Kind::Assembler | Kind::Lab) => 13, Some(Kind::Beacon | Kind::Silo | Kind::Pad) => 14,
         Some(Kind::Wall | Kind::Turret | Kind::Laser | Kind::Flame | Kind::Radar) => 33, Some(_) => 16,
         None => match it.id.as_str() {
             _ if it.module.is_some() => 15, _ if it.robot.is_some() => 7,

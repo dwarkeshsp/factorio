@@ -17,7 +17,7 @@ pub enum Lib {
     /// The blueprint being set up.
     DraftString, DraftCopy, Tiles, Modules, Part(usize), Snap, Fixed, Cell(u8, i32), Params, Setup, Param(usize), Of(usize), Order(usize),
     /// Planners: which list says all but these, how floors are treated, and keeping one in the library.
-    Except, TilesExcept, TileMode(u8), Keep,
+    Except, TilesExcept, Sort(usize), TileMode(u8), Keep,
     /// The answers for a blueprint that asks.
     Answer(usize), Build,
     /// Icons of the sheet that is open.
@@ -248,7 +248,10 @@ impl Ui {
             tab(v, x + 14, top, 142, "Only these", Act::Lib(Lib::Except), !d.except); tab(v, x + 160, top, 142, "All but these", Act::Lib(Lib::Except), d.except);
             tab(v, x + 306, top, 140, "Trees and rocks", Act::Wild, d.wild);
             for k in 0..30 { slot(v, R::new(x + 14 + k as i32 % 10 * 42, top + 32 + k as i32 / 10 * 42, S, S), d.only.get(k).and_then(|e| g.p.ents[*e as usize].item), Act::Filter(k)); }
-            top += 164;
+            top += 160;
+            let mut bx = x + 14;
+            for (k, s) in SORTS.iter().enumerate() { let w = [54, 54, 54, 44, 74, 62, 90][k]; tab(v, bx, top, w - 2, s.0, Act::Lib(Lib::Sort(k)), d.sorts >> k & 1 == 1); bx += w; }
+            top += 34;
             label(v, x + 14, top + 4, true, SOFT, "Floors");
             for (k, t) in ["If alone", "Always", "Never", "Only"].iter().enumerate() { tab(v, x + 70 + k as i32 * 76, top, 74, t, Act::Lib(Lib::TileMode(k as u8)), d.mode == k as u8); }
             tab(v, x + 376, top, 70, if d.tiles_except { "All but" } else { "These" }, Act::Lib(Lib::TilesExcept), d.tiles_except);
@@ -330,6 +333,7 @@ impl Ui {
             Lib::Read => match g.import(&self.more.text.clone(), self.more.folder) { Ok(i) => { let t = g.s.player.plans.shelf[&i].title(); g.say(format!("Read in: {t}")); let f = self.more.folder; self.show(Open::Library); self.more.folder = f; } Err(e) => g.say(e) },
             Lib::Icon(k) => if let Some(i) = self.opened() { if right { if let Some(s) = g.s.player.plans.shelf.get_mut(&i) { if k < s.icons().len() { s.icons_mut().remove(k); } } } else { self.pick = Some(Pick::SheetIcon(k)); self.search.clear(); } },
             Lib::Except => { let d = g.decon_of(self.more.planner); d.except = !d.except; }
+            Lib::Sort(k) => g.decon_of(self.more.planner).sorts ^= 1 << k,
             Lib::TilesExcept => { let d = g.decon_of(self.more.planner); d.tiles_except = !d.tiles_except; }
             Lib::TileMode(m) => g.decon_of(self.more.planner).mode = m,
             Lib::Answer(k) => if self.more.asking.as_ref().map_or(false, |a| a.print.params[k].of.is_none()) { self.pick = Some(Pick::Answer(k)); self.search.clear(); },

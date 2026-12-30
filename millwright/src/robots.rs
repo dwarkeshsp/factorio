@@ -19,7 +19,7 @@ const SENDS: usize = 30;
 const BAYS: [(i32, i32); 4] = [(-14, -14), (14, -14), (-14, 14), (14, 14)];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Debug)]
-pub enum Task { /** A ghost, by its number. */ Build(u32), /** The rest are about something that stands, by its id. */ Upgrade(u32), Fill(u32), Mend(u32), Remove(u32), Give(u32), /** A floor to lay or take up, or a thing on the ground, by its tile. */ Floor(u32), Lift(u32), Litter(u32) }
+pub enum Task { /** A ghost, by its number. */ Build(u32), /** The rest are about something that stands, by its id. */ Upgrade(u32), Fill(u32), Mend(u32), Remove(u32), Give(u32), /** A floor to lay or take up, or a thing on the ground, by its tile. */ Floor(u32), Lift(u32), Litter(u32), /** A fish, by the middle of its round. */ Fish(u32) }
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Job { Rest, Fetch { from: u32, item: Id, n: u32, task: Task }, Work(Task), Store(u32) }
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -31,6 +31,8 @@ pub struct Robot {
     pub used: i64,
     /// Further tiles to see to on the same flight.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub more: Vec<u32>,
+    /// Health lost, in thousandths.
+    #[serde(default)] pub hurt: i64,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Robots {
@@ -75,6 +77,7 @@ struct Shelf { net: usize, stock: BTreeMap<Id, Vec<Source>>, coming: BTreeMap<(u
 
 fn dist2(a: (i32, i32), b: (i32, i32)) -> i64 { ((a.0 - b.0) as i64).pow(2) + ((a.1 - b.1) as i64).pow(2) }
 fn mid(cx2: i32, cy2: i32) -> (i32, i32) { (cx2 * (F / 2), cy2 * (F / 2)) }
+fn at_units(x: i32, y: i32) -> (i32, i32) { let m = mid(1, 1).0 * 2 / T; (x * m, y * m) }
 fn tile_mid(t: u32) -> (i32, i32) { let q = untile(t); mid(2 * q.0 + 1, 2 * q.1 + 1) }
 fn count(e: &Ent, i: Id) -> u32 { e.slots.iter().filter(|s| s.n > 0 && s.item == i).map(|s| s.n).sum() }
 
@@ -177,7 +180,7 @@ impl Game {
             Job::Work(task) => {
                 let Some(to) = self.spot(task) else { self.go_on(r, task); return true };
                 if !self.fly(r, to) { return true; }
-                if matches!(task, Task::Build(_) | Task::Upgrade(_) | Task::Fill(_) | Task::Remove(_) | Task::Floor(_)) && self.s.world.tick % ACT != 0 { return true; }
+                if matches!(task, Task::Build(_) | Task::Upgrade(_) | Task::Fill(_) | Task::Remove(_) | Task::Floor(_) | Task::Fish(_)) && self.s.world.tick % ACT != 0 { return true; }
                 if self.work(r, task) { self.go_on(r, task); }
             }
             Job::Store(id) => {
@@ -222,7 +225,7 @@ impl Game {
             Task::Build(g) => { let g = l.ghosts.get(&g)?; let (w, h) = World::dims(&self.p, g.p, g.dir); return Some(mid(2 * g.x + w, 2 * g.y + h)); }
             Task::Upgrade(id) => { if !l.upgrade.contains_key(&id) { return None; } id } Task::Fill(id) => { if !l.wants.contains_key(&id) { return None; } id }
             Task::Remove(id) => { if !l.decon.contains_key(&id) { return None; } id } Task::Mend(id) => { if !self.s.world.hurt.contains_key(&id) { return None; } id } Task::Give(ME) => return self.near_me(),
-            Task::Floor(t) => return l.floors.contains_key(&t).then(|| tile_mid(t)), Task::Lift(t) => return l.lifts.contains(&t).then(|| tile_mid(t)), Task::Litter(t) => return l.litter.contains(&t).then(|| tile_mid(t)), Task::Give(id) => id,
+            Task::Floor(t) => return l.floors.contains_key(&t).then(|| tile_mid(t)), Task::Lift(t) => return l.lifts.contains(&t).then(|| tile_mid(t)), Task::Litter(t) => return l.litter.contains(&t).then(|| tile_mid(t)), Task::Fish(t) => return l.fish.contains_key(&t).then(|| { let q = self.swims(untile(t)); at_units(q.0, q.1) }), Task::Give(id) => id,
         };
         self.s.world.get(id).map(|e| mid(e.cx2(), e.cy2()))
     }
@@ -263,6 +266,7 @@ impl Game {
             Task::Remove(id) => {
                 let e = self.s.world.get(id).unwrap().clone();
                 let q = &p.ents[e.p as usize];
+                if q.kind == Kind::Cliff { let at = self.blaster(); if r.load.first().map(|s| s.item) != at { return true; } r.load.clear(); if let Some(c) = at.and_then(|i| p.combat.capsule_of[i as usize].clone()) { self.open(&c, e.cx2() * T / 2, e.cy2() * T / 2); } self.s.world.remove(id); self.s.player.plans.decon.remove(&id); return true; }
                 // Chests are emptied first, a load at a time; anything else comes away with what is in it.
                 if q.slots > 0 && q.kind != Kind::Roboport { let most = self.robot_cargo(); if let Some(s) = self.s.world.get_mut(id).unwrap().slots.iter_mut().find(|s| s.n > 0) { let k = s.n.min(most); r.load.push(Stack::new(s.item, k)); s.n -= k; return true; } }
                 for (i, n) in self.contents(&e).into_iter().chain(q.drops.iter().copied()) { match r.load.iter_mut().find(|s| s.item == i) { Some(s) => s.n += n, None => r.load.push(Stack::new(i, n)) } }
@@ -279,7 +283,7 @@ impl Game {
                 if r.load.first().map(|s| s.item) != Some(i) { return true; }
                 if matches!(self.fit_floor(i, x, y), crate::plans::Fit::Free | crate::plans::Fit::Swap) {
                     r.load[0].n -= 1;
-                    if p.items[i as usize].fills { self.s.world.water[t as usize] = false; }
+                    if p.items[i as usize].fills { self.s.world.water[t as usize] = false; self.s.terrain.filled.insert((x, y)); while let Some(k) = self.fish_on(x, y) { self.lose_fish(k); } }
                     else if let Some(o) = self.s.world.floor.insert((x, y), i) { match r.load[1..].iter_mut().find(|s| s.item == o) { Some(s) => s.n += 1, None => r.load.push(Stack::new(o, 1)) } }
                     self.s.world.version += 1;
                 }
@@ -287,7 +291,8 @@ impl Game {
                 // The first load stays first while there is more to lay.
                 if r.load[0].n == 0 { r.more.clear(); r.load.retain(|s| s.n > 0); }
             }
-            Task::Lift(t) => { let (x, y) = untile(t); if let Some(i) = self.s.world.floor.remove(&(x, y)) { self.s.world.version += 1; match r.load.iter_mut().find(|s| s.item == i) { Some(s) => s.n += 1, None => r.load.push(Stack::new(i, 1)) } } self.s.player.plans.set_wish(x, y, Wish::None); }
+            Task::Lift(t) => { let (x, y) = untile(t); if let Some(i) = self.s.world.floor.remove(&(x, y)) { self.s.world.version += 1; match r.load.iter_mut().find(|s| s.item == i) { Some(s) => s.n += 1, None => r.load.push(Stack::new(i, 1)) } } else if let Some(i) = self.landfill().filter(|_| self.can_dig(x, y)) { self.dig_out(x, y); r.load.push(Stack::new(i, 1)); } self.s.player.plans.set_wish(x, y, Wish::None); }
+            Task::Fish(t) => { let q = untile(t); let k = self.fish().binary_search_by_key(&(q.1, q.0), |h| (h.1, h.0)); if let (Ok(k), Some(i)) = (k, p.find_item("raw-fish")) { self.lose_fish(k); r.load.push(Stack::new(i, crate::terrain::CATCH)); } self.s.player.plans.fish.remove(&t); }
             Task::Litter(t) => { if let Some(i) = self.s.world.ground.remove(&untile(t)) { match r.load.iter_mut().find(|s| s.item == i) { Some(s) => s.n += 1, None => r.load.push(Stack::new(i, 1)) } } self.s.player.plans.litter.remove(&t); }
         }
         true
@@ -409,7 +414,7 @@ impl Game {
         self.s.world.get_mut(port).unwrap().slots.iter_mut().find(|s| s.n > 0 && s.item == item).unwrap().n -= 1;
         self.s.robots.next += 1;
         let (x, y) = mid(o.cx, o.cy);
-        let r = Robot { id: self.s.robots.next, item, x, y, energy: self.robot(item).battery, load: vec![], job: Job::Rest, home: port, charge: None, used: 0, more: vec![] };
+        let r = Robot { id: self.s.robots.next, item, x, y, energy: self.robot(item).battery, load: vec![], job: Job::Rest, home: port, charge: None, used: 0, more: vec![], hurt: 0 };
         self.s.robots.list.push(r);
         Some(self.s.robots.list.len() - 1)
     }
@@ -453,6 +458,7 @@ impl Game {
             let Some(e) = self.s.world.get(*id) else { continue };
             let q = &p.ents[e.p as usize];
             if !here(self, e) || matches!(q.kind, Kind::Nest | Kind::Worm) { continue; }
+            if q.kind == Kind::Cliff { if let (false, Some(i)) = (done(Task::Remove(*id)), self.blaster()) { jobs.push((Task::Remove(*id), Some((i, 1)))); } continue; }
             let inside: u32 = if q.slots > 0 && q.kind != Kind::Roboport { e.slots.iter().map(|s| s.n).sum() } else { 0 };
             let trips = inside.div_ceil(cargo) + (inside == 0) as u32;
             for _ in claims.get(&Task::Remove(*id)).copied().unwrap_or(0)..trips.min(SENDS as u32) { jobs.push((Task::Remove(*id), None)); }
@@ -476,7 +482,8 @@ impl Game {
                 jobs.push((task, lay.then_some((i, 1))));
             };
             for (t, i) in &l.floors { add(*t, Task::Floor(*t), *i, true, &mut jobs); }
-            for t in &l.lifts { if let Some(i) = self.s.world.floor.get(&untile(*t)) { add(*t, Task::Lift(*t), *i, false, &mut jobs); } }
+            for t in &l.lifts { if let Some(i) = self.s.world.floor.get(&untile(*t)).copied().or_else(|| self.landfill().filter(|_| { let q = untile(*t); self.can_dig(q.0, q.1) })) { add(*t, Task::Lift(*t), i, false, &mut jobs); } }
+            for t in l.fish.keys() { if !done(Task::Fish(*t)) && ours(*t) { jobs.push((Task::Fish(*t), None)); } }
             for t in &l.litter { if let Some(i) = self.s.world.ground.get(&untile(*t)) { add(*t, Task::Litter(*t), *i, false, &mut jobs); } }
         }
         let mut none: BTreeSet<Id> = BTreeSet::new();
@@ -491,7 +498,7 @@ impl Game {
                 Some((k, i, n.min(sh.stock[&i][k].n)))
             } else {
                 if let Task::Remove(id) = task { let e = self.s.world.get(id).unwrap(); let q = &p.ents[e.p as usize]; let i = e.slots.iter().find(|s| s.n > 0 && q.kind != Kind::Roboport).map(|s| s.item).or(q.item).or(q.drops.first().map(|d| d.0)); if let Some(i) = i { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); continue; } } }
-                if let Some(i) = match task { Task::Lift(t) => self.s.world.floor.get(&untile(t)).copied(), Task::Litter(t) => self.s.world.ground.get(&untile(t)).copied(), _ => None } { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); continue; } }
+                if let Some(i) = match task { Task::Lift(t) => self.s.world.floor.get(&untile(t)).copied().or(self.landfill()), Task::Fish(_) => p.find_item("raw-fish"), Task::Litter(t) => self.s.world.ground.get(&untile(t)).copied(), _ => None } { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); continue; } }
                 None
             };
             // With fewer at hand than tiles to lay, the rest wait for another flight.

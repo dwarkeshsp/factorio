@@ -10,6 +10,22 @@ use crate::world::*;
 
 const GHOST: C = rgb(0x6fb7ff);
 
+/// Fish as shadows under the water, with a red cross on those that are to be caught.
+pub fn fish(cv: &mut Canvas, g: &Game, at: &dyn Fn(i32, i32) -> (i32, i32), z: i32, area: (i32, i32, i32, i32)) {
+    let f = g.fish();
+    let (i, j) = (f.partition_point(|h| h.1 < area.1 - 2), f.partition_point(|h| h.1 <= area.3 + 2));
+    for h in f[i..j].iter().filter(|h| (area.0 - 2..=area.2 + 2).contains(&h.0)) {
+        let (x, y, right) = g.swims(*h);
+        let (s, u) = (at(x, y), z as f32); let (x, y, d) = (s.0 as f32, s.1 as f32, if right { u } else { -u });
+        let wag = (((g.s.world.tick / 4 + h.0 as u64) % 6) as f32 - 2.5) * 0.03 * u;
+        let c = [10, 30, 42, 150];
+        cv.line(x - 0.22 * d, y, x + 0.22 * d, y, 0.26 * u, c); cv.line(x + 0.2 * d, y, x + 0.42 * d, y, 0.12 * u, c);
+        for k in [-1.0, 1.0] { cv.line(x - 0.34 * d, y, x - 0.58 * d, y + wag + k * 0.14 * u, 0.08 * u, c); }
+        cv.line(x - 0.05 * d, y - 0.06 * u, x + 0.2 * d, y - 0.06 * u, 0.05 * u, [150, 190, 190, 70]);
+        if g.s.player.plans.fish.contains_key(&crate::plans::tile(h.0, h.1)) { let k = 0.3 * u; for q in [k, -k] { cv.line(x - k, y - q, x + k, y + q, 0.12 * u, rgb(0xf0453a)); } }
+    }
+}
+
 /// Draw planned floors: a pane of the floor's colour with its picture on it.
 pub fn floors(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, list: &[(i32, i32, Id)], x0: i32, y0: i32, z: i32, alpha: u32, tint: Option<C>) {
     for (x, y, i) in list {
@@ -116,8 +132,10 @@ pub fn plans(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         for i in &ids { let e = g.s.world.get(*i).unwrap(); let q = at(e.x, e.y); cv.rect(q.0 + 1, q.1 + 1, e.w * z - 2, e.h * z - 2, a(color, 60)); cv.frame(q.0 + 1, q.1 + 1, e.w * z - 2, e.h * z - 2, 2, color); }
         for i in &gs { let e = &l.ghosts[i]; let d = World::dims(p, e.p, e.dir); let q = at(e.x, e.y); cv.frame(q.0 + 1, q.1 + 1, d.0 * z - 2, d.1 * z - 2, 2, color); }
         let (fl, ly) = g.chosen_tiles(tool, other, from, aim, !ids.is_empty() || !gs.is_empty());
+        let fi = if tool == Tool::Decon { g.fish_in(other, from, aim) } else { vec![] };
+        for t in &fi { let q = g.swims(untile(*t)); let q = at(q.0.div_euclid(T), q.1.div_euclid(T)); cv.frame(q.0, q.1, z, z, 2, color); }
         for t in fl.iter().chain(&ly) { let q = at(t.0, t.1); cv.rect(q.0 + 1, q.1 + 1, z - 2, z - 2, a(color, 70)); }
-        let n = ids.len() + gs.len() + fl.len() + ly.len();
+        let n = ids.len() + gs.len() + fl.len() + ly.len() + fi.len();
         cv.text_o(s0.0.max(6), (s0.1 - 20).max(6), &format!("{} by {}: {n} thing{}", b0.0 - a0.0, b0.1 - a0.1, if n == 1 { "" } else { "s" }), 12, color);
     }
     // A blueprint in the hand: green where it fits, blue where it stands already, yellow for a tree to clear, red where it cannot go.
