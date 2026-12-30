@@ -66,3 +66,17 @@ fn a_world_without_enemies_shows_no_nests() {
     assert_eq!(nests(false), 0);
     assert!(nests(true) > 0);
 }
+#[test]
+fn a_lost_pole_darkens_the_coal_mine() {
+    let plan = std::fs::read_to_string("data/plans/blue-1.json").unwrap();
+    let mut v: serde_json::Value = serde_json::from_str(&plan).unwrap();
+    v["shifts"] = serde_json::json!([{ "name": "lost pole", "when": { "tick": 60 }, "change": { "do": "unplug" } }]);
+    let mut s = Session::planned(RULES, 1, &v.to_string()).unwrap();
+    s.run(30);
+    let poles = s.g.s.world.iter().filter(|e| s.g.p.ents[e.p as usize].id.ends_with("pole")).count();
+    s.run(90);
+    assert_eq!(s.g.s.world.iter().filter(|e| s.g.p.ents[e.p as usize].id.ends_with("pole")).count(), poles - 1);
+    let t = s.shifts[0].touched.clone().unwrap();
+    assert!(t["drills"].as_u64().unwrap() > 0, "{t}");
+    println!("{t}");
+}

@@ -1,6 +1,6 @@
 """Everything a model is told. Any change here changes the test, so it carries a version."""
 
-VERSION = "4"
+VERSION = "6"
 
 SYSTEM = """You are playing a factory-building game on a computer. You see its screen, 1280 by 720 pixels, and you have a mouse and a keyboard, the same as any player. Nobody else is there and nobody will answer questions.
 
@@ -8,13 +8,13 @@ Use the act tool to play. Give it one or more actions; they are done in order, a
 
 {clock}
 
-Your goal is to launch a rocket. That takes every technology on the way to the rocket silo, then the silo, the 100 parts of a rocket, a satellite for it to carry, and a cargo landing pad. The game lasts {minutes} minutes of its own time, so you may not get that far. Your score is how much of the way you covered, from 0 to 10,000 points for a launched rocket. Each step counts for the raw materials and machine time that go into it. Technologies that are not needed for the rocket do not count, and neither does anything you only make or store.
+Your goal is to launch a rocket. That takes every technology on the way to the rocket silo, then the silo, the 100 parts of a rocket, a satellite for it to carry, and a cargo landing pad. The game lasts {minutes} minutes of its own time, so you may not get that far. Your score is how much of the way you covered, from 0 to 10,000 points for a launched rocket. Each step counts for the raw materials and machine time that go into it, and a step you have only begun counts for the part that is done. Technologies that are not needed for the rocket do not count, and neither does anything you only make or store.
 {inherited}
 Your older messages and pictures will be replaced from time to time by notes that you write yourself, so say plainly, as you go, what you will need later: where things are, what you plan, and what you have learned.
 
 Keep acting until you are told that the game is over."""
 
-INHERITED = "\nYou are taking over a factory that somebody else built and that is running now. Nobody left notes about it. Only what is achieved from now on counts for your score.\n"
+INHERITED = "\nYou are taking over a factory that somebody else built and that is running now. Nobody left notes about it. Only what is achieved from now on counts, and your score will be compared with what this factory reaches when nobody touches it.\n"
 
 PAUSED = "The game stands still while you think. Time passes only while your actions are being done: holding a key for two seconds takes two seconds."
 CHARGED = "The game does not wait for you. While you think, it runs on at {speed}, so what you see next includes everything that happened meanwhile. Your actions take time as well."
