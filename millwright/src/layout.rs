@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Join { End, Straight, Side { lane: usize } }
 #[derive(Clone, Copy, Debug)]
-pub struct Link { pub id: u32, pub track: usize, pub next: u32, pub next_track: usize, pub join: Join, pub len: [i32; 2], pub speed: i32 }
+pub struct Link { pub id: u32, pub track: usize, pub next: u32, pub next_track: usize, pub join: Join, pub len: [i32; 2], pub speed: i32,
+    /// Joining the open half of an underground belt from the side: which items meet its hood, those that land further on or those further back.
+    pub half: Option<bool> }
 
 #[derive(Default)]
 /// Joined pipes and tanks, sharing what they hold.
@@ -53,6 +55,8 @@ pub struct Layout {
     /// Electric network of each entity, or -1.
     pub net: Vec<i32>,
     pub nets: usize,
+    /// Every network of whatever stands in the reach of more than one.
+    pub both: BTreeMap<u32, Vec<i32>>,
     /// What modules and beacons do to each entity, in percent added.
     pub fx: Vec<Effect>,
     /// Machines with something to do each tick, and whatever makes, stores or takes electricity, in order of id.
@@ -283,7 +287,7 @@ impl Layout {
             for t in 0..e.tracks.len() {
                 let mut len = [T, T];
                 if let Some(from) = bend(w, p, e) { len = if from == (e.dir + 1) % 4 { [106, 295] } else { [295, 106] }; }
-                let mut link = Link { id: e.id, track: t, next: 0, next_track: 0, join: Join::End, len, speed: q.speed };
+                let mut link = Link { id: e.id, track: t, next: 0, next_track: 0, join: Join::End, len, speed: q.speed, half: None };
                 let d = e.dir as usize;
                 if q.kind == Kind::Underground && e.entrance {
                     if let Some(o) = w.get(e.pair) { link.next = o.id; link.join = Join::Straight; let dist = (o.x - e.x).abs() + (o.y - e.y).abs(); link.len = [T * dist, T * dist]; }
@@ -298,6 +302,7 @@ impl Layout {
                                 link.next = o.id;
                                 // Travelling (o.dir + 1) means arriving from the left-hand side.
                                 link.join = if bend(w, p, o).is_some() { Join::Straight } else { Join::Side { lane: if e.dir == (o.dir + 1) % 4 { 0 } else { 1 } } };
+                                if k == Kind::Underground { link.half = Some(o.entrance); }
                             }
                         }
                     }
@@ -384,7 +389,7 @@ impl Layout {
         for e in w.iter() {
             let q = &p.ents[e.p as usize];
             if q.kind != Kind::Beacon { if q.modules > 0 { self.fx[e.id as usize] = sum(e); } continue; }
-            if self.net[e.id as usize] < 0 { continue; }
+            if self.net[e.id as usize] < 0 || e.phase != 0 { continue; }
             let (s, k) = (sum(e), (q.area - q.w) / 2);
             for o in w.within(e.x - k, e.y - k, e.x + e.w + k - 1, e.y + e.h + k - 1) {
                 let oq = &p.ents[o.p as usize];
@@ -400,6 +405,8 @@ impl Layout {
         for f in &mut self.fx { f.speed = f.speed.max(-80); f.power = f.power.max(-80); }
     }
 
+    /// The networks an entity is part of.
+    pub fn nets_of(&self, id: u32) -> Vec<usize> { match self.both.get(&id) { Some(v) => v.iter().map(|n| *n as usize).collect(), None => self.net[id as usize].try_into().into_iter().collect() } }
     pub fn power(&mut self, w: &World, p: &Protos) {
         self.net = vec![-1; w.ents.len()];
         let mut n = 0;
@@ -429,7 +436,9 @@ impl Layout {
             let (x0, y0) = ((e.cx2() - q.supply).div_euclid(2), (e.cy2() - q.supply).div_euclid(2));
             for y in y0..y0 + q.supply { for x in x0..x0 + q.supply {
                 let id = w.id_at(x, y);
-                if id != 0 && self.net[id as usize] < 0 && p.ents[w.get(id).unwrap().p as usize].kind != Kind::Pole { self.net[id as usize] = self.net[e.id as usize]; }
+                if id == 0 || p.ents[w.get(id).unwrap().p as usize].kind == Kind::Pole { continue; }
+                let (was, now) = (self.net[id as usize], self.net[e.id as usize]);
+                if was < 0 { self.net[id as usize] = now; } else if was != now { let v = self.both.entry(id).or_insert_with(|| vec![was]); if !v.contains(&now) { v.push(now); } }
             } }
         }
     }

@@ -21,7 +21,7 @@ pub enum Box_ { Number(Where, usize), StopName, StopLimit, StopPriority }
 /// Everything in these windows that can be clicked.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Rail {
-    Auto(bool), Paint(Option<u8>), Side(bool),
+    Auto(bool), Paint(Option<u8>), Side(bool), Drive,
     Go(usize), Drop(usize), Shift(usize, bool), DropExtra(usize), Open(Menu), Shut,
     DropWait(Where, usize), Or(Where, usize), Cmp(Where, usize), Swap(Where, usize),
     Edit(usize), Forget(usize), Raise(usize, bool), Inside, Done, LeaveGroup,
@@ -109,6 +109,7 @@ impl Ui {
         v.push(Elem::Rich { r: R::new(lx + 16, yy, 392, 18), size: 13, bold: true, text: g.train_status(t), c: TEXT });
         yy += 26;
         for (k, (n, on)) in [("Automatic", true), ("Manual", false)].into_iter().enumerate() { v.push(Elem::Tab { r: R::new(lx + k as i32 * 96, yy, 94, 26), text: n.into(), act: Act::Rail(Rail::Auto(on)), on: t.auto == on }); }
+        if kind == CarKind::Loco && g.s.trains.rider != Some(id) { let on = g.s.trains.pilot == Some(id); v.push(Elem::Tab { r: R::new(x + 206, yy, 86, 26), text: if on { "Stop driving" } else { "Drive" }.into(), act: Act::Rail(Rail::Drive), on }); }
         if kind == CarKind::Loco { v.push(Elem::Tab { r: R::new(x + 296, yy, 124, 26), text: if self.rail().map { "Show inventory" } else { "Show map" }.into(), act: Act::Rail(Rail::Side(!self.rail().map)), on: self.rail().map }); }
         yy += 34;
         self.paints(v, lx, yy, c.color, |k| Act::Rail(Rail::Paint(k)));
@@ -527,6 +528,7 @@ impl Ui {
             Rail::Auto(on) => if g.train(train).map_or(false, |t| t.auto != on) { g.set_auto(train, on); },
             Rail::Paint(k) => if let Some(c) = g.coach_mut(car) { c.color = k.map(|k| PAINTS[k as usize]); },
             Rail::Side(on) => self.more.rail.map = on,
+            Rail::Drive => if g.s.trains.pilot == Some(car) { g.s.trains.pilot = None; } else { g.s.garage.pilot = None; g.s.trains.pilot = Some(car); self.show(Open::None); self.more.far = None; self.more.chart = false; g.say("Driving from afar.  Enter or Esc: back to yourself"); },
             Rail::Go(k) => g.go_to_order(train, k),
             Rail::DropExtra(k) => { if let Some(t) = g.train_mut(train) { if k < t.extra.len() { t.extra.remove(k); if t.extra.is_empty() { t.cut_in = false; } } } if k == 0 { g.send_again(train); } }
             Rail::LeaveGroup => g.join_group(train, None),

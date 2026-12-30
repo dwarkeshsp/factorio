@@ -364,8 +364,8 @@ pub fn above(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if let Some(s) = stop { for (k, s) in g.stands_at(s, 7).iter().enumerate() { outline(cv, g, ui, s, if k == 0 { rgb(0xffb04a) } else { rgb(0xb8c4cc) }, 2.0); } }
         if held.is_none() && g.car_in_hand().is_none() && g.track_in_hand().is_none() { if let Some(id) = g.coach_under(g.s.player.aim.0, g.s.player.aim.1) { if let Some(s) = g.yard.spots.values().flatten().find(|s| s.id == id) { outline(cv, g, ui, s, if g.car_near(id) { rgb(0xffe27a) } else { rgb(0xff7a6a) }, 2.0); } } }
     }
-    if let Some((t, _)) = g.s.trains.rider.and_then(|c| g.car_at(c)) {
-        let s = format!("{}.  Enter: get out", g.train_status(t));
+    if let Some((t, _)) = g.helm().and_then(|c| g.car_at(c)).filter(|_| !ui.afar()) {
+        let s = format!("{}.  Enter: {}", g.train_status(t), if g.s.trains.pilot.is_some() { "back to yourself" } else { "get out" });
         let tw = cv.text_width(&s, 12, true); let (x, y) = ((ui.w - tw) / 2, ui.h - 124);
         cv.rect(x - 8, y - 4, tw + 16, 25, [18, 22, 26, 215]); cv.text(x, y, &s, 12, true, TEXT);
     }

@@ -476,3 +476,24 @@ fn bullets_and_burning_fuel_kill_fish_and_shot_does_not() {
         assert_eq!(g.fish().is_empty(), dies, "{gun}");
     }
 }
+
+#[test]
+fn dead_trees_and_huge_rocks_stand_among_the_others_and_give_what_they_should() {
+    let g = Game::new(Protos::base(), 1); let p = &g.p;
+    let of = |k: &str| g.s.world.ents.iter().flatten().filter(|e| p.ents[e.p as usize].id == k).cloned().collect::<Vec<_>>();
+    let (tree, dead, rock, huge) = (of("tree"), of("dead-tree"), of("rock"), of("huge-rock"));
+    assert!(dead.len() > 100 && dead.len() * 4 < tree.len() && huge.len() > 20 && huge.len() < rock.len(), "{} {} {} {}", tree.len(), dead.len(), rock.len(), huge.len());
+    assert_eq!(g.drops_of(&dead[0]), vec![(p.item("wood"), 2)]); assert_eq!(g.max_health(&dead[0]) / 1000, 20);
+    let mut seen = std::collections::BTreeSet::new();
+    for e in &huge { let d = g.drops_of(e); assert_eq!(d.len(), 2); for x in d { assert!((24..=50).contains(&x.1)); seen.insert(x.1); } }
+    assert!(seen.len() > 10);
+}
+#[test]
+fn paved_ground_takes_in_no_pollution() {
+    let left = |paved: bool| { let mut g = flat(); let i = g.p.item("concrete"); let (a, b) = (C / CHUNK * CHUNK, C / CHUNK * CHUNK);
+        if paved { for y in 0..CHUNK { for x in 0..CHUNK { g.s.world.floor.insert((a + x, b + y), i); } } }
+        for _ in 0..CHUNKS * CHUNKS { g.tick(); } g.s.combat.add_smog(C, C, 10 * UNIT); run(&mut g, 3600); g.s.combat.smog(C, C) };
+    assert_eq!(left(true), 10 * UNIT);
+    // 1.1 a minute for grass and dirt.
+    let l = left(false); assert!((8_880_000..8_920_000).contains(&l), "{l}");
+}

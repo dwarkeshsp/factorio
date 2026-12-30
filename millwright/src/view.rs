@@ -127,7 +127,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             Kind::Cliff => crate::terrain::run(w, e) | (hash(3, e.x, e.y) % 2 * 16) as u8,
             // A reactor's lamp shows that it burns, the pipes around it whether they are hot.
             Kind::Reactor => (on != (g.degrees(e) >= heat::WORKS)) as u8,
-            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.phase >= Game::PARTS) as u8, Kind::Turret => e.phase as u8, Kind::Laser => ((e.phase + 1) / 2 % 8) as u8, Kind::Gate => e.dir % 2, Kind::Mine => g.armed(e) as u8, Kind::Artillery => (e.phase / 2 % 32) as u8, _ => if e.flip { e.dir + 4 } else { e.dir },
+            Kind::Tree => (hash(3, e.x, e.y) % if q.id == "tree" { 6 } else { 2 }) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.phase >= Game::PARTS) as u8, Kind::Turret => e.phase as u8, Kind::Laser => ((e.phase + 1) / 2 % 8) as u8, Kind::Gate => e.dir % 2, Kind::Mine => g.armed(e) as u8, Kind::Artillery => (e.phase / 2 % 32) as u8, _ => if e.flip { e.dir + 4 } else { e.dir },
         };
         let frame = if q.kind == Kind::Flame { combat_view::sweep(e) } else if q.kind == Kind::Gate { (e.phase * 4 / crate::gates::OPEN).clamp(0, 4) as u8 } else if q.kind.guard() && q.kind != Kind::Laser && q.kind != Kind::Turret { 0 } else if on && q.kind != Kind::Laser { ph } else { 0 };
         let on = if q.kind == Kind::HeatPipe { g.degrees(e) >= heat::WORKS } else { on || q.kind.guard() || q.kind == Kind::Gate };
@@ -241,14 +241,15 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         }
     }
     // A rocket on its way up, gathering speed, in front of every sign and lit by its own fire.
-    for e in list.iter().filter(|e| p.ents[e.p as usize].kind == Kind::Silo && e.cursor > 0) {
-        if Game::BACK - e.cursor > Game::RISE { continue; }
-        let t = (Game::BACK - e.cursor) as f32 / 60.0;
+    for e in list.iter().filter(|e| p.ents[e.p as usize].kind == Kind::Silo && e.cursor > Game::READY) {
+        let t = Game::TURN.saturating_sub(e.cursor) as f32 / 60.0;
         let (sx, sy) = at(e.x + 3, e.y + 3);
         if let Some(s) = pack::load("rocket", z) { cv.blit(&s.0, sx, sy - (t * t * 0.14 * u) as i32); }
     }
     crate::robot_view::ground(cv, g, ui);
     crate::remote::fog(cv, g, ui);
+    // Trains are seen everywhere.
+    if ui.afar() { for k in crate::train_view::cars(sp, g, ui) { let q = ui.to_world(g, (k.2, k.3)); if !g.s.world.in_sight(q.0.div_euclid(T), q.1.div_euclid(T)) { cv.blit(&k.1 .0, k.2, k.3); } } }
     crate::overlay::plans(cv, sp, g, ui);
     combat_view::above(cv, sp, g, ui);
     crate::vehicle_view::over(cv, sp, g, ui);
@@ -370,7 +371,7 @@ fn well_by(g: &Game, x: i32, y: i32) -> Option<(i32, i32)> {
 fn plain_color(g: &Game, x: i32, y: i32) -> C {
     let w = &g.s.world;
     if !w.is_charted(x, y) { return rgb(0x0c0e10); }
-    if let Some(e) = w.at(x, y) { return match g.p.ents[e.p as usize].kind { Kind::Tree => rgb(0x46683a), Kind::Rock => rgb(0x8d867a), Kind::Cliff => rgb(0xb09c74), Kind::HeatPipe => rgb(0xe08a5a), k if is_belt(k) => rgb(0xe0c05a), Kind::Pipe | Kind::PipeGround => rgb(0x9fc3d8), Kind::Pole => rgb(0xf08a4a), k if combat_view::map_color(k).is_some() => combat_view::map_color(k).unwrap(), _ => rgb(0x4fd0ff) }; }
+    if let Some(e) = w.at(x, y).filter(|e| w.unseen.is_empty() || !w.unseen.contains(&e.id)) { return match g.p.ents[e.p as usize].kind { Kind::Tree => rgb(0x46683a), Kind::Rock => rgb(0x8d867a), Kind::Cliff => rgb(0xb09c74), Kind::HeatPipe => rgb(0xe08a5a), k if is_belt(k) => rgb(0xe0c05a), Kind::Pipe | Kind::PipeGround => rgb(0x9fc3d8), Kind::Pole => rgb(0xf08a4a), k if combat_view::map_color(k).is_some() => combat_view::map_color(k).unwrap(), _ => rgb(0x4fd0ff) }; }
     if well_by(g, x, y).is_some() { return rgb(0xd63fd0); }
     let o = w.ore[World::ix(x, y).unwrap()];
     if o.n > 0 { return ore_color(&g.p, o.item); }
@@ -386,7 +387,7 @@ fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
     let v = &sp.small_map.as_ref().unwrap().1;
     for j in 0..n { for i in 0..n { cv.dot(x + i, y + j, v[(j * n + i) as usize]); } }
     { let was = cv.clip; cv.clip = (x, y, x + n, y + n); let (ox, oy) = (px * T, py * T); crate::train_view::on_map(cv, g, &|a, b| (x + n / 2 + (a - ox).div_euclid(T), y + n / 2 + (b - oy).div_euclid(T)), 1, false, None); cv.clip = was; }
-    for (t, c, s) in combat_view::dots(g) { let (i, j) = ((t.0 - px + n / 2).clamp(0, n - 1), (t.1 - py + n / 2).clamp(0, n - 1)); if s < 7 && (i, j) != (t.0 - px + n / 2, t.1 - py + n / 2) { continue; } cv.rect((x + i - s / 2).max(x), (y + j - s / 2).max(y), s, s, c); }
+    for (t, c, s) in combat_view::dots(g).into_iter().chain(crate::alerts::dots(g, None)) { let (i, j) = ((t.0 - px + n / 2).clamp(0, n - 1), (t.1 - py + n / 2).clamp(0, n - 1)); if s < 7 && (i, j) != (t.0 - px + n / 2, t.1 - py + n / 2) { continue; } cv.rect((x + i - s / 2).max(x), (y + j - s / 2).max(y), s, s, c); }
     cv.rect(x + n / 2 - 2, y + n / 2 - 2, 5, 5, EDGE);
     cv.rect(x + n / 2 - 1, y + n / 2 - 1, 3, 3, rgb(0xffffff));
 }
@@ -394,12 +395,12 @@ pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let q = ui.to_
 fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
     crate::robot_view::map(cv, g, ui);
-    { let z = ui.map_zoom; crate::train_view::on_map(cv, g, &|x, y| ui.to_screen(g, x, y), z, z >= 2, g.s.trains.rider.and_then(|c| g.car_at(c)).map(|x| x.0.id)); }
+    { let z = ui.map_zoom; crate::train_view::on_map(cv, g, &|x, y| ui.to_screen(g, x, y), z, z >= 2, g.helm().and_then(|c| g.car_at(c)).map(|x| x.0.id)); }
     crate::ordnance_view::map(cv, g, ui);
     crate::vehicle_view::map(cv, g, ui);
     let z = ui.map_zoom;
     let (cx, cy) = ui.to_screen(g, g.s.player.x, g.s.player.y);
-    for (t, c, s) in combat_view::dots(g) { let (x, y) = ui.to_screen(g, t.0 * T + T / 2, t.1 * T + T / 2); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
+    for (t, c, s) in combat_view::dots(g).into_iter().chain(crate::alerts::dots(g, Some(ui))) { let (x, y) = ui.to_screen(g, t.0 * T + T / 2, t.1 * T + T / 2); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
     cv.rect(cx - 5, cy - 5, 11, 11, EDGE); cv.rect(cx - 3, cy - 3, 7, 7, rgb(0xffffff));
     cv.text_o(cx + 9, cy - 8, "You", 12, TEXT);
     let t = map_tile(g, ui, ui.mouse);
@@ -425,7 +426,8 @@ fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
         let smog = g.s.combat.smog(t.0, t.1) / crate::combat::UNIT;
         if smog > 0 { s += &format!(".  Pollution {smog}"); }
         let tw = cv.text_width(&s, 13, true);
-        let (x, y) = ((ui.mouse.0 + 16).min(ui.w - tw - 16), (ui.mouse.1 + 16).min(ui.h - 40));
+        let by = if g.s.player.tool == crate::plans::Tool::None { 16 } else { 48 };
+        let (x, y) = ((ui.mouse.0 + by).min(ui.w - tw - 16), (ui.mouse.1 + 16).min(ui.h - 40));
         cv.rect(x - 6, y - 4, tw + 12, 26, a(PANEL, 235)); cv.text(x, y, &s, 13, true, TEXT);
     }
 }

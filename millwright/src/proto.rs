@@ -30,7 +30,7 @@ struct RawEnt {
     #[serde(default)] speed: i32, #[serde(default)] range: i32, #[serde(default)] cycle: i32, #[serde(default)] power_w: i64,
     #[serde(default)] drain_w: i64, #[serde(default)] burner: bool, #[serde(default)] slots: usize, #[serde(default)] wire_x10: i32,
     #[serde(default)] supply: i32, #[serde(default)] fluid: i64, #[serde(default)] rate: i64, #[serde(default)] speed_pm: i64,
-    #[serde(default)] area: i32, #[serde(default)] hand: u32, #[serde(default)] modules: usize, #[serde(default)] crafts: Vec<String>, #[serde(default)] store_kj: i64, #[serde(default)] logistic: Option<Role>, #[serde(default)] drops: BTreeMap<String, u32>,
+    #[serde(default)] area: i32, #[serde(default)] hand: u32, #[serde(default)] modules: usize, #[serde(default)] crafts: Vec<String>, #[serde(default)] store_kj: i64, #[serde(default)] logistic: Option<Role>, #[serde(default)] drops: BTreeMap<String, u32>, #[serde(default)] drops_more: u32,
 }
 #[derive(Deserialize, Clone)]
 pub struct Character { pub mining_speed_pm: i64, pub walk: i32, pub reach: i32, pub resource_reach_x10: i32, pub inventory_slots: usize }
@@ -87,7 +87,7 @@ pub struct EntP {
     pub id: String, pub name: String, pub kind: Kind, pub w: i32, pub h: i32, pub mine_ticks: i64, pub speed: i32, pub range: i32, pub cycle: i32,
     /// Joules per tick.
     pub power: i64, pub drain: i64, pub burner: bool, pub slots: usize, pub wire_x10: i32, pub supply: i32, pub fluid: i64, pub rate: i64,
-    pub speed_pm: i64, pub area: i32, pub drops: Vec<(Id, u32)>, pub item: Option<Id>,
+    pub speed_pm: i64, pub area: i32, pub drops: Vec<(Id, u32)>, /** Up to so many more of each. */ pub more: u32, pub item: Option<Id>,
     /// How many items an inserter's hand holds before research, module slots, recipe categories, and joules an accumulator stores.
     pub hand: u32, pub modules: usize, pub crafts: Vec<String>, pub store: i64, pub role: Option<Role>,
 }
@@ -167,11 +167,11 @@ impl Protos {
                 "rail" => Rail, "train_stop" => TrainStop, "signal" => Signal, "chain_signal" => ChainSignal, "combinator" => Combinator, "switch" => Switch, "speaker" => Speaker, "panel" => Panel, "reactor" => Reactor, "heat_pipe" => HeatPipe, "exchanger" => Exchanger, "turbine" => Turbine, "gate" => Gate, "mine" => Mine, "artillery" => Artillery, "cliff" => Cliff, k => return Err(format!("unknown entity type {k}")),
             };
             let item = items.iter().position(|t| t.place == Some(i as Id)).map(|p| p as Id);
-            let name = item.map(|p| items[p as usize].name.clone()).unwrap_or_else(|| raw.combat.name(&x.id).unwrap_or(match kind { Tree => "Tree", Cliff => "Cliff", _ => "Rock" }).into());
+            let name = item.map(|p| items[p as usize].name.clone()).unwrap_or_else(|| raw.combat.name(&x.id).unwrap_or(match x.id.as_str() { "tree" => "Tree", "dead-tree" => "Dead tree", "cliff" => "Cliff", "huge-rock" => "Huge rock", _ => "Rock" }).into());
             ents.push(EntP {
                 id: x.id.clone(), name, kind, w: x.w, h: x.h, mine_ticks: x.mine_ms * 60 / 1000, speed: x.speed, range: x.range, cycle: x.cycle,
                 power: x.power_w / 60, drain: x.drain_w / 60, burner: x.burner, slots: x.slots, wire_x10: x.wire_x10, supply: x.supply, fluid: x.fluid,
-                rate: x.rate, speed_pm: x.speed_pm, area: x.area, drops: list(&x.drops)?, item, hand: x.hand.max(1), modules: x.modules, crafts: x.crafts.clone(), store: x.store_kj * 1000, role: x.logistic,
+                rate: x.rate, speed_pm: x.speed_pm, area: x.area, drops: list(&x.drops)?, more: x.drops_more, item, hand: x.hand.max(1), modules: x.modules, crafts: x.crafts.clone(), store: x.store_kj * 1000, role: x.logistic,
             });
         }
         let mut techs = vec![];

@@ -164,3 +164,44 @@ fn a_click_on_the_map_sends_a_train() {
     key(&mut s, "e"); key(&mut s, "o"); assert_eq!(s.ui.open, Open::Trains);
     let t = train(&s).id; rail(&mut s, Rail::Train(t)); assert!(matches!(s.ui.open, Open::Coach(_)));
 }
+
+#[test]
+fn a_train_is_driven_from_afar() {
+    let mut s = yard(90);
+    put_car(&mut s, "locomotive", 0);
+    hold(&mut s, "coal"); click(&mut s, &["ctrl"], "left", 0, L); s.g.put_hand_away();
+    let me = (s.g.s.player.x, s.g.s.player.y);
+    // On the map, a click on the train opens it from wherever the character is.
+    key(&mut s, "m"); let c = s.g.yard.spots.values().next().unwrap()[0]; let q = s.ui.to_screen(&s.g, c.x, c.y);
+    s.event(&Event::Move { x: q.0, y: q.1, ticks: 1 }); s.event(&Event::Down { button: "left".into() }); s.event(&Event::Up { button: "left".into() });
+    assert_eq!(s.ui.open, Open::Coach(c.id));
+    rail(&mut s, Rail::Drive);
+    s.event(&Event::KeyDown { key: "w".into() }); s.run(120); s.event(&Event::KeyUp { key: "w".into() });
+    assert!(train(&s).speed > 0);
+    assert_eq!((s.g.s.player.x, s.g.s.player.y), me);
+    let c = s.g.yard.spots.values().next().unwrap()[0]; assert_eq!(s.g.eye(), (c.x, c.y));
+    key(&mut s, "enter"); assert_eq!(s.g.eye(), me);
+}
+
+#[test]
+fn a_train_wrecks_a_car_on_the_track() {
+    let mut s = yard(420);
+    put_car(&mut s, "locomotive", 0);
+    hold(&mut s, "coal"); click(&mut s, &["ctrl"], "left", 0, L); s.g.put_hand_away();
+    let c = s.g.yard.spots.values().next().unwrap()[0]; let ahead = if c.dir.0 > 0 { 1 } else { -1 };
+    let car = s.g.p.item("car");
+    s.g.add_car(car, c.x + ahead * 100 * T, c.y, 0);
+    let n = s.g.s.garage.cars.len(); assert_eq!(n, 1);
+    key(&mut s, "enter"); assert!(s.g.riding());
+    s.event(&Event::KeyDown { key: "w".into() }); s.run(520); s.event(&Event::KeyUp { key: "w".into() });
+    // Badly dented and pushed along in front of the train.
+    let o = s.g.s.garage.cars[0].clone(); let nose = s.g.yard.spots.values().next().unwrap()[0];
+    assert!(o.harm > 300_000 && o.x * ahead > (c.x + ahead * 100 * T) * ahead, "{} {}", o.harm, o.x - c.x);
+    assert!((o.x - nose.x) * ahead > 3 * T, "the train went through it");
+    // A second blow at full speed is its end.
+    let u = s.g.s.garage.cars[0].id; { let k = s.g.car_mut(u).unwrap(); k.x -= ahead * 70 * T; k.y -= 20 * T; }
+    s.event(&Event::KeyDown { key: "w".into() }); s.run(300);
+    let nose = s.g.yard.spots.values().next().unwrap()[0]; { let k = s.g.car_mut(u).unwrap(); k.x = nose.x + ahead * 8 * T; k.y = nose.y; }
+    s.run(30); s.event(&Event::KeyUp { key: "w".into() });
+    assert!(s.g.s.garage.cars.is_empty(), "{:?} nose {} {}", s.g.s.garage.cars.iter().map(|c| (c.x, c.y, c.harm)).collect::<Vec<_>>(), nose.x, train(&s).speed); assert!(train(&s).speed > 0, "a wreck costs only part of the speed");
+}

@@ -133,7 +133,7 @@ impl Ui {
         let Some(id) = self.car_meant(g) else { return };
         match part {
             Part::Grid => { self.show(Open::Grid(GridOf::Car(id))); return; }
-            Part::Drive => { g.s.garage.pilot = if g.s.garage.pilot == Some(id) { None } else { Some(id) }; if g.s.garage.pilot.is_some() { self.show(Open::None); g.say("Driving from afar.  Enter or Esc: back to yourself"); } return; }
+            Part::Drive => { g.s.trains.pilot = None; g.s.garage.pilot = if g.s.garage.pilot == Some(id) { None } else { Some(id) }; if g.s.garage.pilot.is_some() { self.show(Open::None); g.say("Driving from afar.  Enter or Esc: back to yourself"); } return; }
             Part::Auto(i) => { if let Some(c) = g.car_mut(id) { c.auto[i] ^= true; } return; }
             Part::Page(on) => { self.show(Open::Car(id)); self.more.car_page = on.then_some(id); return; }
             Part::Color(k) => { if let Some(c) = g.car_mut(id) { c.color = k; } return; }

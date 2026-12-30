@@ -83,6 +83,8 @@ pub struct Trains {
     pub interrupts: BTreeMap<String, crate::dispatch::Interrupt>,
     /// The car the player sits in.
     pub rider: Option<u32>,
+    /// The car driven from afar.
+    #[serde(default)] pub pilot: Option<u32>,
 }
 
 /// Where a car is: its middle and its two ends, in 1/256 tiles, and which way it points in 1/65536 of a tile.
@@ -148,6 +150,9 @@ impl Game {
     pub fn coach(&self, id: u32) -> Option<&Car> { self.car_at(id).map(|(t, k)| &t.cars[k]) }
     pub fn coach_mut(&mut self, id: u32) -> Option<&mut Car> { self.s.trains.list.iter_mut().find_map(|t| t.cars.iter_mut().find(|c| c.id == id)) }
     pub fn riding(&self) -> bool { self.s.trains.rider.is_some() }
+    /// The car whose train obeys the keys: the one driven from afar, else the one ridden.
+    pub fn helm(&self) -> Option<u32> { self.s.trains.pilot.or(self.s.trains.rider) }
+    pub fn spot_of(&self, car: u32) -> Option<&Spot> { self.yard.spots.values().flatten().find(|s| s.id == car) }
 
     fn new_car(&mut self, item: Id) -> Car {
         let p = self.p.clone();
@@ -241,6 +246,8 @@ impl Game {
         self.gates_for_trains();
         self.run_over();
         self.carry_rider();
+        // Whoever drives from afar sees where the train goes.
+        if let Some(id) = self.s.trains.pilot { match self.spot_of(id).map(|s| (s.x.div_euclid(T), s.y.div_euclid(T))) { Some((x, y)) => if self.s.world.tick % 15 == 0 { for a in -1..=1 { for b in -1..=1 { self.s.world.chart_one(x / 32 + a, y / 32 + b); } } }, None => self.s.trains.pilot = None } }
     }
     /// Take a train out of the list to work on it, leaving an empty place, and put it back. It may have been wrecked in between.
     fn lift(&mut self, id: u32) -> Option<Train> { self.train_mut(id).map(std::mem::take) }
@@ -260,8 +267,8 @@ impl Game {
 
     /// By hand: the keys count for the train the player sits in.
     fn drive_train(&mut self, t: &mut Train) {
-        let rider = self.s.trains.rider.and_then(|r| t.cars.iter().position(|c| c.id == r));
-        let k = self.s.player.keys;
+        let rider = self.helm().and_then(|r| t.cars.iter().position(|c| c.id == r));
+        let k = if self.s.garage.pilot.is_some() { [false; 4] } else { self.s.player.keys };
         let mut push = if rider.is_some() { k[0] as i32 - k[2] as i32 } else { 0 };
         if rider.map_or(false, |r| t.cars[r].back) { push = -push; }
         if push < 0 && t.speed == 0 { self.flip_train(t); push = 1; }
@@ -360,7 +367,9 @@ impl Game {
             }
             // Cars and tanks on the track. Spidertrons stand above it.
             let on: Vec<u32> = self.s.garage.cars.iter().filter(|c| (c.x - head.x).abs() < 6 * T && (c.y - head.y).abs() < 6 * T && self.make(c.item) != Some(crate::vehicles::Make::Spider)).filter(|c| { let (f, side) = inside(&head, c.x, c.y, 160); side && f > HALF * T as i64 - step as i64 - 320 && f < HALF * T as i64 + 320 }).map(|c| c.id).collect();
-            for id in on { if left <= 0 { break; } let Some(had) = self.car(id).map(|c| self.car_health(c).0) else { continue }; let d = left; self.hurt_car(id, Harm::Impact, d); left -= if self.car(id).is_none() { had.min(d) } else { d }; }
+            for id in on { if left <= 0 { break; } let Some(had) = self.car(id).map(|c| self.car_health(c).0) else { continue }; let d = left; self.hurt_car(id, Harm::Impact, d); left -= if self.car(id).is_none() { had.min(d) } else { d };
+                // What holds is pushed along in front.
+                if let Some(c) = self.car_mut(id) { let (f, _) = along_across(&head, c.x, c.y); let by = HALF as i64 * T as i64 + 330 - f; if by > 0 { c.x += (head.dir.0 as i64 * by / 65536) as i32; c.y += (head.dir.1 as i64 * by / 65536) as i32; c.speed = 0; } } }
             let mut dead = vec![];
             for (i, u) in self.s.combat.units.iter().enumerate() {
                 if (u.x - head.x).abs() > 6 * T || (u.y - head.y).abs() > 6 * T || u.health <= 0 { continue; }
@@ -723,7 +732,7 @@ impl Game {
         t.cars.pop()
     }
     /// The train that G and V are about: the one ridden in, or under the pointer.
-    fn train_meant(&self) -> Option<u32> { let c = self.s.trains.rider.or_else(|| self.coach_under(self.s.player.aim.0, self.s.player.aim.1))?; self.car_at(c).map(|x| x.0.id) }
+    fn train_meant(&self) -> Option<u32> { let c = self.helm().or_else(|| self.coach_under(self.s.player.aim.0, self.s.player.aim.1))?; self.car_at(c).map(|x| x.0.id) }
     /// G: couple the train to one that stands just before or behind it.
     pub fn couple(&mut self) -> bool {
         let Some(id) = self.train_meant() else { return false };

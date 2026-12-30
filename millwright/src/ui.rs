@@ -25,7 +25,7 @@ pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), 
 pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_) }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Glyph { Legs, Port, Spider, Zap, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
+pub enum Glyph { Legs, Port, Spider, Zap, Alerts, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, /** The small map. */ Small, TechArea,
@@ -36,7 +36,7 @@ pub enum Act {
     Flush,
     /// A chest's requests: a slot, more or fewer, and the two switches.
     Ask(usize, usize), AskMore(i32), Buffers, Rid,
-    Own(crate::personal::Own), Lib(crate::library::Lib),
+    Own(crate::personal::Own), Lib(crate::library::Lib), /** A sign that something is wrong, and the switch for its kind. */ Alert(crate::alerts::Alarm, usize), AlertOn(crate::alerts::Alarm),
     /// Anything in the windows of trains and stops.
     Rail(crate::train_ui::Rail),
     /// Something in the window of a vehicle or of an equipment grid.
@@ -104,7 +104,7 @@ pub struct More {
     pub rail: crate::train_ui::RailUi,
     /// The book that is open in the library, the planner that is open, and the sheet that a second click throws away.
     /// The middle of the view while looking from afar, in world units.
-    pub far: Option<(i32, i32)>, /** The map instead of the world itself. */ pub chart: bool, pub keys: [bool; 4],
+    pub far: Option<(i32, i32)>, /** The map instead of the world itself. */ pub chart: bool, /** The switches for alerts are shown; the place the next click on an alert goes to. */ pub alerts: bool, pub next_alert: usize, pub keys: [bool; 4],
     pub folder: Option<usize>, pub planner: Option<usize>, pub sure: Option<usize>,
     /// Left out of the blueprint being set up; its questions are shown instead of its parts.
     pub no_tiles: bool, pub no_mods: bool, pub params: bool,
@@ -311,6 +311,8 @@ impl Ui {
                 let ox = x + 420 - (outs.len() + fl_out.len()) as i32 * (S + 2) + 2;
                 let need = rec.map_or(1, |r| r.ticks * 1000).max(1);
                 c.push(Elem::Bar { r: R::new(ax + 10, ly + 14, (ox - ax - 22).max(20), 12), k: if e.active { (e.prog * 100 / need) as i32 } else { 0 }, c: ACCENT });
+                // How near the next free product is, once modules give any.
+                if g.fx(id).productivity > 0 || e.bonus > 0 { c.push(Elem::Bar { r: R::new(ax + 10, ly + 30, (ox - ax - 22).max(20), 7), k: (e.bonus / 100) as i32, c: rgb(0xb56be0) }); }
                 let mut ax = ox;
                 for (i, hint) in outs { slot(&mut c, ax, ly, &e.out[i], hint, SlotRef::Out(i)); ax += S + 2; }
                 let mut below = 0;
@@ -611,13 +613,15 @@ impl Ui {
         let p = g.p.clone();
         match act {
             Act::Panel | Act::Look(_) | Act::Rack | Act::Alarm => {}
+            Act::Alert(a, i) => self.alert_click(g, a, i, right),
+            Act::AlertOn(a) => g.s.alerts.off ^= 1 << a as u8,
             Act::Armor if right && g.s.garage.suit.w > 0 && g.s.player.armor.n > 0 => self.show(Open::Grid(crate::equipment::GridOf::Suit)),
             Act::Armor => g.armor_click(self.shift || self.ctrl),
             Act::Gun(i) | Act::Ammo(i) => g.rack_click(i, matches!(act, Act::Gun(_)), self.shift || self.ctrl),
             Act::Title => self.moving = Some(self.mouse),
             Act::Close if self.more.rail.menu.is_some() => self.shut_menu(),
             Act::Close => if self.pick.is_some() { self.pick = None; self.search.clear(); } else { self.show(Open::None); },
-            Act::MapArea if (self.ctrl || self.shift) && g.riding() => { let t = g.s.trains.rider.and_then(|c| g.car_at(c)).map(|x| x.0.id); let (x, y) = crate::view::map_tile(g, self, self.mouse); if let Some(t) = t { self.map_order(g, t, (x * T + T / 2, y * T + T / 2)); } }
+            Act::MapArea if (self.ctrl || self.shift) && g.helm().is_some() => { let t = g.helm().and_then(|c| g.car_at(c)).map(|x| x.0.id); let (x, y) = crate::view::map_tile(g, self, self.mouse); if let Some(t) = t { self.map_order(g, t, (x * T + T / 2, y * T + T / 2)); } }
             Act::MapArea if self.map_click(g, right) => {}
             Act::MapArea if !right && self.map_pick(g) => {}
             Act::Small => { let (x, y) = (self.mouse.0 - (self.w - 111), self.mouse.1 - 109); if !self.afar() { self.toggle_map(g); } self.more.far = Some((g.s.player.x + x * T, g.s.player.y + y * T)); }
@@ -721,7 +725,7 @@ impl Ui {
                         let k = g.insert_worn(id, got, true);
                         if k < got.n { g.s.player.stow(&p, got.some(got.n - k)); }
                         if k == 0 { let why = g.why_not(id, s.item); g.say(why); }
-                    } else { let k = g.equip(s.item, s.n); g.s.player.take(s.item, k); }
+                    } else { let k = g.equip(s.item, s.n); g.s.player.take(s.item, k); if k == 0 { if g.p.combat.gun_of[s.item as usize].is_some() { g.say("All three gun slots are full"); } else if let Some(a) = g.p.combat.ammo_of[s.item as usize] { let has = g.s.player.guns.iter().any(|w| w.get().and_then(|w| g.p.combat.gun_of[w as usize]).map_or(false, |w| w.fits == a.fits)); g.say(if has { "The gun for that is loaded already" } else { "You have no gun in a slot that takes that" }); } } }
                     return;
                 }
                 let h = g.s.player.hand;
@@ -842,6 +846,7 @@ impl Ui {
             Glyph::Paste => if g.s.player.plans.clips.is_empty() { g.say("Nothing copied yet") } else { tool(self, g, Tool::Paste) },
             Glyph::Decon => if right { self.planners(false); } else { tool(self, g, Tool::Decon) }, Glyph::Upgrade => if right { self.planners(true); } else { tool(self, g, Tool::Upgrade) },
             Glyph::Library => self.toggle(g, Open::Library), Glyph::Tech => self.toggle(g, Open::Tech), Glyph::Stats => self.toggle(g, Open::Stats), Glyph::Map => self.toggle_map(g), Glyph::Help => self.toggle(g, Open::Help),
+            Glyph::Alerts => self.more.alerts = !self.more.alerts,
             // The remote also works on the map, so that stays open.
             Glyph::Artillery => if g.has_artillery() { if g.s.player.tool == Tool::Artillery { g.s.player.tool = Tool::None; } else { self.show(Open::None); self.hold(g, Tool::Artillery); } } else { g.say("Artillery has to be researched first") },
             Glyph::Trash => {}
@@ -900,7 +905,7 @@ impl Ui {
             "w" => g.s.player.keys[0] = true, "d" => g.s.player.keys[1] = true, "s" => g.s.player.keys[2] = true, "a" => g.s.player.keys[3] = true,
             "e" | "escape" if self.more.rail.menu.is_some() => self.shut_menu(),
             "e" | "escape" if self.pick.is_some() => { self.pick = None; self.search.clear(); }
-            "escape" if self.open == Open::None && !self.afar() && g.s.garage.pilot.is_some() => g.s.garage.pilot = None,
+            "escape" if self.open == Open::None && !self.afar() && (g.s.garage.pilot.is_some() || g.s.trains.pilot.is_some()) => { g.s.garage.pilot = None; g.s.trains.pilot = None; }
             "enter" => { self.show(Open::None); self.more.far = None; self.more.chart = false; g.get_in(); }
             "e" if self.more.chart && self.open == Open::None => self.toggle_map(g),
             "e" => self.show(if self.open == Open::None { Open::Character } else { Open::None }),

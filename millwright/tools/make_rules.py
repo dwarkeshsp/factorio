@@ -282,6 +282,8 @@ for id, _, k in CHESTS: e(id, 'chest', 1, 1, .1, slots=48, logistic=k)
 e('roboport', 'roboport', 4, 4, .1, slots=7, supply=50, area=110, power_w=2100000, drain_w=50000, rate=500000, store_kj=100000)
 
 full_rules.add(it, things, r, e, t, T, I, [(x['id'], x['name'], x['color']) for x in I if x.get('fluid')])
+# `drops_more`: up to so many more of each, different from rock to rock.
+e('dead-tree', 'tree', 1, 1, .5, drops={'wood': 2}); e('huge-rock', 'rock', 3, 3, 3, drops={'stone': 24, 'coal': 24}, drops_more=26)
 
 
 def dump(L): return '[\n' + ',\n'.join('  ' + json.dumps(x) for x in L) + '\n ]'
