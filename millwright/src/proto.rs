@@ -99,7 +99,7 @@ impl Tech {
 
 pub struct Protos {
     pub name: String, pub items: Vec<Item>, pub recipes: Vec<Recipe>, pub ents: Vec<EntP>, pub techs: Vec<Tech>, pub character: Character,
-    pub start_items: Vec<(Id, u32)>, pub price: Vec<i64>, pub combat: crate::combat::Rules, pub water: Id, pub steam: Id, pub crude: Id, pub packs: Vec<Id>, item_ix: HashMap<String, Id>, ent_ix: HashMap<String, Id>,
+    pub start_items: Vec<(Id, u32)>, pub price: Vec<i64>, pub combat: crate::combat::Rules, pub water: Id, pub steam: Id, pub crude: Id, pub packs: Vec<Id>, /** The place of each item in the game's lists. */ pub order: Vec<u16>, item_ix: HashMap<String, Id>, ent_ix: HashMap<String, Id>,
 }
 
 fn hex(s: &str) -> [u8; 3] { let v = u32::from_str_radix(&s[1..], 16).expect("colour"); [(v >> 16) as u8, (v >> 8) as u8, v as u8] }
@@ -173,7 +173,8 @@ impl Protos {
         let (water, steam, crude) = (find("water"), find("steam"), find("crude-oil"));
         let packs: Vec<Id> = (0..items.len() as Id).filter(|i| techs.iter().any(|t: &Tech| t.packs.contains(i))).collect();
         let mut combat = raw.combat; combat.index(&ents, &items)?;
-        let mut p = Protos { combat, water, steam, crude, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix };
+        let order = crate::circuits::order(&items);
+        let mut p = Protos { order, combat, water, steam, crude, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix };
         p.set_prices();
         Ok(p)
     }
