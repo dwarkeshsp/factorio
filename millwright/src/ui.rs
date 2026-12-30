@@ -3,6 +3,7 @@
 use crate::gfx::*;
 
 use crate::plans::*;
+use crate::sheets::*;
 use crate::player::Link;
 use crate::layout::mirrored;
 use crate::proto::*;
@@ -13,15 +14,15 @@ use serde::{Deserialize, Serialize};
 pub const ZOOMS: [i32; 8] = [6, 8, 12, 16, 24, 32, 48, 64];
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory }
+pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory, Strings, Answers }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 /// What the item selection window is choosing for.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask }
+pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), Answer(usize) }
 /// The text box being typed in.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Field { Search, Name, Amount, Most, Group(usize) }
+pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize) }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Glyph { Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
@@ -35,7 +36,7 @@ pub enum Act {
     Flush,
     /// A chest's requests: a slot, more or fewer, and the two switches.
     Ask(usize, usize), AskMore(i32), Buffers, Rid,
-    Own(crate::personal::Own),
+    Own(crate::personal::Own), Lib(crate::library::Lib),
 }
 pub enum Elem {
     Panel { r: R, title: String },
@@ -46,7 +47,7 @@ pub enum Elem {
     Tab { r: R, text: String, act: Act, on: bool },
     Glyph { r: R, g: Glyph, act: Act, on: bool, tip: &'static str },
     /// A blueprint as a slot shows it: up to four of its things on blue paper.
-    Paper { r: R, icons: Vec<Id>, act: Act, name: String, mark: bool },
+    Paper { r: R, icons: Vec<Id>, act: Act, name: String, mark: bool, what: u8 },
     /// A blueprint laid out in full, scaled to fit.
     Plan { r: R, print: Print },
     Field { r: R, text: String, hint: &'static str, field: Field, on: bool, all: bool },
@@ -76,7 +77,7 @@ impl R { pub const fn new(x: i32, y: i32, w: i32, h: i32) -> R { R { x, y, w, h 
 
 /// A drag that does the same thing to every building the pointer passes over.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Sweep { Give { half: bool, last: u32 }, Paste { last: u32 } }
+pub enum Sweep { Give { half: bool, last: u32 }, Paste { last: u32 }, /** Blueprints side by side, with this much force. */ Stamp { first: (i32, i32), last: (i32, i32), force: u8 } }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mouse { Left, Right, Middle }
 
@@ -88,6 +89,12 @@ pub struct More {
     pub page: u8,
     /// The group of requests the chosen request is in, and the group for which the list of names is open.
     pub section: usize, pub names: Option<usize>,
+    /// The book that is open in the library, the planner that is open, and the sheet that a second click throws away.
+    pub folder: Option<usize>, pub planner: Option<usize>, pub sure: Option<usize>,
+    /// Left out of the blueprint being set up; its questions are shown instead of its parts.
+    pub no_tiles: bool, pub no_mods: bool, pub params: bool,
+    /// The string in the window for them, what was last copied from a text box, and the blueprint waiting for answers.
+    pub text: String, pub clipboard: String, pub asking: Option<crate::library::Asking>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Ui {
@@ -164,14 +171,14 @@ impl Ui {
             Open::Tech => self.techs(g, &mut v),
             Open::Map => { v.push(Elem::Area { r: R::new(0, 0, w, h), act: Act::MapArea }); v.push(Elem::Label { x: 14, y: 10, size: 14, bold: true, text: "Map. Drag to move, scroll to zoom, M or E to close".into(), c: TEXT }); }
             Open::Stats => self.stats(g, &mut v), Open::Power(id) => self.power(g, id, &mut v),
-            Open::Help => self.help(&mut v), Open::Victory => self.victory(g, &mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v),
+            Open::Help => self.help(&mut v), Open::Victory => self.victory(g, &mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v), Open::Strings => self.strings(&mut v), Open::Answers => self.answers(g, &mut v),
         }
         if self.pick.is_some() { self.picker(g, &mut v); }
         v
     }
     /// Where a window of this size stands: in the middle, or wherever its title bar has been dragged to.
     /// It keeps clear of the small map and research box on the right.
-    pub fn place(&self, w: i32, h: i32) -> (i32, i32) { ((((self.w - w) / 2).min(self.w - 222 - w) + self.off.0).clamp(80 - w, self.w - 80), ((self.h - 100 - h) / 2 + self.off.1).clamp(0, self.h - 140)) }
+    pub fn place(&self, w: i32, h: i32) -> (i32, i32) { ((((self.w - w) / 2).max(330).min(self.w - 222 - w) + self.off.0).clamp(80 - w, self.w - 80), ((self.h - 100 - h) / 2 + self.off.1).clamp(0, self.h - 140)) }
 
     fn inventory(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>, title: &str) {
         let inv = &g.s.player.inv;
@@ -434,15 +441,21 @@ impl Ui {
     }
     fn sweeping(&mut self, g: &mut Game) {
         let Some(w) = self.sweep else { return };
+        if let Sweep::Stamp { first, last, force } = w {
+            let Some(pr) = g.held_print().cloned() else { self.sweep = None; return };
+            let c = g.next_corner(&pr, first);
+            if c != last { self.sweep = Some(Sweep::Stamp { first, last: c, force }); g.place_print(&pr, c.0, c.1, force, "Planned"); }
+            return;
+        }
         let id = g.entity_under(g.s.player.aim.0, g.s.player.aim.1);
-        let (Sweep::Give { last, .. } | Sweep::Paste { last }) = w;
+        let (Sweep::Give { last, .. } | Sweep::Paste { last }) = w else { return };
         if id == last { return; }
-        self.sweep = Some(match w { Sweep::Give { half, .. } => Sweep::Give { half, last: id }, Sweep::Paste { .. } => Sweep::Paste { last: id } });
+        self.sweep = Some(match w { Sweep::Give { half, .. } => Sweep::Give { half, last: id }, _ => Sweep::Paste { last: id } });
         if id == 0 || !g.in_reach(id) { return; }
         let kind = g.p.ents[g.s.world.get(id).unwrap().p as usize].kind;
         match w {
             Sweep::Give { half, .. } => if openable(kind) && kind != Kind::Splitter { self.quick_transfer(g, id, half); },
-            Sweep::Paste { .. } => if let Some(c) = g.s.player.copied.clone() { g.paste_settings(id, c.0, &c.1); },
+            _ => if let Some(c) = g.s.player.copied.clone() { g.paste_settings(id, c.0, &c.1); },
         }
     }
 
@@ -461,10 +474,12 @@ impl Ui {
         let n = if up { 1 } else { -1 };
         if self.open == Open::Map { self.map_zoom = (self.map_zoom + n).clamp(1, 10); }
         else if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
+        else if self.open == Open::Library && self.pick.is_none() { let n0 = g.s.player.plans.sheets_in(self.more.folder).len() as i32; self.rows[0] = (self.rows[0] - n).clamp(0, ((n0 + 6) / 7 - 3).max(0)); }
         else if self.pick.is_none() && self.under(g).is_some() && match self.open { Open::Character => self.more.page == 1, Open::Entity(id) => g.s.world.get(id).and_then(|e| g.p.ents[e.p as usize].role).map_or(false, |r| r.asks()), _ => false } { self.move_groups(g, -n); }
         else if matches!(self.open, Open::Stats | Open::Power(_)) { let i = self.list_side(); self.move_list(g, i, -n); }
         else if self.open != Open::None && self.under(g).is_some() && !matches!(self.under(g), Some(Act::Quick(_) | Act::Bar(_) | Act::Do(_) | Act::OpenTech)) {}
         else if self.shift && g.s.player.tool == Tool::Paste { let l = &mut g.s.player.plans; let k = l.clips.len(); if k > 0 { l.clip = (l.clip + if up { 1 } else { k - 1 }) % k; g.say(format!("Copy {} of {k}", g.s.player.plans.clip + 1)); } }
+        else if self.shift && matches!(g.s.player.tool, Tool::Print(_)) { let Tool::Print(i) = g.s.player.tool else { return }; if g.s.player.plans.leaf(i, !up) { let t = g.held_sheet().map(|s| s.1.title()).unwrap_or_default(); g.say(t); } }
         else if up { self.zoom = (self.zoom + 1).min(ZOOMS.len() - 1); } else { self.zoom = self.zoom.saturating_sub(1); }
     }
     pub fn mouse_up(&mut self, g: &mut Game, b: Mouse) {
@@ -476,11 +491,13 @@ impl Ui {
         let Some((from, right)) = self.select else { return };
         if right != (b == Mouse::Right) || b == Mouse::Middle { return; }
         self.select = None;
-        let t = g.s.player.tool;
+        let mut t = g.tool();
+        // The other button takes the upgrade planner's rules the other way round.
+        if t == Tool::Upgrade && right { t = Tool::Downgrade; }
         let a = g.s.player.aim;
-        let made = g.use_tool(t, right || self.shift, from, (a.0.div_euclid(T), a.1.div_euclid(T)));
+        let made = g.use_tool(t, self.shift || (right && t != Tool::Downgrade), from, (a.0.div_euclid(T), a.1.div_euclid(T)));
         if let Some(pr) = made {
-            if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { self.draft = Some(pr); self.draft_of = None; g.s.player.tool = Tool::None; self.show(Open::Draft); }
+            if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { g.s.player.tool = Tool::None; self.show(Open::Draft); self.more.no_tiles = !pr.parts.is_empty(); self.draft = Some(pr); self.draft_of = None; }
             else { g.keep_clip(pr); g.s.player.tool = Tool::Paste; }
         }
     }
@@ -498,9 +515,11 @@ impl Ui {
         if b == Mouse::Middle { return; }
         let (ax, ay) = g.s.player.aim;
         let force = if self.shift { 1 + self.ctrl as u8 } else { 0 };
-        let tool = g.s.player.tool;
+        let tool = g.tool();
         if tool.selects() { if self.select.is_none() { self.select = Some(((ax.div_euclid(T), ay.div_euclid(T)), right)); } return; }
-        if let (false, Some(pr)) = (right, g.held_print().cloned()) { let (x, y) = g.print_corner(&pr); g.place_print(&pr, x, y, force, "Planned"); return; }
+        if let (false, Some(pr)) = (right, g.held_print().cloned()) { let c = g.print_corner(&pr); if pr.params.is_empty() { self.sweep = Some(Sweep::Stamp { first: c, last: c, force }); } self.stamp(g, pr, c, force); return; }
+        if matches!(tool, Tool::Print(_)) && !right { g.say("This book is empty"); return; }
+        if !right && g.paver().is_some() && (force > 0 || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.planning = Some(force); g.plan_brush(); return; }
         let id = g.entity_under(ax, ay);
         let reach = id != 0 && g.in_reach(id);
         let kind = g.s.world.get(id).map(|e| g.p.ents[e.p as usize].kind);
@@ -527,7 +546,7 @@ impl Ui {
         if id != 0 && kind.map_or(false, |k| openable(k) || holds_fluid(k)) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
     }
     /// Open a window, or close them all.
-    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; }
+    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; self.more.sure = None; self.more.params = false; self.more.no_tiles = false; self.more.no_mods = false; if o != Open::Answers { self.more.asking = None; } }
 
     pub fn press(&mut self, g: &mut Game, act: Act, b: Mouse) {
         let right = b == Mouse::Right;
@@ -567,14 +586,17 @@ impl Ui {
             Act::Focus(Field::Most) => { let most = self.asker().zip(self.asking).and_then(|(w, k)| g.sections(w).get(self.more.section)?.asks.get(k)?.max); self.search = most.map_or(String::new(), |m| m.to_string()); self.field = Some(Field::Most); self.all = most.is_some(); }
             Act::Focus(Field::Group(k)) => { if self.field != Some(Field::Group(k)) { self.search = self.asker().and_then(|w| g.sections(w).get(k).map(|s| s.name.clone())).unwrap_or_default(); self.field = Some(Field::Group(k)); self.all = !self.search.is_empty(); } }
             Act::Own(o) => self.own_press(g, o, right),
+            Act::Focus(f) if self.text_of(g, f).is_some() => { if self.field != Some(f) { self.search = self.text_of(g, f).unwrap(); self.all = !self.search.is_empty(); } self.field = Some(f); if right { self.search.clear(); self.typed(g); } }
             Act::Focus(f) => { self.field = Some(f); if right { self.text_mut().clear(); } }
             Act::Only(i) => if let Some(k) = self.only.iter().position(|x| *x == i) { self.only.remove(k); } else { self.only.push(i); },
             Act::AllLines => self.only.clear(),
-            Act::Choose(i) => { let e = p.items[i as usize].place; let l = &mut g.s.player.plans; match self.pick {
+            Act::Choose(i) => { let e = p.items[i as usize].place; match self.pick {
                 Some(Pick::Quick(k)) => g.s.player.quick[k] = Some(Link::Item(i)),
-                Some(Pick::Only(k)) => if let Some(e) = e { if k < l.decon_only.len() { l.decon_only[k] = e; } else { l.decon_only.push(e); } },
-                Some(Pick::From(k)) => if let Some(e) = e { let to = better(&p, e); if k < l.rules.len() { l.rules[k] = (e, to); } else { l.rules.push((e, to)); } },
-                Some(Pick::To(k)) => if let (Some(e), Some(r)) = (e, l.rules.get_mut(k)) { r.1 = Some(e); },
+                Some(Pick::Only(k)) if k >= 100 => { let l = &mut g.decon_of(self.more.planner).tiles; if !l.contains(&i) { if k - 100 < l.len() { l[k - 100] = i; } else { l.push(i); } } }
+                Some(Pick::Only(k)) => if let Some(e) = e { let l = &mut g.decon_of(self.more.planner).only; if k < l.len() { l[k] = e; } else { l.push(e); } },
+                Some(Pick::From(k)) => { let to = e.and_then(|e| better(&p, e)).and_then(|e| p.ents[e as usize].item); let l = g.pairs_of(self.more.planner); if k < l.len() { l[k] = (i, to); } else { l.push((i, to)); } }
+                Some(Pick::To(k)) => if let Some(r) = g.pairs_of(self.more.planner).get_mut(k) { r.1 = Some(i); },
+                Some(Pick::SheetIcon(_) | Pick::Answer(_)) => self.lib_choose(g, i),
                 Some(Pick::Set(k)) => if let Open::Entity(id) = self.open {
                     let one = g.s.world.get(id).map_or(false, |e| p.ents[e.p as usize].kind == Kind::Splitter);
                     g.adjust(id, |s| { if one && s.prio[1] == 0 { s.prio[1] = -1; } s.filters.retain(|x| *x != i); if k < s.filters.len() { s.filters[k] = i; } else { s.filters.push(i); } });
@@ -583,20 +605,21 @@ impl Ui {
                 Some(Pick::Icon(k)) => if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons[k] = i; } else { d.icons.push(i); } },
                 None => {}
             } self.pick = None; self.search.clear(); }
-            Act::Take(i) => if right { self.draft = g.s.player.plans.prints.get(i).cloned(); self.draft_of = Some(i); self.show(Open::Draft); } else { self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None); },
-            Act::SaveDraft => if let Some(mut d) = self.draft.take() {
+            Act::Take(i) => self.sheet_click(g, i, right),
+            Act::Lib(a) => self.lib_press(g, a, right),
+            Act::SaveDraft => if let Some(mut d) = self.trimmed(&g.p) {
+                self.draft = None;
                 let l = &mut g.s.player.plans;
-                if d.name.trim().is_empty() { d.name = format!("Blueprint {}", l.prints.len() + 1); }
-                let i = match self.draft_of { Some(i) if i < l.prints.len() => { l.prints[i] = d; i } _ => { l.prints.push(d); l.prints.len() - 1 } };
+                if d.name.trim().is_empty() { d.name = format!("Blueprint {}", l.shelf.values().filter(|s| s.kind() == 0).count() + 1); }
+                let i = match self.draft_of.filter(|i| l.shelf.contains_key(i)) { Some(i) => { l.shelf.get_mut(&i).unwrap().what = What::Print(d); i } None => l.file(Sheet::new(What::Print(d), None)) };
                 self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None);
             },
-            Act::DropDraft => { if let Some(i) = self.draft_of { if i < g.s.player.plans.prints.len() { g.s.player.plans.prints.remove(i); g.s.player.tool = Tool::None;
-                for q in g.s.player.quick.iter_mut() { match q { Some(Link::Tool(Tool::Print(k))) if *k == i => *q = None, Some(Link::Tool(Tool::Print(k))) if *k > i => *k -= 1, _ => {} } } } } self.draft = None; self.show(Open::Library); }
-            Act::UpgradeDraft => if let Some(d) = &mut self.draft { for x in &mut d.parts { if let Some(to) = g.upgrade_for(x.p) { x.p = to; } } for i in &mut d.icons { if let Some(to) = p.items[*i as usize].place.and_then(|e| g.upgrade_for(e)).and_then(|e| p.ents[e as usize].item) { *i = to; } } },
-            Act::Rule(k, to) => if right { if k < g.s.player.plans.rules.len() { g.s.player.plans.rules.remove(k); } } else if !to || k < g.s.player.plans.rules.len() { self.pick = Some(if to { Pick::To(k) } else { Pick::From(k) }); self.search.clear(); },
-            Act::Filter(k) => if right { if k < g.s.player.plans.decon_only.len() { g.s.player.plans.decon_only.remove(k); } } else { self.pick = Some(Pick::Only(k)); self.search.clear(); },
+            Act::DropDraft => { if let Some(i) = self.draft_of { let gone = g.s.player.plans.throw(i); self.unpin(g, &gone); } self.draft = None; self.show(Open::Library); }
+            Act::UpgradeDraft => if let Some(d) = &mut self.draft { g.upgrade_print(d); },
+            Act::Rule(k, to) => { let l = g.pairs_of(self.more.planner); if right { if k < l.len() { l.remove(k); } } else if !to || k < l.len() { self.pick = Some(if to { Pick::To(k) } else { Pick::From(k) }); self.search.clear(); } }
+            Act::Filter(k) => if right { let d = g.decon_of(self.more.planner); if k >= 100 { if k - 100 < d.tiles.len() { d.tiles.remove(k - 100); } } else if k < d.only.len() { d.only.remove(k); } } else { self.pick = Some(Pick::Only(k)); self.search.clear(); },
             Act::DraftIcon(k) => if right { if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons.remove(k); } } } else { self.pick = Some(Pick::Icon(k)); self.search.clear(); },
-            Act::Wild => g.s.player.plans.wild_only ^= true,
+            Act::Wild => g.decon_of(self.more.planner).wild ^= true,
             Act::Pick(r) => if let Open::Entity(id) = self.open { set_recipe(g, id, r); },
             Act::Sieve(k) => if let Open::Entity(id) = self.open {
                 let held = g.s.player.hand.get();
@@ -721,19 +744,19 @@ impl Ui {
     fn toggle(&mut self, g: &Game, o: Open) { if o == Open::Tech { if let Some(t) = g.s.research.current { if self.open != o { self.tech = t; self.show_tech(&g.p); } } } let to = if self.open == o { Open::None } else { o }; self.show(to); }
     fn set_bar(&mut self, i: usize, k: usize) { if self.bars[1 - i] == k { self.bars[1 - i] = self.bars[i]; } self.bars[i] = k; }
     /// Take what a quickbar slot stands for: the item, a ghost of it if there is none, or a planning tool.
-    fn take(&mut self, g: &mut Game, l: Link, half: bool) {
+    pub fn take(&mut self, g: &mut Game, l: Link, half: bool) {
         match l {
             Link::Item(i) => {
                 let name = g.p.items[i as usize].name.to_lowercase();
                 if g.s.player.count(i) == 0 && g.s.player.hand.get() != Some(i) {
-                    if g.p.items[i as usize].place.is_some() { self.hold(g, Tool::Ghost(i)); } else { g.say(format!("You have no {name}")); }
+                    if { let k = &g.p.items[i as usize]; k.place.is_some() || k.floor > 0 || k.fills } { self.hold(g, Tool::Ghost(i)); } else { g.say(format!("You have no {name}")); }
                     return;
                 }
                 g.grab(i);
                 if half && g.s.player.hand.n > 1 { let k = g.s.player.hand.n / 2; g.s.player.hand.n -= g.s.player.add(&g.p.clone(), i, k); }
             }
-            Link::Tool(Tool::Print(i)) if half => { self.draft = g.s.player.plans.prints.get(i).cloned(); self.draft_of = Some(i); self.show(Open::Draft); }
-            Link::Tool(t) => if half { match t { Tool::Decon => self.show(Open::Planner(false)), Tool::Upgrade => self.show(Open::Planner(true)), _ => {} } } else { self.hold(g, t); },
+            Link::Tool(Tool::Print(i)) if half => self.open_sheet(g, i),
+            Link::Tool(t) => if half { match t { Tool::Decon => self.planners(false), Tool::Upgrade => self.planners(true), _ => {} } } else { self.hold(g, t); },
         }
     }
     /// Empty the hand and carry a planning tool instead.
@@ -744,12 +767,14 @@ impl Ui {
             Glyph::Undo => g.undo(), Glyph::Redo => g.redo(), Glyph::Info => self.alt = !self.alt,
             Glyph::Copy => tool(self, g, Tool::Copy), Glyph::Cut => tool(self, g, Tool::Cut), Glyph::Print => tool(self, g, Tool::NewPrint),
             Glyph::Paste => if g.s.player.plans.clips.is_empty() { g.say("Nothing copied yet") } else { tool(self, g, Tool::Paste) },
-            Glyph::Decon => if right { self.show(Open::Planner(false)); } else { tool(self, g, Tool::Decon) }, Glyph::Upgrade => if right { self.show(Open::Planner(true)); } else { tool(self, g, Tool::Upgrade) },
+            Glyph::Decon => if right { self.planners(false); } else { tool(self, g, Tool::Decon) }, Glyph::Upgrade => if right { self.planners(true); } else { tool(self, g, Tool::Upgrade) },
             Glyph::Library => self.toggle(g, Open::Library), Glyph::Tech => self.toggle(g, Open::Tech), Glyph::Stats => self.toggle(g, Open::Stats), Glyph::Map => { self.toggle(g, Open::Map); self.map_pan = (0, 0); } Glyph::Help => self.toggle(g, Open::Help),
             Glyph::Trash => {}
         }
     }
-    fn text_mut(&mut self) -> &mut String { if self.field == Some(Field::Name) { if let Some(d) = &mut self.draft { return &mut d.name; } } &mut self.search }
+    /// The planner of the shortcut bar.
+    fn planners(&mut self, up: bool) { self.show(Open::Planner(up)); self.more.planner = None; }
+    fn text_mut(&mut self) -> &mut String { if self.field == Some(Field::Text) { return &mut self.more.text; } if self.field == Some(Field::Name) { if let Some(d) = &mut self.draft { return &mut d.name; } } &mut self.search }
 
     pub fn key_up(&mut self, g: &mut Game, k: &str) {
         match k {
@@ -766,16 +791,20 @@ impl Ui {
         // Anything but a digit ends the typing of a number and does what it always does.
         if matches!(self.field, Some(Field::Amount | Field::Most)) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete") && !(k.len() == 1 && k.as_bytes()[0].is_ascii_digit()) { self.field = None; self.all = false; }
         if self.field.is_some() && !self.ctrl && !self.alt_down {
+            let most = if self.field == Some(Field::Text) { 2_000_000 } else { 40 };
             match k {
                 "enter" | "escape" | "tab" => self.leave_field(g), "backspace" | "delete" => if std::mem::take(&mut self.all) { self.text_mut().clear(); } else { self.text_mut().pop(); },
-                _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { k.to_uppercase() } else { k.to_string() }, _ => return }; let all = std::mem::take(&mut self.all); let t = self.text_mut(); if all { t.clear(); } if t.len() < 40 { *t += &c; } }
+                _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { shifted(k) } else { k.to_string() }, _ => return }; let all = std::mem::take(&mut self.all); let t = self.text_mut(); if all { t.clear(); } if t.len() < most { *t += &c; } }
             }
-            if matches!(self.field, Some(Field::Amount | Field::Most)) { self.typed_amount(g); }
+            self.typed(g);
             return;
         }
         if self.ctrl {
             match k {
                 "a" if self.field.is_some() => { self.all = !self.text_mut().is_empty(); return; }
+                // In a text box these are about the text.
+                "c" | "x" if self.field.is_some() => { let t = self.text_mut().clone(); if !t.is_empty() { self.more.clipboard = t; if k == "x" { self.text_mut().clear(); self.typed(g); } g.say("Text copied"); } return; }
+                "v" if self.field.is_some() => { let c = self.more.clipboard.clone(); let most = if self.field == Some(Field::Text) { 2_000_000 } else { 40 }; if std::mem::take(&mut self.all) { self.text_mut().clear(); } let t = self.text_mut(); *t += &c; t.truncate(most); self.typed(g); return; }
                 "c" => return self.shortcut(g, Glyph::Copy, false), "x" => return self.shortcut(g, Glyph::Cut, false), "v" => return self.shortcut(g, Glyph::Paste, false),
                 "z" => return if self.shift { g.redo() } else { g.undo() }, "y" => return g.redo(),
                 "f" => { if matches!(self.open, Open::Character | Open::Entity(_) | Open::Tech) || self.pick.is_some() { self.field = Some(Field::Search); self.all = !self.search.is_empty(); } return; }
@@ -794,7 +823,8 @@ impl Ui {
             "escape" => { if self.select.is_some() { self.select = None; } else { self.show(if self.open == Open::None { Open::Help } else { Open::None }); } }
             "t" => self.toggle(g, Open::Tech), "p" => self.toggle(g, Open::Stats), "b" => self.toggle(g, Open::Library),
             "up" | "down" | "left" | "right" | "pageup" | "pagedown" | "home" | "end" => {
-                let (dx, dy) = match k { "up" => (0, 1), "down" => (0, -1), "left" => (1, 0), "right" => (-1, 0), "pageup" => (0, 6), "pagedown" => (0, -6), "home" => (99, 99), _ => (0, -99) };
+                let (dx, dy): (i32, i32) = match k { "up" => (0, 1), "down" => (0, -1), "left" => (1, 0), "right" => (-1, 0), "pageup" => (0, 6), "pagedown" => (0, -6), "home" => (99, 99), _ => (0, -99) };
+                if self.open == Open::Draft { self.nudge(-dx.signum(), -dy.signum()); return; }
                 match self.open { Open::Stats | Open::Power(_) => { let i = self.list_side(); self.move_list(g, i, -dy); } Open::Tech => self.move_tree(&g.p, dx * 95, dy * 84), Open::Map => { self.map_pan.0 += dx * 60 * T / self.map_zoom; self.map_pan.1 += dy * 60 * T / self.map_zoom; } _ => {} }
             }
             "m" => self.shortcut(g, Glyph::Map, false),
@@ -804,7 +834,7 @@ impl Ui {
             "z" => g.drop_one(),
             "x" => self.bars.swap(0, 1),
             "h" | "v" => { let v = k == "v"; let p = g.p.clone(); if let Some(pr) = g.held_print_mut() { pr.flip(&p, v); } else if let Some(o) = g.ghost() { (g.s.player.hand_dir, g.s.player.hand_flip) = mirrored(&p, o.0, g.s.player.hand_dir, g.s.player.hand_flip, v); g.s.player.last_built = None; } else { self.turn(g, |e, d, f| mirrored(&p, e, d, f, v)); } }
-            "-" | "=" if g.paving().is_some() => { let k = if k == "-" { -1 } else { 1 }; g.s.player.brush = (g.s.player.brush + k).clamp(-1, 3); }
+            "-" | "=" if g.paver().is_some() => { let k = if k == "-" { -1 } else { 1 }; g.s.player.brush = (g.s.player.brush + k).clamp(-1, 3); }
             "q" => self.pipette(g),
             "r" => {
                 let by = if self.shift { 3 } else { 1 };
@@ -877,6 +907,8 @@ impl Game {
     }
 }
 
+/// What a key gives with Shift held, on an ordinary keyboard.
+fn shifted(k: &str) -> String { match k { "=" => "+", "-" => "_", "1" => "!", "2" => "@", "3" => "#", "4" => "$", "5" => "%", "6" => "^", "7" => "&", "8" => "*", "9" => "(", "0" => ")", ";" => ":", "'" => "\"", "," => "<", "." => ">", "/" => "?", "[" => "{", "]" => "}", "\\" => "|", "`" => "~", k => return k.to_uppercase() }.into() }
 /// Families that share a shelf in the item windows.
 fn shelf(p: &Protos, i: Id) -> u32 {
     let it = &p.items[i as usize];

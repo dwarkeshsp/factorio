@@ -262,7 +262,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         // Right after building, the pointer still rests on what was built: that needs no words.
         let just_built = w.at(x, y).map_or(false, |o| o.p == e && (o.x, o.y) == (x, y));
         if let (Some(why), false) = (g.problem_text(), just_built) { let tw = cv.text_width(&why, 12, true); let up = if q.kind == Kind::Inserter && dir % 2 == 0 { q.range * z } else { 0 }; let (wx, wy) = ((sx + gw * z / 2 - tw / 2).max(8), (sy - up - 24).max(6)); cv.rect(wx - 5, wy - 2, tw + 10, 20, [18, 22, 26, 215]); cv.text(wx, wy, &why, 12, true, rgb(0xff9a8c)); }
-    } else if let (Some(i), true) = (g.paving(), over_world) {
+    } else if let (Some(i), true) = (g.paver(), over_world) {
         let (x, y, n) = g.brush();
         let bad = g.paving_problem();
         let (sx, sy) = at(x, y);
