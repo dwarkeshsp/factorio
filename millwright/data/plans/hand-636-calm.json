@@ -1,1 +1,1 @@
-{"from": "hand-636", "setup": [], "shifts": [], "enemies": false}
+{"from": "hand-636", "setup": [{"do": "unpack", "x": 463, "y": 558}, {"do": "unpack", "x": 418, "y": 671}], "shifts": [], "enemies": false}
