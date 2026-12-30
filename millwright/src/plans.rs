@@ -50,7 +50,7 @@ pub struct Plans {
 pub enum Fit { Free, Same, Swap, Turn, Wild, Blocked }
 
 /// Does it matter which way this faces?
-pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Pad | Kind::Wall | Kind::Turret | Kind::Laser | Kind::Radar | Kind::Roboport | Kind::Tree | Kind::Rock) }
+pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Pad | Kind::Wall | Kind::Turret | Kind::Laser | Kind::Radar | Kind::Roboport | Kind::Reactor | Kind::HeatPipe | Kind::Tree | Kind::Rock) }
 /// The same for a planned thing: an ordinary assembling machine has a front only when its recipe needs pipes.
 fn faces(p: &Protos, g: &Ghost) -> bool { let k = p.ents[g.p as usize].kind; turns(k) && !(k == Kind::Assembler && crate::player::layout_free(p, g.p) && !g.set.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid())) }
 fn tile(x: i32, y: i32) -> u32 { (y * SIZE + x) as u32 }
@@ -378,7 +378,7 @@ impl Game {
     fn floors_far(&self, d: &Deed) -> bool { d.steps.iter().any(|s| match s { Step::Floor { x, y, .. } => self.dist_to(x * T + T / 2, y * T + T / 2) > (self.p.character.reach + 3) * T, _ => false }) }
     pub fn undo(&mut self) {
         let Some(d) = self.s.player.plans.undo.pop() else { self.say("Nothing to undo"); return };
-        if d.steps.iter().all(|s| matches!(s, Step::Fill)) { self.say("Cannot undo landfill: it stays"); return; }
+        if d.steps.iter().all(|s| matches!(s, Step::Fill)) { self.say("Cannot undo landfill: hold the right button with landfill in hand to dig it out"); return; }
         if self.floors_far(&d) { self.say(format!("Too far away to undo: {}", d.name.to_lowercase())); self.s.player.plans.undo.push(d); return; }
         for s in d.steps.iter().rev() { self.step(s, false); }
         // What was built stays until it is taken away, and what was taken away is only planned again.

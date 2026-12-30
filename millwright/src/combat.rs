@@ -254,7 +254,7 @@ fn settle(w: &mut World, p: &Protos, e: Id, x: i32, y: i32) -> u32 {
     let q = &p.ents[e as usize];
     for ty in y - 1..y + q.h + 1 { for tx in x - 1..x + q.w + 1 {
         if World::ix(tx, ty).is_none() || w.is_water(tx, ty) { return 0; }
-        if let Some(o) = w.at(tx, ty) { if !matches!(p.ents[o.p as usize].kind, Kind::Tree | Kind::Rock) { return 0; } }
+        if let Some(o) = w.at(tx, ty) { if !matches!(p.ents[o.p as usize].kind, Kind::Tree | Kind::Rock | Kind::Cliff) { return 0; } }
     } }
     for ty in y - 1..y + q.h + 1 { for tx in x - 1..x + q.w + 1 { let id = w.id_at(tx, ty); if id != 0 { w.remove(id); } } }
     let id = w.place_raw(p, e, x, y, 0);

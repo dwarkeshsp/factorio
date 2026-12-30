@@ -154,7 +154,7 @@ impl Game {
         let e = self.s.world.get(id).unwrap();
         let (x, y, dir) = (e.cx2() * T / 2, e.cy2() * T / 2, e.dir as usize);
         let seg = self.layout.seg_of.get(&(id, 0));
-        let (fuel, have) = seg.map_or((0, 0), |s| { let g = &self.layout.segs[s]; (g.fluid.map_or(0, |f| p.combat.fuel_of[f as usize]), g.amount) });
+        let (fuel, have) = seg.map_or((0, 0), |s| { let g = &self.layout.segs[s]; (g.fluid.map_or(0, |f| p.combat.fuel_of[f as usize]), if g.long { 0 } else { g.amount }) });
         let cost = r.use_ / 30;
         let empty = have < cost || fuel == 0;
         let near = (r.near * T) as i64;
@@ -169,7 +169,7 @@ impl Game {
         e.status = if have > 0 && fuel == 0 { Status::WrongFluid } else if empty { Status::NoFluid } else if aim.is_some() { Status::Working } else { Status::Idle };
         let Some((foe, (ax, ay))) = aim else { let rest = (12 + 4 * dir as i32) % 16; if t % 4 == 0 && e.phase != rest { let k = (rest - e.phase).rem_euclid(16); e.phase = (e.phase + if k <= 8 { 1 } else { -1 }).rem_euclid(16); } return };
         if !self.turn(id, ax - x, ay - y) || empty || t % 2 == 1 { return; }
-        self.layout.segs[seg.unwrap()].amount -= cost;
+        self.layout.segs[seg.unwrap()].take(cost);
         // The oil takes a while to get there: aim where the target will be.
         let fly = |tx: i32, ty: i32| isqrt(((tx - x) as i64).pow(2) + ((ty - y) as i64).pow(2)) as i32 / 58 + 4;
         let mut to = (ax, ay);
@@ -372,6 +372,7 @@ impl Game {
         let p = self.p.clone();
         let Some(i) = self.s.player.hand.get() else { return false };
         if Some(i) == p.combat.repair_item { self.s.player.left = true; return true; }
+        if self.use_on_land() { return true; }
         if Some(i) != p.combat.grenade_item { return false; }
         let (x, y) = self.s.player.aim;
         let d = self.dist_to(x, y);
