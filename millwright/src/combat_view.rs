@@ -121,7 +121,7 @@ pub fn flame(cv: &mut Canvas, c: (f32, f32), u: f32, seed: i32, t: u64, size: f3
 }
 
 /// What flies and flashes, and how much health is left.
-pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
+pub fn above(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let z = ui.scale(); let u = z as f32; let t = g.s.world.tick;
     let at = |x: i32, y: i32| { let s = ui.to_screen(g, x, y); (s.0 as f32, s.1 as f32) };
     let seen = |p: (f32, f32)| p.0 > -300.0 && p.1 > -300.0 && p.0 < ui.w as f32 + 300.0 && p.1 < ui.h as f32 + 300.0;
@@ -169,7 +169,7 @@ pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
     }
     for f in &g.s.combat.fires { let c = at(f.x * T + T / 2, f.y * T + T / 2); if seen(c) && g.s.world.is_charted(f.x, f.y) { flame(cv, c, u, (f.x * 31 + f.y * 17) as i32, t, 0.55 + 0.45 * ((f.until - t).min(60) as f32 / 60.0) * (f.heat as f32 / 3000.0).min(1.3)); } }
     for v in &g.s.combat.units { if v.burning.0 > t { let c = at(v.x, v.y); if seen(c) && g.s.world.is_charted(v.x / T, v.y / T) { flame(cv, (c.0, c.1 - 0.1 * u), u, v.id as i32, t, 0.5 * g.p.combat.units[v.kind as usize].scale as f32 / 100.0); } } }
-    crate::ordnance_view::over(cv, g, ui);
+    crate::ordnance_view::over(cv, sp, g, ui);
     // Health, shown only where some is missing.
     let bar = |cv: &mut Canvas, cx: f32, top: f32, w: f32, now: i64, most: i64| { let w = w.max(12.0) as i32; let h = (z / 9).clamp(3, 6); let (x, y) = (cx as i32 - w / 2, top as i32); let k = (now * 100 / most.max(1)) as i32; cv.rect(x - 1, y - 1, w + 2, h + 2, rgb(0x14110f)); cv.rect(x, y, (w * k / 100).max(1), h, if k > 60 { rgb(0x4fc25a) } else if k > 30 { rgb(0xe0b036) } else { RED }); };
     if z >= 12 {
