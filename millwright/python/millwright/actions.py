@@ -27,6 +27,9 @@ _NAMES = {"esc": "escape", "control": "ctrl", "return": "enter", " ": "space", "
           "apostrophe": "'", "quote": "'", "grave": "`", "backquote": "`", "backtick": "`", "bracketleft": "[", "bracketright": "]"}
 
 
+SHIFTED = dict(zip('!@#$%^&*()_+{}|:"<>?~', "1234567890-=[]\\;',./`"))
+
+
 def _key(k):
     name = str(k).lower()
     if len(name) > 1:
@@ -105,8 +108,13 @@ def compile_action(a):
         k = _key(k)
         return _with(mods, [{"t": "key_down", "key": k}, wait(PRESS), {"t": "key_up", "key": k}, wait(GAP)])
     if kind == "type":
-        keys = [_key(c) for c in str(a["text"])[:40]]
-        return [e for k in keys for e in ({"t": "key_down", "key": k}, wait(PRESS), {"t": "key_up", "key": k}, wait(GAP))]
+        out = []
+        for c in str(a["text"])[:40]:
+            # Capitals and signs above other keys take Shift, as on a keyboard.
+            base = SHIFTED.get(c, c.lower())
+            k = _key(base)
+            out += _with(["shift"] if base != c else [], [{"t": "key_down", "key": k}, wait(PRESS), {"t": "key_up", "key": k}, wait(GAP)])
+        return out
     if kind == "scroll":
         return move + _with(a.get("modifiers"), [{"t": "scroll", "up": a["direction"] == "up"}, wait(2)] * max(1, min(int(a.get("amount", 1)), 20)))
     if kind == "wait":

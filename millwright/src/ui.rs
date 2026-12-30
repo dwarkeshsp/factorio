@@ -875,6 +875,7 @@ impl Ui {
         if self.field.is_some() && !self.ctrl && !self.alt_down {
             let most = if self.field == Some(Field::Text) { 2_000_000 } else { 40 };
             match k {
+                "enter" if self.naming() => { self.field = None; self.press(g, Act::Rail(crate::train_ui::Rail::Typed), Mouse::Left); return; }
                 "enter" | "escape" | "tab" => self.leave_field(g), "backspace" | "delete" => if std::mem::take(&mut self.all) { self.text_mut().clear(); } else { self.text_mut().pop(); },
                 _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { shifted(k) } else { k.to_string() }, _ => return }; if self.digits_only(&c) { return; } let all = std::mem::take(&mut self.all); let t = self.text_mut(); if all { t.clear(); } if t.len() < most { *t += &c; } }
             }

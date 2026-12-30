@@ -358,6 +358,8 @@ pub fn above(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
                 let pt = |k: usize| { let l = q.line[PARTS * k / n]; let s = ui.to_screen(g, a.1 * T + (l.0 as i64 * T as i64 / 65536) as i32, a.2 * T + (l.1 as i64 * T as i64 / 65536) as i32); (s.0 as f32, s.1 as f32) };
                 for k in 0..n { let (x, y) = (pt(k), pt(k + 1)); cv.line(x.0, x.1, y.0, y.1, 0.22 * u, a_(rgb(HUES[b % 6]), 190)); }
             } }
+            let a = g.s.player.aim;
+            for q in g.signal_places(a.0, a.1, 6) { let s = ui.to_screen(g, q.0 * T + T / 2, q.1 * T + T / 2); let k = (z / 4).max(3); cv.rect(s.0 - k / 2 - 1, s.1 - k / 2 - 1, k + 2, k + 2, INK); cv.rect(s.0 - k / 2, s.1 - k / 2, k, k, rgb(0xe8e2d0)); }
         }
         // Where the cars of a train would stand at a stop.
         let stop = match held { Some((Kind::TrainStop, e)) => Some((e.1, e.2, e.3)), Some(_) => None, None => w.get(g.entity_under(g.s.player.aim.0, g.s.player.aim.1)).filter(|e| p.ents[e.p as usize].kind == Kind::TrainStop).map(|e| (e.x, e.y, e.dir)) };

@@ -368,6 +368,11 @@ impl Game {
             let k = self.mend_car(c, p.combat.repair.per_tick);
             return self.use_pack(k);
         }
+        if let Some(c) = self.coach_under(pl.aim.0, pl.aim.1) {
+            if !self.car_near(c) { self.say("Too far away to repair"); return; }
+            let k = self.mend_coach(c, p.combat.repair.per_tick);
+            return self.use_pack(k);
+        }
         let Some(e) = self.s.world.get(id) else { return };
         if !self.is_ours(e) || !self.s.world.hurt.contains_key(&id) { return; }
         if !self.in_reach(id) { self.say("Too far away to repair"); return; }
@@ -382,6 +387,7 @@ impl Game {
 
     pub fn hurt_player(&mut self, harm: Harm, d: i64) {
         if let Some(id) = self.s.garage.riding { return self.hurt_car(id, harm, d); }
+        if let Some(id) = self.s.trains.rider { return self.hurt_coach(id, harm, d); }
         let most = self.p.combat.player.health;
         if self.s.player.down.is_some() || most == 0 { return; }
         let t = self.s.world.tick;
