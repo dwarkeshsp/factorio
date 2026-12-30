@@ -44,6 +44,8 @@ pub struct Car {
     pub grid: Grid, #[serde(default)] pub aid: Aid, #[serde(default)] pub name: String, #[serde(default)] pub color: u8,
     /// It has braked to a stop: the key must be let go before it sets off the other way.
     #[serde(default)] held: bool,
+    /// Acid sticking to it: its harm a second, and until when.
+    #[serde(default)] pub acid: (i64, u64),
     /// Looks for targets by itself while somebody drives, and while nobody does.
     #[serde(default)] pub auto: [bool; 2], #[serde(default)] pub goals: Vec<Goal>, #[serde(default)] pub feet: Vec<Foot>, #[serde(default)] pub legs_off: bool,
     /// What it asks robots for, and its trash slots.
@@ -332,7 +334,7 @@ impl Game {
         if rode { self.get_out(true); }
         self.forget_car(id);
         self.s.combat.show(c.x, c.y, t, Show::Burst { r: 2 * T });
-        self.s.combat.show(c.x, c.y, t, Show::Wreck { w: 2 });
+        self.s.combat.ruin(c.x, c.y, 2);
         *self.s.combat.lost.entry(self.p.items[c.item as usize].id.clone()).or_insert(0) += 1;
         self.alarm(c.x, c.y, Alarm::Destroyed);
         let name = self.car_name(&c);
@@ -345,6 +347,22 @@ impl Game {
         if self.s.garage.cars.is_empty() { return; }
         let hit: Vec<u32> = self.s.garage.cars.iter().filter(|c| (c.x - x).abs() < r + 2 * T && (c.y - y).abs() < r + 2 * T && self.car_gap(c, x, y) <= r).map(|c| c.id).collect();
         for id in hit { self.hurt_car(id, harm, d); }
+    }
+    /// Puddles of acid eat at vehicles and trains that stand in them, driven or not, and go on for two seconds after.
+    pub fn cars_in_acid(&mut self) {
+        let t = self.s.world.tick;
+        if t % 6 != 0 { return; }
+        let pools = &self.s.combat.pools;
+        let mut hit = vec![];
+        for c in &self.s.garage.cars {
+            let worst = pools.iter().filter(|o| (c.x - o.x).abs() < o.r + 2 * T && (c.y - o.y).abs() < o.r + 2 * T && self.car_gap(c, o.x, o.y) <= o.r).map(|o| o.harm).max();
+            let acid = worst.map_or(c.acid, |h| (h, t + 120));
+            if acid.1 > t { hit.push((c.id, acid)); }
+        }
+        for (id, acid) in hit { if let Some(c) = self.car_mut(id) { c.acid = acid; } self.hurt_car(id, Harm::Acid, acid.0 / 10); }
+        if self.s.combat.pools.is_empty() || self.yard.spots.is_empty() { return; }
+        let on: Vec<(u32, i64)> = self.yard.spots.values().flatten().filter_map(|s| self.s.combat.pools.iter().filter(|o| (s.x - o.x).abs() < o.r + 5 * T && (s.y - o.y).abs() < o.r + 5 * T && self.coach_dist(s, o.x, o.y) <= o.r).map(|o| o.harm).max().map(|h| (s.id, h))).collect();
+        for (id, h) in on { self.hurt_coach(id, Harm::Acid, h / 10); }
     }
     pub fn mend_car(&mut self, id: u32, by: i64) -> i64 { let Some(c) = self.car_mut(id) else { return 0 }; let k = by.min(c.harm); c.harm -= k; k }
 
@@ -435,6 +453,8 @@ impl Game {
         // Rolling resistance. Tanks hardly feel the ground, and exoskeletons in their grid take some of it off.
         let drag = self.drag(c.x, c.y);
         let drag = if make == Make::Tank { 100 + (drag - 100) / 5 } else { drag };
+        // In acid it rolls half as badly again.
+        let drag = if c.acid.1 > self.s.world.tick { drag * 3 / 2 } else { drag };
         let legs = 100 + c.aid.legs;
         c.speed -= c.speed * 20 * drag * 10_000 / (legs * legs) / 100_000;
         if gas == 0 && c.speed.abs() < 150 { c.speed = 0; }

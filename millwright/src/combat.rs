@@ -92,7 +92,7 @@ fn one() -> i64 { 1 }
 fn hundred() -> i32 { 100 }
 /// `per_second` is in thousandths of a shot.
 #[derive(Deserialize, Clone, Copy)]
-pub struct GunP { pub range: i32, #[serde(deserialize_with = "milli")] pub per_second: i64, #[serde(default)] pub fits: Fits, #[serde(default)] shell: bool, #[serde(default = "hundred")] pub damage_pct: i32 }
+pub struct GunP { pub range: i32, #[serde(deserialize_with = "milli")] pub per_second: i64, #[serde(default)] pub fits: Fits, #[serde(default)] shell: bool, #[serde(default = "hundred")] pub damage_pct: i32, /** How much slower the player walks while firing it. */ #[serde(default)] pub slow_pct: i32, /** Its fire sets nothing alight. */ #[serde(default)] pub dry: bool }
 /// Something thrown by hand: what it does where it lands.
 #[derive(Deserialize, Clone, Default)]
 #[serde(default)]
@@ -177,21 +177,21 @@ impl Rules {
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
 pub struct Area { pub smog: i64, pub trees: u32, /** Thirds of a tree's leaves lost to pollution. */ pub bare: u32, pub water: u32,
     /** Trees long dead, which take in a tenth as much and can lose nothing. */ #[serde(default)] pub dead: u32,
-    /** Floor laid on the ground and landfill, which take in nothing. */ #[serde(default)] pub paved: u32 }
+    /** Floor laid on the ground and landfill, which take in nothing. */ #[serde(default)] pub paved: u32, /** Bare ground burnt by atomic bombs. */ #[serde(default)] pub burnt: u32 }
 
 /// Creatures gathering for an attack, on their way to one, or off to found a new nest.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Group { pub id: u32, pub x: i32, pub y: i32, pub leave: u64, pub marching: bool, pub settle: bool, pub path: Vec<(i16, i16)>, pub rear: u32, pub next_settler: u64 }
 /// Something flying: acid from a creature, or a thrown grenade.
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Shot { pub from: (i32, i32), pub to: (i32, i32), pub start: u64, pub land: u64, /** Creature or worm that spat it; none for a grenade. */ pub by: Option<(bool, u8)>, /** Burning oil: percent of full fire damage. */ #[serde(default)] pub fuel: i64, /** The ammunition or capsule it is, its damage in percent, and what it follows. */ #[serde(default)] pub what: Option<Id>, #[serde(default)] pub pct: i64, #[serde(default)] pub foe: Option<crate::weapons::Foe> }
+pub struct Shot { pub from: (i32, i32), pub to: (i32, i32), pub start: u64, pub land: u64, /** Creature or worm that spat it; none for a grenade. */ pub by: Option<(bool, u8)>, /** Burning oil: percent of full fire damage. */ #[serde(default)] pub fuel: i64, /** The ammunition or capsule it is, its damage in percent, and what it follows. */ #[serde(default)] pub what: Option<Id>, #[serde(default)] pub pct: i64, #[serde(default)] pub foe: Option<crate::weapons::Foe>, /** Fire that sets nothing alight. */ #[serde(default)] pub dry: bool }
 /// Burning ground, one tile of it: how hot in thousandths, and when it was last fed.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Fire { pub x: i32, pub y: i32, pub heat: i64, pub fed: u64, pub until: u64, pub pct: i64 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Pool { pub x: i32, pub y: i32, pub r: i32, pub until: u64, pub harm: i64, pub slow: i64 }
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Corpse { pub x: i32, pub y: i32, pub items: Vec<Stack>, /** When it will be gone; 0 in games saved before bodies went. */ #[serde(default)] pub until: u64 }
+pub struct Corpse { pub x: i32, pub y: i32, pub items: Vec<Stack> }
 /// Things only drawn: shots, bursts and bodies.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Show { Tracer { x: i32, y: i32 }, Beam { x: i32, y: i32 }, Burst { r: i32 }, Body { unit: u8, face: u8 }, /** Smoke from a cannon. */ Puff, Slime { r: i32 }, Nuke, Spark { x: i32, y: i32 }, /** An artillery gun has fired, pointing one of 64 ways. */ Muzzle { way: u8 }, Wreck { w: u8 }, Bite }
@@ -207,6 +207,10 @@ pub struct Combat {
     pub units: Vec<Unit>, pub groups: Vec<Group>, pub nests: Vec<u32>, pub worms: Vec<u32>, pub shots: Vec<Shot>, pub pools: Vec<Pool>, pub fires: Vec<Fire>, pub corpses: Vec<Corpse>,
     pub shells: Vec<Shell>, pub clouds: Vec<Cloud>, pub blazes: BTreeMap<u32, Blaze>, pub nukes: Vec<Nuke>, pub scars: Vec<Scar>, pub helpers: Vec<Helper>, pub flares: Vec<Flare>, pub barrels: BTreeMap<u32, Barrel>,
     pub shows: Vec<(i32, i32, u64, Show)>,
+    /// Dead enemies and what is left of nests, for a quarter of an hour.
+    pub bodies: std::collections::VecDeque<(i32, i32, u64, Show)>,
+    /// What is left of the player's buildings, by the tile of its middle, with its width. It stays until something is built there.
+    pub ruins: BTreeMap<u32, u8>,
     /// Trees and rocks destroyed, not mined, and pollution in all by the kind of thing it came from and what took it up: `SOIL` and `POND` are the ground and water.
     pub felled: BTreeMap<String, u64>, pub smoked: BTreeMap<Id, i64>, pub soaked: BTreeMap<Id, i64>,
     pub last_id: u32, pub rolls: i32, pub expand_at: u64, pub settle_group: u32,
@@ -233,6 +237,11 @@ fn weight(points: &[(i64, i64)], evo: i64) -> i64 {
 /// Ten to the power of an evolution factor in thousandths, times 1000: how much tougher nests have grown.
 fn tougher(evo: i64) -> i64 { const P: [i64; 11] = [1000, 1259, 1585, 1995, 2512, 3162, 3981, 5012, 6310, 7943, 10000]; let i = (evo / 100).clamp(0, 9) as usize; P[i] + (P[i + 1] - P[i]) * (evo - i as i64 * 100).clamp(0, 100) / 100 }
 
+/// Bodies lie for a quarter of an hour; so many of them, and so many ruins, are kept at most.
+pub const LIES: u64 = 15 * 3600;
+const BODIES: usize = 4000;
+const RUINS: usize = 20_000;
+
 impl Combat {
     pub fn new(p: &Protos, w: &World) -> Combat {
         let mut c = Combat { areas: vec![Area::default(); (CHUNKS * CHUNKS) as usize], ..Default::default() };
@@ -250,13 +259,27 @@ impl Combat {
         let a = &mut self.areas[k as usize];
         a.trees = trees; a.water = water; a.dead = dead;
         if !w.floor.is_empty() || !filled.is_empty() || a.paved > 0 { a.paved = (cx..cx + CHUNK).map(|x| (w.floor.range((x, cy)..(x, cy + CHUNK)).count() + filled.range((x, cy)..(x, cy + CHUNK)).filter(|q| !w.floor.contains_key(q)).count()) as u32).sum(); } a.bare = a.bare.min(trees * 3);
+        let near = self.scars.iter().any(|s| { let (x, y) = (s.x.div_euclid(T), s.y.div_euclid(T)); x > cx - 13 && x < cx + CHUNK + 13 && y > cy - 10 && y < cy + CHUNK + 10 });
+        let n = if near { (cy..cy + CHUNK).map(|y| (cx..cx + CHUNK).filter(|x| self.burnt(*x, y) && !w.is_water(*x, y) && !w.floor.contains_key(&(*x, y)) && !filled.contains(&(*x, y))).count() as u32).sum() } else { 0 };
+        self.areas[k as usize].burnt = n;
     }
+    /// Did an atomic bomb burn this tile? Each burns an oval of 24 by 17.
+    pub fn burnt(&self, tx: i32, ty: i32) -> bool { self.scars.iter().any(|s| { let (dx, dy) = ((tx - s.x.div_euclid(T)) as i64, (ty - s.y.div_euclid(T)) as i64); dx * dx * 289 + dy * dy * 576 <= 144 * 289 }) }
     /// The evolution factor in thousandths.
     pub fn evolution(&self) -> i64 { let t = self.evo.iter().map(|v| *v as i128).sum::<i128>(); (t * 1000 / (EVO + t)) as i64 }
     pub fn add_smog(&mut self, x: i32, y: i32, n: i64) { self.made_total += n; if let Some(a) = self.areas.get_mut(chunk_of(x, y)) { a.smog += n; } }
     pub fn smog(&self, x: i32, y: i32) -> i64 { self.areas.get(chunk_of(x, y)).map_or(0, |a| a.smog) }
     pub fn unit(&self, id: u32) -> Option<&Unit> { self.units.binary_search_by_key(&id, |u| u.id).ok().map(|i| &self.units[i]) }
     pub fn dice(&mut self, w: &World, n: u32) -> u32 { self.rolls = self.rolls.wrapping_add(1); if n == 0 { 0 } else { hash(w.seed ^ 0xC0B7, w.tick as i32, self.rolls) % n } }
+    /// Something of an enemy's stays behind.
+    pub fn lie(&mut self, x: i32, y: i32, t: u64, s: Show) { self.bodies.push_back((x, y, t, s)); if self.bodies.len() > BODIES { self.bodies.pop_front(); } }
+    /// Something of the player's is a ruin now.
+    pub fn ruin(&mut self, x: i32, y: i32, w: u8) { let (x, y) = (x.div_euclid(T), y.div_euclid(T)); if World::ix(x, y).is_some() && self.ruins.len() < RUINS { self.ruins.insert(crate::plans::tile(x, y), w); } }
+    /// A new building takes the place of ruins.
+    pub fn clear_ruins(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        if self.ruins.is_empty() { return; }
+        for b in y - 5..y + h + 5 { for a in x - 5..x + w + 5 { if World::ix(a, b).is_none() { continue; } let k = crate::plans::tile(a, b); if let Some(r) = self.ruins.get(&k) { let (r0, r1) = (*r as i32 / 2, (*r as i32 - 1) / 2); if a + r1 >= x && a - r0 < x + w && b + r1 >= y && b - r0 < y + h { self.ruins.remove(&k); } } } }
+    }
     pub fn show(&mut self, x: i32, y: i32, t: u64, s: Show) { self.shows.push((x, y, t, s)); }
 }
 
@@ -367,6 +390,7 @@ impl Game {
         }
         self.weapons_tick();
         let c = &mut self.s.combat;
+        while c.bodies.front().map_or(false, |b| t >= b.2 + LIES) { c.bodies.pop_front(); }
         c.shows.retain(|s| t < s.2 + match s.3 { Show::Tracer { .. } => 4, Show::Beam { .. } => 14, Show::Bite => 8, Show::Burst { .. } => 26, Show::Body { .. } => 1500, Show::Wreck { .. } => 1500, Show::Puff | Show::Muzzle { .. } => 30, Show::Slime { .. } => 60, Show::Nuke => 240, Show::Spark { .. } => 8 });
     }
 
@@ -407,8 +431,10 @@ impl Game {
         for (i, a) in c.areas.iter_mut().enumerate() {
             if a.smog <= 0 { continue; }
             let leaves = a.trees as i64 * 3 - a.bare as i64;
-            let part = [a.water as i64 * 25 * BEAT / 60 * absorbed / 100, ((CHUNK * CHUNK) as i64 - a.water as i64 - a.paved as i64).max(0) * 18 * BEAT / 60 * absorbed / 100];
-            let soak = (a.water as i64 * 25 + ((CHUNK * CHUNK) as i64 - a.water as i64 - a.paved as i64).max(0) * 18 + leaves * 1000 / 3 + a.dead as i64 * 100) * BEAT / 60 * absorbed / 100;
+            // Burnt ground takes in two thirds of what other ground does.
+            let soil = (((CHUNK * CHUNK) as i64 - a.water as i64 - a.paved as i64).max(0) * 36 - a.burnt as i64 * 11) / 2;
+            let part = [a.water as i64 * 25 * BEAT / 60 * absorbed / 100, soil * BEAT / 60 * absorbed / 100];
+            let soak = (a.water as i64 * 25 + soil + leaves * 1000 / 3 + a.dead as i64 * 100) * BEAT / 60 * absorbed / 100;
             // When there is less than all of them could take, each gets its share.
             let had = a.smog; let took = soak.min(had); let mut left = took;
             for (n, w) in [(POND, part[0]), (SOIL, part[1])] { let k = if soak > 0 { (w as i128 * took as i128 / soak as i128) as i64 } else { 0 }; soaked[(n == SOIL) as usize] += k; left -= k; }
@@ -696,7 +722,7 @@ impl Game {
         self.s.world.remove(id);
         if let Some(g) = left { self.leave_ghost(g); }
         self.s.combat.show(x, y, t, Show::Burst { r: w * T * 2 / 3 });
-        if q.kind != Kind::Tree { self.s.combat.show(x, y, t, Show::Wreck { w: w as u8 }); }
+        match q.kind { Kind::Tree => {} Kind::Nest | Kind::Worm => self.s.combat.lie(x, y, t, Show::Wreck { w: w as u8 }), _ if ours => self.s.combat.ruin(x, y, w as u8), _ => self.s.combat.show(x, y, t, Show::Wreck { w: w as u8 }) }
         match q.kind {
             Kind::Nest => { self.s.combat.nests.retain(|k| *k != id); self.s.combat.evo[2] += p.combat.evolution.nest_e12; let n = p.combat.nests[p.combat.nest_of[pid].unwrap()].id.clone(); *self.s.combat.kills.entry(n).or_insert(0) += 1; }
             Kind::Worm => { self.s.combat.worms.retain(|k| *k != id); let n = p.combat.worms[p.combat.worm_of[pid].unwrap()].id.clone(); *self.s.combat.kills.entry(n).or_insert(0) += 1; }

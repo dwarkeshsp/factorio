@@ -131,7 +131,7 @@
    "train-stop": 250,
    "rail-signal": 100,
    "rail-chain-signal": 100,
-   "rail": 100,
+   "rail": 200,
    "centrifuge": 350,
    "nuclear-reactor": 500,
    "heat-pipe": 200,
@@ -1093,9 +1093,9 @@
    },
    "piercing-shotgun-shell": {
     "fits": "shell",
-    "damage": 12,
+    "damage": 8,
     "shots": 10,
-    "pellets": 18
+    "pellets": 16
    },
    "rocket": {
     "fits": "rocket",
@@ -1183,32 +1183,38 @@
   "guns": {
    "pistol": {
     "range": 15,
-    "per_second": 4
+    "per_second": 4,
+    "slow_pct": 80
    },
    "submachine-gun": {
     "range": 18,
-    "per_second": 10
+    "per_second": 10,
+    "slow_pct": 30
    },
    "shotgun": {
     "fits": "shell",
     "range": 15,
-    "per_second": 1.5
+    "per_second": 1,
+    "slow_pct": 40
    },
    "combat-shotgun": {
     "fits": "shell",
     "range": 15,
     "per_second": 2,
-    "damage_pct": 150
+    "damage_pct": 120,
+    "slow_pct": 50
    },
    "rocket-launcher": {
     "fits": "rocket",
     "range": 36,
-    "per_second": 1
+    "per_second": 1,
+    "slow_pct": 20
    },
    "flamethrower": {
     "fits": "flame",
     "range": 15,
-    "per_second": 60
+    "per_second": 60,
+    "slow_pct": 60
    },
    "vehicle-machine-gun": {
     "range": 20,
@@ -1222,7 +1228,8 @@
    "tank-flamethrower": {
     "fits": "flame",
     "range": 9,
-    "per_second": 67.5
+    "per_second": 67.5,
+    "dry": true
    },
    "spidertron-rocket-launcher": {
     "fits": "rocket",
@@ -1523,7 +1530,7 @@
   },
   "expansion": {
    "wait": [
-    36000,
+    14400,
     216000
    ],
    "size": [
@@ -2260,7 +2267,8 @@
    "stack": 100,
    "icon": "rail",
    "color": "#8c8f92",
-   "tab": "intermediate"
+   "tab": "intermediate",
+   "place": "rail"
   },
   {
    "id": "rocket-fuel",
@@ -2726,7 +2734,29 @@
     "health": 1000,
     "weight": 2000,
     "power_w": 600000,
-    "fuel_slots": 3
+    "fuel_slots": 3,
+    "resist": {
+     "acid": [
+      3,
+      20
+     ],
+     "explosion": [
+      15,
+      30
+     ],
+     "fire": [
+      15,
+      50
+     ],
+     "impact": [
+      50,
+      60
+     ],
+     "physical": [
+      15,
+      30
+     ]
+    }
    }
   },
   {
@@ -2740,7 +2770,29 @@
     "type": "cargo",
     "health": 600,
     "weight": 1000,
-    "slots": 40
+    "slots": 40,
+    "resist": {
+     "acid": [
+      3,
+      20
+     ],
+     "explosion": [
+      15,
+      30
+     ],
+     "fire": [
+      15,
+      50
+     ],
+     "impact": [
+      50,
+      60
+     ],
+     "physical": [
+      15,
+      30
+     ]
+    }
    }
   },
   {
@@ -2754,7 +2806,29 @@
     "type": "fluid",
     "health": 600,
     "weight": 1000,
-    "fluid": 50000
+    "fluid": 50000,
+    "resist": {
+     "acid": [
+      3,
+      20
+     ],
+     "explosion": [
+      15,
+      30
+     ],
+     "fire": [
+      15,
+      50
+     ],
+     "impact": [
+      50,
+      60
+     ],
+     "physical": [
+      15,
+      30
+     ]
+    }
    }
   },
   {
@@ -2768,7 +2842,29 @@
     "type": "artillery",
     "health": 600,
     "weight": 4000,
-    "slots": 1
+    "slots": 1,
+    "resist": {
+     "acid": [
+      3,
+      20
+     ],
+     "explosion": [
+      15,
+      30
+     ],
+     "fire": [
+      15,
+      50
+     ],
+     "impact": [
+      50,
+      50
+     ],
+     "physical": [
+      15,
+      30
+     ]
+    }
    }
   },
   {
@@ -2923,7 +3019,7 @@
   {
    "id": "centrifuge",
    "name": "Centrifuge",
-   "stack": 10,
+   "stack": 50,
    "icon": "entity",
    "color": "#ffffff",
    "tab": "production",
@@ -5895,12 +5991,12 @@
    "id": "piercing-shotgun-shell",
    "time_ms": 8000,
    "ingredients": {
-    "copper-plate": 2,
+    "copper-plate": 5,
     "shotgun-shell": 2,
-    "steel-plate": 1
+    "steel-plate": 2
    },
    "products": {
-    "piercing-shotgun-shell": 2
+    "piercing-shotgun-shell": 1
    },
    "category": "craft",
    "enabled": false
@@ -7153,6 +7249,13 @@
    "w": 2,
    "h": 2,
    "mine_ms": 0
+  },
+  {
+   "id": "rail",
+   "type": "rail",
+   "w": 2,
+   "h": 2,
+   "mine_ms": 200
   },
   {
    "id": "dead-tree",
@@ -10360,7 +10463,7 @@
     "military-science-pack"
    ],
    "unlocks": [
-    "piercing-shotgun-shell",
+    "combat-shotgun",
     "poison-capsule",
     "slowdown-capsule"
    ],
@@ -10385,7 +10488,7 @@
    ],
    "unlocks": [
     "cluster-grenade",
-    "combat-shotgun"
+    "piercing-shotgun-shell"
    ],
    "trigger": null,
    "count": 150,

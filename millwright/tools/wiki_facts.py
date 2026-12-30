@@ -64,8 +64,17 @@ def main(src, dst):
             need = dict(parts(made))
             q["recipe"] = {"seconds": need.pop("Time", None), "takes": need, "gives": dict(parts(given)) or {name: 1.0}}
         out["items"][name] = q
+    before(out)
     json.dump(out, open(dst, "w"), indent=0, sort_keys=True)
     print(len(out["items"]), "items,", len(out["technologies"]), "technologies")
+
+
+def before(out):
+    """The info boxes tell of version 2.1, this game is 2.0: put back what the history sections of the pages say was changed."""
+    out["items"]["Piercing shotgun shells"]["recipe"] = {"seconds": 8.0, "takes": {"Copper plate": 5.0, "Shotgun shells": 2.0, "Steel plate": 2.0}, "gives": {"Piercing shotgun shells": 1.0}}
+    out["items"]["Centrifuge"]["stack"] = 50.0
+    out["technologies"]["Military 3"]["unlocks"] = ["Combat shotgun", "Poison capsule", "Slowdown capsule"]
+    out["technologies"]["Military 4"]["unlocks"] = ["Cluster grenade", "Piercing shotgun shells"]
 
 
 main(*sys.argv[1:])

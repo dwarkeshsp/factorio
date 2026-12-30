@@ -34,7 +34,7 @@ pub const KINDS: [(Alarm, &str, &str, &str, u64); 13] = [
 /// So many places of a kind are kept at most.
 const MOST: usize = 200;
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Alerts {
     /// For each kind the tiles it was seen at, and when last.
@@ -44,6 +44,8 @@ pub struct Alerts {
     /// Kinds that do not show, a bit each.
     pub off: u32,
 }
+/// Turrets that fight are not worth a sign unless it is asked for.
+impl Default for Alerts { fn default() -> Alerts { Alerts { at: Default::default(), said: Default::default(), off: 1 << Alarm::Firing as u32 } } }
 impl Alerts {
     pub fn count(&self, a: Alarm) -> usize { self.at.get(&(a as u8)).map_or(0, |m| m.len()) }
     /// The places of a kind, in tiles, the latest first.
