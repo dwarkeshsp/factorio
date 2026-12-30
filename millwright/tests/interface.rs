@@ -343,12 +343,12 @@ fn graphs_count_what_was_made_and_used() {
 }
 
 #[test]
-fn every_window_draws_and_escape_leads_to_the_controls() {
+fn every_window_draws_and_escape_opens_the_menu() {
     let mut s = field();
     for k in ["e", "e", "t", "t", "p", "p", "b", "b", "m", "m", "tab", "tab", "l", "l", "escape", "escape"] { key(&mut s, k); s.frame(); }
     assert_eq!(s.ui.open, Open::None);
     ev(&mut s, r#"[{"t":"key_down","key":"escape"}]"#);
-    assert_eq!(s.ui.open, Open::Help);
+    assert_eq!(s.ui.open, Open::Menu);
 }
 
 fn put(s: &mut Session, e: &str, x: i32, y: i32, dir: u8) -> u32 { let (tx, ty) = s.g.s.player.tile(); let p = s.g.p.clone(); let id = s.g.s.world.place_raw(&p, p.ent(e), tx + x, ty + y, dir); s.g.s.world.version += 1; s.g.refresh(); id }
