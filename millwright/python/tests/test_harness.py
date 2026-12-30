@@ -44,6 +44,19 @@ def test_game_ends_on_time_and_is_scored(tmp_path):
     assert s["ended"] == "time" and s["report"]["tick"] == 7200 and s["score"] == 0
 
 
+def test_a_game_whose_model_fails_is_kept(tmp_path):
+    class Fails(Script):
+        def step(self):
+            if self.k == 2:
+                raise RuntimeError("your prompt was flagged")
+            self.k += 1
+            return super().step()
+    Fails.k = 0
+    s = run.play(tmp_path / "g", Fails([WALK] * 9), BASE)
+    assert s["ended"] == "failed" and "flagged" in s["error"] and s["game_time"] == "0:10" and not s["whole"]
+    assert (tmp_path / "g" / "save.json").exists() and run.replay(tmp_path / "g")
+
+
 def test_a_planned_world_replays(tmp_path):
     plan = tmp_path / "plan.json"
     plan.write_text(json.dumps({"shifts": [{"name": "x", "when": {"tick": 60}, "change": {"do": "rules", "patch": {"recipes": {"copper-cable": {"products": {"copper-cable": 3}}}}}}]}))
