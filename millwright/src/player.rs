@@ -19,6 +19,7 @@ pub enum Link { Item(Id), Tool(Tool) }
 pub struct Player {
     /// Position of the character's feet, in 1/256 of a tile.
     pub x: i32, pub y: i32, pub face: u8, pub walking: bool,
+    #[serde(default)] pub notes: crate::keys::Notes,
     pub inv: Vec<Stack>, pub hand: Stack, pub hand_dir: u8, #[serde(default)] pub hand_flip: bool,
     /// Tiles across that a floor or landfill in hand covers, less two.
     #[serde(default)] pub brush: i32, /// Ten quickbars of ten slots.
@@ -55,7 +56,7 @@ impl std::ops::DerefMut for Player { fn deref_mut(&mut self) -> &mut crate::weap
 
 impl Player {
     pub fn new(p: &Protos, start: (i32, i32)) -> Player {
-        let mut pl = Player { x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, mined: false, spent: None, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
+        let mut pl = Player { notes: Default::default(), x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, mined: false, spent: None, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
             quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, afar: false, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), logi: Default::default(), f: Default::default() };
         for (i, n) in &p.start_items { pl.add(p, *i, *n); }
         pl
@@ -69,7 +70,8 @@ impl Player {
         let mut left = n;
         let cap = p.stack(item);
         let kept = self.reserved();
-        for pass in 0..2 { for (i, s) in self.inv.iter_mut().enumerate() { if left > 0 && Some(i) != kept && ((pass == 0 && s.n > 0 && s.item == item && s.n < cap) || (pass == 1 && s.n == 0)) { let k = left.min(cap - s.n); s.pour(more, k); left -= k; } } }
+        let only = &self.notes.only;
+        for pass in 0..2 { for (i, s) in self.inv.iter_mut().enumerate() { if left > 0 && Some(i) != kept && ((pass == 0 && s.n > 0 && s.item == item && s.n < cap) || (pass == 1 && s.n == 0 && only.get(&i).map_or(true, |k| *k == item))) { let k = left.min(cap - s.n); s.pour(more, k); left -= k; } } }
         self.sort();
         n - left
     }
@@ -85,12 +87,15 @@ impl Player {
     fn reserved(&self) -> Option<usize> { self.kept.filter(|i| self.hand.n > 0 && self.inv.get(*i).map_or(false, |s| s.n == 0)) }
     /// Whether all of this would fit in the inventory.
     pub fn fits(&self, p: &Protos, gain: &[(Id, u32)]) -> bool {
-        let mut free = self.inv.iter().filter(|s| s.n == 0).count() as u32 - self.reserved().is_some() as u32;
+        let only = &self.notes.only;
+        let mut free = self.inv.iter().enumerate().filter(|(k, s)| s.n == 0 && !only.contains_key(k)).count() as u32;
+        free = free.saturating_sub(self.reserved().is_some() as u32);
         let mut sum: std::collections::BTreeMap<Id, u32> = Default::default();
         for (i, n) in gain { *sum.entry(*i).or_insert(0) += n; }
-        sum.into_iter().all(|(i, n)| { let cap = p.stack(i); let open: u32 = self.inv.iter().filter(|s| s.n > 0 && s.item == i).map(|s| cap.saturating_sub(s.n)).sum(); let more = n.saturating_sub(open).div_ceil(cap); if more > free { return false; } free -= more; true })
+        sum.into_iter().all(|(i, n)| { let cap = p.stack(i); let open: u32 = self.inv.iter().filter(|s| s.n > 0 && s.item == i).map(|s| cap.saturating_sub(s.n)).sum(); let own = self.inv.iter().enumerate().filter(|(k, s)| s.n == 0 && only.get(k) == Some(&i)).count() as u32; let more = n.saturating_sub(open).div_ceil(cap).saturating_sub(own); if more > free { return false; } free -= more; true })
     }
     pub fn sort(&mut self) {
+        if !self.notes.only.is_empty() { self.kept = None; self.inv.sort_by_key(|s| if s.n == 0 { (u16::MAX, 0) } else { (s.item, u32::MAX - s.n) }); crate::keys::settle(&mut self.inv, &self.notes.only); return; }
         self.inv.sort_by_key(|s| if s.n == 0 { (u16::MAX, 0) } else { (s.item, u32::MAX - s.n) });
         if self.hand.n == 0 { self.kept = None; }
         if let Some(i) = self.kept { if self.inv.last().map_or(false, |s| s.n == 0) { let s = self.inv.pop().unwrap(); self.inv.insert(i.min(self.inv.len()), s); } }

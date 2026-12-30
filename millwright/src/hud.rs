@@ -1,6 +1,7 @@
 //! Drawing the interface: windows, slots, tooltips, the panel that describes what the pointer is over, and the pointer.
 use crate::gfx::*;
 use crate::layout::is_belt;
+use crate::pedia::Topic;
 use crate::proto::*;
 use crate::robots::Task;
 use crate::sim::Game;
@@ -20,6 +21,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     let p = &*g.p;
     // Research box and quickbar backs.
     for e in scene { if let Elem::Area { r, act } = e { if *act == Act::OpenTech || (*act == Act::Panel && r.y > 600) { cv.rect(r.x, r.y, r.w, r.h, a(PANEL, 235)); cv.frame(r.x, r.y, r.w, r.h, 1, EDGE); } } }
+    crate::keys::draw(cv, sp, g, ui);
     for e in scene { crate::combat_view::backs(cv, g, e); if let Elem::Area { r, act: Act::Alert(a, i) } = e { crate::alerts::back(cv, sp, g, ui, r, *a, *i); } }
     hover_panel(cv, sp, g, ui);
     for e in scene {
@@ -175,10 +177,11 @@ fn glyph(cv: &mut Canvas, g: Glyph, x: i32, y: i32, s: f32) {
     }
 }
 
-fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: Act) {
+/// What there is to say about an item, or about the recipe a slot stands for, line by line.
+pub fn about(g: &Game, item: Id, act: Act) -> Vec<(Option<Id>, String, C)> {
     let p = &*g.p;
     let it = &p.items[item as usize];
-    let recipe = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) => Some(r), Act::Panel | Act::Quick(_) | Act::Choose(_) => p.recipe_for(item), _ => None };
+    let recipe = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) | Act::Pedia(Topic::Recipe(r)) => Some(r), Act::Panel | Act::Quick(_) | Act::Choose(_) => p.recipe_for(item), _ => None };
     let mut lines: Vec<(Option<Id>, String, C)> = vec![];
     if act == Act::Followers { for (k, h) in p.combat.helpers.iter().enumerate().filter(|h| h.1.follows) { let n = g.s.combat.helpers.iter().filter(|q| q.kind as usize == k).count(); if n > 0 { lines.push((None, format!("{n} x {}", h.name), TEXT)); } } lines.push((None, format!("{} of {} robots", g.followers(), g.most_followers()), SOFT)); }
     if let Act::Inv(i) = act { if let (Some(s), Some(e)) = (g.s.player.inv.get(i).filter(|s| s.hurt > 0), it.place) { let most = p.combat.hp[e as usize] / 1000; lines.push((None, format!("Damaged: health {} of {most}", most - (s.hurt as i64 + 999) / 1000), rgb(0xe0b030))); } }
@@ -190,7 +193,7 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
         for (i, n) in &rec.ingr { let h = have[*i as usize]; let enough = h >= *n as i64 || p.fluid(*i); if p.fluid(*i) { lines.push((Some(*i), format!("{} x {}", n, p.items[*i as usize].name), TEXT)); continue; } lines.push((Some(*i), format!("{} x {}   (have {}{})", n, p.items[*i as usize].name, h, if !enough && can { ", the rest is made first" } else { "" }), if enough { TEXT } else if can { rgb(0xffb45a) } else { BAD })); }
         if rec.smelt { lines.push((None, "Smelted in a furnace".into(), SOFT)); }
     }
-    if let Some(r) = recipe { let rec = &p.recipes[r]; if rec.products.len() > 1 { for (i, n) in &rec.products { lines.push((Some(*i), format!("makes {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); } } }
+    if let Some(r) = recipe { let rec = &p.recipes[r]; if rec.products.len() > 1 || !rec.chances.is_empty() { for (i, n) in &rec.products { let c = rec.made.iter().position(|m| m.0 == *i).and_then(|k| rec.chances.get(k)).filter(|c| **c < 10_000); lines.push((Some(*i), format!("makes {} {}{}", n, p.items[*i as usize].name.to_lowercase(), c.map_or(String::new(), |c| format!(" in {}% of runs", crate::pedia::hundredths(*c)))), TEXT)); } } }
     if let Some(m) = it.module { for (n, t) in [(m.speed, "speed"), (m.power, "energy use"), (m.productivity, "productivity"), (m.pollution, "pollution")] { if n != 0 { lines.push((None, format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t), TEXT)); } } }
     if it.module.map_or(false, |m| m.productivity > 0) { lines.push((None, "Only for intermediate products, and not in beacons".into(), SOFT)); }
     for t in crate::vehicle_view::about(g, item) { lines.push((None, t, SOFT)); }
@@ -217,8 +220,14 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
         if !t.is_empty() { lines.push((None, t, SOFT)); }
         if q.power > 0 && !q.turns_steam() && !matches!(q.kind, Kind::Solar | Kind::Accumulator) { lines.push((None, format!("Uses {} {}", crate::windows::watts(q.power * 60), if q.burner || q.kind == Kind::Reactor { "of fuel" } else if q.kind == Kind::Exchanger { "of heat" } else { "of electricity" }), SOFT)); }
     }
+    lines
+}
+fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: Act) {
+    let p = &*g.p;
+    let lines = about(g, item, act);
     // A recipe goes by its own name: there may be several for one product.
-    let name = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) => &p.recipes[r].name, Act::Followers => "Following you", _ => &it.name };
+    let name = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) | Act::Pedia(Topic::Recipe(r)) => p.recipes[r].name.clone(), Act::Pedia(Topic::Tech(t)) => g.tech_name(t), Act::Followers => "Following you".into(), _ => p.items[item as usize].name.clone() };
+    let name = &name;
     let tw = lines.iter().map(|l| cv.text_width(&l.1, 12, false) + if l.0.is_some() { 26 } else { 0 }).max().unwrap_or(0).max(cv.text_width(name, 14, true)) + 24;
     let th = 34 + lines.len() as i32 * 22;
     // Clear of what the hand holds, which is drawn beside the pointer.
