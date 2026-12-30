@@ -3,7 +3,7 @@ use crate::solid::*;
 use std::f32::consts::{PI, TAU};
 
 pub struct Job { pub key: String, pub w: f32, pub h: f32, pub top: f32, pub s: Solid, pub shadow: bool, pub scale: f32 }
-type Jobs = Vec<Job>;
+pub(crate) type Jobs = Vec<Job>;
 const F: u32 = 8;
 
 pub(crate) fn put(j: &mut Jobs, key: String, w: f32, h: f32, top: f32, s: Solid) { j.push(Job { key, w, h, top, s, shadow: true, scale: 1.0 }); }
@@ -347,7 +347,7 @@ fn wall(mask: u32) -> Solid {
 fn r1(i: u32, k: u32) -> f32 { noise([i as f32 * 7.31 + 0.5, k as f32 * 3.17 + 0.5, 0.5]).fract() }
 pub(crate) fn rnd(i: u32, k: u32) -> f32 { let mut h = i.wrapping_mul(0x9E3779B1) ^ k.wrapping_mul(0x85EBCA77); h ^= h >> 15; h = h.wrapping_mul(0x2C1B3C6D); h ^= h >> 12; h = h.wrapping_mul(0x297A2D39); h ^= h >> 15; (h & 0xffff) as f32 / 65535.0 }
 
-fn tree(k: u32) -> (Solid, f32) {
+pub fn tree(k: u32) -> (Solid, f32) {
     let mut s = Solid::new(); let _ = r1; let bark = mat([0x5b4630, 0x6a5a48, 0x4b3b2c][k as usize % 3], 0.0);
     let leaf: [u32; 3] = [[0x4f6b2c, 0x5f7c34, 0x3f5a26], [0x6e7a35, 0x808b3e, 0x5a672c], [0x3e6040, 0x4b704a, 0x315034], [0x80602c, 0x96723a, 0x6d5024], [0x57752f, 0x6d8c3c, 0x466026], [0x4a5d2e, 0x5a7038, 0x3a4b24]][k as usize % 6];
     if k == 6 || k == 7 { // bare trunks
@@ -654,7 +654,8 @@ pub fn all(icons: &[(String, String, u32)]) -> Jobs {
     for (t, n) in ["small", "medium", "big", "behemoth"].iter().enumerate() { beast(format!("{n}-dead"), [1.0, 1.0, 1.8, 2.5][t], 0.4, dead(t)); } beast("fallen".into(), 1.0, 0.5, fallen());
     crate::weapons::all(&mut j);
     for k in 0..8 { put(&mut j, format!("decal:{k}"), 1.0, 1.0, 0.6, decal(k)); }
+    crate::vehicles::all(&mut j);
     crate::nuclear::all(&mut j);
-    for (id, kind, c) in icons { if let Some(s) = if id == "land-mine" { Some(crate::weapons::mine(false)) } else { crate::items::look(id, *c) }.or_else(|| item(kind, *c)) { j.push(Job { key: format!("item:{id}"), w: 1.0, h: 1.0, top: 1.0, s, shadow: false, scale: 1.0 }); } }
+    for (id, kind, c) in icons { if crate::vehicles::ICONS.contains(&id.as_str()) { continue; } if let Some(s) = if id == "land-mine" { Some(crate::weapons::mine(false)) } else { crate::items::look(id, *c) }.or_else(|| item(kind, *c)) { j.push(Job { key: format!("item:{id}"), w: 1.0, h: 1.0, top: 1.0, s, shadow: false, scale: 1.0 }); } }
     j
 }

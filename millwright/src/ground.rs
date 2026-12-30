@@ -18,6 +18,8 @@ fn noise(s: u64, x: f32, y: f32, cell: f32) -> f32 {
     let (t, w) = (g(0, 0) + (g(1, 0) - g(0, 0)) * a, g(0, 1) + (g(1, 1) - g(0, 1)) * a);
     t + (w - t) * b
 }
+/// How large the damp and the sandy parts are, and how much more of them there is than usual.
+fn lie(t: &crate::terms::Terms) -> [f32; 4] { let q = |k: &str| t.get(k) as f32 / 100.0; [q("moisture.scale"), q("moisture.bias") - 1.0, q("sand.scale"), q("sand.bias") - 1.0] }
 /// How strongly each texture wants a spot: grass, dry grass, dirt, sand.
 fn wants(s: u64, x: f32, y: f32, k: &[f32; 4]) -> [f32; 4] {
     let wet = noise(s ^ 101, x, y, 46.0 * k[0]) * 0.6 + noise(s ^ 102, x, y, 17.0 * k[0]) * 0.28 + noise(s ^ 103, x, y, 5.0) * 0.12 + k[1];
@@ -25,6 +27,8 @@ fn wants(s: u64, x: f32, y: f32, k: &[f32; 4]) -> [f32; 4] {
     let near = |c: f32, w: f32| 1.0 - ((wet - c) / w).abs();
     [if wet > 0.6 { 1.0 } else { near(0.6, 0.12) }, near(0.48, 0.12), if wet < 0.37 { 1.0 } else { near(0.37, 0.12) } - (sand - 0.55).max(0.0) * 4.0, (sand - 0.5) * 3.2 + (0.5 - wet) * 1.5]
 }
+/// What a tile is made of: 0 grass, 1 dry grass, 2 dirt, 3 sand.
+pub fn surface(s: u64, t: &crate::terms::Terms, x: i32, y: i32) -> usize { let w = wants(s, x as f32 + 0.5, y as f32 + 0.5, &lie(t)); (0..4).fold(0, |b, k| if w[k] > w[b] { k } else { b }) }
 pub fn ore_level(n: u32) -> u8 { if n > 500 { 3 } else if n > 180 { 2 } else if n > 50 { 1 } else { 0 } }
 
 fn over(d: &mut Sprite, s: &Sprite, x: i32, y: i32) {
@@ -90,8 +94,7 @@ impl Ground {
         let tex = self.tex.entry(z).or_insert_with(|| ["grass", "dry", "dirt", "sand", "water"].iter().map(|k| pack::load(&format!("ground:{k}"), z).unwrap().0).collect());
         let mut out = Sprite { w: n, h: n, ox: 0, oy: 0, px: Vec::with_capacity((n * n) as usize) };
         let s = w.seed;
-        // How large the dry and the sandy parts are, and how much of them there is.
-        let lie = { let q = |k: &str| p.terms.get(k) as f32 / 100.0; [q("moisture.scale"), q("moisture.bias") - 1.0, q("sand.scale"), q("sand.bias") - 1.0] };
+        let lie = lie(&p.terms);
         let (x0, y0) = (bx * B, by * B);
         // Weights on a half-tile grid, joined smoothly.
         let m = (B * 2 + 1) as usize;

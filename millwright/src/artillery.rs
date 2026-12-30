@@ -30,7 +30,8 @@ impl Game {
     pub fn has_artillery(&self) -> bool { self.p.combat.shell_item.is_some() && self.p.techs.iter().position(|t| t.id == "artillery").map_or(false, |t| self.s.research.done[t]) }
     /// Mark a spot for the guns. False if none that is loaded can reach it.
     pub fn call_fire(&mut self, x: i32, y: i32) -> bool {
-        if self.guns_for(x, y) == 0 { self.say("No loaded artillery can reach that"); return false; }
+        if self.guns_for(x, y) == 0 { let guns = self.big_guns(); let near = (self.p.combat.artillery.near * T) as i64;
+            self.say(if guns.is_empty() { "No artillery has a shell loaded" } else if guns.iter().any(|g| dist(*g, (x, y)) < near) { "Too close to the artillery to hit" } else { "Too far away for the artillery" }.to_string()); return false; }
         let t = self.s.world.tick;
         let c = &mut self.s.combat;
         c.last_id += 1;

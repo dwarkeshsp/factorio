@@ -60,7 +60,7 @@ HEALTH = {
     "stone-furnace": 200, "steel-furnace": 300, "electric-furnace": 350,
     "assembling-machine-1": 300, "assembling-machine-2": 350, "assembling-machine-3": 400,
     "chemical-plant": 300, "oil-refinery": 350, "lab": 150, "beacon": 200, "rocket-silo": 5000, "cargo-landing-pad": 1000,
-    "gun-turret": 400, "laser-turret": 1000, "flamethrower-turret": 1400, "stone-wall": 350, "radar": 250, "roboport": 500, **{k + "-chest": 350 for k in ("passive-provider", "active-provider", "storage", "buffer", "requester")}, "tree": 50, "rock": 500,
+    "gun-turret": 400, "laser-turret": 1000, "flamethrower-turret": 1400, "stone-wall": 350, "radar": 250, "roboport": 500, **{k + "-chest": 350 for k in ("passive-provider", "active-provider", "storage", "buffer", "requester")}, "tree": 50, "dead-tree": 20, "rock": 500, "huge-rock": 2000,
     "arithmetic-combinator": 150, "decider-combinator": 150, "selector-combinator": 150, "constant-combinator": 120, "power-switch": 200, "programmable-speaker": 150, "display-panel": 50, "train-stop": 250, "rail-signal": 100, "rail-chain-signal": 100, "rail": 100,
     "centrifuge": 350, "nuclear-reactor": 500, "heat-pipe": 200, "heat-exchanger": 200, "steam-turbine": 300, "gate": 350, "land-mine": 15, "artillery-turret": 2000,
 }
