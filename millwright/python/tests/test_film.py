@@ -26,3 +26,11 @@ def test_stopped_finds_the_minutes_without_a_point():
 
     assert stopped([0, 1, 1, 1, 2, 2]) == [[1, 1], [3, 2], [6, 1]]
     assert stopped([1, 2, 3]) == []
+
+
+def test_a_shift_is_followed_until_the_next_one():
+    from millwright.diagnose import shift_recoveries
+
+    made = [{"science-pack": n} for n in [10] * 10 + [2] * 5 + [10] * 5 + [0] * 10]
+    r = shift_recoveries(made, {"machine_made": {"science-pack": 1}, "shifts": [{"name": "b", "done": 20 * 3600}, {"name": "a", "done": 10 * 3600}, {"name": "c", "done": None}]})
+    assert [(x["name"], x["before"], x["worst"], x["minutes_to_recover"]) for x in r] == [("a", 10, 2, 5), ("b", 10, 0, None)]
