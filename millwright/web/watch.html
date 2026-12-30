@@ -17,8 +17,10 @@ button{min-height:44px;font:600 16px Overpass,system-ui,sans-serif;color:var(--i
 button small{display:block;font-size:13px;font-weight:400;color:var(--soft)}
 button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:#07201b}button[aria-pressed=true] small{color:#07201b}
 :focus-visible{outline:3px solid #ffe27a;outline-offset:2px}
-.stage{display:grid;grid-template-columns:minmax(0,1fr) 380px;background:var(--deep)}
+.stage{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 380px;background:var(--deep)}
 video{display:block;width:100%;aspect-ratio:16/9;background:#000}
+#load{position:absolute;inset-inline-start:16px;top:12px;margin:0}
+#load[hidden]{display:none}
 .side{position:relative;border-inline-start:1px solid #39454a}
 #think{position:absolute;inset:0;overflow-y:auto;padding:12px 16px}
 #think article{padding:10px 0;border-top:1px solid #39454a;color:var(--soft);cursor:pointer;white-space:pre-line;overflow-wrap:anywhere}
@@ -36,14 +38,15 @@ video{display:block;width:100%;aspect-ratio:16/9;background:#000}
 <h1>Models at the factory</h1>
 <p>Each model sees only the screen and has only a mouse and keyboard. The game stands still while it thinks. In these films, waiting is sped up and building runs at a few times real speed.</p>
 <div id="games" role="group" aria-label="Games"></div>
-<div class="stage"><video id="v" controls muted playsinline preload="metadata"></video><div class="side"><div id="think" tabindex="0" role="region" aria-label="What the model was thinking"></div></div></div>
+<div class="stage"><video id="v" controls muted playsinline preload="metadata"></video><p id="load" role="status" hidden></p><div class="side"><div id="think" tabindex="0" role="region" aria-label="What the model was thinking"></div></div></div>
 <div class="bar"><span><b id="score">0</b> points</span><span id="clock"></span><span id="cost"></span><span class="rates" id="rates" role="group" aria-label="Film speed"></span></div>
 <div class="below"><section><h2>Points on the way to a rocket, by game minute</h2><svg id="chart" role="img" aria-label="Score over the game, against the same factory left alone"></svg></section>
 <section><h2 id="who"></h2><p id="about"></p><p class="soft">A rocket launch is worth 10,000 points. Research and rocket parts count for the materials and machine time that go into them, and only what is gained after the model takes over.</p></section></div>
 <p class="soft credit">Millwright is an independent homage to Factorio by Wube Software, with its own code and art. It is not affiliated with or endorsed by Wube.</p>
 </main>
 <script>{
-// Reads games.json, a list of {id, name, short, line, about, alone:[[minute, points], ...]}, and id.mp4 and id.json for each,
+// Reads games.json, a list of {id, name, short, line, about, alone:[[minute, points], ...]}, and id.mp4 and id.json for each
+// (or id-1.mp4 and so on, where parts says how many),
 // as written by python -m millwright.film.
 const $=i=>document.getElementById(i),v=$('v'),S='http://www.w3.org/2000/svg';let list=[],cur,film,on=-1,rate=1,ask=0,X=()=>0;
 const clock=t=>{const s=Math.floor(t/60);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -69,8 +72,10 @@ function draw(){const c=$('chart'),w=c.clientWidth,h=220;if(!film||!w)return;c.s
  add('path',{d:path(own),fill:'none',stroke:'#45c4ae','stroke-width':3,'stroke-linejoin':'round'});add('text',{x:X(e1[0])+6,y:y1+4,fill:'#45c4ae','font-size':13,'font-weight':600},cur.short);
  add('line',{id:'now',y1:T,y2:h-B,stroke:'#f0f3ee'});line()}
 $('chart').addEventListener('click',e=>{if(!film)return;const m=(e.clientX-$('chart').getBoundingClientRect().left-X(0))/(X(1)-X(0))*3600;let b=0;film.turns.forEach((t,i)=>{if(t.tick<=m)b=i});v.currentTime=film.turns[b].at});
-async function pick(g){const my=++ask;cur=g;film=null;on=-1;for(const b of $('games').children)b.setAttribute('aria-pressed',b.dataset.id===g.id);
- $('who').textContent=g.name;$('about').textContent=g.about;$('think').replaceChildren(el('p','soft','Loading'));v.src=g.id+'.mp4';
+// A film too large for one file comes in several, to be joined end to end.
+async function whole(g,my){v.removeAttribute('src');v.load();const t=$('load');t.hidden=false;try{const all=[];for(let k=1;k<=g.parts;k++){t.textContent=`Loading the film, part ${k} of ${g.parts}`;const r=await fetch(`${g.id}-${k}.mp4`);if(!r.ok)throw 0;all.push(await r.blob());if(my!==ask)return}v.src=URL.createObjectURL(new Blob(all,{type:'video/mp4'}));t.hidden=true}catch{if(my===ask)t.textContent='The film did not load. Reload the page to try again.'}}
+async function pick(g){const my=++ask;cur=g;$('load').hidden=true;film=null;on=-1;for(const b of $('games').children)b.setAttribute('aria-pressed',b.dataset.id===g.id);
+ $('who').textContent=g.name;$('about').textContent=g.about;$('think').replaceChildren(el('p','soft','Loading'));if(g.parts)whole(g,my);else v.src=g.id+'.mp4';
  let f;try{const r=await fetch(g.id+'.json');if(!r.ok)throw 0;f=await r.json()}catch{if(my===ask)$('think').replaceChildren(el('p','soft','This game did not load. Reload the page to try again.'));return}
  if(my!==ask)return;film=f;
  $('think').replaceChildren(...f.turns.flatMap((t,i)=>{const s=t.notes??t.said;if(!s)return[];const a=el('article',t.notes?'note':'');a.dataset.i=i;a.append(el('time','',clock(t.tick)+(t.notes?', notes to itself':'')),s);a.onclick=()=>{v.currentTime=t.at};return[a]}));draw();show()}
