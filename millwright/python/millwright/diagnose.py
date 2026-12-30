@@ -12,7 +12,7 @@ Writes OUT/diagnosis.json and prints a summary. Nothing here changes the score.
   because its output was full, and how long each lasted. Only spells of over a minute count; many are normal waiting, so
   compare games with each other, and look at power, fuel and ore first.
 - shifts: for each one, what the factory made per minute before it, the worst minute after it, and the minutes until it was
-  back to nine tenths, or null if it never was.
+  back to nine tenths, or null if it never was. Each is followed until the next shift, or to the end of the game.
 - refusals: messages by which the game turned something down, how often each came back, and how many came back again after
   the player had last written notes.
 - time: how much game time passed while waiting, walking and doing.
@@ -110,7 +110,7 @@ def diagnose(out):
         **({"alone": [round(p, 2) for p in alone["score_by_minute"]]} if alone else {}),
         "stopped": stopped(report["score_by_minute"]),
         "breakages": {k: {"spells": sum(s[2] == k for s in long), "machine_minutes": round(v / MINUTE, 1)} for k, v in lost.most_common()},
-        "shifts": [recovery(x, per_minute, report) for x in report["shifts"] if x["done"]],
+        "shifts": shift_recoveries(per_minute, report),
         "refusals": {"all": sum(said.values()), "again_after_notes": sum(after_notes.values()), "most": said.most_common(5)},
         "time_seconds": {k: round(v / 60) for k, v in time.items()},
         "turn_minute_usd": [c[:3] for c in curve][:: max(1, len(curve) // 60)],
@@ -132,16 +132,21 @@ def stopped(points):
     return runs
 
 
-def recovery(x, per_minute, report):
-    """Output of science around a shift: before, worst after, and minutes until nine tenths of before."""
+def shift_recoveries(per_minute, report):
+    """Output of science around each shift: before, worst after, and minutes until nine tenths of before."""
     packs = [k for k in report["machine_made"] if k.endswith("science-pack")]
-    out = [sum(m.get(k, 0) for k in packs) for m in per_minute]
-    at = x["done"] // MINUTE
-    before = sum(out[max(0, at - 5):at]) / max(1, min(5, at))
-    later = [sum(out[i:i + 3]) / 3 for i in range(at + 1, len(out) - 2)]
+    made = [sum(m.get(k, 0) for k in packs) for m in per_minute]
+    done = sorted((x for x in report["shifts"] if x["done"]), key=lambda x: x["done"])
+    ends = [x["done"] // MINUTE for x in done[1:]] + [len(made)]
+    return [recovery(x["name"], x["done"] // MINUTE, made[:end]) for x, end in zip(done, ends)]
+
+
+def recovery(name, at, made):
+    before = sum(made[max(0, at - 5):at]) / max(1, min(5, at))
+    later = [sum(made[i:i + 3]) / 3 for i in range(at + 1, len(made) - 2)]
     low = min(range(len(later)), key=later.__getitem__, default=None)
     back = next((i + 1 for i in range(low, len(later)) if later[i] >= 0.9 * before), None) if low is not None else None
-    return {"name": x["name"], "minute": at, "before": round(before, 1), "worst": round(later[low], 1) if low is not None else None, "minutes_to_recover": back}
+    return {"name": name, "minute": at, "before": round(before, 1), "worst": round(later[low], 1) if low is not None else None, "minutes_to_recover": back}
 
 
 def main():

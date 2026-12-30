@@ -113,6 +113,9 @@ def go_on(out, player, cfg, g, tick, turn):
             if r.stop == "refusal":
                 why = "refusal"
                 break
+            if events and g.report()["rockets"]:  # that is all there is to do
+                why = "launched"
+                break
             now = f"Game time {clock(tick)} of {cfg['minutes']}:00."
             if r.stop == "act":
                 silent = 0
