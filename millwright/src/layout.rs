@@ -84,8 +84,8 @@ pub fn track_tile(p: &Protos, e: &Ent, t: usize) -> (i32, i32) {
     match (e.dir, t) { (0, 0) | (1, 0) => (e.x, e.y), (0, _) => (e.x + 1, e.y), (1, _) => (e.x, e.y + 1), (2, 0) => (e.x + 1, e.y), (2, _) => (e.x, e.y), (_, 0) => (e.x, e.y + 1), _ => (e.x, e.y) }
 }
 
-/// Does this kind keep its fluids to itself, rather than share them with the pipes it touches?
-pub fn keeps(k: Kind) -> bool { matches!(k, Kind::Assembler | Kind::Pumpjack | Kind::Mover) }
+/// Does this kind keep its fluids to itself, rather than share them with the pipes it touches? A lab's opened packs count as such.
+pub fn keeps(k: Kind) -> bool { matches!(k, Kind::Assembler | Kind::Pumpjack | Kind::Mover | Kind::Lab) }
 
 /// Does turning this never give its mirror image? Then it remembers which of the two it is.
 pub fn mirrors(p: &Protos, e: Id) -> bool { let q = &p.ents[e as usize]; q.kind == Kind::Pumpjack || (q.kind == Kind::Assembler && !q.crafts.iter().any(|c| c == "craft" || c == "assemble")) }

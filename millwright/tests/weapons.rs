@@ -619,7 +619,7 @@ fn a_body_can_be_picked_through() {
     let mut g = flat();
     let (p1, p2) = (g.p.item("iron-plate"), g.p.item("copper-plate"));
     let at = (g.s.player.x, g.s.player.y);
-    g.s.combat.corpses.push(Corpse { x: at.0, y: at.1, items: vec![Stack::new(p1, 50), Stack::new(p2, 30), Stack::new(p1, 20)] });
+    g.s.combat.corpses.push(Corpse { x: at.0, y: at.1, items: vec![Stack::new(p1, 50), Stack::new(p2, 30), Stack::new(p1, 20)], asked: true });
     g.body_click(at, 1, true, false, false);
     assert_eq!((g.s.player.hand.item, g.s.player.hand.n), (p2, 15));
     g.s.player.hand.n = 0;
@@ -628,6 +628,7 @@ fn a_body_can_be_picked_through() {
     assert_eq!(g.s.player.count(p1) - had, 70, "Ctrl takes all of a kind");
     g.body_click(at, 0, false, true, false);
     assert!(g.body_at(at).is_none() && g.s.combat.corpses.is_empty(), "an empty body is gone");
+    assert!(g.s.player.logi.on, "and the requests are on again");
 }
 
 #[test]

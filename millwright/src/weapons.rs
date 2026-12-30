@@ -481,7 +481,8 @@ impl Game {
         pl.left = false; pl.right = false; pl.mining = None; pl.trigger = None; pl.throwing = None; pl.walking = false; pl.shot_slow = (100, 0); pl.slow = (100, 0); pl.acid = (0, 0);
         pl.down = Some(t + r);
         let (x, y) = (pl.x, pl.y);
-        self.s.combat.corpses.push(Corpse { x, y, items });
+        let asked = std::mem::take(&mut self.s.player.logi.on);
+        self.s.combat.corpses.push(Corpse { x, y, items, asked });
         self.s.combat.deaths += 1;
         self.tell("You died. Your things stay in your body until you fetch them");
     }
@@ -489,7 +490,7 @@ impl Game {
         let p = self.p.clone();
         let (sx, sy) = self.s.world.start;
         let mut spot = (sx, sy);
-        'find: for r in 0..40 { for dy in -r..=r { for dx in -r..=r { if i32::max(dx, -dx).max(i32::max(dy, -dy)) == r && !self.solid((sx + dx) * T + T / 2, (sy + dy) * T + T / 2) { spot = (sx + dx, sy + dy); break 'find; } } } }
+        'find: for r in 0..40 { for dy in -r..=r { for dx in -r..=r { if i32::max(dx, -dx).max(i32::max(dy, -dy)) == r && !self.s.combat.pools.iter().any(|o| crate::ordnance::dist((o.x, o.y), ((sx + dx) * T + T / 2, (sy + dy) * T + T / 2)) <= (o.r + T) as i64) && !self.solid((sx + dx) * T + T / 2, (sy + dy) * T + T / 2) { spot = (sx + dx, sy + dy); break 'find; } } } }
         let pl = &mut self.s.player;
         pl.x = spot.0 * T + T / 2; pl.y = spot.1 * T + T / 2; pl.harm = 0; pl.down = None;
         for (k, n) in &p.combat.player.kit { if let Some(i) = p.find_item(k) { let took = self.equip(i, *n); if took < *n { self.s.player.add(&p, i, n - took); } } }
@@ -531,7 +532,7 @@ impl Game {
         }
         let c = &mut self.s.combat.corpses[k];
         c.items.retain(|s| s.n > 0);
-        if c.items.is_empty() { self.s.combat.corpses.remove(k); }
+        if c.items.is_empty() { if self.s.combat.corpses.remove(k).asked { self.s.player.logi.on = true; } }
     }
     /// Mining a body takes back what fits.
     pub fn loot(&mut self) -> bool {
@@ -545,6 +546,7 @@ impl Game {
         for s in items.iter_mut() { s.n -= self.s.player.stow(&p, *s); }
         items.retain(|s| s.n > 0);
         if !items.is_empty() { self.say("Inventory is full"); }
+        if items.is_empty() && self.s.combat.corpses[k].asked { self.s.player.logi.on = true; }
         self.s.combat.corpses[k].items = items;
         self.s.player.right = false;
         self.load_up();

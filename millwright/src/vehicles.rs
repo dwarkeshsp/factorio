@@ -47,7 +47,7 @@ pub struct Car {
     /// Acid sticking to it: its harm a second, and until when.
     #[serde(default)] pub acid: (i64, u64),
     /// Looks for targets by itself while somebody drives, and while nobody does.
-    #[serde(default)] pub auto: [bool; 2], #[serde(default)] pub goals: Vec<Goal>, #[serde(default)] pub feet: Vec<Foot>, #[serde(default)] pub legs_off: bool,
+    #[serde(default)] pub auto: [bool; 2], #[serde(default)] pub goals: Vec<Goal>, #[serde(default)] pub feet: Vec<Foot>, #[serde(default)] pub legs_off: bool, /** Slowed by a capsule until then, to so many hundredths. */ #[serde(default)] pub slowed: (u64, u8),
     /// What it asks robots for, and its trash slots.
     #[serde(default)] pub logi: crate::personal::Logi,
     /// It moved in the last tick, for the picture.
@@ -580,7 +580,7 @@ impl Game {
     fn stride(&mut self, id: u32, k: [bool; 4]) {
         let t = self.s.world.tick;
         let c = self.car(id).unwrap();
-        let top = Self::pace(c);
+        let top = if t < c.slowed.0 { Self::pace(c) * c.slowed.1 as i64 / 100 } else { Self::pace(c) };
         let (mut wx, mut wy) = (k[1] as i64 - k[3] as i64, k[2] as i64 - k[0] as i64);
         let steered = wx != 0 || wy != 0;
         let l = if wx != 0 && wy != 0 { 46341 } else { F };

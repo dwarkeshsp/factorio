@@ -844,6 +844,13 @@ impl Ui {
             let here = g.s.world.get(id).map_or(Stack::default(), |e| e.mods[i]);
             let h = g.s.player.hand;
             if here.n > 0 && (h.n == 0 || self.shift || self.ctrl) { if self.shift || self.ctrl { if g.s.player.add(&p, here.item, 1) == 0 { return; } } else { g.s.player.hand = here; } g.s.world.get_mut(id).unwrap().mods[i] = Stack::default(); g.s.world.version += 1; }
+            // One module for another: the old one comes into the hand if that is empty now, else into the inventory.
+            else if h.n > 0 && here.n > 0 && here.item != h.item {
+                g.s.world.get_mut(id).unwrap().mods[i] = Stack::default();
+                if g.insert(id, h.item, 1, true) == 0 { g.s.world.get_mut(id).unwrap().mods[i] = here; g.say(format!("{} does not go in there", p.items[h.item as usize].name)); return; }
+                g.s.player.hand.n -= 1; g.s.world.version += 1;
+                if g.s.player.hand.n == 0 { g.s.player.hand = here; } else { g.hand_over(here); }
+            }
             else if h.n > 0 && here.n == 0 { let k = g.insert(id, h.item, 1, true); g.s.player.hand.n -= k; if k == 0 { g.say(format!("{} does not go in there", p.items[h.item as usize].name)); } }
             return;
         }
@@ -865,6 +872,14 @@ impl Ui {
         let chest = matches!(p.ents[e.p as usize].kind, Kind::Chest | Kind::Pad);
         let done = if chest { if here.n == 0 || here.item == h.item { let k = k.min(p.stack(h.item) - here.n.min(p.stack(h.item))); s.pour(h, k); k } else { if !right { *s = h; g.s.player.hand = here; } return; } } else { g.insert_worn(id, h.some(k), true) };
         g.s.player.hand.n -= done;
+        // Another ore or fuel changes places with what is there.
+        if done == 0 && !right && here.n > 0 && here.item != h.item && matches!(r, SlotRef::Slot(_) | SlotRef::Fuel) {
+            let put = |g: &mut Game, s: Stack| { let e = g.s.world.get_mut(id).unwrap(); match r { SlotRef::Slot(i) => e.slots[i] = s, _ => e.fuel = s } };
+            put(g, Stack::default());
+            let k = g.insert_worn(id, h, true);
+            if k == h.n { g.s.player.hand = here; return; }
+            put(g, here);
+        }
         if done == 0 { let why = g.why_not(id, h.item); g.say(why); }
     }
 
@@ -1158,7 +1173,7 @@ pub fn shelf(p: &Protos, i: Id) -> u32 {
         None => match it.id.as_str() {
             _ if it.module.is_some() => 15, _ if it.robot.is_some() => 7,
             "wood" | "coal" | "stone" | "iron-ore" | "copper-ore" => 20, "solid-fuel" | "iron-plate" | "copper-plate" | "steel-plate" | "stone-brick" | "plastic-bar" | "sulfur" | "battery" => 21,
-            "low-density-structure" | "rocket-fuel" | "rocket-part" | "satellite" => 23, s if s.ends_with("science-pack") => 24, s if s.ends_with("gun") || s == "pistol" => 30, s if s.ends_with("magazine") => 31, "grenade" | "repair-pack" => 32,
+            "low-density-structure" | "rocket-fuel" | "rocket-part" | "satellite" => 23, s if s.ends_with("science-pack") => 24, s if s.ends_with("gun") || s == "pistol" => 30, s if s.ends_with("magazine") => 31, "grenade" => 32, "repair-pack" => 9,
             "concrete" | "refined-concrete" | "landfill" => 6, _ => 22,
         },
     }
@@ -1169,4 +1184,4 @@ pub fn close(right: i32, top: i32) -> Elem { Elem::Button { r: R::new(right - 30
 /// Choose what an assembler makes, handing back what it held.
 pub fn set_recipe(g: &mut Game, id: u32, r: usize) { change_recipe(g, id, Some(r)); }
 pub fn clear_recipe(g: &mut Game, id: u32) { change_recipe(g, id, None); }
-fn change_recipe(g: &mut Game, id: u32, r: Option<usize>) { g.refresh(); let p = g.p.clone(); for s in g.set_recipe(id, r) { g.s.player.add(&p, s.item, s.n); } g.refresh(); }
+fn change_recipe(g: &mut Game, id: u32, r: Option<usize>) { g.refresh(); for s in g.set_recipe(id, r) { g.hand_over(s); } g.refresh(); }
