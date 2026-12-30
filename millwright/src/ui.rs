@@ -132,6 +132,14 @@ pub const S: i32 = 40;
 
 /// Tabs of the crafting window, in order.
 pub const TABS: [(&str, &str); 5] = [("logistics", "Logistics"), ("production", "Production"), ("intermediate", "Products"), ("combat", "Combat"), ("fluid", "Fluids")];
+/// A bar along the foot of a slot whose buildings are damaged.
+pub fn worn(g: &Game, v: &mut Vec<Elem>, r: R, s: &Stack) {
+    if s.n == 0 || s.hurt == 0 { return; }
+    let Some(e) = g.p.items[s.item as usize].place else { return };
+    let most = g.p.combat.hp[e as usize].max(1); let k = (most - s.hurt as i64).max(0) * 1000 / most;
+    v.push(Elem::Box { r: R::new(r.x + 3, r.y + r.h - 5, r.w - 6, 3), c: rgb(0x14110f) });
+    v.push(Elem::Box { r: R::new(r.x + 3, r.y + r.h - 5, ((r.w - 6) as i64 * k / 1000).max(1) as i32, 3), c: if k > 600 { rgb(0x4fc25a) } else if k > 300 { rgb(0xe0b030) } else { rgb(0xe04838) } });
+}
 pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Pad | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter | Kind::Laser | Kind::Flame | Kind::Turret | Kind::Artillery | Kind::Roboport | Kind::Reactor | Kind::Exchanger | Kind::Turbine) }
 
 /// Pipes and tanks: their window can empty them. With something to build in hand, a click on a pipe goes on building.
@@ -177,7 +185,7 @@ impl Ui {
         let inv = &g.s.player.inv;
         let rows = (inv.len() as i32 + 9) / 10;
         panel(v, R::new(x, y, 432, 54 + rows * (S + 1)), title);
-        for (i, s) in inv.iter().enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + (i as i32 % 10) * (S + 1), y + 40 + (i as i32 / 10) * (S + 1), S, S), item: s.get().or(g.s.player.hand.get().filter(|_| g.s.player.kept == Some(i))), n: s.n, act: Act::Inv(i), dim: s.n == 0, mark: false }); }
+        for (i, s) in inv.iter().enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + (i as i32 % 10) * (S + 1), y + 40 + (i as i32 / 10) * (S + 1), S, S), item: s.get().or(g.s.player.hand.get().filter(|_| g.s.player.kept == Some(i))), n: s.n, act: Act::Inv(i), dim: s.n == 0, mark: false }); worn(g, v, R::new(x + 11 + (i as i32 % 10) * (S + 1), y + 40 + (i as i32 / 10) * (S + 1), S, S), s); }
     }
 
     /// Tabs and a search box, then the recipes of the open tab a family to a row. While searching, all tabs together.
@@ -220,7 +228,7 @@ impl Ui {
         let p = &g.p;
         let e = g.s.world.get(id).unwrap();
         let q = &p.ents[e.p as usize];
-        let slot = |v: &mut Vec<Elem>, x: i32, y: i32, s: &Stack, hint: Option<Id>, r: SlotRef| v.push(Elem::Slot { r: R::new(x, y, S, S), item: s.get().or(hint), n: s.n, act: Act::Ent(r), dim: s.n == 0, mark: false });
+        let slot = |v: &mut Vec<Elem>, x: i32, y: i32, s: &Stack, hint: Option<Id>, r: SlotRef| { v.push(Elem::Slot { r: R::new(x, y, S, S), item: s.get().or(hint), n: s.n, act: Act::Ent(r), dim: s.n == 0, mark: false }); worn(g, v, R::new(x, y, S, S), s); };
         let label = |v: &mut Vec<Elem>, x: i32, y: i32, t: &str| v.push(Elem::Label { x, y, size: 12, bold: false, text: t.into(), c: SOFT });
         if q.kind == Kind::Assembler && e.recipe.is_none() {
             panel(v, R::new(x, y, 432, 440), &q.name);
@@ -635,19 +643,20 @@ impl Ui {
                 let s = g.s.player.inv.get(i).copied().unwrap_or_default();
                 g.s.player.tool = Tool::None;
                 // An empty slot stands for everything carried.
-                if s.n == 0 && self.ctrl { if let Open::Entity(id) = self.open { for s in g.s.player.inv.clone() { if s.n > 0 { let k = g.insert(id, s.item, if right { (s.n + 1) / 2 } else { s.n }, true); g.s.player.take(s.item, k); } } } return; }
+                if s.n == 0 && self.ctrl { if let Open::Entity(id) = self.open { for s in g.s.player.inv.clone() { if s.n > 0 { let k = g.insert_worn(id, s.some(if right { (s.n + 1) / 2 } else { s.n }), true); g.s.player.take(s.item, k); } } } return; }
                 if s.n > 0 && (self.shift || self.ctrl) {
                     if let Open::Entity(id) = self.open {
                         let n = if self.ctrl { g.s.player.count(s.item) } else { s.n };
                         let n = if right { (n + 1) / 2 } else { n };
-                        let k = g.insert(id, s.item, n, true);
-                        g.s.player.take(s.item, k);
+                        let got = g.s.player.draw(s.item, n);
+                        let k = g.insert_worn(id, got, true);
+                        if k < got.n { g.s.player.stow(&p, got.some(got.n - k)); }
                         if k == 0 { let why = g.why_not(id, s.item); g.say(why); }
                     } else { let k = g.equip(s.item, s.n); g.s.player.take(s.item, k); }
                     return;
                 }
                 let h = g.s.player.hand;
-                if h.n > 0 { if right { if g.s.player.add(&p, h.item, 1) == 1 { g.s.player.hand.n -= 1; } } else { g.put_hand_away(); if s.n > 0 && s.item != h.item && g.s.player.hand.n == 0 { let at = g.s.player.inv.iter().position(|x| x.n > 0 && x.item == s.item).unwrap_or(i); g.s.player.pick_up(at, s.item, s.n); } } }
+                if h.n > 0 { if right { if g.s.player.stow(&p, h.some(1)) == 1 { g.s.player.hand.n -= 1; } } else { g.put_hand_away(); if s.n > 0 && s.item != h.item && g.s.player.hand.n == 0 { let at = g.s.player.inv.iter().position(|x| x.n > 0 && x.item == s.item).unwrap_or(i); g.s.player.pick_up(at, s.item, s.n); } } }
                 else if s.n > 0 { let k = if right { (s.n + 1) / 2 } else { s.n }; g.s.player.pick_up(i, s.item, k); }
             }
             Act::Ent(r) => if let Open::Entity(id) = self.open { self.entity_slot(g, id, r, right); },
@@ -669,14 +678,14 @@ impl Ui {
         let here = *s;
         g.s.player.tool = Tool::None;
         let some = |n: u32| if right { (n + 1) / 2 } else { n };
-        if self.ctrl { for t in e.slots.iter_mut().chain(e.out.iter_mut()) { if t.n > 0 && (here.n == 0 || t.item == here.item) { let k = g.s.player.add(&p, t.item, some(t.n)); t.n -= k; } } return; }
-        if here.n > 0 && self.shift { let k = g.s.player.add(&p, here.item, some(here.n)); s.n -= k; return; }
+        if self.ctrl { for t in e.slots.iter_mut().chain(e.out.iter_mut()) { if t.n > 0 && (here.n == 0 || t.item == here.item) { let k = g.s.player.stow(&p, t.some(some(t.n))); t.n -= k; } } return; }
+        if here.n > 0 && self.shift { let k = g.s.player.stow(&p, here.some(some(here.n))); s.n -= k; return; }
         let h = g.s.player.hand;
-        if h.n == 0 { if here.n > 0 { let k = if right { (here.n + 1) / 2 } else { here.n }; s.n -= k; g.s.player.hand = Stack::new(here.item, k); } return; }
+        if h.n == 0 { if here.n > 0 { let k = if right { (here.n + 1) / 2 } else { here.n }; s.n -= k; g.s.player.hand = here.some(k); } return; }
         if matches!(r, SlotRef::Out(_)) { if here.n > 0 && here.item == h.item { let k = here.n.min(p.stack(h.item).saturating_sub(h.n)); s.n -= k; g.s.player.hand.n += k; } return; }
         let k = if right { 1 } else { h.n };
         let chest = matches!(p.ents[e.p as usize].kind, Kind::Chest | Kind::Pad);
-        let done = if chest { if here.n == 0 || here.item == h.item { let k = k.min(p.stack(h.item) - here.n.min(p.stack(h.item))); *s = Stack::new(h.item, here.n + k); k } else { if !right { *s = h; g.s.player.hand = here; } return; } } else { g.insert(id, h.item, k, true) };
+        let done = if chest { if here.n == 0 || here.item == h.item { let k = k.min(p.stack(h.item) - here.n.min(p.stack(h.item))); s.pour(h, k); k } else { if !right { *s = h; g.s.player.hand = here; } return; } } else { g.insert_worn(id, h.some(k), true) };
         g.s.player.hand.n -= done;
         if done == 0 { let why = g.why_not(id, h.item); g.say(why); }
     }
@@ -687,7 +696,7 @@ impl Ui {
         let h = g.s.player.hand;
         if h.n > 0 {
             let n = if half { (h.n + 1) / 2 } else { h.n };
-            let k = g.insert(id, h.item, n, true);
+            let k = g.insert_worn(id, h.some(n), true);
             g.s.player.hand.n -= k;
             g.s.player.spent = (g.s.player.hand.n == 0).then_some((g.s.player.aim, g.s.world.tick));
             let (item, into) = (&p.items[h.item as usize].name, g.s.world.get(id).map_or("", |e| p.ents[e.p as usize].name.as_str()).to_lowercase());
@@ -698,7 +707,7 @@ impl Ui {
         }
         let e = g.s.world.get_mut(id).unwrap();
         let mut got: Vec<(Id, u32)> = vec![];
-        for s in if e.out.is_empty() { e.slots.iter_mut() } else { e.out.iter_mut() } { if s.n > 0 { let n = if half { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.add(&p, s.item, n); s.n -= k; if k > 0 { match got.iter_mut().find(|t| t.0 == s.item) { Some(t) => t.1 += k, None => got.push((s.item, k)) } } } }
+        for s in if e.out.is_empty() { e.slots.iter_mut() } else { e.out.iter_mut() } { if s.n > 0 { let n = if half { (s.n + 1) / 2 } else { s.n }; let k = g.s.player.stow(&p, s.some(n)); s.n -= k; if k > 0 { match got.iter_mut().find(|t| t.0 == s.item) { Some(t) => t.1 += k, None => got.push((s.item, k)) } } } }
         // What burns fuel and makes nothing to hold gives up its fuel instead, as a pair of coal drills feeding each other.
         let q = &p.ents[e.p as usize];
         if got.is_empty() && e.fuel.n > 0 && matches!(q.kind, Kind::Drill | Kind::Boiler | Kind::Inserter | Kind::Reactor) { let i = e.fuel.item; let n = if half { (e.fuel.n + 1) / 2 } else { e.fuel.n }; let k = g.s.player.add(&p, i, n); e.fuel.n -= k; if k > 0 { got.push((i, k)); } }
@@ -747,7 +756,7 @@ impl Ui {
                     return;
                 }
                 g.grab(i);
-                if half && g.s.player.hand.n > 1 { let k = g.s.player.hand.n / 2; g.s.player.hand.n -= g.s.player.add(&g.p.clone(), i, k); }
+                if half && g.s.player.hand.n > 1 { let k = g.s.player.hand.n / 2; let some = g.s.player.hand.some(k); g.s.player.hand.n -= g.s.player.stow(&g.p.clone(), some); }
             }
             Link::Tool(Tool::Print(i)) if half => { self.draft = g.s.player.plans.prints.get(i).cloned(); self.draft_of = Some(i); self.show(Open::Draft); }
             Link::Tool(t) => if half { match t { Tool::Decon => self.show(Open::Planner(false)), Tool::Upgrade => self.show(Open::Planner(true)), _ => {} } } else { self.hold(g, t); },

@@ -176,7 +176,10 @@ impl Game {
     }
 
     /// Put items into an entity. By hand a slot fills to a whole stack; machines stop bringing once there is a small working stock.
-    pub fn insert(&mut self, id: u32, item: Id, n: u32, by_hand: bool) -> u32 {
+    pub fn insert(&mut self, id: u32, item: Id, n: u32, by_hand: bool) -> u32 { self.insert_worn(id, Stack::new(item, n), by_hand) }
+    /// The same for a stack that may be damaged.
+    pub fn insert_worn(&mut self, id: u32, more: Stack, by_hand: bool) -> u32 {
+        let Stack { item, n, .. } = more;
         let stack = self.p.stack(item);
         let Some(e) = self.s.world.get(id) else { return 0 };
         if self.p.ents[e.p as usize].kind == Kind::Pad && !by_hand { return 0; }
@@ -184,13 +187,13 @@ impl Game {
             let e = self.s.world.get_mut(id).unwrap();
             let mut left = n;
             let open = if by_hand { e.slots.len() } else { e.setup.open(e.slots.len()) };
-            for pass in 0..2 { for s in e.slots[..open].iter_mut() { if left > 0 && ((pass == 0 && s.n > 0 && s.item == item) || (pass == 1 && s.n == 0)) { let k = left.min(stack - s.n.min(stack)); if k > 0 { *s = Stack::new(item, s.n + k); left -= k; } } } }
+            for pass in 0..2 { for s in e.slots[..open].iter_mut() { if left > 0 && ((pass == 0 && s.n > 0 && s.item == item) || (pass == 1 && s.n == 0)) { let k = left.min(stack - s.n.min(stack)); if k > 0 { s.pour(more, k); left -= k; } } } }
             return n - left;
         }
         if self.p.ents[e.p as usize].kind == Kind::Roboport {
             let Some(at) = self.port_slots(id, item) else { return 0 };
             let mut left = n;
-            for s in &mut self.s.world.get_mut(id).unwrap().slots[at] { if left > 0 && (s.n == 0 || s.item == item) { let k = left.min(stack - s.n.min(stack)); if k > 0 { *s = Stack::new(item, s.n + k); left -= k; } } }
+            for s in &mut self.s.world.get_mut(id).unwrap().slots[at] { if left > 0 && (s.n == 0 || s.item == item) { let k = left.min(stack - s.n.min(stack)); if k > 0 { s.pour(more, k); left -= k; } } }
             return n - left;
         }
         if let Some((at, cap)) = self.place_for(e, item) {
@@ -199,7 +202,7 @@ impl Game {
             if s.n > 0 && s.item != item { return 0; }
             // A hand that arrives while there is room empties itself.
             let k = if cap == 1 { n.min(1 - s.n.min(1)) } else if by_hand { n.min(stack.max(cap).saturating_sub(s.n)) } else if s.n < cap { n } else { 0 };
-            if k > 0 { *s = Stack::new(item, s.n + k); }
+            if k > 0 { s.pour(more, k); }
             return k;
         }
         if by_hand && self.module_fits(id, item) {
@@ -245,7 +248,8 @@ impl Game {
     }
 
     /// Put items down at a tile: into whatever stands there, or one of them onto a belt or the ground. `dir` is the direction of the throw. Returns how many went.
-    fn put_down(&mut self, x: i32, y: i32, item: Id, n: u32, dir: u8, near: bool) -> u32 {
+    fn put_down(&mut self, x: i32, y: i32, more: Stack, dir: u8, near: bool) -> u32 {
+        let Stack { item, n, .. } = more;
         let id = self.s.world.id_at(x, y);
         if id == 0 {
             if self.s.world.is_water(x, y) || self.s.world.ground.contains_key(&(x, y)) { return 0; }
@@ -270,14 +274,14 @@ impl Game {
             let s = match at { SlotAt::Slot(i) => &mut e.slots[i], SlotAt::Fuel => &mut e.fuel };
             if s.n > 0 && s.item != item { return 0; }
             let k = if s.n < cap { n } else { n.min(stack.saturating_sub(s.n)) };
-            if k > 0 { *s = Stack::new(item, s.n + k); }
+            if k > 0 { s.pour(more, k); }
             return k;
         } }
-        self.insert(id, item, n, false)
+        self.insert_worn(id, more, false)
     }
 
     /// Take one item an inserter can use from a tile.
-    fn pick_up(&mut self, x: i32, y: i32, dir: u8, ok: &dyn Fn(&Game, Id) -> bool) -> Option<Id> {
+    fn pick_up(&mut self, x: i32, y: i32, dir: u8, ok: &dyn Fn(&Game, Id) -> bool) -> Option<Stack> {
         let id = self.s.world.id_at(x, y);
         // Inserters catch fish that swim under the hand.
         if id == 0 && self.s.world.is_water(x, y) {
@@ -285,9 +289,9 @@ impl Game {
             let i = self.fish_on(x, y)?;
             self.lose_fish(i);
             self.made(fish, 1, false);
-            return Some(fish);
+            return Some(Stack::new(fish, 1));
         }
-        if id == 0 { let it = *self.s.world.ground.get(&(x, y))?; if ok(self, it) { self.s.world.ground.remove(&(x, y)); return Some(it); } return None; }
+        if id == 0 { let it = *self.s.world.ground.get(&(x, y))?; if ok(self, it) { self.s.world.ground.remove(&(x, y)); return Some(Stack::new(it, 1)); } return None; }
         let e = self.s.world.get(id).unwrap();
         let kind = self.p.ents[e.p as usize].kind;
         if is_belt(kind) {
@@ -295,18 +299,18 @@ impl Game {
             let first = if e.dir % 2 == dir % 2 { 0 } else if (e.dir + 3) % 4 == dir { 0 } else { 1 };
             for lane in [first, 1 - first] {
                 let hit = e.tracks[t].lanes[lane].iter().position(|(it, pos)| *pos < T && ok(self, *it));
-                if let Some(j) = hit { return Some(self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane].remove(j).0); }
+                if let Some(j) = hit { return Some(Stack::new(self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane].remove(j).0, 1)); }
             }
             return None;
         }
         let from_out = matches!(kind, Kind::Furnace | Kind::Assembler | Kind::Silo | Kind::Reactor);
-        if !from_out && !matches!(kind, Kind::Chest | Kind::Pad | Kind::Lab | Kind::Roboport) { return None; }
+        if !from_out && !matches!(kind, Kind::Chest | Kind::Pad | Kind::Lab | Kind::Roboport | Kind::Artillery) { return None; }
         let list = if from_out { &e.out } else { &e.slots };
         let j = list.iter().position(|s| s.n > 0 && (kind != Kind::Roboport || self.p.items[s.item as usize].robot.is_some()) && ok(self, s.item))?;
         let e = self.s.world.get_mut(id).unwrap();
         let s = if from_out { &mut e.out[j] } else { &mut e.slots[j] };
         s.n -= 1;
-        Some(s.item)
+        Some(s.some(1))
     }
 
     /// Draw `j` joules from a burner's fuel. Returns false when it has run dry.
@@ -587,7 +591,7 @@ impl Game {
         let (speed, power, burner, fx) = { let q = &self.p.ents[pid as usize]; (self.speed(id), q.power, q.burner, self.fx(id)) };
         if held.n > 0 {
             let (ox, oy) = self.drill_out(pid, x, y, dir);
-            if self.put_down(ox, oy, held.item, 1, dir, true) == 1 { self.s.world.get_mut(id).unwrap().held.n -= 1; if held.n > 1 { return; } }
+            if self.put_down(ox, oy, held.some(1), dir, true) == 1 { self.s.world.get_mut(id).unwrap().held.n -= 1; if held.n > 1 { return; } }
             else { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::OutputFull; e.active = false; return; }
         }
         let (ax, ay, a) = self.drill_area(pid, x, y);
@@ -946,11 +950,10 @@ impl Game {
         let most = if set.hand > 0 { self.hand_size(q).min(set.hand as u32) } else { self.hand_size(q) };
         if held.n > 0 && held.n < most && phase == 0 && self.s.world.get(id).unwrap().prog < PATIENCE {
             let from_belt = self.s.world.at(fx, fy).map_or(false, |e| is_belt(p.ents[e.p as usize].kind));
-            let got = self.pick_up(fx, fy, dir, &|_, i| i == held.item).is_some();
+            let got = self.pick_up(fx, fy, dir, &|_, i| i == held.item);
             let e = self.s.world.get_mut(id).unwrap();
-            e.prog = if got { 0 } else if from_belt { e.prog + 1 } else { PATIENCE };
-            e.held.n += got as u32;
-            if got { self.took(id, held.item, 1); }
+            e.prog = if got.is_some() { 0 } else if from_belt { e.prog + 1 } else { PATIENCE };
+            if let Some(s) = got { e.held.pour(s, 1); self.took(id, held.item, 1); }
             let e = self.s.world.get_mut(id).unwrap();
             if e.held.n < most { return; }
         }
@@ -971,24 +974,23 @@ impl Game {
             if e.phase != 0 && e.phase != full { return; }
         }
         if held.n > 0 {
-            let k = self.put_down(tx, ty, held.item, held.n, dir, false);
+            let k = self.put_down(tx, ty, held, dir, false);
             let e = self.s.world.get_mut(id).unwrap();
             e.held.n -= k;
             if k > 0 { e.status = Status::Working; } else { e.status = Status::OutputFull; e.active = false; }
             return;
         }
         if q.burner && self.s.world.get(id).unwrap().fuel.n == 0 {
-            if let Some(f) = self.pick_up(fx, fy, dir, &|g, i| q.burns(&g.p.items[i as usize])) { self.s.world.get_mut(id).unwrap().fuel = Stack::new(f, 1); return; }
+            if let Some(f) = self.pick_up(fx, fy, dir, &|g, i| q.burns(&g.p.items[i as usize])) { self.s.world.get_mut(id).unwrap().fuel = f; return; }
             if self.s.world.get(id).unwrap().energy < q.power { self.s.world.get_mut(id).unwrap().status = Status::NoFuel; return; }
         }
         // What it would take is the same for every piece of one kind, and a belt mostly carries one or two kinds.
         let seen = std::cell::Cell::new((Id::MAX, false));
-        let Some(i) = self.pick_up(fx, fy, dir, &|g, i| { if seen.get().0 != i { seen.set((i, set.passes(i) && g.wants(tx, ty, i))); } seen.get().1 }) else { let e = self.s.world.get_mut(id).unwrap(); e.status = if on { Status::Idle } else { Status::NoPower }; e.active = false; return };
+        let Some(mut hand) = self.pick_up(fx, fy, dir, &|g, i| { if seen.get().0 != i { seen.set((i, set.passes(i) && g.wants(tx, ty, i))); } seen.get().1 }) else { let e = self.s.world.get_mut(id).unwrap(); e.status = if on { Status::Idle } else { Status::NoPower }; e.active = false; return };
         // From anything but a belt or the ground the hand fills in one go.
-        let mut n = 1;
-        if self.s.world.at(fx, fy).map_or(false, |e| !is_belt(p.ents[e.p as usize].kind)) { while n < most && self.pick_up(fx, fy, dir, &|_, k| k == i).is_some() { n += 1; } }
+        if self.s.world.at(fx, fy).map_or(false, |e| !is_belt(p.ents[e.p as usize].kind)) { while hand.n < most { let Some(s) = self.pick_up(fx, fy, dir, &|_, k| k == hand.item) else { break }; hand.pour(s, 1); } }
         let e = self.s.world.get_mut(id).unwrap();
-        e.held = Stack::new(i, n); e.status = Status::Working; e.active = true; e.prog = 0;
-        self.took(id, i, n);
+        e.held = hand; e.status = Status::Working; e.active = true; e.prog = 0;
+        self.took(id, hand.item, hand.n);
     }
 }

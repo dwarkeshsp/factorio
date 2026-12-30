@@ -10,17 +10,17 @@ pub fn len(a: V) -> f32 { dot(a, a).sqrt() }
 pub fn norm(a: V) -> V { mul(a, 1.0 / len(a).max(1e-6)) }
 fn hyp(a: f32, b: f32) -> f32 { (a * a + b * b).sqrt() }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Mat { pub c: [f32; 3], pub metal: f32, pub glow: f32, pub dirt: f32 }
 pub fn mat(hex: u32, metal: f32) -> Mat { let f = |s: u32| (((hex >> s) & 255) as f32 / 255.0).powf(2.2); Mat { c: [f(16), f(8), f(0)], metal, glow: 0.0, dirt: 0.75 } }
 impl Mat { pub fn glow(mut self, g: f32) -> Mat { self.glow = g; self } pub fn clean(mut self) -> Mat { self.dirt = 0.12; self } }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum Sh { Box(V, f32), Cyl(f32, f32, f32), Cone(f32, f32, f32), Ell(V), Cap(V, V, f32, f32), Tube(V, V, f32), Tor(f32, f32), Gear(f32, f32, f32, f32), Prism(f32, f32) }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct P { s: Sh, o: V, axis: u8, m: Mat, cut: bool, k: f32, r: f32, yaw: (f32, f32) }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Debug)]
 pub struct Solid { ps: Vec<P>, turn: Vec<(usize, u8, f32, f32)> }
 
 impl Solid {
