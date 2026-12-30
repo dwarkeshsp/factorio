@@ -329,6 +329,7 @@ impl Ui {
     }
     /// The text box is left: a name that was typed takes effect, and a name already in use brings its requests along.
     pub fn leave_field(&mut self, g: &mut Game) {
+        if self.field == Some(Field::Exchange) && self.open == Open::World { if let Err(e) = crate::terms::exchanged(&self.search) { g.say(e); } self.search.clear(); }
         if let Some(Field::Circuit(crate::circuit_view::Text::Group(k))) = self.field { self.name_group(g, k); }
         if let (Some(Field::Group(k)), Some(who)) = (self.field, self.asker()) {
             let name = self.search.trim().to_string();

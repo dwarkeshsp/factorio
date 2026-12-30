@@ -95,7 +95,13 @@ impl Ui {
         }
     }
     /// Totals of one side in the open graph window: items and fluids have a page each.
-    fn sums(&self, g: &Game, s: &Series) -> Vec<(Id, i64)> { let mut v = s.totals(self.span); if self.open == Open::Stats && self.stat_tab < 2 { v.retain(|q| g.p.fluid(q.0) == (self.stat_tab == 1)); } v }
+    fn sums(&self, g: &Game, s: &Series) -> Vec<(Id, i64)> { let mut v = s.totals(self.span); if self.open == Open::Stats && self.stat_tab < 2 { v.retain(|q| g.p.fluid(q.0) == (self.stat_tab == 1)); } if self.open == Open::Stats && !self.search.is_empty() { let w = self.search.to_lowercase(); v.retain(|q| self.graph_name(g, q.0).1.to_lowercase().contains(&w)); } v }
+    /// The picture and the name of a line in the production window.
+    fn graph_name(&self, g: &Game, i: Id) -> (Option<Id>, String) {
+        let p = &g.p;
+        if self.stat_tab < 2 { return (Some(i), p.items[i as usize].name.clone()); }
+        match i { SOIL => (None, "Ground".into()), POND => (None, "Water".into()), i if i >= BEASTS => (None, p.combat.units[(i - BEASTS) as usize].name.clone()), i => (p.ents[i as usize].item, p.ents[i as usize].name.clone()) }
+    }
     /// Scroll the list on one side of a graph window by rows of two.
     pub fn move_list(&mut self, g: &Game, side: usize, by: i32) { let n = self.graphs(g)[side].map_or(0, |s| self.sums(g, s).len() as i32); self.rows[side] = (self.rows[side] + by).clamp(0, ((n + 1) / 2 - ROWS).max(0)); }
     /// The side of a graph window the pointer is on.
@@ -342,14 +348,13 @@ impl Ui {
         panel(v, R::new(x, y, 890, 590), "Production");
         for (k, t) in ["Items", "Fluids", "Buildings", "Pollution", "Kills"].iter().enumerate() { v.push(Elem::Tab { r: R::new(x + 14 + k as i32 * 86, y + 42, 84, 26), text: t.to_string(), act: Act::Tab(k), on: k == self.stat_tab }); }
         self.spans(v, x + 456, y + 43);
+        let on = self.field == Some(Field::Search);
+        v.push(Elem::Field { r: R::new(x + 620, y + 5, 200, 24), text: self.search.clone(), hint: "Search  Ctrl+F", field: Field::Search, on, all: self.all });
         if !self.only.is_empty() { v.push(Elem::Button { r: R::new(x + 776, y + 562, 100, 24), text: "Show all".into(), act: Act::AllLines, on: true }); }
         let h = &g.s.player.history;
-        let p = &g.p;
         // Counts a tick, shown as thousandths a minute.
-        let thing = |i: Id| match i { SOIL => (None, "Ground".into()), POND => (None, "Water".into()), i if i >= BEASTS => (None, p.combat.units[(i - BEASTS) as usize].name.clone()), i => (p.ents[i as usize].item, p.ents[i as usize].name.clone()) };
         let (names, scale) = match self.stat_tab { 0 | 1 => (["Production", "Consumption"], 3_600_000), 2 => (["Built", "Removed"], 3_600_000), 3 => (["Pollution made", "Pollution taken up"], 3_600_000), _ => (["Killed", "Lost"], 3_600_000) };
-        let item = |i: Id| (Some(i), p.items[i as usize].name.clone());
-        let name: &dyn Fn(Id) -> (Option<Id>, String) = if self.stat_tab < 2 { &item } else { &thing };
+        let name: &dyn Fn(Id) -> (Option<Id>, String) = &|i| self.graph_name(g, i);
         // Pollution is kept in thousandths.
         let show: &dyn Fn(i64) -> String = if self.stat_tab == 3 { &|n| rate(n / 1000) } else { &rate };
         let _ = h; let l = self.graphs(g);

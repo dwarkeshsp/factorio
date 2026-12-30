@@ -22,7 +22,7 @@ pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), Answer(usize), /** The one thing a slot of the inventory is kept for, and the picture on a tag. */ Slot(usize), Tag, Trunk(usize) }
 /// The text box being typed in.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed }
+pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed, /** The settings of a map as text. */ Exchange }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Glyph { Import, Book, Logi, RedWire, GreenWire, CopperWire, Circuit, Robots, Legs, Port, Spider, Zap, Alerts, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
@@ -105,7 +105,7 @@ pub enum Mouse { Left, Right, Middle }
 #[serde(default)]
 pub struct More {
     /// The shortcut bar as the player ordered it, by number in `strip::STRIP`; empty as usual. Its list, and the row held there.
-    pub strip: Vec<(u8, bool)>, pub strip_open: bool, pub strip_grab: Option<usize>, /** The page of the list of controls. */ pub help: u8,
+    pub strip: Vec<(u8, bool)>, pub strip_open: bool, pub strip_grab: Option<usize>, /** The first save in sight, and the map of one as text. */ pub file_row: usize, pub map_text: String, /** The filter of a slot that was copied. */ pub sieve: Option<Id>, /** The page of the list of controls. */ pub help: u8,
     /// The page of the character window: crafting, logistics, abilities.
     pub page: u8,
     /// The vehicle whose window shows its logistics instead of its trunk.
@@ -118,7 +118,7 @@ pub struct More {
     /// The middle of the view while looking from afar, in world units.
     pub far: Option<(i32, i32)>, /** The map instead of the world itself. */ pub chart: bool, /** The switches for alerts are shown; the place the next click on an alert goes to. */ pub alerts: bool, pub next_alert: usize, pub keys: [bool; 4],
     /// Windows that were open before, and those gone back from; the tag being dragged and from where; the network shown; and how far the small map is zoomed in (-1: out).
-    /** The card of a technology that was clicked last, and when. */ pub tapped: Option<(usize, u64)>, pub trail: Vec<Open>, pub ahead: Vec<Open>, pub dragged: Option<(u32, (i32, i32))>, pub net: Option<usize>, pub small: i32, /** The plan whose window is open. */ pub ghost: Option<u32>, /** Layers the map leaves out, a bit each. */ pub layers_off: u32, /** Rows the shelves of a window are scrolled down. */ pub shelf: i32,
+    /** The card of a technology that was clicked last, and when. */ pub tapped: Option<(usize, u64)>, pub trail: Vec<Open>, pub ahead: Vec<Open>, pub dragged: Option<(u32, (i32, i32))>, pub net: Option<usize>, pub small: i32, /** The plan whose window is open. */ pub ghost: Option<u32>, /** Layers of the map switched away from how they start, a bit each. */ pub layers_off: u32, /** Rows the shelves of a window are scrolled down. */ pub shelf: i32,
     /// The menu: what the host allows, the names and playing times of the saved games, the name for the next one, and the world being made with its picture.
     pub host: crate::menu::Host, pub files: Vec<(String, u64)>, pub file: String, pub making: Option<crate::menu::Making>, pub glimpse: Option<crate::menu::Glimpse>, #[serde(skip)] pub order: Option<crate::menu::Order>,
     /// Preferences: quickbars on screen (0: the usual two), two more of them, and switches that are not as usual.
@@ -565,6 +565,7 @@ impl Ui {
     pub fn scroll(&mut self, g: &mut Game, up: bool) {
         let n = if up { 1 } else { -1 };
         if self.open == Open::World && self.slide(g, up) {}
+        else if matches!(self.open, Open::Files(_)) { self.file_scroll(-n); }
         else if let Some(most) = self.shelf_here(g) { self.more.shelf = (self.more.shelf.min(most) - n).clamp(0, most); }
         else if self.more.rail.menu.is_some() || (matches!(self.open, Open::Coach(_) | Open::Trains) && self.under(g).is_some()) { self.rail_scroll(g, -n); }
         else if matches!(self.open, Open::Entity(_)) && self.under(g).is_some() && self.circuit_scroll(g, -n) {}
@@ -715,6 +716,7 @@ impl Ui {
             Act::Span(k) => { self.span = k; self.rows = [0, 0]; }
             Act::ListBar(i) => self.jump_list(g, i),
             Act::Focus(Field::Name) if matches!(self.open, Open::Car(_)) => { if let Open::Car(id) = self.open { if let Some(c) = g.car(id) { self.search = c.name.clone(); } } self.field = Some(Field::Name); if right { self.search.clear(); } }
+            Act::Focus(Field::Exchange) => { self.search = self.exchange_text(); self.field = Some(Field::Exchange); self.all = true; }
             Act::Focus(f @ (Field::Seed | Field::File)) => { self.search = if f == Field::File { self.more.file.clone() } else { self.more.making.as_ref().map_or(String::new(), |m| m.seed.to_string()) }; self.field = Some(f); self.all = !self.search.is_empty(); }
             Act::Focus(Field::Amount) => if let Some(k) = self.asking { self.ask_click(g, self.more.section, k, false); },
             Act::Focus(Field::Most) => { let most = self.asker().zip(self.asking).and_then(|(w, k)| g.sections(w).get(self.more.section)?.asks.get(k)?.max); self.search = most.map_or(String::new(), |m| m.to_string()); self.field = Some(Field::Most); self.all = most.is_some(); }
@@ -960,7 +962,7 @@ impl Ui {
         let circuit = match self.field { Some(Field::Circuit(t)) => Some(t), _ => None };
         if circuit.map_or(false, |t| t.number()) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete" | "-" | "k" | "g") && !(k.len() == 1 && k.as_bytes()[0].is_ascii_digit()) && !(k == "m" && !self.more.circuit.num.is_empty()) { self.field = None; self.all = false; }
         if self.field.is_some() && !self.ctrl && !self.alt_down {
-            let most = if self.field == Some(Field::Text) { 2_000_000 } else if circuit.is_some() { crate::circuits::LETTERS } else { 40 };
+            let most = if self.field == Some(Field::Text) { 2_000_000 } else if self.field == Some(Field::Exchange) { 4_000 } else if circuit.is_some() { crate::circuits::LETTERS } else { 40 };
             match k {
                 "enter" if circuit == Some(crate::circuit_view::Text::Num) => return self.circuit_press(g, crate::circuit_view::Do::Set, false),
                 "escape" if circuit == Some(crate::circuit_view::Text::Num) => return self.circuit_close(),
@@ -979,10 +981,10 @@ impl Ui {
                 "a" if self.field.is_some() => { self.all = !self.text_mut().is_empty(); return; }
                 // In a text box these are about the text.
                 "c" | "x" if self.field.is_some() => { let t = self.text_mut().clone(); if !t.is_empty() { self.more.clipboard = t; if k == "x" { self.text_mut().clear(); self.typed(g); self.circuit_typed(g); } g.say("Text copied"); } return; }
-                "v" if self.field.is_some() => { let c = self.more.clipboard.clone(); let most = match self.field { Some(Field::Text) => 2_000_000, Some(Field::Circuit(_)) => crate::circuits::LETTERS, _ => 40 }; if std::mem::take(&mut self.all) { self.text_mut().clear(); } let t = self.text_mut(); *t += &c; while t.len() > most { t.pop(); } self.typed(g); self.circuit_typed(g); return; }
+                "v" if self.field.is_some() => { let c = self.more.clipboard.clone(); let most = match self.field { Some(Field::Text) => 2_000_000, Some(Field::Exchange) => 4_000, Some(Field::Circuit(_)) => crate::circuits::LETTERS, _ => 40 }; if std::mem::take(&mut self.all) { self.text_mut().clear(); } let t = self.text_mut(); *t += &c; while t.len() > most { t.pop(); } self.typed(g); self.circuit_typed(g); return; }
                 "c" => return self.shortcut(g, Glyph::Copy, false), "x" => return self.shortcut(g, Glyph::Cut, false), "v" => return self.shortcut(g, Glyph::Paste, false),
                 "z" => return if self.shift { g.redo() } else { g.undo() }, "y" => return g.redo(),
-                "f" => { if matches!(self.open, Open::Character | Open::Entity(_) | Open::Tech) || self.pick.is_some() || self.more.rail.menu.is_some() || self.more.circuit.want.is_some() { self.field = Some(Field::Search); self.all = !self.search.is_empty(); } return; }
+                "f" => { if matches!(self.open, Open::Character | Open::Entity(_) | Open::Tech | Open::Stats) || self.pick.is_some() || self.more.rail.menu.is_some() || self.more.circuit.want.is_some() { self.field = Some(Field::Search); self.all = !self.search.is_empty(); } return; }
                 _ => {}
             }
         }
