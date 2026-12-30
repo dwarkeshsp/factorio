@@ -12,7 +12,7 @@ use crate::world::*;
 
 /// The parts of the vehicle and equipment windows that can be clicked.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Part { Trunk(usize), Fuel(usize), Ammo(usize), Cell(u8, u8), /** Open the grid of the vehicle, or go back to it. */ Grid, Back, /** Look for targets by itself: driven, or not. */ Auto(usize), Drive, Color(u8), /** Show its trunk, or its logistics. */ Page(bool) }
+pub enum Part { Trunk(usize), Fuel(usize), Ammo(usize), Cell(u8, u8), /** Open the grid of the vehicle, or go back to it. */ Grid, Back, /** Look for targets by itself: driven, or not. */ Auto(usize), Drive, Color(u8), /** Show its trunk, or its logistics. */ Page(bool), /** The red limit. */ Limit }
 
 /// The colours a spidertron can be given.
 pub const PAINT: [C; 8] = [rgb(0xe08a2a), rgb(0xd0453c), rgb(0x3f82c4), rgb(0x4fa64e), rgb(0xe0c23a), rgb(0x9a5fc0), rgb(0xe8ecef), rgb(0x3a3f45)];
@@ -37,7 +37,8 @@ impl Ui {
         let pages = |v: &mut Vec<Elem>, on: bool| for (k, (t, l)) in [("Trunk", false), ("Logistics", true)].into_iter().enumerate() { v.push(Elem::Tab { r: R::new(x + 234 + k as i32 * 82, y + 4, 80, 24), text: t.into(), act: Act::Car(Part::Page(l)), on: on == l }); };
         if tall && self.more.car_page == Some(id) { self.own_logistics(g, id | CAR, x, y, v); pages(v, true); return; }
         let ty = y + if make == Make::Spider { 206 } else if tall { 150 } else { 118 };
-        panel(v, R::new(x, y, 432, ty - y + rows * (S + 1) + 12), &g.car_name(c));
+        let low = ty + rows * (S + 1);
+        panel(v, R::new(x, y, 432, low - y + if make == Make::Spider { 12 } else { 46 }), &g.car_name(c));
         if tall { pages(v, false); }
         let (now, most) = g.car_health(c);
         let slot = |v: &mut Vec<Elem>, x: i32, y: i32, s: Stack, hint: Option<Id>, part: Part, mark: bool| v.push(Elem::Slot { r: R::new(x, y, S, S), item: s.get().or(hint), n: s.n, act: Act::Car(part), dim: s.n == 0, mark });
@@ -77,7 +78,12 @@ impl Ui {
             let kept = c.kept.get(&(i as u16)).copied();
             slot(v, r.x, r.y, *s, kept, Part::Trunk(i), false);
             if kept.is_some() { v.push(Elem::Box { r: R::new(r.x + 1, r.y + 1, S - 2, 3), c: rgb(0x3f82c4) }); }
+            if i >= c.open() { v.push(Elem::Box { r: R::new(r.x + 1, r.y + 1, S - 2, S - 2), c: [200, 50, 40, 90] }); }
         }
+        // A spidertron keeps its trunk in order by itself, so there is nothing to close.
+        if make == Make::Spider { return; }
+        v.push(Elem::Glyph { r: R::new(x + 11, low + 5, 34, 34), g: Glyph::Decon, act: Act::Car(Part::Limit), on: self.limiting, tip: "Limit the slots machines and robots may fill" });
+        label(v, x + 54, low + 14, SOFT, if self.limiting { "Click the first slot to close to machines.  Here again: no limit".into() } else if c.open() < c.trunk.len() { format!("Machines fill only the first {} slots.  Right-click: no limit", c.open()) } else { "Machines may fill every slot".to_string() });
     }
 
     /// The equipment grid of an armor or a vehicle.
@@ -140,6 +146,8 @@ impl Ui {
             _ => {}
         }
         if !g.car_in_reach(id) { g.say("Too far away to reach"); return; }
+        if part == Part::Limit { if self.limiting || right { if let Some(c) = g.car_mut(id) { c.limit = None; } self.limiting = false; } else { self.limiting = true; } return; }
+        if let (true, Part::Trunk(i)) = (self.limiting, part) { if let Some(c) = g.car_mut(id) { c.limit = Some(i as u16); } self.limiting = false; return; }
         let p = g.p.clone();
         let h = g.s.player.hand;
         if b == Mouse::Middle {
@@ -216,12 +224,24 @@ impl Ui {
         match g.s.player.tool {
             Tool::Zap => { if right { g.discharge(); } return true; }
             Tool::Spider => { if right { g.send_spiders(ax, ay, self.shift); } else if self.select.is_none() { self.select = Some(((ax.div_euclid(T), ay.div_euclid(T)), false)); } return true; }
-            Tool::None => {}
+            Tool::None | Tool::Ghost(_) => {}
             _ => return false,
         }
+        // As a ghost: with Shift, from afar, or with none at hand.
+        if !right && g.car_held().is_some() && (self.shift || self.afar() || g.s.player.hand.n == 0) { g.plan_car(self.shift as u8 + (self.shift && self.ctrl) as u8); return true; }
+        if g.s.player.tool != Tool::None { return false; }
         let held = g.s.player.hand.get();
         if !right && held.map_or(false, |i| g.make(i).is_some()) { let had = g.s.player.hand.item; g.place_car(); if g.s.player.hand.n == 0 { g.s.player.hand.item = had; } return true; }
-        let Some(id) = g.car_under(ax, ay) else { return false };
+        let Some(id) = g.car_under(ax, ay) else {
+            // On a ghost: the copied settings, or away with it.
+            let Some(k) = g.car_ghost_at(ax, ay, None).filter(|_| held.is_none()) else { return false };
+            if right && !self.shift { return g.unplan_car(); }
+            if right && self.shift { g.s.garage.copied = Some(g.s.garage.ghosts[&k].clone()); g.say("Settings copied"); return true; }
+            if self.shift { g.paste_car_ghost(k); return true; }
+            return false;
+        };
+        // Shift with the right button copies its settings, with the left one gives it those.
+        if self.shift && !self.ctrl && held.is_none() { if right { g.copy_car(id); } else if g.s.garage.copied.is_some() { if g.car_in_reach(id) || self.afar() { g.paste_car(id); } else { g.say("Too far away to reach"); } } return true; }
         if right && !self.ctrl { return false; }
         if held.is_some() && (held == g.p.combat.repair_item || g.ghost().is_some() || held.map_or(false, |i| g.p.combat.capsule_of[i as usize].is_some())) && !self.ctrl { return false; }
         if self.shift { return false; }
@@ -273,6 +293,13 @@ impl Ui {
             Glyph::Zap => if g.has_zap() { tool(self, g, Tool::Zap); } else { g.say("Discharge defense has to be researched first") },
             _ => {}
         }
+    }
+    /// A remote in the quickbar: how many spidertrons it has, in the colour of the first.
+    pub fn remote_link(&self, g: &Game, v: &mut Vec<Elem>, r: R, n: u32, act: Act) {
+        let list = g.remote(n);
+        v.push(Elem::Glyph { r, g: Glyph::Spider, act, on: g.s.player.tool == crate::plans::Tool::Spider && list == g.s.garage.picked, tip: "Spidertron remote: remembers these spidertrons.  Middle click: clear" });
+        if let Some(c) = list.first().and_then(|i| g.car(*i)) { v.push(Elem::Box { r: R::new(r.x + 3, r.y + r.h - 6, r.w - 6, 3), c: PAINT[c.color as usize % 8] }); }
+        label(v, r.x + r.w - 10 - 7 * (list.len() > 9) as i32, r.y + 2, TEXT, list.len().to_string());
     }
     /// The shortcut buttons that come with research: the drawing, whether it is on, and its name.
     pub fn vehicle_buttons(&self, g: &Game) -> Vec<(Glyph, bool, &'static str)> {
@@ -401,6 +428,7 @@ pub fn over(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     // How far the player's own robots work, while something is being planned.
     use crate::plans::Tool;
     if !matches!(g.s.player.tool, Tool::None | Tool::Artillery | Tool::Spider | Tool::Zap) { for ((x, y), side) in g.squad_areas() { let q = at(x, y); let n = (side as f32 * u) as i32; cv.frame(q.0 as i32 - n / 2, q.1 as i32 - n / 2, n, n, 2, [120, 230, 140, 170]); } }
+    for id in &g.s.garage.marked { if let Some(c) = g.car(*id) { let q = at(c.x, c.y - if g.make(c.item) == Some(Make::Spider) { 9 * T / 8 } else { 0 }); let k = 0.7 * u; for (cc, w) in [(rgb(0x14100f), 0.5), (rgb(0xf0453a), 0.26)] { cv.line(q.0 - k, q.1 - k, q.0 + k, q.1 + k, w * k, cc); cv.line(q.0 + k, q.1 - k, q.0 - k, q.1 + k, w * k, cc); } } }
     let picked = &g.s.garage.picked;
     let remote = g.s.player.tool == crate::plans::Tool::Spider;
     for c in g.s.garage.cars.iter().filter(|c| picked.contains(&c.id)) {
@@ -410,11 +438,14 @@ pub fn over(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     if let Some((id, k)) = g.s.garage.mining { let (x, y) = (ui.w / 2 - 30, ui.h / 2 + z / 2 + 4); cv.rect(x - 1, y - 1, 62, 8, rgb(0x14110f)); cv.rect(x, y, (k * 60 / g.car_mining(id).max(1)).min(60) as i32, 6, rgb(0xffe27a)); }
     if !g.s.player.aim_world || g.s.player.down.is_some() { return; }
     let (ax, ay) = g.s.player.aim;
-    let (sx, sy) = ui.to_screen(g, ax, ay);
-    if let Some(make) = g.s.player.hand.get().and_then(|i| g.make(i)) {
-        let why = g.car_problem();
-        let tint = if why.is_some() { rgb(0xff3a2a) } else { rgb(0x58f08a) };
-        let n = eighth(g.car_dir(), 32);
+    if let Some(make) = g.car_held().and_then(|i| g.make(i)) {
+        // In place of a ghost of its kind it takes the ghost's place and heading.
+        let plan = ui.shift || ui.afar() || g.s.player.hand.n == 0;
+        let ((x, y), dir, _) = if plan { ((ax, ay), g.car_dir(), None) } else { g.car_berth() };
+        let (sx, sy) = ui.to_screen(g, x, y);
+        let why = if plan { None } else { g.car_problem() };
+        let tint = if why.is_some() { rgb(0xff3a2a) } else if plan { rgb(0x6fb7ff) } else { rgb(0x58f08a) };
+        let n = eighth(dir, 32);
         let keys = match make { Make::Car => vec![format!("car/{n}")], Make::Tank => vec![format!("tank-hull/{n}"), format!("tank-turret/{n}")], Make::Spider => vec!["spider-body/0".into()] };
         for k in keys { if let Some(s) = rig(sp, k, TILES, z) { cv.blit_a(&s.0, sx, sy, 190, Some(tint)); } }
         if let Some(t) = why { let w = cv.text_width(t, 12, true); let y = (sy - 2 * z - 20).max(6); cv.rect(sx - w / 2 - 5, y - 2, w + 10, 20, [18, 22, 26, 215]); cv.text(sx - w / 2, y, t, 12, true, rgb(0xff9a8c)); }
@@ -426,6 +457,26 @@ pub fn over(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let p = [q(1, 1), q(1, -1), q(-1, -1), q(-1, 1)];
         for i in 0..4 { for j in [(i + 1) % 4, (i + 3) % 4] { let (a, b) = (p[i], p[j]); cv.line(a.0, a.1, a.0 + (b.0 - a.0) * 0.25, a.1 + (b.1 - a.1) * 0.25, 2.0, col); } }
     }
+}
+fn rigs(make: &str, h: i32) -> Vec<String> { let n = eighth(h, 32); match make { "car" => vec![format!("car/{n}")], "tank" => vec![format!("tank-hull/{n}"), format!("tank-turret/{n}")], _ => vec![format!("spider-body/{}", eighth(h, 16))] } }
+/// Vehicles that are part of a plan, with the plan's corner at a point of the screen.
+pub fn planned(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, list: &[crate::motorpool::CarPlan], x0: i32, y0: i32, z: i32, look: &dyn Fn(usize) -> (u32, Option<C>)) {
+    for (i, c) in list.iter().enumerate() {
+        let (x, y) = (x0 + (c.x as i64 * z as i64 / T as i64) as i32, y0 + (c.y as i64 * z as i64 / T as i64) as i32);
+        if x < -3 * z || y < -3 * z || x > cv.w + 3 * z || y > cv.h + 3 * z { continue; }
+        let (alpha, tint) = look(i);
+        let make = p.items[c.item as usize].vehicle.as_ref().map_or("", |v| v.kind.as_str());
+        // The body of a spidertron hangs above the ground.
+        let y = if make == "spider" { y - z * 9 / 8 } else { y };
+        for k in rigs(make, c.heading) { if let Some(s) = rig(sp, k, TILES, z) { cv.blit_a(&s.0, x, y, alpha, tint); } }
+    }
+}
+/// Frames around the vehicles a planning tool would act on. Returns how many there are.
+pub fn chosen(cv: &mut Canvas, g: &Game, ui: &Ui, t: crate::plans::Tool, other: bool, from: (i32, i32), to: (i32, i32), c: C) -> usize {
+    let (cars, ghosts) = g.chosen_cars(t, other, from, to);
+    let z = ui.scale();
+    for (x, y) in cars.iter().filter_map(|i| g.car(*i)).map(|c| c.at()).chain(ghosts.iter().map(|i| { let c = &g.s.garage.ghosts[i]; (c.x, c.y) })) { let q = ui.to_screen(g, x, y); cv.frame(q.0 - z, q.1 - z, 2 * z, 2 * z, 2, c); }
+    cars.len() + ghosts.len()
 }
 /// Vehicles on the map and the small map.
 pub fn dots(g: &Game) -> Vec<((i32, i32), C, i32)> { g.s.garage.cars.iter().filter(|c| g.s.garage.riding != Some(c.id)).map(|c| ((c.x / T, c.y / T), match g.make(c.item) { Some(Make::Spider) => PAINT[c.color as usize % 8], Some(Make::Tank) => rgb(0xc8a878), _ => rgb(0xf0d060) }, 5)).collect() }
@@ -445,11 +496,21 @@ pub fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
 
 /// Lines for the hover panel.
 pub fn describe(g: &Game, x: i32, y: i32) -> Option<(String, Vec<(Option<Id>, String, C)>)> {
-    let id = g.car_under(x, y)?;
+    let Some(id) = g.car_under(x, y) else {
+        let k = g.car_ghost_at(x, y, None)?;
+        let c = &g.s.garage.ghosts[&k];
+        let mut v = vec![(None, "Planned: set one down here, or let robots do it".to_string(), SOFT)];
+        for (i, _, _) in &c.trim.gear { let n = &g.p.items[*i as usize].name; match v.iter_mut().find(|l: &&mut (Option<Id>, String, C)| l.0 == Some(*i)) { Some(_) => {} None => v.push((Some(*i), n.clone(), TEXT)) } }
+        if let Some(t) = g.robots_say(c.x * 2 / T, c.y * 2 / T, Some(c.item), &[crate::robots::Task::Build(k | CAR)]) { v.push((None, t, TEXT)); }
+        return Some((format!("Ghost: {}", g.p.items[c.item as usize].name), v));
+    };
     let c = g.car(id)?;
     let make = g.make(c.item)?;
     let (now, most) = g.car_health(c);
     let mut v = vec![(None, format!("Health {} of {}", (now + 999) / 1000, most / 1000), TEXT)];
+    if g.s.garage.marked.contains(&id) { v.push((None, "Marked for removal".into(), BAD)); if let Some(t) = g.robots_say(c.x * 2 / T, c.y * 2 / T, None, &[crate::robots::Task::Remove(id | CAR)]) { v.push((None, t, TEXT)); } }
+    let miss = g.gear_wanted(id);
+    if !miss.is_empty() { v.push((None, format!("Waits for {}", g.modules_text(&miss.iter().map(|k| k.0).collect::<Vec<_>>())), BAD)); }
     let (s, sm) = c.grid.shield(&g.p);
     if sm > 0 { v.push((None, format!("Shields {} of {}", s / 1000, sm / 1000), TEXT)); }
     if g.s.garage.riding != Some(id) { let near = g.car_gap(c, g.s.player.x, g.s.player.y) <= 3 * T; v.push((None, if near { "Enter: get in" } else { "Walk closer to get in with Enter" }.into(), SOFT)); }
