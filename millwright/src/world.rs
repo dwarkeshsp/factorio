@@ -79,6 +79,8 @@ pub struct Setup {
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub caps: Vec<(Id, u32)>, #[serde(default, skip_serializing_if = "Vec::is_empty")] pub groups: Vec<crate::personal::Section>,
     /// The fewest idle robots a roboport wants to have in it: those that carry, and those that build.
     #[serde(default, skip_serializing_if = "idle")] pub berths: [u16; 2],
+    /// Roboports with the same name here want the same.
+    #[serde(default, skip_serializing_if = "String::is_empty")] pub berth_name: String,
 }
 fn idle(b: &[u16; 2]) -> bool { *b == [0, 0] }
 pub fn no(b: &bool) -> bool { !*b }

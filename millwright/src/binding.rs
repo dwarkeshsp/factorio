@@ -7,7 +7,7 @@ use crate::windows::*;
 use serde::{Deserialize, Serialize};
 
 /// Everything that can be put on another key, with its usual one. Only ever add to the end: preferences refer to them by number.
-pub const CONTROLS: [(&str, &str); 62] = [
+pub const CONTROLS: [(&str, &str); 63] = [
     ("Walk up", "w"), ("Walk left", "a"), ("Walk down", "s"), ("Walk right", "d"),
     ("Inventory; yes to a window", "e"), ("Empty the hand, or pick a like one", "q"), ("Turn", "r"), ("Turn the other way", "shift+r"), ("Flip sideways", "h"), ("Flip top to bottom; uncouple", "v"),
     ("Pick up from the ground", "f"), ("Drop one", "z"), ("Get in or out", "enter"), ("Shoot the nearest", "space"), ("Shoot the one pointed at", "shift+space"), ("Next gun", "c"), ("Couple a train", "g"),
@@ -16,7 +16,7 @@ pub const CONTROLS: [(&str, &str); 62] = [
     ("Copy", "ctrl+c"), ("Cut", "ctrl+x"), ("Paste", "ctrl+v"), ("Undo", "ctrl+z"), ("Redo", "ctrl+y"), ("Search", "ctrl+f"),
     ("New blueprint", "alt+b"), ("Deconstruction planner", "alt+d"), ("Upgrade planner", "alt+u"), ("Copper wire", "alt+c"), ("Red wire", "alt+r"), ("Green wire", "alt+g"), ("Artillery remote", "alt+t"), ("Spidertron remote", "alt+a"),
     ("Exoskeletons on and off", "alt+e"), ("Personal roboports on and off", "alt+f"), ("Personal logistics on and off", "alt+l"), ("Window before", "alt+left"), ("Window after", "alt+right"),
-    ("Smaller floor brush", "-"), ("Larger floor brush", "="), ("View up", "up"), ("View down", "down"), ("View left", "left"), ("View right", "right"),
+    ("Smaller floor brush", "-"), ("Larger floor brush", "="), ("View up", "up"), ("View down", "down"), ("View left", "left"), ("View right", "right"), ("Discharge remote", "alt+y"),
 ];
 /// Rows of the list on screen, in two columns.
 const ROWS: usize = 13;

@@ -435,6 +435,17 @@ impl Game {
         if let Some(i) = stuck { let t = self.s.world.tick; if t >= self.s.robots.told + 3600 || self.s.robots.told == 0 { self.s.robots.told = t; self.tell(format!("Robots have nowhere to put {}: they need a storage chest with room", p.items[i as usize].name.to_lowercase())); } }
     }
     /// Send idle robots from other ports to those that want more of them.
+    /// Give a roboport's requests a name. If others go by it already, theirs hold here too.
+    pub fn name_berths(&mut self, id: u32, name: String) {
+        let known = self.s.world.iter().find(|e| e.id != id && !name.is_empty() && e.setup.berth_name == name).map(|e| e.setup.berths);
+        self.adjust(id, |s| { s.berth_name = name; if let Some(k) = known { s.berths = k; } });
+    }
+    /// What was changed at one roboport is so at all others of that name.
+    pub fn share_berths(&mut self, id: u32) {
+        let Some((name, b)) = self.s.world.get(id).map(|e| (e.setup.berth_name.clone(), e.setup.berths)) else { return };
+        if name.is_empty() { return; }
+        for e in self.s.world.ents.iter_mut().flatten() { if e.setup.berth_name == name { e.setup.berths = b; } }
+    }
     fn fill_berths(&mut self, net: usize) {
         let ports: Vec<u32> = self.layout.robots.ports.iter().filter(|o| o.net == net).map(|o| o.id).collect();
         if ports.iter().all(|i| self.s.world.get(*i).unwrap().setup.berths == [0, 0]) { return; }

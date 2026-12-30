@@ -160,7 +160,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     match g.tool() {
         crate::plans::Tool::None => {}
         crate::plans::Tool::Ghost(i) => { let s = sp.icon(p, i, 28); cv.blit_a(&s, mx + 12, my + 12, 150, Some(rgb(0x6fb7ff))); }
-        t => { use crate::plans::Tool::*; let k = match t { Copy => Glyph::Copy, Cut => Glyph::Cut, Paste => Glyph::Paste, Decon => Glyph::Decon, Upgrade | Downgrade => Glyph::Upgrade, Wire(crate::circuits::Hue::Red) => Glyph::RedWire, Wire(crate::circuits::Hue::Green) => Glyph::GreenWire, Wire(_) => Glyph::CopperWire, Artillery => Glyph::Artillery, Spider => Glyph::Spider, Zap => Glyph::Zap, _ => Glyph::Print }; cv.rect(mx + 12, my + 12, 26, 26, [20, 24, 28, 210]); glyph(cv, k, mx + 25, my + 25, 22.0); }
+        t => { use crate::plans::Tool::*; let k = match t { Copy => Glyph::Copy, Cut => Glyph::Cut, Paste => Glyph::Paste, Decon => Glyph::Decon, Upgrade | Downgrade => Glyph::Upgrade, Wire(crate::circuits::Hue::Red) => Glyph::RedWire, Wire(crate::circuits::Hue::Green) => Glyph::GreenWire, Wire(_) => Glyph::CopperWire, Artillery => Glyph::Artillery, Spider => Glyph::Spider, Zap => Glyph::Zap, _ => Glyph::Print }; cv.rect(mx + 12, my + 12, 26, 26, [20, 24, 28, 210]); glyph(cv, k, mx + 25, my + 25, 22.0); if t == Artillery { let n = g.guns_for(g.s.player.aim.0, g.s.player.aim.1).to_string(); cv.text_o(mx + 40, my + 24, &n, 12, TEXT); } }
     }
     for (c, o) in [(EDGE, 1), (rgb(0xffffff), 0)] { for k in 0..14 { let len = if k < 11 { k * 7 / 10 + 1 } else { (13 - k).max(1) }; cv.rect(mx - o, my + k - o, len + 2 * o, 1 + 2 * o, c); } }
 }
