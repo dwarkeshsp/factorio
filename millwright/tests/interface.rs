@@ -719,3 +719,43 @@ fn an_idle_inserter_says_which_end_is_at_fault() {
     s.g.s.world.get_mut(c).unwrap().slots[0] = millwright::world::Stack::new(w, 1);
     assert_eq!(say(&mut s, i), "Idle: the stone furnace needs nothing that is on offer");
 }
+
+#[test]
+fn a_blocked_inserter_and_a_silent_ghost_speak_up() {
+    let mut s = field();
+    let i = put(&mut s, "inserter", 2, 0, 1);
+    let say = |s: &Session| s.g.status_text(s.g.s.world.get(i).unwrap());
+    s.g.s.world.get_mut(i).unwrap().status = millwright::world::Status::OutputFull;
+    assert_eq!(say(&s), "Nothing stands where it drops, and an item lies there already");
+    put(&mut s, "wooden-chest", 3, 0, 0);
+    assert_eq!(say(&s), "Waiting: the wooden chest takes no more of this");
+    // A filter that lets nothing through is named, not the machine it feeds.
+    let c = put(&mut s, "wooden-chest", 1, 0, 0);
+    let (w, g) = (s.g.p.item("wooden-chest"), s.g.p.item("iron-gear-wheel"));
+    s.g.s.world.get_mut(c).unwrap().slots[0] = millwright::world::Stack::new(w, 1);
+    { let e = s.g.s.world.get_mut(i).unwrap(); e.status = millwright::world::Status::Idle; e.setup.filters = vec![g]; }
+    assert_eq!(say(&s), "Idle: its filter lets through nothing that is on offer");
+    // Built from an empty quickbar slot: a ghost, and it says so.
+    s.g.s.player.tool = Tool::Ghost(s.g.p.item("lab"));
+    click(&mut s, &[], "left", -4, 0);
+    assert!(ghost(&s, -4, 0).is_some());
+    assert!(s.g.messages.iter().any(|m| m.0 == "You have no lab: only planned it, as a ghost"));
+}
+
+#[test]
+fn control_and_shift_put_a_technology_first() {
+    let mut s = field();
+    for t in 0..s.g.p.techs.len() { let k = &s.g.p.techs[t]; if k.trigger.is_none() { s.g.s.research.done[t] = false; } }
+    let t = |s: &Session, n: &str| s.g.p.techs.iter().position(|t| t.id == n).unwrap();
+    let (a, b) = (t(&s, "stone-wall"), t(&s, "gun-turret"));
+    s.g.s.player.plans.queue = vec![a]; s.run(2);
+    assert_eq!(s.g.s.research.current, Some(a));
+    s.ui.shift = true; s.ui.ctrl = true;
+    s.ui.show(Open::Tech); s.ui.tech = b; s.ui.show_tech(&s.g.p.clone());
+    s.run(1);
+    let r = s.ui.scene(&s.g).iter().rev().find_map(|e| match e { Elem::TechCard { r, t, .. } if *t == b => Some(*r), _ => None }).unwrap();
+    s.event(&Event::Move { x: r.x + r.w / 2, y: r.y + r.h / 2, ticks: 1 });
+    s.event(&Event::Down { button: "left".into() }); s.event(&Event::Up { button: "left".into() });
+    s.run(2);
+    assert_eq!((s.g.s.research.current, &s.g.s.player.plans.queue[..]), (Some(b), &[b, a][..]));
+}
