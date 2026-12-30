@@ -486,7 +486,7 @@ impl Ui {
         let mut list: Vec<(u32, Sig)> = vec![];
         let hit = |s: Sig| words.is_empty() || s.name(p).to_lowercase().contains(&words);
         if on == tabs || !words.is_empty() { for k in 0..VIRTUAL.len() { let s = Sig::Virt(k as u8); if VIRTUAL[k].0.ends_with("-parameter") || s.logic() && !logic.contains(&s) || words.is_empty() && of_land(k as u8) != land { continue; } if hit(s) { list.push((if s.logic() { 0 } else if k < 13 { 1 } else if k < 39 { 2 } else if k < 48 { 3 } else { 4 }, s)); } } }
-        if on < tabs || !words.is_empty() { let mut m: Vec<(u32, u16, Sig)> = (0..p.items.len()).filter(|i| if words.is_empty() { p.items[*i].tab == TABS[on].0 } else { true }).map(|i| (shelf(p, i as Id), p.order[i], Sig::Item(i as Id))).filter(|x| hit(x.2)).collect(); m.sort_by_key(|x| (x.0, x.1)); list.splice(0..0, m.into_iter().map(|x| (x.0 + 10, x.2))); }
+        if on < tabs || !words.is_empty() { let mut m: Vec<(u32, u16, Sig)> = (0..p.raw_items).filter(|i| if words.is_empty() { p.items[*i].tab == TABS[on].0 } else { true }).map(|i| (shelf(p, i as Id), p.order[i], Sig::Item(i as Id))).filter(|x| hit(x.2)).collect(); m.sort_by_key(|x| (x.0, x.1)); list.splice(0..0, m.into_iter().map(|x| (x.0 + 10, x.2))); }
         for (row, s) in list {
             if col == across || (words.is_empty() && last.is_some() && last != Some(row)) { col = 0; yy += size + 1; }
             if yy + size > y + 470 { break; }

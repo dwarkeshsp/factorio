@@ -266,7 +266,7 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     let tw = lines.iter().map(|l| cv.text_width(&l.1, 12, false) + if l.0.is_some() { 26 } else { 0 }).max().unwrap_or(0).max(cv.text_width(name, 14, true)) + 24;
     let th = 34 + lines.len() as i32 * 22;
     // Clear of what the hand holds, which is drawn beside the pointer.
-    let off = if g.s.player.hand.n > 0 { 46 } else { 20 };
+    let off = if g.s.player.hand.n > 0 || g.tool() != crate::plans::Tool::None { 46 } else { 20 };
     let (x, y) = (if ui.mouse.0 + off + tw > ui.w { ui.mouse.0 - tw - 12 } else { ui.mouse.0 + off }.max(4), (ui.mouse.1 + 14).min(ui.h - th - 4));
     cv.rect(x - 2, y - 2, tw + 4, th + 4, ACCENT); cv.rect(x, y, tw, th, rgb(0x1b2025));
     cv.text(x + 12, y + 6, name, 14, true, TEXT);
