@@ -6,7 +6,7 @@ use std::io::{BufRead, Write};
 
 #[derive(Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
-enum Cmd { New { seed: u64, #[serde(default)] rules: Option<String>, #[serde(default)] plan: Option<String>, #[serde(default)] save: Option<String> }, Events { events: Vec<Event> }, Frame, Report, Census, Save { path: String }, Load { path: String } }
+enum Cmd { New { seed: u64, #[serde(default)] rules: Option<String>, #[serde(default)] plan: Option<String>, #[serde(default)] save: Option<String> }, Events { events: Vec<Event> }, /** What the menu may do. */ Allow(millwright::menu::Host), Frame, Report, Census, Save { path: String }, Load { path: String } }
 
 fn main() {
     let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
@@ -25,6 +25,7 @@ fn main() {
                     let s = s.as_mut().ok_or("no game yet")?;
                     match c {
                         Cmd::Events { events } => for e in &events { s.event(e); },
+                        Cmd::Allow(h) => s.allow(h),
                         Cmd::Frame => pixels = Some(s.frame().to_vec()),
                         Cmd::Report => return Ok(s.report()),
                         Cmd::Census => return Ok(millwright::scenario::census(s)),

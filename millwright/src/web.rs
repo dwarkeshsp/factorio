@@ -57,3 +57,23 @@ pub extern "C" fn tick() -> u32 { with(|s| s.now() as u32) }
 /// Draws the frame and returns where its 1280 by 720 RGBA pixels are.
 #[no_mangle]
 pub extern "C" fn frame() -> *const u8 { with(|s| s.frame().as_ptr() as usize) as *const u8 }
+
+/// What the menu may do: 1 saving and loading, 2 new worlds, 4 the game stands still while it is open.
+#[no_mangle]
+pub extern "C" fn allow(bits: u32) { with(|s| s.allow(crate::menu::Host { saves: bits & 1 > 0, worlds: bits & 2 > 0, pause: bits & 4 > 0 })) }
+/// Tells whether the list of saved games changed: a number that differs after every save and deletion.
+#[no_mangle]
+pub extern "C" fn slots_mark() -> u32 { with(|s| s.slots.iter().fold(s.slots.len() as u32, |a, x| a.wrapping_mul(31).wrapping_add(x.tick as u32 ^ x.text.len() as u32).wrapping_add(x.name.len() as u32))) }
+/// Writes the saved games into the buffer, to be kept by the page, and returns the length: the list as a line of JSON, then every game.
+#[no_mangle]
+pub extern "C" fn slots_out() -> u32 {
+    let v = with(|s| { let mut v = serde_json::to_vec(&s.slots.iter().map(|x| (&x.name, x.tick, x.text.len())).collect::<Vec<_>>()).unwrap(); v.push(b'\n'); for x in &s.slots { v.extend(&x.text); } v });
+    BUF.with(|b| { *b.borrow_mut() = v; b.borrow().len() as u32 })
+}
+/// Takes back what `slots_out` wrote. Returns 1 on success.
+#[no_mangle]
+pub extern "C" fn slots_in() -> u32 {
+    let v = BUF.with(|b| std::mem::take(&mut *b.borrow_mut()));
+    let r = (|| { let n = v.iter().position(|c| *c == b'\n')?; let list: Vec<(String, u64, usize)> = serde_json::from_slice(&v[..n]).ok()?; let mut at = n + 1; list.into_iter().map(|(name, tick, len)| { let text = v.get(at..at + len)?.to_vec(); at += len; Some(crate::menu::Slot { name, tick, text }) }).collect::<Option<Vec<_>>>() })();
+    match r { Some(l) => { with(|s| { s.slots = l; let h = s.host; s.allow(h); }); 1 } None => 0 }
+}

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub const ZOOMS: [i32; 8] = [6, 8, 12, 16, 24, 32, 48, 64];
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory, Strings, Answers, /** The logistic networks, a tag on the map, and all about a thing. */ Nets, Tag(u32), Pedia(crate::pedia::Topic), Car(u32), /** The body lying at a spot. */ Body(i32, i32), /** A locomotive or wagon. */ Coach(u32), Trains, /** An equipment grid. */ Grid(crate::equipment::GridOf) }
+pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory, Strings, Answers, /** The logistic networks, a tag on the map, and all about a thing. */ Nets, Tag(u32), Pedia(crate::pedia::Topic), Car(u32), /** The body lying at a spot. */ Body(i32, i32), /** A locomotive or wagon. */ Coach(u32), Trains, /** An equipment grid. */ Grid(crate::equipment::GridOf), /** The menu, the saved games (to save or to load), preferences, and the making of a new world. */ Menu, Files(bool), Settings, World }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 /// What the item selection window is choosing for.
@@ -22,7 +22,7 @@ pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), Answer(usize), /** The one thing a slot of the inventory is kept for, and the picture on a tag. */ Slot(usize), Tag, Trunk(usize) }
 /// The text box being typed in.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text) }
+pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Glyph { RedWire, GreenWire, CopperWire, Circuit, Robots, Legs, Port, Spider, Zap, Alerts, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
@@ -43,7 +43,7 @@ pub enum Act {
     Car(crate::vehicle_view::Part),
     /// The shelves of a window with more on them than fits, and how many rows they can be scrolled.
     Shelf(i32),
-    Pin(usize), Layer(usize), TagIcon, TagGone, Net(usize), NetShow, Pedia(crate::pedia::Topic), PediaTree(usize),
+    Pin(usize), Layer(usize), TagIcon, TagGone, Net(usize), NetShow, Pedia(crate::pedia::Topic), PediaTree(usize), Menu(crate::menu::Menu),
 }
 pub enum Elem {
     Circuit(crate::circuit_view::Bit),
@@ -61,6 +61,8 @@ pub enum Elem {
     Field { r: R, text: String, hint: &'static str, field: Field, on: bool, all: bool },
     Graph { r: R, lines: Vec<(C, Vec<i64>)>, top: i64, unit: String },
     Icon { r: R, item: Id },
+    /// The world being made, seen from above.
+    Glimpse { r: R },
     /// Equipment lying in a grid, over all the cells it takes up.
     Piece { r: R, item: Id, act: Act, n: u32 },
     /// A live picture of a machine.
@@ -113,6 +115,10 @@ pub struct More {
     pub far: Option<(i32, i32)>, /** The map instead of the world itself. */ pub chart: bool, /** The switches for alerts are shown; the place the next click on an alert goes to. */ pub alerts: bool, pub next_alert: usize, pub keys: [bool; 4],
     /// Windows that were open before, and those gone back from; the tag being dragged and from where; the network shown; and how far the small map is zoomed in (-1: out).
     pub trail: Vec<Open>, pub ahead: Vec<Open>, pub dragged: Option<(u32, (i32, i32))>, pub net: Option<usize>, pub small: i32, /** The plan whose window is open. */ pub ghost: Option<u32>, /** Layers the map leaves out, a bit each. */ pub layers_off: u32, /** Rows the shelves of a window are scrolled down. */ pub shelf: i32,
+    /// The menu: what the host allows, the names and playing times of the saved games, the name for the next one, and the world being made with its picture.
+    pub host: crate::menu::Host, pub files: Vec<(String, u64)>, pub file: String, pub making: Option<crate::menu::Making>, pub glimpse: Option<crate::menu::Glimpse>, #[serde(skip)] pub order: Option<crate::menu::Order>,
+    /// Preferences: quickbars on screen (0: the usual two), two more of them, and switches that are not as usual.
+    pub rows: u8, pub bars: [usize; 2], pub options: u32,
     pub folder: Option<usize>, pub planner: Option<usize>, pub sure: Option<usize>,
     /// Left out of the blueprint being set up; its questions are shown instead of its parts.
     pub no_tiles: bool, pub no_mods: bool, pub params: bool,
@@ -203,6 +209,7 @@ impl Ui {
             Open::Entity(id) => if g.s.world.get(id).is_some() && !self.circuit_window(g, id, &mut v) { if self.more.circuit.page > 0 { self.connection(g, id, ax, ay, &mut v); } else { self.inventory(g, ax, ay, &mut v, "Inventory"); } self.entity(g, id, ax + 436, ay, &mut v); self.connect_buttons(g, id, ax + 864, ay, &mut v); v.push(close(ax + 864, ay)); },
             Open::Car(id) => { self.inventory(g, ax, ay, &mut v, "Inventory"); self.vehicle(g, id, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); }
             Open::Grid(of) => { self.inventory(g, ax, ay, &mut v, "Inventory"); self.grid(g, of, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); }
+            Open::Menu => self.menu(g, &mut v), Open::Files(s) => self.files(s, &mut v), Open::Settings => self.settings(&mut v), Open::World => self.making(g, &mut v),
             Open::Tech => self.techs(g, &mut v),
             Open::Stats => self.stats(g, &mut v), Open::Power(id) => self.power(g, id, &mut v),
             Open::Body(bx, by) => { self.inventory(g, ax, ay, &mut v, "Inventory"); crate::combat_view::body(g, (bx, by), ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); }
@@ -490,7 +497,7 @@ impl Ui {
         }
         out
     }
-    fn under(&self, g: &Game) -> Option<Act> { self.hit(&self.list(g, false), self.mouse) }
+    pub fn under(&self, g: &Game) -> Option<Act> { self.hit(&self.list(g, false), self.mouse) }
 
     // ---- input ----
 
@@ -547,7 +554,8 @@ impl Ui {
     fn shelf_here(&self, g: &Game) -> Option<i32> { if self.open == Open::None && self.pick.is_none() { return None; } self.list(g, false).iter().rev().filter_map(|e| e.target()).find_map(|(r, a)| match a { Act::Shelf(n) if r.has(self.mouse) => Some(n), _ => None }) }
     pub fn scroll(&mut self, g: &mut Game, up: bool) {
         let n = if up { 1 } else { -1 };
-        if let Some(most) = self.shelf_here(g) { self.more.shelf = (self.more.shelf.min(most) - n).clamp(0, most); }
+        if self.open == Open::World && self.slide(g, up) {}
+        else if let Some(most) = self.shelf_here(g) { self.more.shelf = (self.more.shelf.min(most) - n).clamp(0, most); }
         else if self.more.rail.menu.is_some() || (matches!(self.open, Open::Coach(_) | Open::Trains) && self.under(g).is_some()) { self.rail_scroll(g, -n); }
         else if matches!(self.open, Open::Entity(_)) && self.under(g).is_some() && self.circuit_scroll(g, -n) {}
         else if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
@@ -639,15 +647,16 @@ impl Ui {
         else if g.hand_uses() == Some(true) { g.say("Right-click to use this"); }
     }
     /// Open a window, or close them all.
-    pub fn show(&mut self, o: Open) { self.leave_tag(); self.remember(o); self.more.ahead.clear(); self.more.shelf = 0; self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; self.more.circuit = Default::default(); let map = self.more.rail.map && matches!(o, Open::Coach(_)); self.more.rail = crate::train_ui::RailUi { map, zoom: self.more.rail.zoom, ..Default::default() }; self.more.sure = None; self.more.params = false; self.more.no_tiles = false; self.more.no_mods = false; if o != Open::Answers { self.more.asking = None; } }
+    pub fn show(&mut self, o: Open) { self.leave_tag(); self.remember(o); self.more.ahead.clear(); self.more.shelf = 0; self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; self.more.circuit = Default::default(); let map = self.more.rail.map && matches!(o, Open::Coach(_)); self.more.rail = crate::train_ui::RailUi { map, zoom: self.more.rail.zoom, ..Default::default() }; self.more.sure = None; self.more.params = false; self.more.no_tiles = false; self.more.no_mods = false; if o != Open::Answers { self.more.asking = None; } if o != Open::World { self.more.making = None; self.more.glimpse = None; } }
 
     pub fn press(&mut self, g: &mut Game, act: Act, b: Mouse) {
         let right = b == Mouse::Right;
         if let (Mouse::Middle, Act::Rail(a)) = (b, act) { self.rail_press(g, a, b); return; }
         if let Act::Car(part) = act { self.car_press(g, part, b); return; }
-        if b == Mouse::Middle { if let Act::Quick(i) = act { let k = self.bars[i / 10] * 10 + i % 10; g.s.player.quick[k] = g.s.player.quick[k].is_none().then(|| g.s.player.hand.get().map(Link::Item)).flatten(); } if let Act::Inv(i) = act { self.keep_slot(g, i); } return; }
+        if b == Mouse::Middle { if let Act::Quick(i) = act { let k = self.shown_bar(i / 10) * 10 + i % 10; g.s.player.quick[k] = g.s.player.quick[k].is_none().then(|| g.s.player.hand.get().map(Link::Item)).flatten(); } if let Act::Inv(i) = act { self.keep_slot(g, i); } return; }
         let p = g.p.clone();
         match act {
+            Act::Menu(m) => self.menu_press(g, m),
             Act::Panel | Act::Look(_) | Act::Rack | Act::Alarm | Act::Followers => {}
             Act::Body(i) => if let Open::Body(x, y) = self.open { g.body_click((x, y), i, right, self.shift, self.ctrl); if g.body_at((x, y)).is_none() { self.show(Open::None); } },
             Act::Alert(a, i) => self.alert_click(g, a, i, right),
@@ -673,7 +682,7 @@ impl Ui {
             Act::Recipe(r) => { let n = if self.shift { 1000 } else if right { 5 } else { 1 }; g.craft(r, n); }
             Act::Job(i) => { if self.shift { let Some(what) = g.s.player.jobs.get(i).map(|j| j.recipe) else { return }; let mut k = i; while g.s.player.jobs.get(k).map_or(false, |j| j.recipe == what) { g.cancel_job(k); if k == 0 { break; } k -= 1; } } else { for k in 0..if right { 5 } else { 1 } { if i >= k { g.cancel_job(i - k); } } } }
             Act::Quick(i) => {
-                let k = self.bars[i / 10] * 10 + i % 10;
+                let k = self.shown_bar(i / 10) * 10 + i % 10;
                 let held = match g.s.player.tool { Tool::None => g.s.player.hand.get().map(Link::Item), Tool::Ghost(i) => Some(Link::Item(i)), t => Some(Link::Tool(t)) };
                 match (g.s.player.quick[k], held) {
                     (Some(l), _) => self.take(g, l, right),
@@ -689,6 +698,7 @@ impl Ui {
             Act::Span(k) => { self.span = k; self.rows = [0, 0]; }
             Act::ListBar(i) => self.jump_list(g, i),
             Act::Focus(Field::Name) if matches!(self.open, Open::Car(_)) => { if let Open::Car(id) = self.open { if let Some(c) = g.car(id) { self.search = c.name.clone(); } } self.field = Some(Field::Name); if right { self.search.clear(); } }
+            Act::Focus(f @ (Field::Seed | Field::File)) => { self.search = if f == Field::File { self.more.file.clone() } else { self.more.making.as_ref().map_or(String::new(), |m| m.seed.to_string()) }; self.field = Some(f); self.all = !self.search.is_empty(); }
             Act::Focus(Field::Amount) => if let Some(k) = self.asking { self.ask_click(g, self.more.section, k, false); },
             Act::Focus(Field::Most) => { let most = self.asker().zip(self.asking).and_then(|(w, k)| g.sections(w).get(self.more.section)?.asks.get(k)?.max); self.search = most.map_or(String::new(), |m| m.to_string()); self.field = Some(Field::Most); self.all = most.is_some(); }
             Act::Focus(Field::Group(k)) => { if self.field != Some(Field::Group(k)) { self.search = self.asker().and_then(|w| g.sections(w).get(k).map(|s| s.name.clone())).unwrap_or_default(); self.field = Some(Field::Group(k)); self.all = !self.search.is_empty(); } }
@@ -868,14 +878,20 @@ impl Ui {
         g.s.player.plans.queue = q;
     }
     fn toggle(&mut self, g: &Game, o: Open) { if o == Open::Tech { if let Some(t) = g.s.research.current { if self.open != o { self.tech = t; self.show_tech(&g.p); } } } let to = if self.open == o { Open::None } else { o }; self.show(to); }
-    fn set_bar(&mut self, i: usize, k: usize) { if self.bars[1 - i] == k { self.bars[1 - i] = self.bars[i]; } self.bars[i] = k; }
+    /// How many quickbars are on screen, and which of the ten each place shows.
+    pub fn quickbars(&self) -> usize { if self.more.rows == 0 { 2 } else { self.more.rows as usize } }
+    pub fn shown_bar(&self, i: usize) -> usize { if i < 2 { self.bars[i] } else { self.more.bars[i - 2] } }
+    fn put_bar(&mut self, i: usize, k: usize) { if i < 2 { self.bars[i] = k; } else { self.more.bars[i - 2] = k; } }
+    fn set_bar(&mut self, i: usize, k: usize) { let was = self.shown_bar(i); if let Some(j) = (0..self.quickbars()).find(|j| *j != i && self.shown_bar(*j) == k) { self.put_bar(j, was); } self.put_bar(i, k); }
+    /// Show more or fewer quickbars; new ones are the first that are not on screen yet.
+    pub fn set_quickbars(&mut self, n: usize) { for b in self.quickbars()..n { let k = (0..10).find(|k| (0..b).all(|j| self.shown_bar(j) != *k)).unwrap(); self.put_bar(b, k); } self.more.rows = n as u8; }
     /// Take what a quickbar slot stands for: the item, a ghost of it if there is none, or a planning tool.
     pub fn take(&mut self, g: &mut Game, l: Link, half: bool) {
         match l {
             Link::Item(i) => {
                 let name = g.p.items[i as usize].name.to_lowercase();
                 if g.s.player.count(i) == 0 && g.s.player.hand.get() != Some(i) {
-                    if { let k = &g.p.items[i as usize]; k.place.is_some() || k.floor > 0 || k.fills } { self.hold(g, Tool::Ghost(i)); } else { g.say(format!("You have no {name}")); }
+                    if self.option(1) && { let k = &g.p.items[i as usize]; k.place.is_some() || k.floor > 0 || k.fills } { self.hold(g, Tool::Ghost(i)); } else { g.say(format!("You have no {name}")); }
                     return;
                 }
                 g.grab(i);
@@ -921,7 +937,7 @@ impl Ui {
         match k { "shift" => { self.shift = true; return; } "ctrl" => { self.ctrl = true; return; } "alt" => { self.alt_down = true; self.alt_used = false; return; } _ => {} }
         g.s.player.same_press = false;
         // Anything but a digit ends the typing of a number and does what it always does.
-        if matches!(self.field, Some(Field::Amount | Field::Most)) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete") && !(k.len() == 1 && k.as_bytes()[0].is_ascii_digit()) { self.field = None; self.all = false; }
+        if matches!(self.field, Some(Field::Amount | Field::Most | Field::Seed)) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete") && !(k.len() == 1 && k.as_bytes()[0].is_ascii_digit()) { self.field = None; self.all = false; }
         let circuit = match self.field { Some(Field::Circuit(t)) => Some(t), _ => None };
         if circuit.map_or(false, |t| t.number()) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete" | "-" | "k" | "g") && !(k.len() == 1 && k.as_bytes()[0].is_ascii_digit()) && !(k == "m" && !self.more.circuit.num.is_empty()) { self.field = None; self.all = false; }
         if self.field.is_some() && !self.ctrl && !self.alt_down {
@@ -967,7 +983,7 @@ impl Ui {
             "enter" => { self.show(Open::None); self.more.far = None; self.more.chart = false; g.get_in(); }
             "e" if self.more.chart && self.open == Open::None => self.toggle_map(g),
             "e" => self.show(if self.open == Open::None { Open::Character } else { Open::None }),
-            "escape" => { if self.select.is_some() { self.select = None; } else if self.afar() && self.open == Open::None { self.toggle_map(g); } else { self.show(if self.open == Open::None { Open::Help } else { Open::None }); } }
+            "escape" => { if self.select.is_some() { self.select = None; } else if self.afar() && self.open == Open::None { self.toggle_map(g); } else { self.show(if self.open == Open::None { Open::Menu } else { Open::None }); } }
             "t" => self.toggle(g, Open::Tech), "p" => self.toggle(g, Open::Stats), "b" => self.toggle(g, Open::Library),
             "up" | "down" | "left" | "right" | "pageup" | "pagedown" | "home" | "end" => {
                 let (dx, dy): (i32, i32) = match k { "up" => (0, 1), "down" => (0, -1), "left" => (1, 0), "right" => (-1, 0), "pageup" => (0, 6), "pagedown" => (0, -6), "home" => (99, 99), _ => (0, -99) };
@@ -982,7 +998,7 @@ impl Ui {
             "c" => g.next_gun(),
             "f" => { g.s.player.picking = true; g.pick_ground(); }
             "z" => g.drop_one(),
-            "x" => self.bars.swap(0, 1),
+            "x" => { let n = self.quickbars(); let v: Vec<usize> = (0..n).map(|i| self.shown_bar((i + 1) % n)).collect(); for (i, k) in v.into_iter().enumerate() { self.put_bar(i, k); } }
             "h" | "v" => { let v = k == "v"; let p = g.p.clone(); if let Some(pr) = g.held_print_mut() { pr.flip(&p, v); } else if let Some(o) = g.ghost() { (g.s.player.hand_dir, g.s.player.hand_flip) = mirrored(&p, o.0, g.s.player.hand_dir, g.s.player.hand_flip, v); g.s.player.last_built = None; } else { self.turn(g, |e, d, f| mirrored(&p, e, d, f, v)); } }
             "-" | "=" if g.paver().is_some() => { let k = if k == "-" { -1 } else { 1 }; g.s.player.brush = (g.s.player.brush + k).clamp(-1, 3); }
             "q" => self.pipette(g),
@@ -1000,7 +1016,7 @@ impl Ui {
             d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => {
                 let i = ((d.as_bytes()[0] - b'0') as usize + 9) % 10;
                 if self.shift { self.set_bar(0, i); return; }
-                if let Some(l) = g.s.player.quick[self.bars[self.ctrl as usize] * 10 + i] {
+                if let Some(l) = g.s.player.quick[self.shown_bar(if self.ctrl { 1.min(self.quickbars() - 1) } else { 0 }) * 10 + i] {
                     let held = match l { Link::Item(k) => g.s.player.hand.get() == Some(k) || g.s.player.tool == Tool::Ghost(k), Link::Tool(t) => g.s.player.tool == t };
                     if held { g.put_hand_away(); g.s.player.tool = Tool::None; } else { self.take(g, l, false); }
                 }

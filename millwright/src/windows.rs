@@ -113,15 +113,16 @@ impl Ui {
     pub fn bottom(&self, g: &Game, v: &mut Vec<Elem>) {
         let pl = &g.s.player;
         let (w, h) = (self.w, self.h);
-        let (qx, qy) = (w / 2 - 5 * (S + 2), h - 2 * (S + 2) - 6);
-        v.push(Elem::Area { r: R::new(qx - 28, qy - 6, 10 * (S + 2) + 34, 2 * (S + 2) + 12), act: Act::Panel });
-        for b in 0..2 {
-            let y = qy + b as i32 * (S + 2);
-            v.push(Elem::Tab { r: R::new(qx - 24, y, 20, S), text: (self.bars[b] + 1).to_string(), act: Act::Bar(b), on: b == 0 });
+        let rows = self.quickbars();
+        let (qx, qt) = (w / 2 - 5 * (S + 2), h - rows as i32 * (S + 2) - 6);
+        v.push(Elem::Area { r: R::new(qx - 28, qt - 6, 10 * (S + 2) + 34, rows as i32 * (S + 2) + 12), act: Act::Panel });
+        for b in 0..rows {
+            let y = qt + b as i32 * (S + 2);
+            v.push(Elem::Tab { r: R::new(qx - 24, y, 20, S), text: (self.shown_bar(b) + 1).to_string(), act: Act::Bar(b), on: b == 0 });
             for i in 0..10 {
                 let r = R::new(qx + i as i32 * (S + 2), y, S, S);
                 let act = Act::Quick(b * 10 + i);
-                self.link(g, v, r, pl.quick[self.bars[b] * 10 + i], act);
+                self.link(g, v, r, pl.quick[self.shown_bar(b) * 10 + i], act);
                 if b == 0 { label(v, r.x + 3, r.y, 10, true, SOFT, ((i + 1) % 10).to_string()); }
             }
         }
@@ -138,7 +139,7 @@ impl Ui {
             i = k + 1; n += 1;
         }
         // Shortcut bar.
-        let sx = qx + 10 * (S + 2) + 14;
+        let (sx, qy) = (qx + 10 * (S + 2) + 14, h - 2 * (S + 2) - 6);
         v.push(Elem::Area { r: R::new(sx - 4, qy - 6, 5 * (S + 2) + 6, 2 * (S + 2) + 12), act: Act::Panel });
         let t = pl.tool;
         // Clear of the line about the tool in hand.
@@ -170,14 +171,14 @@ impl Ui {
             Tool::Ghost(_) => "You have none, so this places a ghost to fill in later.  R: turn.  Q: stop",
         };
         let up = if g.has_artillery() || g.has_circuits() { 46 } else { 0 };
-        if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, qy - 34 - up, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, qy - 31 - up, 12, false, TEXT, hint); }
+        if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, qy.min(qt) - 34 - up, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, qy.min(qt) - 31 - up, 12, false, TEXT, hint); }
         if let Some(b) = self.bar_menu {
-            let r = R::new(qx - 28, qy - 10 * 30 - 20, 10 * 28 + 44, 10 * 30 + 12);
+            let r = R::new(qx - 28, qt - 10 * 30 - 20, 10 * 28 + 44, 10 * 30 + 12);
             v.push(Elem::Area { r, act: Act::Panel });
             v.push(Elem::Box { r, c: rgb(0x262c33) });
             for k in 0..10 {
                 let y = r.y + 6 + k as i32 * 30;
-                v.push(Elem::Tab { r: R::new(r.x + 6, y, 26, 28), text: (k + 1).to_string(), act: Act::SetBar(b, k), on: self.bars.contains(&k) });
+                v.push(Elem::Tab { r: R::new(r.x + 6, y, 26, 28), text: (k + 1).to_string(), act: Act::SetBar(b, k), on: (0..rows).any(|b| self.shown_bar(b) == k) });
                 for i in 0..10 { self.link(g, v, R::new(r.x + 36 + i as i32 * 28, y, 27, 27), pl.quick[k * 10 + i], Act::SetBar(b, k)); }
             }
         }
@@ -194,7 +195,7 @@ impl Ui {
     /// Top right: small map, buttons for the big windows, and the research under way.
     pub fn corner(&self, g: &Game, v: &mut Vec<Elem>) {
         let x = self.w - 214;
-        if !self.more.chart { v.push(Elem::Area { r: R::new(x, 6, 206, 206), act: Act::Small }); }
+        if !self.more.chart && self.option(0) { v.push(Elem::Area { r: R::new(x, 6, 206, 206), act: Act::Small }); }
         for (k, (gl, tip)) in [(Glyph::Tech, "Technologies  T"), (Glyph::Stats, "Production  P"), (Glyph::Map, "Map  M or Tab"), (Glyph::Library, "Blueprint library  B"), (Glyph::Alerts, "Which alerts to show"), (Glyph::Help, "All controls  Esc")].into_iter().enumerate() { v.push(Elem::Glyph { r: R::new(x + k as i32 * 34 + 1, 215, 33, 30), g: gl, act: Act::Do(gl), on: false, tip }); }
         let b = R::new(x, 248, 206, 46);
         v.push(Elem::Area { r: b, act: Act::OpenTech });
@@ -208,7 +209,7 @@ impl Ui {
         }
         self.pins(g, v); self.layer_switches(v);
         // For someone who has read nothing.
-        if g.s.world.tick < 36_000 && self.open == Open::None && !self.afar() { label(v, 12, 8, 13, true, rgb(0xffe9b0), "Esc: list of all controls"); }
+        if g.s.world.tick < 36_000 && self.option(2) && self.open == Open::None && !self.afar() { label(v, 12, 8, 13, true, rgb(0xffe9b0), "Esc: menu and list of all controls"); }
     }
 
     pub fn techs(&self, g: &Game, v: &mut Vec<Elem>) {
