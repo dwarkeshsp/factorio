@@ -124,7 +124,7 @@ pub fn plans(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     // A drag with a planning tool: its frame, and everything it would act on.
     if let Some((from, right)) = ui.select {
         if tool == Tool::Upgrade && right { tool = Tool::Downgrade; }
-        let other = ui.shift || (right && tool != Tool::Downgrade);
+        let other = other_way(tool, right, ui.shift, ui.ctrl);
         let color = match tool { Tool::Decon if !other => rgb(0xf0453a), Tool::Copy | Tool::NewPrint => rgb(0x6fd08c), Tool::Cut => rgb(0xf0905a), Tool::Upgrade if !other => rgb(0xffd75a), _ => GHOST };
         let (a0, b0) = ((from.0.min(aim.0), from.1.min(aim.1)), (from.0.max(aim.0) + 1, from.1.max(aim.1) + 1));
         let (s0, s1) = (at(a0.0, a0.1), at(b0.0, b0.1));

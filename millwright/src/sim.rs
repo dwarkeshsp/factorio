@@ -88,7 +88,7 @@ impl Game {
     pub fn gained(&mut self, i: Id, n: u32) { let t = self.s.world.tick; self.gains.retain(|x| t - x.2 < 600); match self.gains.iter_mut().find(|x| x.0 == i) { Some(x) => { x.1 += n; x.2 = t; } None => self.gains.push((i, n, t)) } }
     pub fn say(&mut self, m: impl Into<String>) { let t = self.s.world.tick; let m = m.into(); self.messages.retain(|x| x.0 != m && t - x.1 < 600); self.messages.push((m, t)); }
 
-    pub fn refresh(&mut self) { if self.layout.version != self.s.world.version { self.s.world.landfill = self.landfill().is_some(); self.layout = Layout::rebuild(&mut self.s.world, &self.p, &self.layout); if self.layout.web.any { self.hold_belts(); } } if self.net.version != Some(self.s.world.rail_version) { self.net = crate::rails::Net::build(&self.s.world, &self.p); } }
+    pub fn refresh(&mut self) { if self.layout.version != self.s.world.version { self.s.world.landfill = self.landfill().is_some(); self.layout = Layout::rebuild(&mut self.s.world, &self.p, &self.layout); if self.layout.web.any { self.hold_belts(); } self.layout.hold_all(self.s.player.plans.decon.keys()); } if self.net.version != Some(self.s.world.rail_version) { self.net = crate::rails::Net::build(&self.s.world, &self.p); } }
 
     pub fn first(&mut self, key: String) -> bool { let t = self.s.world.tick; if self.s.stats.firsts.contains_key(&key) { false } else { self.s.stats.firsts.insert(key, t); true } }
 

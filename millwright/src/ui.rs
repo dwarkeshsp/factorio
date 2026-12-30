@@ -25,10 +25,10 @@ pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), 
 pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Glyph { RedWire, GreenWire, CopperWire, Circuit, Robots, Legs, Port, Spider, Zap, Alerts, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
+pub enum Glyph { Import, Book, Logi, RedWire, GreenWire, CopperWire, Circuit, Robots, Legs, Port, Spider, Zap, Alerts, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
-    Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, /** The small map. */ Small, TechArea,
+    Strip(crate::strip::Strip), HelpPage(u8), Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, /** The small map. */ Small, TechArea,
     Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Auto, Rack, Alarm, Armor, /** A stack in the open body, the robots that follow, and pollution on the map. */ Body(usize), Followers, Gun(usize), Ammo(usize), TechBar(bool), ListBar(usize),
     /// Settings of the open machine: a filter slot, filter meaning, preferred side, chest limit, and hand size.
     Sieve(usize), Except(bool), Side(usize, i8), Limit, Hand(i8),
@@ -43,6 +43,8 @@ pub enum Act {
     Car(crate::vehicle_view::Part),
     /// The shelves of a window with more on them than fits, and how many rows they can be scrolled.
     Shelf(i32),
+    /// More or fewer idle robots for a roboport to keep: those that carry, or those that build.
+    Berth(usize, i32),
     Pin(usize), Layer(usize), TagIcon, TagGone, Net(usize), NetShow, Pedia(crate::pedia::Topic), PediaTree(usize), Menu(crate::menu::Menu),
 }
 pub enum Elem {
@@ -102,6 +104,8 @@ pub enum Mouse { Left, Right, Middle }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct More {
+    /// The shortcut bar as the player ordered it, by number in `strip::STRIP`; empty as usual. Its list, and the row held there.
+    pub strip: Vec<(u8, bool)>, pub strip_open: bool, pub strip_grab: Option<usize>, /** The page of the list of controls. */ pub help: u8,
     /// The page of the character window: crafting, logistics, abilities.
     pub page: u8,
     /// The vehicle whose window shows its logistics instead of its trunk.
@@ -114,7 +118,7 @@ pub struct More {
     /// The middle of the view while looking from afar, in world units.
     pub far: Option<(i32, i32)>, /** The map instead of the world itself. */ pub chart: bool, /** The switches for alerts are shown; the place the next click on an alert goes to. */ pub alerts: bool, pub next_alert: usize, pub keys: [bool; 4],
     /// Windows that were open before, and those gone back from; the tag being dragged and from where; the network shown; and how far the small map is zoomed in (-1: out).
-    pub trail: Vec<Open>, pub ahead: Vec<Open>, pub dragged: Option<(u32, (i32, i32))>, pub net: Option<usize>, pub small: i32, /** The plan whose window is open. */ pub ghost: Option<u32>, /** Layers the map leaves out, a bit each. */ pub layers_off: u32, /** Rows the shelves of a window are scrolled down. */ pub shelf: i32,
+    /** The card of a technology that was clicked last, and when. */ pub tapped: Option<(usize, u64)>, pub trail: Vec<Open>, pub ahead: Vec<Open>, pub dragged: Option<(u32, (i32, i32))>, pub net: Option<usize>, pub small: i32, /** The plan whose window is open. */ pub ghost: Option<u32>, /** Layers the map leaves out, a bit each. */ pub layers_off: u32, /** Rows the shelves of a window are scrolled down. */ pub shelf: i32,
     /// The menu: what the host allows, the names and playing times of the saved games, the name for the next one, and the world being made with its picture.
     pub host: crate::menu::Host, pub files: Vec<(String, u64)>, pub file: String, pub making: Option<crate::menu::Making>, pub glimpse: Option<crate::menu::Glimpse>, #[serde(skip)] pub order: Option<crate::menu::Order>,
     /// Preferences: quickbars on screen (0: the usual two), two more of them, and switches that are not as usual.
@@ -181,6 +185,9 @@ pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Pad | Kind::F
 /// Pipes and tanks: their window can empty them. With something to build in hand, a click on a pipe goes on building.
 pub fn holds_fluid(k: Kind) -> bool { matches!(k, Kind::Pipe | Kind::PipeGround | Kind::Tank) }
 
+/// Whether a drag with a planning tool takes its marks off again.
+pub fn other_way(t: Tool, right: bool, shift: bool, ctrl: bool) -> bool { match t { Tool::Decon => shift && !ctrl, Tool::Upgrade | Tool::Downgrade => shift, Tool::NewPrint => false, _ => shift || right } }
+
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
         Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, alt_down: false, alt_used: false, tech: 0, tech_pan: (0, 0), map_zoom: 3, panning: None,
@@ -220,6 +227,7 @@ impl Ui {
         self.rail_menu(g, &mut v);
         if self.pick.is_some() { self.picker(g, &mut v); }
         self.signals(g, &mut v);
+        self.strip_list(g, &mut v);
         v
     }
     /// Where a window of this size stands: in the middle, or wherever its title bar has been dragged to.
@@ -505,6 +513,7 @@ impl Ui {
     pub fn aim(&mut self, g: &mut Game) {
         let over = self.under(g).map_or(false, |a| a != Act::MapArea);
         g.s.player.afar = self.afar();
+        g.s.player.plans.twist = match self.select { Some((_, right)) if g.tool() == Tool::Decon => right as u8 | ((self.shift && self.ctrl) as u8) << 1, _ => 0 };
         let a = self.to_world(g, self.mouse);
         let busy = g.s.player.left || self.sweep.is_some();
         // A fast drag is filled in half a tile at a time so that rows have no gaps.
@@ -548,6 +557,7 @@ impl Ui {
             if let (Open::Tech, Some(down)) = (self.open, self.bar) { self.move_bar(&g.p, down, d); } else if self.open == Open::Tech { self.move_tree(&g.p, d.0, d.1); } else { self.pan_view(d.0, d.1); }
             self.panning = Some(self.mouse);
         }
+        self.strip_drag();
         self.aim(g);
     }
     /// How far the shelves under the pointer can be scrolled.
@@ -571,12 +581,13 @@ impl Ui {
         else if up { self.zoom = (self.zoom + 1).min(ZOOMS.len() - 1); } else { self.zoom = self.zoom.saturating_sub(1); }
     }
     pub fn mouse_up(&mut self, g: &mut Game, b: Mouse) {
-        self.panning = None; self.bar = None; self.moving = None; self.more.rail.drag = None; self.tag_drop(g);
-        if let Some((t, m)) = self.card.take() { if (m.0 - self.mouse.0).abs().max((m.1 - self.mouse.1).abs()) <= 4 { self.tech = t; if self.shift { if self.ctrl { self.put_first(g, t); } else { self.enqueue(g, t); } } } } self.sweep = None;
+        self.panning = None; self.bar = None; self.moving = None; self.more.rail.drag = None; self.more.strip_grab = None; self.tag_drop(g);
+        if let Some((t, m)) = self.card.take() { if (m.0 - self.mouse.0).abs().max((m.1 - self.mouse.1).abs()) <= 4 { let now = g.s.world.tick; let twice = self.more.tapped.map_or(false, |x| x.0 == t && now < x.1 + 30); self.more.tapped = (!twice).then_some((t, now)); self.tech = t; if self.shift && self.ctrl { self.put_first(g, t); } else if self.shift || twice { self.enqueue(g, t); } } } self.sweep = None;
         let pl = &mut g.s.player;
         match b { Mouse::Right => pl.right = false, Mouse::Left => { pl.left = false; pl.last_built = None; pl.line = None; pl.planning = None; } Mouse::Middle => {} }
         pl.same_press = false;
         let Some((from, right)) = self.select else { return };
+        self.aim(g);
         if right != (b == Mouse::Right) || b == Mouse::Middle { return; }
         self.select = None;
         let mut t = g.tool();
@@ -584,9 +595,11 @@ impl Ui {
         if t == Tool::Upgrade && right { t = Tool::Downgrade; }
         let a = g.s.player.aim;
         if t == Tool::Spider { let r = if self.more.chart && from == (a.0.div_euclid(T), a.1.div_euclid(T)) { (8 * T / self.map_zoom).max(2 * T) } else { 0 }; g.pick_spiders((from.0 * T - r, from.1 * T - r), (a.0 + r, a.1 + r), self.shift); return; }
-        let made = g.use_tool(t, self.shift || (right && t != Tool::Downgrade), from, (a.0.div_euclid(T), a.1.div_euclid(T)));
+        let made = g.use_tool(t, other_way(t, right, self.shift, self.ctrl), from, (a.0.div_euclid(T), a.1.div_euclid(T)));
         if let Some(pr) = made {
-            if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { g.s.player.tool = Tool::None; self.show(Open::Draft); self.more.no_tiles = !pr.parts.is_empty(); self.draft = Some(pr); self.draft_of = None; }
+            // With Shift the new blueprint is in the hand at once, without its window.
+            if t == Tool::NewPrint && self.shift { let id = g.s.player.plans.file(crate::sheets::Sheet::new(crate::sheets::What::Print(pr), None)); g.s.player.tool = Tool::Print(id); }
+            else if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { g.s.player.tool = Tool::None; self.show(Open::Draft); self.more.no_tiles = !pr.parts.is_empty(); self.draft = Some(pr); self.draft_of = None; }
             else { g.keep_clip(pr); g.s.player.tool = Tool::Paste; }
         }
     }
@@ -637,6 +650,8 @@ impl Ui {
             return;
         }
         if g.hand_uses() == Some(right) { g.use_hand(); return; }
+        if right && !self.afar() && (id == 0 || kind.map_or(false, |k| matches!(k, Kind::Belt | Kind::Pole))) && g.robot_near(ax, ay + T).is_some() && g.catch_robot(ax, ay + T) { return; }
+        if !right && !self.afar() && id == 0 && g.s.player.hand.get().map_or(false, |i| g.p.items[i as usize].robot.is_some()) { g.release_robot(ax, ay + T); return; }
         if right { if !g.minable(ax, ay) { g.say(if World::ix(ax.div_euclid(T), ay.div_euclid(T)).map_or(false, |i| g.s.world.ore[i].n > 0 && g.s.world.ore[i].item == g.p.uranium) { "Uranium ore can't be mined by hand: it takes an electric mining drill and sulfuric acid" } else { "Nothing to mine there" }); } g.s.player.right = true; return; }
         if let (Some(k), true) = (g.corpse_under(), g.s.player.hand.n == 0) { let c = &g.s.combat.corpses[k]; let at = (c.x, c.y); if g.dist_to(at.0, at.1) <= g.p.character.reach * T { self.show(Open::Body(at.0, at.1)); } else { g.say("Too far away to open: walk closer"); } return; }
         if id == 0 && !building && self.open_ghost(g, (ax.div_euclid(T), ay.div_euclid(T))) { return; }
@@ -658,6 +673,8 @@ impl Ui {
         let p = g.p.clone();
         match act {
             Act::Menu(m) => self.menu_press(g, m),
+            Act::Strip(a) => self.strip_press(a),
+            Act::HelpPage(k) => self.more.help = k,
             Act::Panel | Act::Look(_) | Act::Rack | Act::Alarm | Act::Followers => {}
             Act::Body(i) => if let Open::Body(x, y) = self.open { g.body_click((x, y), i, right, self.shift, self.ctrl); if g.body_at((x, y)).is_none() { self.show(Open::None); } },
             Act::Alert(a, i) => self.alert_click(g, a, i, right),
@@ -761,6 +778,7 @@ impl Ui {
             Act::Rid => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.trash = !s.trash); },
             Act::Except(on) => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.except = on); },
             Act::Side(io, to) => if let Open::Entity(id) = self.open { g.adjust(id, |s| { s.prio[io] = to; if io == 1 && to == 0 { s.filters.clear(); } }); },
+            Act::Berth(k, d) => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.berths[k] = (s.berths[k] as i32 + d).clamp(0, 350) as u16); },
             Act::Hand(d) => if let Open::Entity(id) = self.open { let most = g.s.world.get(id).map_or(1, |e| g.hand_size(&p.ents[e.p as usize])) as i32; g.adjust(id, |s| { let now = if s.hand == 0 { most } else { s.hand as i32 }; let to = (now + d as i32).clamp(1, most); s.hand = if to == most { 0 } else { to as u8 }; }); },
             Act::Flush => if let Open::Entity(id) = self.open { g.flush(id); },
             Act::Limit => if let Open::Entity(id) = self.open { if self.limiting || right { g.adjust(id, |s| s.limit = None); self.limiting = false; } else { self.limiting = true; } },
@@ -907,6 +925,7 @@ impl Ui {
     pub fn shortcut(&mut self, g: &mut Game, k: Glyph, right: bool) {
         let tool = |ui: &mut Ui, g: &mut Game, t: Tool| { if g.s.player.tool == t { g.s.player.tool = Tool::None; } else { ui.show(Open::None); ui.hold(g, t); } };
         match k {
+            Glyph::Import => self.lib_press(g, crate::library::Lib::Import, false), Glyph::Book => { self.show(Open::Library); self.lib_press(g, crate::library::Lib::NewBook, false); } Glyph::Logi => self.alt_key(g, "l"),
             Glyph::RedWire => self.take_wire(g, crate::circuits::Hue::Red), Glyph::GreenWire => self.take_wire(g, crate::circuits::Hue::Green), Glyph::CopperWire => self.take_wire(g, crate::circuits::Hue::Copper), Glyph::Circuit | Glyph::Robots => {}
             Glyph::Undo => g.undo(), Glyph::Redo => g.redo(), Glyph::Info => self.alt = !self.alt,
             Glyph::Copy => tool(self, g, Tool::Copy), Glyph::Cut => tool(self, g, Tool::Cut), Glyph::Print => tool(self, g, Tool::NewPrint),
@@ -984,7 +1003,7 @@ impl Ui {
             "enter" => { self.show(Open::None); self.more.far = None; self.more.chart = false; g.get_in(); }
             "e" if self.more.chart && self.open == Open::None => self.toggle_map(g),
             "e" => self.show(if self.open == Open::None { Open::Character } else { Open::None }),
-            "escape" => { if self.select.is_some() { self.select = None; } else if self.afar() && self.open == Open::None { self.toggle_map(g); } else { self.show(if self.open == Open::None { Open::Menu } else { Open::None }); } }
+            "escape" => { if self.more.strip_open { self.more.strip_open = false; } else if self.select.is_some() { self.select = None; } else if self.afar() && self.open == Open::None { self.toggle_map(g); } else { self.show(if self.open == Open::None { Open::Menu } else { Open::None }); } }
             "t" => self.toggle(g, Open::Tech), "p" => self.toggle(g, Open::Stats), "b" => self.toggle(g, Open::Library),
             "up" | "down" | "left" | "right" | "pageup" | "pagedown" | "home" | "end" => {
                 let (dx, dy): (i32, i32) = match k { "up" => (0, 1), "down" => (0, -1), "left" => (1, 0), "right" => (-1, 0), "pageup" => (0, 6), "pagedown" => (0, -6), "home" => (99, 99), _ => (0, -99) };

@@ -139,21 +139,9 @@ impl Ui {
             i = k + 1; n += 1;
         }
         // Shortcut bar.
-        let (sx, qy) = (qx + 10 * (S + 2) + 14, h - 2 * (S + 2) - 6);
-        v.push(Elem::Area { r: R::new(sx - 4, qy - 6, 5 * (S + 2) + 6, 2 * (S + 2) + 12), act: Act::Panel });
+        self.draw_strip(g, v);
         let t = pl.tool;
-        // Clear of the line about the tool in hand.
-        let lift = if t == Tool::None { 0 } else { 30 };
-        let l = &pl.plans;
-        for (k, (gl, on, tip)) in [(Glyph::Undo, !l.undo.is_empty(), "Undo  Ctrl+Z"), (Glyph::Redo, !l.redo.is_empty(), "Redo  Ctrl+Y"), (Glyph::Copy, t == Tool::Copy, "Copy an area  Ctrl+C"), (Glyph::Cut, t == Tool::Cut, "Cut an area  Ctrl+X"), (Glyph::Paste, t == Tool::Paste, "Paste  Ctrl+V"),
-            (Glyph::Info, self.alt, "Show what machines make  Alt"), (Glyph::Print, t == Tool::NewPrint, "New blueprint  Alt+B"), (Glyph::Decon, t == Tool::Decon, "Mark for removal  Alt+D  (right-click: settings)"), (Glyph::Upgrade, t == Tool::Upgrade, "Mark for upgrade  Alt+U  (right-click: settings)"), (Glyph::Library, self.open == Open::Library, "Blueprint library  B"), (Glyph::Artillery, t == Tool::Artillery, "Artillery remote  Alt+T"),
-            (Glyph::RedWire, t == Tool::Wire(Hue::Red), "Red wire  Alt+R"), (Glyph::GreenWire, t == Tool::Wire(Hue::Green), "Green wire  Alt+G"), (Glyph::CopperWire, t == Tool::Wire(Hue::Copper), "Copper wire  Alt+C")].into_iter().enumerate() {
-            // The remote shows once there is artillery, and wires once there are circuits, above the rest.
-            if gl == Glyph::Artillery && !g.has_artillery() || k > 10 && !g.has_circuits() { continue; }
-            let row = if k < 10 { k as i32 / 5 } else { -1 };
-            v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + row * (S + 2) - if row < 0 { 6 + lift } else { 0 }, S, S), g: gl, act: Act::Do(gl), on, tip });
-        }
-        for (k, (gl, on, tip)) in self.vehicle_buttons(g).into_iter().enumerate() { let k = k as i32 + 1; v.push(Elem::Glyph { r: R::new(sx + k % 5 * (S + 2), qy - (S + 2) - 6 - lift - k / 5 * (S + 2), S, S), g: gl, act: Act::Do(gl), on, tip }); }
+        let above = qt.min(self.strip_top(g));
         // What the buttons do with the tool in hand.
         let paged = matches!(t, Tool::Print(i) if pl.plans.shelf.get(&i).map_or(false, |s| s.kind() == 3));
         let hint = match g.tool() {
@@ -170,8 +158,7 @@ impl Ui {
             Tool::Zap => "Discharge defense remote: right-click to set it off.  Q: stop",
             Tool::Ghost(_) => "You have none, so this places a ghost to fill in later.  R: turn.  Q: stop",
         };
-        let up = if g.has_artillery() || g.has_circuits() { 46 } else { 0 };
-        if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, qy.min(qt) - 34 - up, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, qy.min(qt) - 31 - up, 12, false, TEXT, hint); }
+        if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, above - 34, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, above - 31, 12, false, TEXT, hint); }
         if let Some(b) = self.bar_menu {
             let r = R::new(qx - 28, qt - 10 * 30 - 20, 10 * 28 + 44, 10 * 30 + 12);
             v.push(Elem::Area { r, act: Act::Panel });
@@ -437,21 +424,7 @@ impl Ui {
         v.push(Elem::Button { r: R::new(x + 240, y + h - 50, 200, 34), text: "Production graphs".into(), act: Act::Do(Glyph::Stats), on: true });
     }
 
-    pub fn help(&self, v: &mut Vec<Elem>) {
-        let (x, y) = (self.w / 2 - 620, 8);
-        panel(v, R::new(x, y, 1240, 606), "Controls");
-        v.push(close(x + 1236, y));
-        let left: [(&str, &str); 29] = [("W A S D", "Walk, or drive"), ("Enter", "Get into the train, car or tank next to you, or out"), ("Left click", "Open a building, or build what is in your hand; hold and drag for a row"), ("Right click (hold)", "Mine ore, trees, rocks and buildings"), ("E", "Inventory and crafting; closes any window"), ("Q", "Empty your hand, or take one like what is under the pointer"),
-            ("R, Shift+R", "Turn what is in your hand or under the pointer"), ("H, V", "Flip it sideways, or top to bottom"), ("F (hold)", "Pick up things on the ground and belts near you"), ("Z", "Drop one from your hand: on the ground, a belt, into a machine"), ("Mouse wheel", "Zoom"),
-            ("", ""), ("Click a slot", "Take the stack, or put it down.  Right-click: half, or put one"), ("Shift+click a slot", "Move the stack to the other side.  Right-click: half"), ("Ctrl+click a slot", "Move all of that item; on an empty slot, everything"), ("Ctrl+click a building", "Put in what you hold, or take what it made.  Right-click: half"),
-            ("Ctrl+drag", "The same for every building you pass over"), ("", ""), ("1 to 0", "Take the item on the top quickbar"), ("Shift+1 to 0", "Choose which of ten quickbars is on top"), ("X", "Swap the two quickbars"), ("Click empty slot", "Set it to what you hold, or choose an item"), ("Middle click", "Clear a quickbar slot"), ("Alt", "Show or hide what machines make"), ("Right-click armor", "In the inventory or worn: its equipment grid"), ("Ctrl+F", "Search in a window"), ("Esc", "Close a window, or open this list"), ("A, D on a train", "Choose the way at a fork"), ("J, K", "Couple a train to the one next to it; take the car you point at off its train")];
-        let right: [(&str, &str); 30] = [("T", "Technologies.  Shift+click one: queue it.  Ctrl+Shift+click: put it first"), ("P", "Production graphs"), ("M", "Map"), ("O", "All trains"), ("Space", "Shoot the enemy nearest the pointer.  With Shift: only what is under it"), ("Tab or C", "Next gun.  Shift+click a gun or magazine to load it"), ("B", "Blueprint library"), ("Click a pole", "Power of its network"), ("", ""),
-            ("Shift+right click", "Copy a building's settings"), ("Shift+left click", "Paste them on another; on a pole, take its wires off"), ("Shift+left click", "With a building in hand: place a ghost of it"), ("Ctrl+Shift+click", "The same, marking what is in the way for removal"), ("", ""),
-            ("Ctrl+C, Ctrl+X", "Copy or cut: drag over an area"), ("Ctrl+V", "Paste as ghosts.  Shift: build around obstacles"), ("Shift+wheel", "While pasting: earlier copies"), ("Alt+B", "New blueprint from an area"), ("Alt+D, Alt+U", "Mark an area for removal, for upgrade.  Shift+drag: unmark"), ("Alt+R, G, C", "Red, green, copper wire: click one thing, then the next"), ("Ctrl+Z, Ctrl+Y", "Undo, redo"), ("", ""),
-            ("Alt+A", "Spidertron remote: drag over them, then right-click a place"), ("Alt+T", "Artillery remote: click a target"), ("Alt+E, Alt+F", "Exoskeletons, personal roboport on or off"),
-            ("- and =", "With floor or landfill in hand: size of the patch"), ("", ""), ("Ghosts", "Plans: robots build them, or build on them yourself."), ("Red crosses", "Marked for removal: robots take them away, or mine them yourself."), ("Yellow arrows", "Marked for upgrade: robots do it, or build the better one on top.")];
-        for (cx, kw, rows) in [(x + 16, 150, &left[..]), (x + 660, 140, &right[..])] { let mut yy = y + 42; for (k, t) in rows { if k.is_empty() { yy += 10; continue; } label(v, cx, yy, 12, true, TEXT, *k); label(v, cx + kw, yy, 12, false, SOFT, *t); yy += 20; } }
-    }
+
 }
 /// The item whose picture stands for a technology.
 pub fn art_of(p: &Protos, t: usize) -> Option<Id> {

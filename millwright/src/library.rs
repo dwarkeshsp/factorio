@@ -223,8 +223,9 @@ impl Ui {
     pub fn planner(&self, g: &Game, up: bool, v: &mut Vec<Elem>) {
         let l = &g.s.player.plans;
         let sheet = self.more.planner.and_then(|i| l.shelf.get(&i).map(|s| (i, s))).filter(|s| s.1.kind() == if up { 2 } else { 1 });
-        let (x, y) = self.place(460, 480);
-        panel(v, R::new(x, y, 460, 480), if up { "Upgrade planner" } else { "Deconstruction planner" });
+        let hh = if up { 480 } else { 566 };
+        let (x, y) = self.place(460, hh);
+        panel(v, R::new(x, y, 460, hh), if up { "Upgrade planner" } else { "Deconstruction planner" });
         v.push(close(x + 456, y));
         let mut top = y + 40;
         if let Some((i, s)) = sheet {
@@ -255,11 +256,11 @@ impl Ui {
             label(v, x + 14, top + 4, true, SOFT, "Floors");
             for (k, t) in ["If alone", "Always", "Never", "Only"].iter().enumerate() { tab(v, x + 70 + k as i32 * 76, top, 74, t, Act::Lib(Lib::TileMode(k as u8)), d.mode == k as u8); }
             tab(v, x + 376, top, 70, if d.tiles_except { "All but" } else { "These" }, Act::Lib(Lib::TilesExcept), d.tiles_except);
-            for k in 0..10 { slot(v, R::new(x + 14 + k as i32 % 10 * 42, top + 32, S, S), d.tiles.get(k).copied(), Act::Filter(100 + k)); }
-            label(v, x + 14, top + 80, false, SOFT, "With nothing set, everything is taken. Right-click clears a slot.");
+            for k in 0..30 { slot(v, R::new(x + 14 + k as i32 % 10 * 42, top + 32 + k as i32 / 10 * 42, S, S), d.tiles.get(k).copied(), Act::Filter(100 + k)); }
+            label(v, x + 14, top + 164, false, SOFT, "With nothing set, everything is taken. Right-click clears a slot.");
         }
-        if let Some((i, _)) = sheet { button(v, x + 14, y + 440, 90, if self.more.sure == Some(i) { "Really?" } else { "Delete" }, Act::Lib(Lib::Throw(i))); button(v, x + 110, y + 440, 70, "Copy", Act::Lib(Lib::Copy(i))); button(v, x + 186, y + 440, 80, "String", Act::Lib(Lib::String(i))); }
-        button(v, x + 300, y + 440, 146, "Take in hand", match sheet { Some((i, _)) => Act::Lib(Lib::Take(i)), None => Act::Do(if up { Glyph::Upgrade } else { Glyph::Decon }) });
+        if let Some((i, _)) = sheet { button(v, x + 14, y + hh - 40, 90, if self.more.sure == Some(i) { "Really?" } else { "Delete" }, Act::Lib(Lib::Throw(i))); button(v, x + 110, y + hh - 40, 70, "Copy", Act::Lib(Lib::Copy(i))); button(v, x + 186, y + hh - 40, 80, "String", Act::Lib(Lib::String(i))); }
+        button(v, x + 300, y + hh - 40, 146, "Take in hand", match sheet { Some((i, _)) => Act::Lib(Lib::Take(i)), None => Act::Do(if up { Glyph::Upgrade } else { Glyph::Decon }) });
     }
 
     /// A string to copy, or a place to put one in.
