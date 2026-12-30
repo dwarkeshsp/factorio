@@ -1,0 +1,328 @@
+//! Tracks: the pieces a railway is laid from, how they join, and the blocks that signals cut it into.
+//!
+//! A piece runs between two joints. A joint is a point where tile corners meet and one of sixteen headings; pieces join where
+//! one leaves a joint the way the other enters it. The headings between straight and diagonal climb one tile in two, so that
+//! every piece ends on the grid. All pieces keep to a grid two tiles wide.
+use crate::proto::*;
+use crate::world::*;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::OnceLock;
+
+/// One tile, in the unit that trains measure distance and speed in.
+pub const FX: i64 = 1 << 24;
+/// The sixteen headings, clockwise from north.
+pub const D16: [(i32, i32); 16] = [(0, -1), (1, -2), (1, -1), (2, -1), (1, 0), (2, 1), (1, 1), (1, 2), (0, 1), (-1, 2), (-1, 1), (-2, 1), (-1, 0), (-2, -1), (-1, -1), (-1, -2)];
+/// A joint and the heading in which something leaves it.
+pub type Joint = (i32, i32, u8);
+/// A piece of track and whether it is travelled from its second end to its first.
+pub type Run = (u32, bool);
+pub fn back(h: u8) -> u8 { (h + 8) % 16 }
+pub fn turn(v: (i32, i32), quarters: u8) -> (i32, i32) { let mut v = v; for _ in 0..quarters % 4 { v = (-v.1, v.0); } v }
+
+/// How far, from which heading, a piece reaches that keeps straight (0) or bears left (-1) or right (1).
+pub fn reach(h: u8, bear: i32) -> (i32, i32) {
+    let v = match (h % 4, bear) { (0, -1) => (-1, -5), (0, 1) => (1, -5), (1, -1) => (1, -5), (1, 1) => (3, -4), (2, -1) => (3, -4), (2, 1) => (4, -3), (3, -1) => (4, -3), (3, 1) => (5, -1), (k, _) => { let d = D16[k as usize]; (d.0 * 2, d.1 * 2) } };
+    turn(v, h / 4)
+}
+/// Points along a piece, evenly spaced: this many gaps between them.
+pub const PARTS: usize = 32;
+pub struct Shape {
+    /// The two ends, from the top left corner of the tiles it covers, each with the heading that leads away from the piece.
+    pub ends: [Joint; 2],
+    pub w: i32, pub h: i32,
+    /// Tiles it covers, from its corner.
+    pub tiles: Vec<(i32, i32)>,
+    pub len: i64,
+    /// Rails it is laid from.
+    pub cost: u32,
+    /// Points from the first end to the second, in 1/65536 of a tile from the corner.
+    pub line: Vec<(i64, i64)>,
+    /// Whether the corner lies on odd columns and rows.
+    pub odd: (i32, i32),
+    /// Where it lies after a quarter turn clockwise, mirrored left for right, and mirrored top for bottom.
+    pub quarter: u8, pub mirror: u8, pub upside: u8,
+    /// Its heading at either end is the same.
+    pub straight: bool,
+}
+/// Whether a joint with this heading sits on odd columns and rows.
+pub fn parity(h: u8) -> (i32, i32) { match h % 16 { 0 | 8 | 3 | 5 | 11 | 13 => (1, 0), 2 | 6 | 10 | 14 => (1, 1), _ => (0, 1) } }
+
+struct Draft { h: u8, to: (i32, i32), h2: u8 }
+/// The curve of a piece as `n` + 1 points from its start at (0, 0). Plain arithmetic only, so every machine gets the same.
+fn curve(d: &Draft, n: usize) -> Vec<(f64, f64)> {
+    let unit = |h: u8| { let v = D16[h as usize]; let l = ((v.0 * v.0 + v.1 * v.1) as f64).sqrt(); (v.0 as f64 / l, v.1 as f64 / l) };
+    let (a, b, e) = (unit(d.h), unit(d.h2), (d.to.0 as f64, d.to.1 as f64));
+    let k = (e.0 * e.0 + e.1 * e.1).sqrt() * 0.34;
+    let q = [(0.0, 0.0), (a.0 * k, a.1 * k), (e.0 - b.0 * k, e.1 - b.1 * k), e];
+    (0..=n).map(|i| { let t = i as f64 / n as f64; let u = 1.0 - t; let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t]; ((0..4).map(|j| w[j] * q[j].0).sum(), (0..4).map(|j| w[j] * q[j].1).sum()) }).collect()
+}
+pub fn shapes() -> &'static [Shape] {
+    static S: OnceLock<Vec<Shape>> = OnceLock::new();
+    S.get_or_init(|| {
+        let mut list: Vec<Draft> = vec![];
+        for h in 0..16u8 { for bear in -1..=1i32 {
+            let (to, h2) = (reach(h, bear), ((h as i32 + bear + 16) % 16) as u8);
+            if !list.iter().any(|d| d.h == back(h2) && d.to == (-to.0, -to.1) && d.h2 == back(h)) { list.push(Draft { h, to, h2 }); }
+        } }
+        let find = |h: u8, to: (i32, i32), h2: u8| list.iter().position(|d| (d.h, d.to, d.h2) == (h, to, h2) || (d.h, d.to, d.h2) == (back(h2), (-to.0, -to.1), back(h))).unwrap() as u8;
+        list.iter().map(|d| {
+            const N: usize = 512;
+            let c = curve(d, N);
+            let mut sum = vec![0.0f64];
+            for i in 0..N { let (x, y) = (c[i + 1].0 - c[i].0, c[i + 1].1 - c[i].1); sum.push(sum[i] + (x * x + y * y).sqrt()); }
+            let total = sum[N];
+            // A tile is covered if the strip, 1.4 wide, runs over more than its edge.
+            let mut tiles = vec![];
+            for ty in -7..7 { for tx in -7..7 {
+                let hit = (0..25).any(|k| { let q = (tx as f64 + 0.12 + (k % 5) as f64 * 0.19, ty as f64 + 0.12 + (k / 5) as f64 * 0.19);
+                    (0..N / 8).any(|i| { let (a, b) = (c[i * 8], c[i * 8 + 8]); let v = (b.0 - a.0, b.1 - a.1); let l = (v.0 * v.0 + v.1 * v.1).sqrt(); let r = (q.0 - a.0, q.1 - a.1); let t = (r.0 * v.0 + r.1 * v.1) / l; t >= -0.02 && t <= l + 0.02 && ((r.0 * v.1 - r.1 * v.0) / l).abs() < 0.7 }) });
+                if hit { tiles.push((tx, ty)); }
+            } }
+            let (x0, y0) = (tiles.iter().map(|t| t.0).min().unwrap(), tiles.iter().map(|t| t.1).min().unwrap());
+            let (x1, y1) = (tiles.iter().map(|t| t.0).max().unwrap(), tiles.iter().map(|t| t.1).max().unwrap());
+            let mut at = 0;
+            let line = (0..=PARTS).map(|i| {
+                let s = total * i as f64 / PARTS as f64;
+                while at + 1 < N && sum[at + 1] < s { at += 1; }
+                let t = (s - sum[at]) / (sum[at + 1] - sum[at]);
+                let f = |a: f64, b: f64, o: i32| ((a + (b - a) * t - o as f64) * 65536.0).round() as i64;
+                (f(c[at].0, c[at + 1].0, x0), f(c[at].1, c[at + 1].1, y0))
+            }).collect();
+            let p = parity(d.h);
+            let up = |h: u8| (24 - h) % 16;
+            let left = |h: u8| (16 - h) % 16;
+            Shape { ends: [(-x0, -y0, back(d.h)), (d.to.0 - x0, d.to.1 - y0, d.h2)], w: x1 - x0 + 1, h: y1 - y0 + 1, tiles: tiles.iter().map(|t| (t.0 - x0, t.1 - y0)).collect(), len: (total * FX as f64).round() as i64,
+                cost: if d.h != d.h2 { 3 } else if d.h % 2 == 1 { 2 } else { 1 }, line, odd: ((p.0 + x0).rem_euclid(2), (p.1 + y0).rem_euclid(2)), straight: d.h == d.h2,
+                quarter: find((d.h + 4) % 16, turn(d.to, 1), (d.h2 + 4) % 16), mirror: find(left(d.h), (-d.to.0, d.to.1), left(d.h2)), upside: find(up(d.h), (d.to.0, -d.to.1), up(d.h2)) }
+        }).collect()
+    })
+}
+pub fn shape(s: u8) -> &'static Shape { &shapes()[s as usize % 24] }
+/// The piece that leaves a joint this way: its shape, its corner, and whether it is then travelled from its second end.
+pub fn piece(from: Joint, bear: i32) -> (u8, i32, i32, bool) {
+    static P: OnceLock<Vec<(u8, bool)>> = OnceLock::new();
+    let t = P.get_or_init(|| (0..48).map(|k| {
+        let (h, bear) = ((k / 3) as u8, k as i32 % 3 - 1);
+        let (to, h2) = (reach(h, bear), ((h as i32 + bear + 16) % 16) as u8);
+        shapes().iter().enumerate().find_map(|(i, s)| [false, true].into_iter().find(|r| { let (a, b) = (s.ends[*r as usize], s.ends[!*r as usize]); a.2 == back(h) && b.2 == h2 && (b.0 - a.0, b.1 - a.1) == to }).map(|r| (i as u8, r))).unwrap()
+    }).collect());
+    let (s, r) = t[from.2 as usize * 3 + (bear + 1) as usize];
+    let e = shape(s).ends[r as usize];
+    (s, from.0 - e.0, from.1 - e.1, r)
+}
+/// A piece's end in the world, with the heading that leads away from it.
+pub fn end_of(s: u8, x: i32, y: i32, second: bool) -> Joint { let e = shape(s).ends[second as usize]; (e.0 + x, e.1 + y, e.2) }
+/// Where a point `d` along a piece is, in 1/65536 of a tile.
+pub fn along(s: u8, x: i32, y: i32, rev: bool, d: i64) -> (i64, i64) {
+    let q = shape(s);
+    let d = if rev { q.len - d } else { d }.clamp(0, q.len);
+    let k = d as i128 * PARTS as i128 * 65536 / q.len as i128;
+    let (i, f) = (((k >> 16) as usize).min(PARTS - 1), k as i64);
+    let f = f - ((i as i64) << 16);
+    let (a, b) = (q.line[i], q.line[i + 1]);
+    (((x as i64) << 16) + a.0 + ((b.0 - a.0) * f >> 16), ((y as i64) << 16) + a.1 + ((b.1 - a.1) * f >> 16))
+}
+/// The square of the distance from a point to a piece's middle line, in 1/65536 of a tile squared, and how far along the nearest point lies.
+pub fn near(s: u8, x: i32, y: i32, p: (i64, i64)) -> (i64, i64) {
+    let q = shape(s);
+    let (px, py) = (p.0 - ((x as i64) << 16), p.1 - ((y as i64) << 16));
+    let mut best = (i64::MAX, 0);
+    for i in 0..PARTS {
+        let (a, b) = (q.line[i], q.line[i + 1]);
+        let (vx, vy) = (b.0 - a.0, b.1 - a.1);
+        let l2 = (vx * vx + vy * vy).max(1);
+        let t = (((px - a.0) * vx + (py - a.1) * vy) as i128 * 1024 / l2 as i128).clamp(0, 1024) as i64;
+        let (dx, dy) = (px - a.0 - vx * t / 1024, py - a.1 - vy * t / 1024);
+        best = best.min((dx * dx + dy * dy, q.len * (i as i64 * 1024 + t) / (PARTS as i64 * 1024)));
+    }
+    best
+}
+/// Do two pieces lie so close that trains on them would touch? The second is `dx`, `dy` tiles from the first.
+fn touching(a: u8, b: u8, dx: i32, dy: i32) -> bool {
+    let (p, q) = (shape(a), shape(b));
+    if dx >= p.w || dy >= p.h || dx + q.w <= 0 || dy + q.h <= 0 { return false; }
+    let r2 = (65536i64 * 138 / 100).pow(2);
+    p.line.iter().any(|u| near(b, dx, dy, *u).0 < r2)
+}
+
+/// Tiles where a signal for trains that pass a joint this way may stand, from the joint. The first is the usual one.
+pub fn signal_spots(h: u8) -> Vec<(i32, i32)> {
+    let c: &[(i32, i32)] = match h % 4 { 0 => &[(3, 1), (3, -1)], 1 => &[(3, 1)], 2 => &[(1, 3), (3, 1)], _ => &[(1, 3)] };
+    // Middles of tiles, in half tiles, turned and then brought back to the tile's corner.
+    c.iter().map(|v| { let t = turn(*v, h / 4); ((t.0 - 1) / 2 - ((t.0 - 1) % 2 != 0 && t.0 < 1) as i32, (t.1 - 1) / 2 - ((t.1 - 1) % 2 != 0 && t.1 < 1) as i32) }).collect()
+}
+/// Joints that a signal on a tile, facing this way, may belong to, the likeliest first.
+pub fn signal_joints(x: i32, y: i32, h: u8) -> Vec<Joint> { signal_spots(h).into_iter().map(|o| (x - o.0, y - o.1, h)).filter(|j| { let p = parity(h); (j.0.rem_euclid(2), j.1.rem_euclid(2)) == p }).collect() }
+/// The straight piece a stop belongs to: its corner and shape, and the joint at which trains stop.
+pub fn stop_piece(x: i32, y: i32, dir: u8) -> (u8, i32, i32, bool, Joint) {
+    let from = match dir % 4 { 0 => (x - 1, y + 2, 0), 1 => (x, y - 1, 4), 2 => (x + 3, y, 8), _ => (x + 2, y + 3, 12) };
+    let (s, px, py, r) = piece(from, 0);
+    let d = D16[from.2 as usize];
+    (s, px, py, r, (from.0 + d.0 * 2, from.1 + d.1 * 2, from.2))
+}
+
+#[derive(Clone, Debug)]
+pub struct Sign { pub joint: Joint, /** Blocks on either side. */ pub before: Option<usize>, pub after: Option<usize>, pub chain: bool }
+impl Sign { /** On a track, and with different blocks before and after it. */ pub fn good(&self) -> bool { self.after.is_some() && self.before != self.after } }
+
+/// Everything worked out from which tracks, signals and stops there are. Not saved.
+#[derive(Default)]
+pub struct Net {
+    pub version: Option<u64>,
+    /// Pieces by the joints they end at.
+    pub ends: HashMap<Joint, Vec<u32>>,
+    /// Shape and corner of each piece.
+    pub at: HashMap<u32, (u8, i32, i32)>,
+    /// Signals by joint and the heading of the trains they speak to, and what is known of each.
+    pub signals: HashMap<Joint, u32>, pub signs: BTreeMap<u32, Sign>,
+    /// Stops by the piece that trains stop on, travelled their way, and the other way round.
+    pub stops: HashMap<Run, u32>, pub stop_at: BTreeMap<u32, Run>,
+    pub block: HashMap<u32, usize>,
+    /// The pieces and length of each block.
+    pub blocks: Vec<(Vec<u32>, i64)>,
+}
+impl Net {
+    pub fn build(w: &World, p: &Protos) -> Net {
+        let mut n = Net { version: Some(w.rail_version), ..Net::default() };
+        let rails: Vec<&Ent> = w.iter().filter(|e| p.ents[e.p as usize].kind == Kind::Rail).collect();
+        for e in &rails { n.at.insert(e.id, (e.dir, e.x, e.y)); for k in [false, true] { n.ends.entry(end_of(e.dir, e.x, e.y, k)).or_default().push(e.id); } }
+        for e in w.iter() { match p.ents[e.p as usize].kind {
+            k @ (Kind::Signal | Kind::ChainSignal) => {
+                let js = signal_joints(e.x, e.y, e.dir % 16);
+                let on = js.iter().find(|j| (n.ends.contains_key(j) || n.ends.contains_key(&(j.0, j.1, back(j.2)))) && !n.signals.contains_key(j)).copied();
+                if let Some(j) = on { n.signals.insert(j, e.id); }
+                if let Some(j) = on.or(js.first().copied()) { n.signs.insert(e.id, Sign { joint: j, before: None, after: None, chain: k == Kind::ChainSignal }); }
+            }
+            Kind::TrainStop => { let (s, x, y, r, _) = stop_piece(e.x, e.y, e.dir); if let Some(id) = w.rail_at(s, x, y) { n.stops.entry((id, r)).or_insert(e.id); n.stop_at.insert(e.id, (id, r)); } }
+            _ => {}
+        } }
+        // Blocks: pieces that join without a signal between them, or that lie across each other.
+        let ix: HashMap<u32, usize> = rails.iter().enumerate().map(|(i, e)| (e.id, i)).collect();
+        let mut up: Vec<usize> = (0..rails.len()).collect();
+        fn top(up: &mut Vec<usize>, mut i: usize) -> usize { while up[i] != i { up[i] = up[up[i]]; i = up[i]; } i }
+        let mut join = |a: usize, b: usize| { let (a, b) = (top(&mut up, a), top(&mut up, b)); if a < b { up[b] = a; } else { up[a] = b; } };
+        let mut known: HashMap<(u8, u8, i32, i32), bool> = HashMap::new();
+        for (i, e) in rails.iter().enumerate() {
+            for k in [false, true] {
+                let j = end_of(e.dir, e.x, e.y, k);
+                let o = (j.0, j.1, back(j.2));
+                if n.signals.contains_key(&j) || n.signals.contains_key(&o) { continue; }
+                for r in n.ends.get(&o).into_iter().flatten() { join(i, ix[r]); }
+            }
+            for t in &shape(e.dir).tiles { for r in w.rails_on(e.x + t.0, e.y + t.1) {
+                if *r >= e.id { continue; }
+                let o = w.get(*r).unwrap();
+                // End to end is not across.
+                let meets = [false, true].iter().any(|a| [false, true].iter().any(|b| { let (u, v) = (end_of(e.dir, e.x, e.y, *a), end_of(o.dir, o.x, o.y, *b)); (u.0, u.1, back(u.2)) == v }));
+                if !meets && *known.entry((e.dir, o.dir, o.x - e.x, o.y - e.y)).or_insert_with(|| touching(e.dir, o.dir, o.x - e.x, o.y - e.y)) { join(i, ix[r]); }
+            } }
+        }
+        let mut names: HashMap<usize, usize> = HashMap::new();
+        for (i, e) in rails.iter().enumerate() {
+            let t = top(&mut up, i);
+            let b = *names.entry(t).or_insert_with(|| { n.blocks.push((vec![], 0)); n.blocks.len() - 1 });
+            n.block.insert(e.id, b); n.blocks[b].0.push(e.id); n.blocks[b].1 += shape(e.dir).len;
+        }
+        let ids: Vec<u32> = n.signs.keys().copied().collect();
+        for id in ids {
+            let j = n.signs[&id].joint;
+            let b = |k: &Joint| n.ends.get(k).and_then(|v| v.first()).map(|r| n.block[r]);
+            let (before, after) = if n.signals.get(&j) == Some(&id) { (b(&j), b(&(j.0, j.1, back(j.2)))) } else { (None, None) };
+            let s = n.signs.get_mut(&id).unwrap(); s.before = before; s.after = after;
+        }
+        n
+    }
+    pub fn len(&self, id: u32) -> i64 { self.at.get(&id).map_or(FX, |a| shape(a.0).len) }
+    /// The joint at which a run comes out, and the one at which it goes in, both in the direction of travel.
+    pub fn exit(&self, r: Run) -> Joint { let a = self.at[&r.0]; end_of(a.0, a.1, a.2, !r.1) }
+    pub fn entry(&self, r: Run) -> Joint { let a = self.at[&r.0]; let j = end_of(a.0, a.1, a.2, r.1); (j.0, j.1, back(j.2)) }
+    /// Where a train may go on from here, from the leftmost to the rightmost.
+    pub fn next(&self, r: Run) -> Vec<Run> { self.from(self.exit(r)) }
+    pub fn from(&self, j: Joint) -> Vec<Run> {
+        let into = (j.0, j.1, back(j.2));
+        let mut v: Vec<(i32, Run)> = self.ends.get(&into).into_iter().flatten().map(|id| { let a = self.at[id]; let r = end_of(a.0, a.1, a.2, false) != into; let out = end_of(a.0, a.1, a.2, !r).2; (((out as i32 - j.2 as i32 + 24) % 16) - 8, (*id, r)) }).collect();
+        v.sort();
+        v.into_iter().map(|x| x.1).collect()
+    }
+    /// The signal that speaks to a train about to enter a run, if there is one; and whether automatic trains may pass at all: not if the only signal there faces the other way.
+    pub fn gate(&self, into: Run) -> (Option<u32>, bool) { let j = self.entry(into); let s = self.signals.get(&j).copied(); (s, s.is_some() || !self.signals.contains_key(&(j.0, j.1, back(j.2)))) }
+    /// The point `d` along a run.
+    pub fn point(&self, r: Run, d: i64) -> (i64, i64) { let a = self.at[&r.0]; along(a.0, a.1, a.2, r.1, d) }
+}
+
+/// What the rail planner may pass over.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Over { /** Only free ground. */ Free, /** Trees and rocks, which are then to be cleared. */ Wild, /** Everything but water. */ All }
+
+impl World {
+    /// The track of this shape at this very place.
+    pub fn rail_at(&self, s: u8, x: i32, y: i32) -> Option<u32> { let t = shape(s).tiles[0]; self.rails_on(x + t.0, y + t.1).iter().copied().find(|i| self.get(*i).map_or(false, |e| (e.dir, e.x, e.y) == (s, x, y))) }
+    pub fn rails_on(&self, x: i32, y: i32) -> &[u32] { if World::ix(x, y).is_none() { return &[]; } self.rail_tiles.get(&((y * SIZE + x) as u32)).map_or(&[], |v| v.as_slice()) }
+    /// Note a track in, or strike it from, the list of what lies on each tile.
+    pub fn index_rail(&mut self, id: u32, s: u8, x: i32, y: i32, on: bool) {
+        for t in &shape(s).tiles {
+            let k = ((y + t.1) * SIZE + x + t.0) as u32;
+            if on { let v = self.rail_tiles.entry(k).or_default(); if let Err(i) = v.binary_search(&id) { v.insert(i, id); } }
+            else if let Some(v) = self.rail_tiles.get_mut(&k) { v.retain(|i| *i != id); if v.is_empty() { self.rail_tiles.remove(&k); } }
+        }
+    }
+    /// Is every track on this tile straight, along the grid, and across the way a gate of this direction runs?
+    pub fn level_crossing(&self, x: i32, y: i32, dir: u8) -> bool { self.rails_on(x, y).iter().all(|i| { let s = shape(self.get(*i).unwrap().dir); s.straight && s.ends[0].2 % 4 == 0 && (s.ends[0].2 / 4) % 2 == dir % 2 }) }
+    /// Why a track cannot lie here.
+    pub fn rail_blocked(&self, p: &Protos, s: u8, x: i32, y: i32, over: Over) -> Option<&'static str> {
+        let q = shape(s);
+        if (x.rem_euclid(2), y.rem_euclid(2)) != q.odd { return Some("Tracks keep to a grid two tiles wide"); }
+        for t in &q.tiles {
+            let (tx, ty) = (x + t.0, y + t.1);
+            if World::ix(tx, ty).is_none() { return Some("Outside the map"); }
+            if self.is_water(tx, ty) { return Some("Cannot build on water"); }
+            if let Some(e) = self.at(tx, ty) {
+                let k = p.ents[e.p as usize].kind;
+                let pass = match over { Over::Free => false, Over::Wild => matches!(k, Kind::Tree | Kind::Rock | Kind::Cliff), Over::All => !matches!(k, Kind::Nest | Kind::Worm) };
+                if !pass && !(k == Kind::Gate && q.straight && q.w == 2 && q.h == 2) { return Some("Something is in the way"); }
+            }
+        }
+        if self.rail_at(s, x, y).is_some() { return Some("There is a track here already"); }
+        None
+    }
+}
+
+/// Find a way for new track from a joint towards a point (1/65536 of a tile): the pieces to lay, as (shape, x, y), and the joint reached.
+/// `join` is a joint to arrive at exactly, going that way. No more than `most` pieces. If the point is out of reach, as near as it gets.
+pub fn plan(w: &World, p: &Protos, from: Joint, to: (i64, i64), join: Option<Joint>, facing: Option<u8>, over: Over, most: u32) -> (Vec<(u8, i32, i32)>, Joint) {
+    use std::cmp::Reverse;
+    let goal = join.map_or(to, |j| ((j.0 as i64) << 16, (j.1 as i64) << 16));
+    let far = |j: Joint| { let (dx, dy) = (((j.0 as i64) << 16) - goal.0, ((j.1 as i64) << 16) - goal.1); isqrt(dx * dx + dy * dy) };
+    let mut open = std::collections::BinaryHeap::new();
+    // Cost so far, pieces so far, and the joint and piece each joint was reached by.
+    let mut seen: HashMap<Joint, (i64, u32, Joint, (u8, i32, i32))> = HashMap::new();
+    seen.insert(from, (0, 0, from, (0, 0, 0)));
+    open.push(Reverse((far(from), 0i64, from)));
+    let mut best = (far(from), from);
+    let mut tried = 0;
+    while let Some(Reverse((_, c, j))) = open.pop() {
+        let (cost, n, _, _) = seen[&j];
+        if c > cost { continue; }
+        let d = far(j);
+        let end = if let Some(k) = join { j == k } else { d < 65536 * 3 / 2 && facing.map_or(true, |f| f == j.2) };
+        if end { best = (d, j); break; }
+        if facing.map_or(true, |f| f == j.2) && d < best.0 { best = (d, j); }
+        tried += 1;
+        if tried > 40_000 { break; }
+        if n >= most { continue; }
+        for bear in [0, -1, 1] {
+            let (s, x, y, r) = piece(j, bear);
+            // Track already there is used, not laid again.
+            let laid = w.rail_at(s, x, y).is_some();
+            if !laid && w.rail_blocked(p, s, x, y, over).is_some() { continue; }
+            let to = end_of(s, x, y, !r);
+            let c = cost + (shape(s).len >> 8) + if bear != 0 { 40_000 } else { 0 };
+            if seen.get(&to).map_or(true, |o| c < o.0) { seen.insert(to, (c, n + 1, j, (s, x, y))); open.push(Reverse((c + far(to), c, to))); }
+        }
+    }
+    let mut out = vec![];
+    let mut j = best.1;
+    while j != from && out.len() < 100_000 { let s = seen[&j]; out.push(s.3); j = s.2; }
+    out.reverse();
+    (out, best.1)
+}

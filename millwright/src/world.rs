@@ -116,6 +116,8 @@ pub struct World {
     pub built: Vec<u32>,
     /// Belts that may have been changed since belts last moved. Not saved.
     pub touched: Vec<u32>,
+    /// Tracks by the tiles they cover, for they may cross. They are not in `grid`. And a number bumped whenever a track, signal or stop comes or goes.
+    pub rail_tiles: BTreeMap<u32, Vec<u32>>, pub rail_version: u64,
     /// Health lost by whatever has been damaged, in thousandths, by entity id.
     pub hurt: BTreeMap<u32, i64>,
 }
@@ -126,6 +128,8 @@ struct Saved {
     seed: u64, tick: u64, water: Vec<(u32, bool)>, ore: Vec<(u32, Id, u32)>, count: u32, ents: Vec<Ent>, wild: Vec<(u32, Id, i32, i32, i32)>, free: Vec<u32>,
     ground: Vec<(i32, i32, Id)>, charted: Vec<(u32, bool)>, start: (i32, i32), version: u64,
     /// Nests and worms, which remember more than trees do, and damage.
+    /// Tracks, as (id, kind, shape, x, y).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] rails: Vec<(u32, Id, u8, i32, i32)>,
     #[serde(default)] nests: Vec<Ent>, #[serde(default)] hurt: BTreeMap<u32, i64>,
     #[serde(default)] floor: Vec<(i32, i32, Id)>, #[serde(default)] wells: Vec<(i32, i32, u32)>,
 }
@@ -134,8 +138,9 @@ fn unrun<T: Copy>(v: &[(u32, T)]) -> Vec<T> { v.iter().flat_map(|x| std::iter::r
 impl From<World> for Saved {
     fn from(w: World) -> Saved {
         let is_built: std::collections::HashSet<u32> = w.built.iter().copied().collect();
-        Saved { seed: w.seed, tick: w.tick, water: runs(&w.water), ore: runs(&w.ore.iter().map(|o| (o.item, o.n)).collect::<Vec<_>>()).into_iter().map(|x| (x.0, x.1 .0, x.1 .1)).collect(), count: w.ents.len() as u32,
-            wild: w.ents.iter().flatten().filter(|e| !is_built.contains(&e.id) && e.status == Status::Idle).map(|e| (e.id, e.p, e.x, e.y, e.w)).collect(), ents: w.built.iter().filter_map(|i| w.get(*i).cloned()).collect(), free: w.free,
+        let rails: std::collections::BTreeSet<u32> = w.rail_tiles.values().flatten().copied().collect();
+        Saved { rails: rails.iter().filter_map(|i| w.get(*i)).map(|e| (e.id, e.p, e.dir, e.x, e.y)).collect(), seed: w.seed, tick: w.tick, water: runs(&w.water), ore: runs(&w.ore.iter().map(|o| (o.item, o.n)).collect::<Vec<_>>()).into_iter().map(|x| (x.0, x.1 .0, x.1 .1)).collect(), count: w.ents.len() as u32,
+            wild: w.ents.iter().flatten().filter(|e| !is_built.contains(&e.id) && e.status == Status::Idle).map(|e| (e.id, e.p, e.x, e.y, e.w)).collect(), ents: w.built.iter().filter(|i| !rails.contains(i)).filter_map(|i| w.get(*i).cloned()).collect(), free: w.free,
             ground: w.ground.iter().map(|(k, v)| (k.0, k.1, *v)).collect(), charted: runs(&w.charted), start: w.start, version: w.version,
             nests: w.ents.iter().flatten().filter(|e| !is_built.contains(&e.id) && e.status != Status::Idle).cloned().collect(), hurt: w.hurt,
             floor: w.floor.iter().map(|(k, v)| (k.0, k.1, *v)).collect(), wells: w.wells.iter().map(|(k, v)| (k.0, k.1, *v)).collect() }
@@ -153,10 +158,12 @@ impl From<Saved> for World {
             s.charted = runs(&widen(unrun(&s.charted), a / 32, b / 32, false));
         }
         let mut w = World { seed: s.seed, tick: s.tick, water: unrun(&s.water), ore: s.ore.iter().flat_map(|x| std::iter::repeat(Ore { item: x.1, n: x.2 }).take(x.0 as usize)).collect(), grid: vec![0; (SIZE * SIZE) as usize], ents: vec![None; s.count as usize], free: s.free,
-            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect(), touched: vec![], hurt: s.hurt,
+            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect(), touched: vec![], hurt: s.hurt, rail_tiles: BTreeMap::new(), rail_version: 1,
             floor: s.floor.iter().map(|x| ((x.0, x.1), x.2)).collect(), wells: s.wells.iter().map(|x| ((x.0, x.1), x.2)).collect() };
         let wild = s.wild.into_iter().map(|(id, p, x, y, n)| Ent { id, p, x, y, w: n, h: n, ..Ent::default() });
         for e in s.ents.into_iter().chain(s.nests).chain(wild) { for y in e.y..e.y + e.h { for x in e.x..e.x + e.w { w.grid[(y * SIZE + x) as usize] = e.id; } } let i = e.id as usize; w.ents[i] = Some(e); }
+        for (id, p, dir, x, y) in s.rails { let q = crate::rails::shape(dir); w.index_rail(id, dir, x, y, true); w.ents[id as usize] = Some(Ent { id, p, x, y, w: q.w, h: q.h, dir, ..Ent::default() }); w.built.push(id); }
+        w.built.sort();
         w
     }
 }
@@ -206,7 +213,7 @@ impl World {
         let n = (SIZE * SIZE) as usize;
         let c = SIZE / 2;
         let mut w = World { seed, tick: 0, water: vec![false; n], ore: vec![Ore::default(); n], grid: vec![0; n], ents: vec![None], free: vec![], ground: BTreeMap::new(), floor: BTreeMap::new(), wells: BTreeMap::new(),
-            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1, built: vec![], touched: vec![], hurt: BTreeMap::new() };
+            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1, built: vec![], touched: vec![], hurt: BTreeMap::new(), rail_tiles: BTreeMap::new(), rail_version: 1 };
         // Eight compass points, shuffled by the seed, hold the starting lake and the starting ore fields.
         let mut spots: Vec<usize> = (0..8).collect();
         for i in (1..8).rev() { spots.swap(i, hash(seed ^ 77, i as i32, 3) as usize % (i + 1)); }
@@ -287,7 +294,7 @@ impl World {
     pub fn chart_one(&mut self, cx: i32, cy: i32) { let k = SIZE / 32; if cx >= 0 && cy >= 0 && cx < k && cy < k { self.charted[(cy * k + cx) as usize] = true; } }
     pub fn is_charted(&self, x: i32, y: i32) -> bool { World::ix(x, y).is_some() && self.charted[(y / 32 * (SIZE / 32) + x / 32) as usize] }
 
-    pub fn dims(p: &Protos, e: Id, dir: u8) -> (i32, i32) { let q = &p.ents[e as usize]; if dir % 2 == 1 { (q.h, q.w) } else { (q.w, q.h) } }
+    pub fn dims(p: &Protos, e: Id, dir: u8) -> (i32, i32) { let q = &p.ents[e as usize]; if q.kind == Kind::Rail { let s = crate::rails::shape(dir); (s.w, s.h) } else if dir % 2 == 1 { (q.h, q.w) } else { (q.w, q.h) } }
 
     pub fn place_raw(&mut self, p: &Protos, e: Id, x: i32, y: i32, dir: u8) -> u32 {
         let (w, h) = World::dims(p, e, dir);
@@ -301,7 +308,8 @@ impl World {
         let mut ent = Ent { id, p: e, x, y, w, h, dir, slots: vec![Stack::default(); slots], out: vec![Stack::default(); out], tracks: vec![Track::default(); tracks], entrance: true, fl: vec![(0, 0); boxes], mods: vec![Stack::default(); q.modules], ..Ent::default() };
         // A silo makes one thing only, and has a slot more for what the rocket carries.
         if q.kind == Kind::Silo { if let Some(r) = (0..p.recipes.len()).find(|r| p.makes(e, *r)) { ent.recipe = Some(r as u16); ent.slots = vec![Stack::default(); p.recipes[r].solid.len() + 1]; } }
-        for ty in y..y + h { for tx in x..x + w { self.grid[(ty * SIZE + tx) as usize] = id; } }
+        if q.kind.rail() { self.rail_version += 1; }
+        if q.kind == Kind::Rail { self.index_rail(id, dir, x, y, true); } else { for ty in y..y + h { for tx in x..x + w { self.grid[(ty * SIZE + tx) as usize] = id; } } }
         self.ents[id as usize] = Some(ent);
         if !q.kind.wild() { if let Err(i) = self.built.binary_search(&id) { self.built.insert(i, id); } self.version += 1; }
         id
@@ -312,10 +320,11 @@ impl World {
 
     pub fn remove(&mut self, id: u32) -> Option<Ent> {
         let e = self.ents.get_mut(id as usize)?.take()?;
-        for ty in e.y..e.y + e.h { for tx in e.x..e.x + e.w { self.grid[(ty * SIZE + tx) as usize] = 0; } }
+        if self.id_at(e.x, e.y) != id && self.rails_on(e.x + crate::rails::shape(e.dir).tiles[0].0, e.y + crate::rails::shape(e.dir).tiles[0].1).contains(&id) { self.index_rail(id, e.dir, e.x, e.y, false); }
+        else { for ty in e.y..e.y + e.h { for tx in e.x..e.x + e.w { self.grid[(ty * SIZE + tx) as usize] = 0; } } }
         for w in &e.wires { if let Some(o) = self.get_mut(*w) { o.wires.retain(|k| *k != id); } }
         self.free.push(id); self.hurt.remove(&id);
-        if let Ok(i) = self.built.binary_search(&id) { self.built.remove(i); self.version += 1; }
+        if let Ok(i) = self.built.binary_search(&id) { self.built.remove(i); self.version += 1; self.rail_version += 1; }
         Some(e)
     }
 
@@ -323,9 +332,10 @@ impl World {
     pub fn blocked(&self, p: &Protos, e: Id, x: i32, y: i32, dir: u8) -> Option<&'static str> {
         let (w, h) = World::dims(p, e, dir);
         let kind = p.ents[e as usize].kind;
+        if kind == Kind::Rail { return self.rail_blocked(p, dir, x, y, crate::rails::Over::Free); }
         for ty in y..y + h { for tx in x..x + w {
             if World::ix(tx, ty).is_none() { return Some("Outside the map"); }
-            if self.id_at(tx, ty) != 0 { return Some("Something is in the way"); }
+            if self.id_at(tx, ty) != 0 || !self.rails_on(tx, ty).is_empty() && !(kind == Kind::Gate && self.level_crossing(tx, ty, dir)) { return Some("Something is in the way"); }
         } }
         if kind == Kind::Pump {
             // The outlet end stands on the shore, the other end in the water.

@@ -86,7 +86,7 @@
   {"id": "electric-engine-unit", "name": "Electric engine unit", "stack": 50, "icon": "motor", "color": "#6d7f93", "tab": "intermediate"},
   {"id": "flying-robot-frame", "name": "Flying robot frame", "stack": 50, "icon": "robot", "color": "#b9bfc6", "tab": "intermediate"},
   {"id": "low-density-structure", "name": "Low density structure", "stack": 50, "icon": "lattice", "color": "#cfa268", "tab": "intermediate"},
-  {"id": "rail", "name": "Rail", "stack": 100, "icon": "rail", "color": "#8c8f92", "tab": "intermediate"},
+  {"id": "rail", "name": "Rail", "stack": 100, "icon": "rail", "color": "#8c8f92", "tab": "intermediate", "place": "rail"},
   {"id": "rocket-fuel", "name": "Rocket fuel", "stack": 20, "icon": "canister", "color": "#d07a2a", "tab": "intermediate", "fuel_kj": 100000},
   {"id": "rocket-part", "name": "Rocket part", "stack": 5, "icon": "rocket", "color": "#d5d8da", "tab": "intermediate"},
   {"id": "satellite", "name": "Satellite", "stack": 1, "icon": "satellite", "color": "#d8c070", "tab": "intermediate"},
@@ -497,7 +497,8 @@
   {"id": "gate", "type": "gate", "w": 1, "h": 1, "mine_ms": 100},
   {"id": "land-mine", "type": "mine", "w": 1, "h": 1, "mine_ms": 500},
   {"id": "artillery-turret", "type": "artillery", "w": 3, "h": 3, "mine_ms": 500},
-  {"id": "cliff", "type": "cliff", "w": 2, "h": 2, "mine_ms": 0}
+  {"id": "cliff", "type": "cliff", "w": 2, "h": 2, "mine_ms": 0},
+  {"id": "rail", "type": "rail", "w": 2, "h": 2, "mine_ms": 200}
  ],
  "technologies": [
   {"id": "electronics", "name": "Electronics", "prereqs": [], "unlocks": ["copper-cable", "electronic-circuit", "inserter", "lab", "small-electric-pole"], "trigger": {"item": "copper-plate", "count": 10}, "count": 0, "unit_ms": 0, "packs": [], "bonus": {}},
