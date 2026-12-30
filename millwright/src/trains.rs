@@ -359,7 +359,7 @@ impl Game {
         *self.s.combat.lost.entry(key).or_insert(0) += 1;
         let at = self.yard.spots.values().flatten().find(|s| s.id == id).copied();
         self.take_car(id);
-        if let Some(s) = at { let t = self.s.world.tick; self.s.combat.show(s.x, s.y, t, Show::Burst { r: T * 3 }); self.s.combat.show(s.x, s.y, t, Show::Wreck { w: 3 }); }
+        if let Some(s) = at { let t = self.s.world.tick; self.s.combat.show(s.x, s.y, t, Show::Burst { r: T * 3 }); self.s.combat.ruin(s.x, s.y, 3); }
         self.tell(format!("Destroyed: {name}"));
     }
 

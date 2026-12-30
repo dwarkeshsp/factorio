@@ -46,7 +46,8 @@ pub fn parts(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, list: &[Ghost], x0: 
         let g = &list[i];
         let q = &p.ents[g.p as usize];
         let (alpha, tint) = look(i);
-        let (sx, sy) = (x0 + g.x * z, y0 + g.y * z);
+        let n = g.set.setup.nudge;
+        let (sx, sy) = (x0 + g.x * z + n.0 as i32 * z / T, y0 + g.y * z + n.1 as i32 * z / T);
         let (w, h) = World::dims(p, g.p, g.dir);
         if q.kind == Kind::Rail { crate::train_view::piece(cv, sp, g.dir, (sx, sy), z, alpha, tint); continue; }
         if belt(q.kind) {

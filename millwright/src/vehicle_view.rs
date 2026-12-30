@@ -282,7 +282,7 @@ impl Ui {
         if g.has_gear("legs") { v.push((Glyph::Legs, !g.driven().and_then(|i| g.car(i)).map_or(g.s.garage.legs_off, |c| c.legs_off), "Exoskeletons on or off  Alt+E")); }
         if g.has_gear("roboport") { v.push((Glyph::Port, !g.s.garage.port_off, "Personal roboport on or off  Alt+F")); }
         if g.has_spiders() { v.push((Glyph::Spider, t == Tool::Spider, "Spidertron remote  Alt+A")); }
-        if g.has_zap() { v.push((Glyph::Zap, t == Tool::Zap, "Discharge defense remote")); }
+        if g.has_zap() { v.push((Glyph::Zap, t == Tool::Zap, "Discharge defense remote  Alt+Y")); }
         v
     }
     /// Close the windows of vehicles and armors that are gone.

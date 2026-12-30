@@ -96,7 +96,7 @@ impl Game {
         let Some(what) = self.p.combat.shell_item else { return false };
         b.wait += 60_000;
         let fly = dist(from, at) / PACE + 20;
-        self.s.combat.shots.push(Shot { from, to: at, start: t, land: t + fly as u64, by: None, fuel: 0, what: Some(what), pct: 100 + self.power(Fits::Artillery).0, foe: None });
+        self.s.combat.shots.push(Shot { from, to: at, start: t, land: t + fly as u64, by: None, fuel: 0, what: Some(what), pct: 100 + self.power(Fits::Artillery).0, foe: None, dry: false });
         self.s.combat.show(from.0, from.1, t, Show::Muzzle { way: b.phase as u8 });
         if b.flare != 0 { let k = b.flare; self.s.combat.flares.retain(|f| f.id != k); }
         b.at = None; b.flare = 0;

@@ -19,7 +19,7 @@ pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32)
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 /// What the item selection window is choosing for.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), Answer(usize), /** The one thing a slot of the inventory is kept for, and the picture on a tag. */ Slot(usize), Tag, Trunk(usize) }
+pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), Answer(usize), /** The one thing a slot of the inventory is kept for, and the picture on a tag. */ Slot(usize), Tag, Trunk(usize), /** An enemy for a turret's list. */ Prey(usize) }
 /// The text box being typed in.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed, /** The settings of a map as text. */ Exchange }
@@ -31,7 +31,7 @@ pub enum Act {
     Strip(crate::strip::Strip), HelpPage(u8), Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, /** The small map. */ Small, TechArea,
     Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Auto, Rack, Alarm, Armor, /** A stack in the open body, the robots that follow, and pollution on the map. */ Body(usize), Followers, Gun(usize), Ammo(usize), TechBar(bool), ListBar(usize),
     /// Settings of the open machine: a filter slot, filter meaning, preferred side, chest limit, and hand size.
-    Sieve(usize), Except(bool), Side(usize, i8), Limit, Hand(i8),
+    Sieve(usize), Aim(usize), AimOnly, Prey(crate::aims::Prey), Except(bool), Side(usize, i8), Limit, Hand(i8),
     /// Empty the pipes the open thing is part of.
     Flush,
     /// A chest's requests: a slot, more or fewer, and the two switches.
@@ -63,6 +63,8 @@ pub enum Elem {
     Field { r: R, text: String, hint: &'static str, field: Field, on: bool, all: bool },
     Graph { r: R, lines: Vec<(C, Vec<i64>)>, top: i64, unit: String },
     Icon { r: R, item: Id },
+    /// A slot with a kind of enemy.
+    Prey { r: R, prey: Option<crate::aims::Prey>, name: String, act: Act },
     /// The world being made, seen from above.
     Glimpse { r: R },
     /// Equipment lying in a grid, over all the cells it takes up.
@@ -84,7 +86,7 @@ impl Elem {
     pub fn target(&self) -> Option<(R, Act)> {
         match self {
             Elem::Circuit(b) => b.target(),
-            Elem::Slot { r, act, .. } | Elem::Button { r, act, .. } | Elem::Area { r, act } | Elem::Tab { r, act, .. } | Elem::Glyph { r, act, .. } | Elem::Paper { r, act, .. } | Elem::Piece { r, act, .. } => Some((*r, *act)),
+            Elem::Prey { r, act, .. } | Elem::Slot { r, act, .. } | Elem::Button { r, act, .. } | Elem::Area { r, act } | Elem::Tab { r, act, .. } | Elem::Glyph { r, act, .. } | Elem::Paper { r, act, .. } | Elem::Piece { r, act, .. } => Some((*r, *act)),
             Elem::TechCard { r, t, .. } => Some((*r, Act::Tech(*t))), Elem::Field { r, field, .. } => Some((*r, Act::Focus(*field))),
             Elem::Panel { r, .. } => Some((*r, Act::Panel)), _ => None,
         }
@@ -108,6 +110,8 @@ pub struct More {
     pub strip: Vec<(u8, bool)>, pub strip_open: bool, pub strip_grab: Option<usize>, /** The first save in sight, and the map of one as text. */ pub file_row: usize, pub map_text: String, /** The filter of a slot that was copied. */ pub sieve: Option<Id>, /** The page of the list of controls. */ pub help: u8,
     /// The page of the character window: crafting, logistics, abilities.
     pub page: u8,
+    /// The place in a turret's list that is being dragged.
+    #[serde(skip)] pub aim: Option<usize>,
     /// The vehicle whose window shows its logistics instead of its trunk.
     pub car_page: Option<u32>,
     /// The group of requests the chosen request is in, and the group for which the list of names is open.
@@ -227,7 +231,7 @@ impl Ui {
             Open::Trains => self.trains_window(g, &mut v),
         }
         self.rail_menu(g, &mut v);
-        if self.pick.is_some() { self.picker(g, &mut v); }
+        if let Some(Pick::Prey(_)) = self.pick { self.prey_picker(g, &mut v); } else if self.pick.is_some() { self.picker(g, &mut v); }
         self.signals(g, &mut v);
         self.strip_list(g, &mut v);
         v
@@ -410,6 +414,7 @@ impl Ui {
             Kind::Turret => { rule(&mut c, &mut ly); label(&mut c, lx, ly + 12, "Ammunition"); slot(&mut c, lx + 90, ly, &e.slots[0], None, SlotRef::Slot(0)); ly += 54; }
             _ => {}
         }
+        if crate::aims::chooses(q.kind) { rule(&mut c, &mut ly); ly = self.aims_window(g, e, lx, ly, &mut c); }
         if holds_fluid(q.kind) {
             let some = g.layout.seg_of.get(&(id, 0)).map_or(false, |s| g.layout.segs[s].amount > 0);
             rule(&mut c, &mut ly);
@@ -456,6 +461,10 @@ impl Ui {
             Kind::Splitter if all => {
                 for (io, t) in ["Prefers input", "Prefers output"].iter().enumerate() { if e.setup.prio[io] != 0 { f.push(format!("{t} {}", if e.setup.prio[io] < 0 { "left" } else { "right" })); } }
                 if let Some(i) = e.setup.filters.first() { f.push(format!("Filter: {}", g.p.items[*i as usize].name.to_lowercase())); }
+            }
+            k if all && crate::aims::chooses(k) => {
+                let names: Vec<_> = e.setup.targets.iter().map(|t| t.name(&g.p).to_lowercase()).collect();
+                if !names.is_empty() { f.push(if e.setup.only_targets { "Aims only at:" } else { "Aims first at:" }.into()); f.extend(names); } else if e.setup.only_targets { f.push("Aims at nothing: its list is empty".into()); }
             }
             Kind::Chest if all => if let Some(k) = e.setup.limit { f.push(format!("Machines fill {k} slots")); },
             _ => {}
@@ -584,10 +593,10 @@ impl Ui {
         else if up { self.zoom = (self.zoom + 1).min(ZOOMS.len() - 1); } else { self.zoom = self.zoom.saturating_sub(1); }
     }
     pub fn mouse_up(&mut self, g: &mut Game, b: Mouse) {
-        self.panning = None; self.bar = None; self.moving = None; self.more.rail.drag = None; self.more.strip_grab = None; self.tag_drop(g);
+        self.panning = None; self.bar = None; self.moving = None; self.more.rail.drag = None; self.more.strip_grab = None; self.tag_drop(g); self.aim_drop(g);
         if let Some((t, m)) = self.card.take() { if (m.0 - self.mouse.0).abs().max((m.1 - self.mouse.1).abs()) <= 4 { let now = g.s.world.tick; let twice = self.more.tapped.map_or(false, |x| x.0 == t && now < x.1 + 30); self.more.tapped = (!twice).then_some((t, now)); self.tech = t; if self.shift && self.ctrl { self.put_first(g, t); } else if self.shift || twice { self.enqueue(g, t); } } } self.sweep = None;
         let pl = &mut g.s.player;
-        match b { Mouse::Right => pl.right = false, Mouse::Left => { pl.left = false; pl.last_built = None; pl.line = None; pl.planning = None; } Mouse::Middle => {} }
+        match b { Mouse::Right => { pl.right = false; pl.throwing = None; } Mouse::Left => { pl.left = false; pl.last_built = None; pl.line = None; pl.planning = None; } Mouse::Middle => {} }
         pl.same_press = false;
         let Some((from, right)) = self.select else { return };
         self.aim(g);
@@ -652,7 +661,7 @@ impl Ui {
             else if let Some(c) = g.s.player.copied.clone() { self.sweep = Some(Sweep::Paste { last: id }); if reach { g.paste_settings(id, c.0, &c.1); g.say("Settings pasted"); } else { g.say("Too far away to reach"); } }
             return;
         }
-        if g.hand_uses() == Some(right) { g.use_hand(); return; }
+        if g.hand_uses() == Some(right) { g.use_hand(); g.s.player.throwing = g.s.player.hand.get().filter(|_| right); return; }
         if right && !self.afar() && (id == 0 || kind.map_or(false, |k| matches!(k, Kind::Belt | Kind::Pole))) && g.robot_near(ax, ay + T).is_some() && g.catch_robot(ax, ay + T) { return; }
         if !right && !self.afar() && id == 0 && g.s.player.hand.get().map_or(false, |i| g.p.items[i as usize].robot.is_some()) { g.release_robot(ax, ay + T); return; }
         if right { if !g.minable(ax, ay) { g.say(if World::ix(ax.div_euclid(T), ay.div_euclid(T)).map_or(false, |i| g.s.world.ore[i].n > 0 && g.s.world.ore[i].item == g.p.uranium) { "Uranium ore can't be mined by hand: it takes an electric mining drill and sulfuric acid" } else { "Nothing to mine there" }); } g.s.player.right = true; return; }
@@ -754,7 +763,7 @@ impl Ui {
                 Some(Pick::Tag) => if let Open::Tag(k) = self.open { if let Some(t) = g.s.player.notes.tags.get_mut(&k) { t.icon = Some(i); } },
                 Some(Pick::Icon(k)) => if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons[k] = i; } else { d.icons.push(i); } },
                 Some(Pick::Trunk(k)) => if let Open::Car(id) = self.open { if let Some(c) = g.car_mut(id) { c.kept.insert(k as u16, i); } },
-                None => {}
+                Some(Pick::Prey(_)) | None => {}
             } self.pick = None; self.search.clear(); }
             Act::Take(i) => self.sheet_click(g, i, right),
             Act::Lib(a) => self.lib_press(g, a, right),
@@ -772,6 +781,8 @@ impl Ui {
             Act::DraftIcon(k) => if right { if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons.remove(k); } } } else { self.pick = Some(Pick::Icon(k)); self.search.clear(); },
             Act::Wild => g.decon_of(self.more.planner).wild ^= true,
             Act::Pick(r) => if let Open::Entity(id) = self.open { if self.held_back(g, id) { return; } set_recipe(g, id, r); },
+            Act::Aim(k) => self.aim_press(g, k, right), Act::Prey(q) => self.prey_choose(g, q),
+            Act::AimOnly => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.only_targets = !s.only_targets); },
             Act::Sieve(k) => if let Open::Entity(id) = self.open {
                 let held = g.s.player.hand.get();
                 if right { g.adjust(id, |s| if k < s.filters.len() { s.filters.remove(k); }); } else { self.pick = Some(Pick::Set(k)); self.search.clear(); if let Some(i) = held { self.press(g, Act::Choose(i), b); } }

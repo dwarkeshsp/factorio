@@ -40,7 +40,7 @@ pub const SETTINGS: [Setting; N] = [
     yes("expansion", "Enemies found new bases", 1),
     num("expansion.distance", "How far from their bases", 7, &[2, 3, 5, 7, 10, 14, 20], "chunks"),
     num("expansion.least", "Smallest group", 5, &[1, 2, 5, 10, 15, 20], ""), num("expansion.most", "Largest group", 20, &[5, 10, 20, 30, 40, 50], ""),
-    num("expansion.soonest", "Shortest wait", 10, &[1, 2, 4, 10, 20, 30, 60], "min"), num("expansion.latest", "Longest wait", 60, &[10, 20, 30, 60, 90, 120, 180], "min"),
+    num("expansion.soonest", "Shortest wait", 4, &[1, 2, 4, 10, 20, 30, 60], "min"), num("expansion.latest", "Longest wait", 60, &[10, 20, 30, 60, 90, 120, 180], "min"),
     yes("evolution", "Enemies evolve", 1),
     num("evolution.time", "By time", 40, &[0, 10, 20, 40, 80, 120, 150, 200, 300, 400], ""), num("evolution.nests", "By nests destroyed", 200, &[0, 50, 100, 200, 300, 400, 600, 1000], ""),
     num("evolution.pollution", "By pollution", 9, &[0, 3, 6, 9, 10, 12, 15, 20, 30], ""),
