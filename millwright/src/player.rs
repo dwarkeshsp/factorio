@@ -33,6 +33,8 @@ pub struct Player {
     /// What is being mined and how far along, in tick-thousandths.
     pub mining: Option<(u32, i32, i32)>, pub mine_prog: i64, pub mining_pct: i64,
     /// Held keys and buttons, as (left, right) and [w, d, s, a].
+    /// Looking at a place from afar: what is in the hand is only planned there.
+    #[serde(default)] pub afar: bool,
     pub keys: [bool; 4], pub left: bool, pub right: bool, pub aim: (i32, i32), pub aim_world: bool,
     pub last_built: Option<(i32, i32)>,
     /// The first tile of a belt being dragged out, so that it stays in line.
@@ -54,7 +56,7 @@ impl std::ops::DerefMut for Player { fn deref_mut(&mut self) -> &mut crate::weap
 impl Player {
     pub fn new(p: &Protos, start: (i32, i32)) -> Player {
         let mut pl = Player { x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, mined: false, spent: None, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
-            quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), logi: Default::default(), f: Default::default() };
+            quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, afar: false, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), logi: Default::default(), f: Default::default() };
         for (i, n) in &p.start_items { pl.add(p, *i, *n); }
         pl
     }
@@ -213,8 +215,7 @@ impl Game {
             else if self.by_hand(tx, ty) {
                 if self.dist_to(tx * T + T / 2, ty * T + T / 2) * 10 <= self.p.character.resource_reach_x10 * T { Some((0, tx, ty)) } else { if !self.s.player.mined { self.say("Too far away to mine: walk closer to the ore"); } None }
             } else { None };
-        if id == 0 { if let Some((k, _)) = self.s.player.plans.ghost_at(tx, ty) { if let Some(g) = self.s.player.plans.drop_ghost(k) { self.did("Removed plans", vec![Step::Del(g)]); } return; } }
-        if let (0, Wish::Lay(i)) = (id, self.s.player.plans.wish(tx, ty)) { self.s.player.plans.set_wish(tx, ty, Wish::None); self.did("Removed plans", vec![Step::Wish { x: tx, y: ty, from: Wish::Lay(i), to: Wish::None }]); return; }
+        if id == 0 && (self.s.player.plans.ghost_at(tx, ty).is_some() || matches!(self.s.player.plans.wish(tx, ty), Wish::Lay(_))) { self.unplan(tx, ty); return; }
         if target != self.s.player.mining { self.s.player.mining = target; self.s.player.mine_prog = 0; }
         let Some((id, x, y)) = target else { return };
         let speed = self.p.character.mining_speed_pm * self.s.player.mining_pct / 100;
@@ -311,7 +312,7 @@ impl Game {
     pub fn ghost_problem(&self) -> Option<&'static str> {
         let (e, x, y, dir) = self.ghost()?;
         let (w, h) = World::dims(&self.p, e, dir);
-        if self.dist_to(x * T + w * T / 2, y * T + h * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
+        if !self.s.player.afar && self.dist_to(x * T + w * T / 2, y * T + h * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
         if self.replaceable(e, x, y, dir) || self.belts_under(e, x, y, dir).is_some() { return None; }
         self.no_room(e, x, y, dir, self.flip_for(e))
     }
@@ -373,7 +374,7 @@ impl Game {
     pub fn paving_problem(&self) -> Option<&'static str> {
         let i = self.paver()?;
         let (x, y, n) = self.brush();
-        if self.s.player.tool == Tool::None && self.dist_to(x * T + n * T / 2, y * T + n * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
+        if self.s.player.tool == Tool::None && !self.s.player.afar && self.dist_to(x * T + n * T / 2, y * T + n * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
         if (y..y + n).any(|ty| (x..x + n).any(|tx| self.can_pave(i, tx, ty))) { return None; }
         Some(if self.p.items[i as usize].fills { "Goes only on water" } else if (y..y + n).all(|ty| (x..x + n).all(|tx| self.s.world.is_water(tx, ty))) { "Cannot build on water" } else { return None })
     }

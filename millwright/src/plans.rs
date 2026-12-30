@@ -288,6 +288,17 @@ impl Game {
         if water { return Fit::Blocked; }
         match self.s.world.floor.get(&(x, y)) { Some(o) if *o == i => Fit::Same, Some(_) => Fit::Swap, None => Fit::Free }
     }
+    /// Take away what is planned for a tile.
+    pub fn unplan(&mut self, x: i32, y: i32) {
+        if let Some((k, _)) = self.s.player.plans.ghost_at(x, y) { if let Some(g) = self.s.player.plans.drop_ghost(k) { self.did("Removed plans", vec![Step::Del(g)]); } return; }
+        if let Wish::Lay(i) = self.s.player.plans.wish(x, y) { self.s.player.plans.set_wish(x, y, Wish::None); self.did("Removed plans", vec![Step::Wish { x, y, from: Wish::Lay(i), to: Wish::None }]); }
+    }
+    /// Mark one thing for removal.
+    pub fn mark_one(&mut self, id: u32) {
+        let Some(e) = self.s.world.get(id) else { return };
+        let (g, w) = (self.as_ghost(e), wild(self.p.ents[e.p as usize].kind));
+        if self.mark(id) { let n = self.p.ents[g.p as usize].name.to_lowercase(); if !w { self.did(&format!("Marked {n}"), vec![Step::Del(g)]); } }
+    }
     /// Plan the floor of a tile, noting the change.
     fn plan_floor(&mut self, x: i32, y: i32, to: Wish, steps: &mut Vec<Step>) {
         let from = self.s.player.plans.wish(x, y);

@@ -25,10 +25,10 @@ pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), 
 pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize) }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Glyph { Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
+pub enum Glyph { Alerts, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
-    Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, TechArea,
+    Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, /** The small map. */ Small, TechArea,
     Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Auto, Rack, Alarm, Armor, Gun(usize), Ammo(usize), TechBar(bool), ListBar(usize),
     /// Settings of the open machine: a filter slot, filter meaning, preferred side, chest limit, and hand size.
     Sieve(usize), Except(bool), Side(usize, i8), Limit, Hand(i8),
@@ -36,7 +36,7 @@ pub enum Act {
     Flush,
     /// A chest's requests: a slot, more or fewer, and the two switches.
     Ask(usize, usize), AskMore(i32), Buffers, Rid,
-    Own(crate::personal::Own), Lib(crate::library::Lib),
+    Own(crate::personal::Own), Lib(crate::library::Lib), /** A sign that something is wrong, and the switch for its kind. */ Alert(crate::alerts::Alarm, usize), AlertOn(crate::alerts::Alarm),
 }
 pub enum Elem {
     Panel { r: R, title: String },
@@ -77,7 +77,7 @@ impl R { pub const fn new(x: i32, y: i32, w: i32, h: i32) -> R { R { x, y, w, h 
 
 /// A drag that does the same thing to every building the pointer passes over.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Sweep { Give { half: bool, last: u32 }, Paste { last: u32 }, /** Blueprints side by side, with this much force. */ Stamp { first: (i32, i32), last: (i32, i32), force: u8 } }
+pub enum Sweep { Give { half: bool, last: u32 }, Paste { last: u32 }, /** From afar: marks what the pointer passes over for removal. */ Mark { last: u32 }, /** Blueprints side by side, with this much force. */ Stamp { first: (i32, i32), last: (i32, i32), force: u8 } }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mouse { Left, Right, Middle }
 
@@ -90,6 +90,8 @@ pub struct More {
     /// The group of requests the chosen request is in, and the group for which the list of names is open.
     pub section: usize, pub names: Option<usize>,
     /// The book that is open in the library, the planner that is open, and the sheet that a second click throws away.
+    /// The middle of the view while looking from afar, in world units.
+    pub far: Option<(i32, i32)>, /** The map instead of the world itself. */ pub chart: bool, /** The switches for alerts are shown; the place the next click on an alert goes to. */ pub alerts: bool, pub next_alert: usize, pub keys: [bool; 4],
     pub folder: Option<usize>, pub planner: Option<usize>, pub sure: Option<usize>,
     /// Left out of the blueprint being set up; its questions are shown instead of its parts.
     pub no_tiles: bool, pub no_mods: bool, pub params: bool,
@@ -101,7 +103,7 @@ pub struct Ui {
     pub w: i32, pub h: i32, pub open: Open, pub mouse: (i32, i32), pub shift: bool, pub ctrl: bool, pub zoom: usize,
     /// Whether machines show what they make, and whether the Alt key is down and has been used as part of a combination.
     pub alt: bool, pub alt_down: bool, pub alt_used: bool,
-    pub tech: usize, pub tech_pan: (i32, i32), pub map_zoom: i32, pub map_pan: (i32, i32), pub panning: Option<(i32, i32)>,
+    pub tech: usize, pub tech_pan: (i32, i32), pub map_zoom: i32, pub panning: Option<(i32, i32)>,
     pub pick: Option<Pick>, pub field: Option<Field>, pub search: String, pub tab: usize,
     /// Production window: which list, which span of time, and the lines picked out.
     pub stat_tab: usize, pub span: usize, pub only: Vec<Id>,
@@ -154,12 +156,12 @@ pub fn holds_fluid(k: Kind) -> bool { matches!(k, Kind::Pipe | Kind::PipeGround 
 
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
-        Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, alt_down: false, alt_used: false, tech: 0, tech_pan: (0, 0), map_zoom: 3, map_pan: (0, 0), panning: None,
+        Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, alt_down: false, alt_used: false, tech: 0, tech_pan: (0, 0), map_zoom: 3, panning: None,
             pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, rows: [0, 0], won: 0, asking: None, more: Default::default(), all: false, bar: None, card: None }
     }
-    pub fn scale(&self) -> i32 { ZOOMS[self.zoom] }
-    pub fn to_world(&self, g: &Game, m: (i32, i32)) -> (i32, i32) { let z = self.scale(); (g.s.player.x + (m.0 - self.w / 2) * T / z, g.s.player.y + (m.1 - self.h / 2) * T / z) }
-    pub fn to_screen(&self, g: &Game, x: i32, y: i32) -> (i32, i32) { let z = self.scale(); (self.w / 2 + ((x - g.s.player.x) * z).div_euclid(T), self.h / 2 + ((y - g.s.player.y) * z).div_euclid(T)) }
+    pub fn scale(&self) -> i32 { if self.more.chart { self.map_zoom } else { ZOOMS[self.zoom] } }
+    pub fn to_world(&self, g: &Game, m: (i32, i32)) -> (i32, i32) { let (z, c) = (self.scale(), self.centre(g)); (c.0 + (m.0 - self.w / 2) * T / z, c.1 + (m.1 - self.h / 2) * T / z) }
+    pub fn to_screen(&self, g: &Game, x: i32, y: i32) -> (i32, i32) { let (z, c) = (self.scale(), self.centre(g)); (self.w / 2 + ((x - c.0) * z).div_euclid(T), self.h / 2 + ((y - c.1) * z).div_euclid(T)) }
 
     // ---- what is on the screen ----
 
@@ -168,16 +170,17 @@ impl Ui {
     fn list(&self, g: &Game, full: bool) -> Vec<Elem> {
         let mut v = vec![];
         let (w, h) = (self.w, self.h);
+        if self.more.chart { v.push(Elem::Area { r: R::new(0, 0, w, h), act: Act::MapArea }); }
+        if self.afar() && self.open == Open::None { v.push(Elem::Label { x: 12, y: 8, size: 13, bold: true, text: if self.more.chart { "Map.  Drag or W A S D: move.  Wheel in: the world itself.  Planning tools work here too.  M or E: back" } else { "Seen from afar: you can plan, mark and change settings.  W A S D: move.  Wheel out: map.  M: back" }.into(), c: rgb(0xffe9b0) }); }
         self.bottom(g, &mut v);
         self.corner(g, &mut v);
         let (ax, ay) = self.place(868, 440);
         crate::combat_view::scene(g, self, &mut v);
         match self.open {
-            Open::None => {}
+            Open::None | Open::Map => {}
             Open::Character => { self.inventory(g, ax, ay, &mut v, "Character"); self.person(g, ax + 436, ay, full, &mut v); v.push(close(ax + 864, ay)); }
             Open::Entity(id) => if g.s.world.get(id).is_some() { self.inventory(g, ax, ay, &mut v, "Inventory"); self.entity(g, id, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); },
             Open::Tech => self.techs(g, &mut v),
-            Open::Map => { v.push(Elem::Area { r: R::new(0, 0, w, h), act: Act::MapArea }); v.push(Elem::Label { x: 14, y: 10, size: 14, bold: true, text: "Map. Drag to move, scroll to zoom, M or E to close".into(), c: TEXT }); }
             Open::Stats => self.stats(g, &mut v), Open::Power(id) => self.power(g, id, &mut v),
             Open::Help => self.help(&mut v), Open::Victory => self.victory(g, &mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v), Open::Strings => self.strings(&mut v), Open::Answers => self.answers(g, &mut v),
         }
@@ -448,7 +451,8 @@ impl Ui {
 
     /// Point the character's aim at what is under the mouse. Called before every tick, since the view moves with the character.
     pub fn aim(&mut self, g: &mut Game) {
-        let over = self.under(g).is_some();
+        let over = self.under(g).map_or(false, |a| a != Act::MapArea);
+        g.s.player.afar = self.afar();
         let a = self.to_world(g, self.mouse);
         let busy = g.s.player.left || self.sweep.is_some();
         // A fast drag is filled in half a tile at a time so that rows have no gaps.
@@ -469,11 +473,12 @@ impl Ui {
             if c != last { self.sweep = Some(Sweep::Stamp { first, last: c, force }); g.place_print(&pr, c.0, c.1, force, "Planned"); }
             return;
         }
+        if let Sweep::Mark { .. } = w { self.mark_afar(g); return; }
         let id = g.entity_under(g.s.player.aim.0, g.s.player.aim.1);
         let (Sweep::Give { last, .. } | Sweep::Paste { last }) = w else { return };
         if id == last { return; }
         self.sweep = Some(match w { Sweep::Give { half, .. } => Sweep::Give { half, last: id }, _ => Sweep::Paste { last: id } });
-        if id == 0 || !g.in_reach(id) { return; }
+        if id == 0 || !self.touch(g, id) { return; }
         let kind = g.p.ents[g.s.world.get(id).unwrap().p as usize].kind;
         match w {
             Sweep::Give { half, .. } => if openable(kind) && kind != Kind::Splitter { self.quick_transfer(g, id, half); },
@@ -487,21 +492,21 @@ impl Ui {
         if let Some(f) = self.moving { let d = by(f); self.off = (self.off.0 + d.0, self.off.1 + d.1); self.moving = Some(self.mouse); }
         if let Some(f) = self.panning {
             let d = by(f);
-            if let (Open::Tech, Some(down)) = (self.open, self.bar) { self.move_bar(&g.p, down, d); } else if self.open == Open::Tech { self.move_tree(&g.p, d.0, d.1); } else { self.map_pan.0 += d.0 * T / self.map_zoom; self.map_pan.1 += d.1 * T / self.map_zoom; }
+            if let (Open::Tech, Some(down)) = (self.open, self.bar) { self.move_bar(&g.p, down, d); } else if self.open == Open::Tech { self.move_tree(&g.p, d.0, d.1); } else { self.pan_view(d.0, d.1); }
             self.panning = Some(self.mouse);
         }
         self.aim(g);
     }
     pub fn scroll(&mut self, g: &mut Game, up: bool) {
         let n = if up { 1 } else { -1 };
-        if self.open == Open::Map { self.map_zoom = (self.map_zoom + n).clamp(1, 10); }
-        else if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
+        if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
         else if self.open == Open::Library && self.pick.is_none() { let n0 = g.s.player.plans.sheets_in(self.more.folder).len() as i32; self.rows[0] = (self.rows[0] - n).clamp(0, ((n0 + 6) / 7 - 3).max(0)); }
         else if self.pick.is_none() && self.under(g).is_some() && match self.open { Open::Character => self.more.page == 1, Open::Entity(id) => g.s.world.get(id).and_then(|e| g.p.ents[e.p as usize].role).map_or(false, |r| r.asks()), _ => false } { self.move_groups(g, -n); }
         else if matches!(self.open, Open::Stats | Open::Power(_)) { let i = self.list_side(); self.move_list(g, i, -n); }
-        else if self.open != Open::None && self.under(g).is_some() && !matches!(self.under(g), Some(Act::Quick(_) | Act::Bar(_) | Act::Do(_) | Act::OpenTech)) {}
+        else if self.open != Open::None && self.under(g).is_some() && !matches!(self.under(g), Some(Act::MapArea | Act::Quick(_) | Act::Bar(_) | Act::Do(_) | Act::OpenTech)) {}
         else if self.shift && g.s.player.tool == Tool::Paste { let l = &mut g.s.player.plans; let k = l.clips.len(); if k > 0 { l.clip = (l.clip + if up { 1 } else { k - 1 }) % k; g.say(format!("Copy {} of {k}", g.s.player.plans.clip + 1)); } }
         else if self.shift && matches!(g.s.player.tool, Tool::Print(_)) { let Tool::Print(i) = g.s.player.tool else { return }; if g.s.player.plans.leaf(i, !up) { let t = g.held_sheet().map(|s| s.1.title()).unwrap_or_default(); g.say(t); } }
+        else if self.afar() { self.zoom_afar(g, up); }
         else if up { self.zoom = (self.zoom + 1).min(ZOOMS.len() - 1); } else { self.zoom = self.zoom.saturating_sub(1); }
     }
     pub fn mouse_up(&mut self, g: &mut Game, b: Mouse) {
@@ -532,7 +537,7 @@ impl Ui {
         if self.field.map_or(false, |f| act != Some(Act::Focus(f))) { self.leave_field(g); }
         if self.more.names.is_some() && !matches!(act, Some(Act::Own(_))) { self.more.names = None; }
         if self.bar_menu.is_some() && !matches!(act, Some(Act::SetBar(..) | Act::Bar(_))) { self.bar_menu = None; }
-        if let Some(act) = act { self.press(g, act, b); return; }
+        if let Some(act) = act.filter(|a| *a != Act::MapArea || !self.plans_on_map(g)) { self.press(g, act, b); return; }
         let right = b == Mouse::Right;
         if b == Mouse::Middle { return; }
         let (ax, ay) = g.s.player.aim;
@@ -542,14 +547,15 @@ impl Ui {
         if tool.selects() { if self.select.is_none() { self.select = Some(((ax.div_euclid(T), ay.div_euclid(T)), right)); } return; }
         if let (false, Some(pr)) = (right, g.held_print().cloned()) { let c = g.print_corner(&pr); if pr.params.is_empty() { self.sweep = Some(Sweep::Stamp { first: c, last: c, force }); } self.stamp(g, pr, c, force); return; }
         if matches!(tool, Tool::Print(_)) && !right { g.say("This book is empty"); return; }
-        if !right && g.paver().is_some() && (force > 0 || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.planning = Some(force); g.plan_brush(); return; }
+        if !right && g.paver().is_some() && (force > 0 || self.afar() || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.planning = Some(force); g.plan_brush(); return; }
         let id = g.entity_under(ax, ay);
-        let reach = id != 0 && g.in_reach(id);
+        let reach = id != 0 && self.touch(g, id);
         let kind = g.s.world.get(id).map(|e| g.p.ents[e.p as usize].kind);
         let building = g.ghost().is_some();
         // A building already there is opened or emptied as with an empty hand, unless the ghost may take its place.
         let through = force == 0 && kind.map_or(false, openable) && (self.ctrl || g.ghost_problem().is_some());
-        if building && !right && !through && (force > 0 || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.last_built = None; g.s.player.planning = Some(force); g.plan_at_aim(force); return; }
+        if building && !right && !through && (force > 0 || self.afar() || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.last_built = None; g.s.player.planning = Some(force); g.plan_at_aim(force); return; }
+        if self.afar() && !self.shift { self.click_afar(g, right); return; }
         if self.ctrl && kind.map_or(true, |k| openable(k) && k != Kind::Splitter) {
             if id == 0 || reach { self.sweep = Some(Sweep::Give { half: right, last: id }); if id != 0 { self.quick_transfer(g, id, right); } else { g.say("Nothing there to put items in or take them from"); } } else { g.say("Too far away to reach"); }
             return;
@@ -577,11 +583,13 @@ impl Ui {
         let p = g.p.clone();
         match act {
             Act::Panel | Act::Look(_) | Act::Rack | Act::Alarm => {}
+            Act::Alert(a, i) => self.alert_click(g, a, i, right),
+            Act::AlertOn(a) => g.s.alerts.off ^= 1 << a as u8,
             Act::Armor => g.armor_click(self.shift || self.ctrl),
             Act::Gun(i) | Act::Ammo(i) => g.rack_click(i, matches!(act, Act::Gun(_)), self.shift || self.ctrl),
             Act::Title => self.moving = Some(self.mouse),
             Act::Close => if self.pick.is_some() { self.pick = None; self.search.clear(); } else { self.show(Open::None); },
-            Act::MapArea if g.s.player.tool == Tool::Artillery && !right => { let (x, y) = crate::view::map_tile(g, self, self.mouse); g.call_fire(x * T + T / 2, y * T + T / 2); }
+            Act::Small => { let (x, y) = (self.mouse.0 - (self.w - 111), self.mouse.1 - 109); if !self.afar() { self.toggle_map(g); } self.more.far = Some((g.s.player.x + x * T, g.s.player.y + y * T)); }
             Act::MapArea | Act::TechArea => self.panning = Some(self.mouse),
             Act::TechBar(down) => { self.panning = Some(self.mouse); self.bar = Some(down); }
             Act::OpenTech => self.toggle(g, Open::Tech),
@@ -644,7 +652,7 @@ impl Ui {
             Act::Filter(k) => if right { let d = g.decon_of(self.more.planner); if k >= 100 { if k - 100 < d.tiles.len() { d.tiles.remove(k - 100); } } else if k < d.only.len() { d.only.remove(k); } } else { self.pick = Some(Pick::Only(k)); self.search.clear(); },
             Act::DraftIcon(k) => if right { if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons.remove(k); } } } else { self.pick = Some(Pick::Icon(k)); self.search.clear(); },
             Act::Wild => g.decon_of(self.more.planner).wild ^= true,
-            Act::Pick(r) => if let Open::Entity(id) = self.open { set_recipe(g, id, r); },
+            Act::Pick(r) => if let Open::Entity(id) = self.open { if self.held_back(g, id) { return; } set_recipe(g, id, r); },
             Act::Sieve(k) => if let Open::Entity(id) = self.open {
                 let held = g.s.player.hand.get();
                 if right { g.adjust(id, |s| if k < s.filters.len() { s.filters.remove(k); }); } else { self.pick = Some(Pick::Set(k)); self.search.clear(); if let Some(i) = held { self.press(g, Act::Choose(i), b); } }
@@ -661,10 +669,11 @@ impl Ui {
             Act::Ent(SlotRef::Slot(i)) if self.limiting => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.limit = Some(i as u16)); self.limiting = false; },
             Act::Auto => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.auto = !s.auto); },
             Act::Launch => if let Open::Entity(id) = self.open { if g.launch(id) && g.s.stats.rockets == 1 { self.won = g.s.world.tick; self.show(Open::None); } },
-            Act::ClearRecipe => if let Open::Entity(id) = self.open { clear_recipe(g, id); },
+            Act::ClearRecipe => if let Open::Entity(id) = self.open { if self.held_back(g, id) { return; } clear_recipe(g, id); },
             Act::Inv(i) => {
                 let s = g.s.player.inv.get(i).copied().unwrap_or_default();
                 g.s.player.tool = Tool::None;
+                if let (Open::Entity(id), true) = (self.open, self.shift || self.ctrl) { if !g.in_reach(id) { g.say("Too far away to put things in"); return; } }
                 // An empty slot stands for everything carried.
                 if s.n == 0 && self.ctrl { if let Open::Entity(id) = self.open { for s in g.s.player.inv.clone() { if s.n > 0 { let k = g.insert_worn(id, s.some(if right { (s.n + 1) / 2 } else { s.n }), true); g.s.player.take(s.item, k); } } } return; }
                 if s.n > 0 && (self.shift || self.ctrl) {
@@ -794,9 +803,10 @@ impl Ui {
             Glyph::Copy => tool(self, g, Tool::Copy), Glyph::Cut => tool(self, g, Tool::Cut), Glyph::Print => tool(self, g, Tool::NewPrint),
             Glyph::Paste => if g.s.player.plans.clips.is_empty() { g.say("Nothing copied yet") } else { tool(self, g, Tool::Paste) },
             Glyph::Decon => if right { self.planners(false); } else { tool(self, g, Tool::Decon) }, Glyph::Upgrade => if right { self.planners(true); } else { tool(self, g, Tool::Upgrade) },
-            Glyph::Library => self.toggle(g, Open::Library), Glyph::Tech => self.toggle(g, Open::Tech), Glyph::Stats => self.toggle(g, Open::Stats), Glyph::Map => { self.toggle(g, Open::Map); self.map_pan = (0, 0); } Glyph::Help => self.toggle(g, Open::Help),
+            Glyph::Library => self.toggle(g, Open::Library), Glyph::Tech => self.toggle(g, Open::Tech), Glyph::Stats => self.toggle(g, Open::Stats), Glyph::Map => self.toggle_map(g), Glyph::Help => self.toggle(g, Open::Help),
+            Glyph::Alerts => self.more.alerts = !self.more.alerts,
             // The remote also works on the map, so that stays open.
-            Glyph::Artillery => if g.has_artillery() { if g.s.player.tool == Tool::Artillery { g.s.player.tool = Tool::None; } else { if self.open != Open::Map { self.show(Open::None); } self.hold(g, Tool::Artillery); } } else { g.say("Artillery has to be researched first") },
+            Glyph::Artillery => if g.has_artillery() { if g.s.player.tool == Tool::Artillery { g.s.player.tool = Tool::None; } else { self.show(Open::None); self.hold(g, Tool::Artillery); } } else { g.say("Artillery has to be researched first") },
             Glyph::Trash => {}
         }
     }
@@ -806,6 +816,7 @@ impl Ui {
 
     pub fn key_up(&mut self, g: &mut Game, k: &str) {
         match k {
+            "w" | "a" | "s" | "d" if std::mem::take(&mut self.more.keys[match k { "w" => 0, "d" => 1, "s" => 2, _ => 3 }]) => {}
             "w" => g.s.player.keys[0] = false, "d" => g.s.player.keys[1] = false, "s" => g.s.player.keys[2] = false, "a" => g.s.player.keys[3] = false, "f" => g.s.player.picking = false,
             "shift" => self.shift = false, "space" => g.s.player.trigger = None, "ctrl" => self.ctrl = false,
             "alt" => { self.alt_down = false; if !self.alt_used { self.alt = !self.alt; } }
@@ -845,15 +856,17 @@ impl Ui {
             return;
         }
         match k {
+            "w" | "a" | "s" | "d" if self.afar() => self.more.keys[match k { "w" => 0, "d" => 1, "s" => 2, _ => 3 }] = true,
             "w" => g.s.player.keys[0] = true, "d" => g.s.player.keys[1] = true, "s" => g.s.player.keys[2] = true, "a" => g.s.player.keys[3] = true,
             "e" | "escape" if self.pick.is_some() => { self.pick = None; self.search.clear(); }
+            "e" if self.more.chart && self.open == Open::None => self.toggle_map(g),
             "e" => self.show(if self.open == Open::None { Open::Character } else { Open::None }),
-            "escape" => { if self.select.is_some() { self.select = None; } else { self.show(if self.open == Open::None { Open::Help } else { Open::None }); } }
+            "escape" => { if self.select.is_some() { self.select = None; } else if self.afar() && self.open == Open::None { self.toggle_map(g); } else { self.show(if self.open == Open::None { Open::Help } else { Open::None }); } }
             "t" => self.toggle(g, Open::Tech), "p" => self.toggle(g, Open::Stats), "b" => self.toggle(g, Open::Library),
             "up" | "down" | "left" | "right" | "pageup" | "pagedown" | "home" | "end" => {
                 let (dx, dy): (i32, i32) = match k { "up" => (0, 1), "down" => (0, -1), "left" => (1, 0), "right" => (-1, 0), "pageup" => (0, 6), "pagedown" => (0, -6), "home" => (99, 99), _ => (0, -99) };
                 if self.open == Open::Draft { self.nudge(-dx.signum(), -dy.signum()); return; }
-                match self.open { Open::Stats | Open::Power(_) => { let i = self.list_side(); self.move_list(g, i, -dy); } Open::Tech => self.move_tree(&g.p, dx * 95, dy * 84), Open::Map => { self.map_pan.0 += dx * 60 * T / self.map_zoom; self.map_pan.1 += dy * 60 * T / self.map_zoom; } _ => {} }
+                match self.open { Open::Stats | Open::Power(_) => { let i = self.list_side(); self.move_list(g, i, -dy); } Open::Tech => self.move_tree(&g.p, dx * 95, dy * 84), _ => self.pan_view(dx * 60, dy * 60) }
             }
             "m" => self.shortcut(g, Glyph::Map, false),
             "space" => g.s.player.trigger = Some(self.shift),
@@ -870,7 +883,7 @@ impl Ui {
                 let back = self.shift;
                 if let Some(pr) = g.held_print_mut() { pr.turn(&p, back); }
                 else if g.ghost().is_some() { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; g.turn_line(); }
-                else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && g.in_reach(id) { g.rotate_entity(id, self.shift); } else { self.turn(g, |_, d, f| ((d + by) % 4, f)); } }
+                else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && self.touch(g, id) { g.rotate_entity(id, self.shift); } else { self.turn(g, |_, d, f| ((d + by) % 4, f)); } }
             }
             d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => {
                 let i = ((d.as_bytes()[0] - b'0') as usize + 9) % 10;
@@ -892,7 +905,7 @@ impl Ui {
         let p = g.p.clone();
         if let Some((i, o)) = g.s.player.plans.ghost_at(x, y) { let q = &p.ents[o.p as usize]; if turns(q.kind) && q.w == q.h { let o = g.s.player.plans.ghosts.get_mut(&i).unwrap(); (o.dir, o.flip) = f(o.p, o.dir, o.flip); } return; }
         let id = g.s.world.id_at(x, y);
-        if let Some(e) = g.s.world.get(id) { let to = f(e.p, e.dir, e.flip); if to != (e.dir, e.flip) && g.in_reach(id) { let was = e.dir; for _ in 0..3 { if g.s.world.get(id).unwrap().dir != to.0 { g.rotate_entity(id, false); } } let e = g.s.world.get_mut(id).unwrap(); if e.dir == to.0 && e.flip != to.1 { e.flip = to.1; g.s.world.version += 1; } else if e.dir != to.0 { e.dir = was; } } }
+        if let Some(e) = g.s.world.get(id) { let to = f(e.p, e.dir, e.flip); if to != (e.dir, e.flip) && self.touch(g, id) { let was = e.dir; for _ in 0..3 { if g.s.world.get(id).unwrap().dir != to.0 { g.rotate_entity(id, false); } } let e = g.s.world.get_mut(id).unwrap(); if e.dir == to.0 && e.flip != to.1 { e.flip = to.1; g.s.world.version += 1; } else if e.dir != to.0 { e.dir = was; } } }
     }
     /// Q: put away what is carried, or take one like whatever is under the pointer.
     fn pipette(&mut self, g: &mut Game) {
@@ -922,7 +935,10 @@ impl Ui {
         // Also when a silo launched by itself.
         if self.won == 0 && g.s.stats.rockets > 0 { self.won = g.s.world.tick; }
         if self.won > 0 && g.s.world.tick == self.won + 300 { self.show(Open::Victory); }
-        if let Open::Entity(id) | Open::Power(id) = self.open { if g.s.world.get(id).is_none() || !g.in_reach(id) { self.show(Open::None); } } }
+        if let Open::Entity(id) | Open::Power(id) = self.open { if g.s.world.get(id).is_none() || !self.touch(g, id) { self.show(Open::None); } }
+        if self.afar() { let k = self.more.keys; self.pan_view((k[3] as i32 - k[1] as i32) * 14, (k[0] as i32 - k[2] as i32) * 14); }
+        // Back at the starting point after death, the view goes along.
+        if g.s.player.down.is_some() && self.afar() { self.show(Open::None); self.more.far = None; self.more.chart = false; } }
 }
 
 impl Game {

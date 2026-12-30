@@ -219,8 +219,6 @@ pub fn dots(g: &Game) -> Vec<((i32, i32), C, i32)> {
     let radars: Vec<(i32, i32)> = g.guns.1.iter().filter_map(|i| g.s.world.get(*i)).filter(|e| g.p.ents[e.p as usize].kind == Kind::Radar && e.status == Status::Working).map(|e| (e.x, e.y)).collect();
     for u in &g.s.combat.units { let (x, y) = (u.x / T, u.y / T); let near = |a: i32, b: i32, d: i32| (a - x).abs() < d && (b - y).abs() < d; if g.s.world.is_charted(x, y) && (near(px, py, 80) || radars.iter().any(|r| near(r.0, r.1, 112))) { v.push(((x, y), rgb(0xff5a48), 2)); } }
     for c in &g.s.combat.corpses { v.push(((c.x / T, c.y / T), rgb(0xffffff), 5)); }
-    let t = g.s.world.tick;
-    for a in &g.s.combat.alarms { if t - a.2 < 600 && t / 20 % 2 == 0 { v.push(((a.0 / T, a.1 / T), if a.3 == Alarm::NoAmmo { rgb(0xffc832) } else { rgb(0xff3020) }, 7)); } }
     v
 }
 
@@ -251,21 +249,8 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
         v.push(Elem::Label { x: 42, y: 36, size: 13, bold: true, text: format!("Smog has reached a nest{side}: expect attacks"), c: rgb(0xffd75a) });
         row = 1;
     }
-    for (a, one, many) in [(Alarm::Destroyed, "Building destroyed", "Buildings destroyed"), (Alarm::Attacked, "Building under attack", "Buildings under attack"), (Alarm::NoAmmo, "Turret is empty", "Turrets are empty")] {
-        let mut sides: Vec<&str> = vec![];
-        let mut n = 0;
-        for x in g.s.combat.alarms.iter().filter(|x| x.3 == a && t - x.2 < 600) {
-            n += 1;
-            let (dx, dy) = ((x.0 - pl.x) / T, (x.1 - pl.y) / T);
-            let s = if dx.abs().max(dy.abs()) < 12 { "close by" } else { heading(dx, dy).trim_start_matches(" to the ") };
-            if !sides.contains(&s) { sides.push(s); }
-        }
-        if n == 0 { continue; }
-        let text = if n > 1 { format!("{many}, {n} places: {}", sides.join(", ")) } else if sides[0] == "close by" { format!("{one} close by") } else { format!("{one} to the {}", sides[0]) };
-        v.push(Elem::Area { r: R::new(10, 32 + row * 30, 46 + 8 * text.len() as i32, 26), act: Act::Alarm });
-        v.push(Elem::Label { x: 42, y: 36 + row * 30, size: 13, bold: true, text, c: if a == Alarm::NoAmmo { rgb(0xffd75a) } else { rgb(0xffb4a4) } });
-        row += 1;
-    }
+    let _ = row;
+    ui.alert_row(g, v);
 }
 /// Which way something lies, in eight directions.
 fn heading(dx: i32, dy: i32) -> &'static str {

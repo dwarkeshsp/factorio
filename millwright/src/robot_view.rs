@@ -73,7 +73,7 @@ pub fn flying(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
 /// On the map: the areas, and a dot for each robot.
 pub fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     let z = ui.map_zoom;
-    let at = |x: i64, y: i64, one: i64| ((ui.w / 2) as i64 + ((x - (g.s.player.x - ui.map_pan.0) as i64 * one / T as i64) * z as i64).div_euclid(one), (ui.h / 2) as i64 + ((y - (g.s.player.y - ui.map_pan.1) as i64 * one / T as i64) * z as i64).div_euclid(one));
+    let at = |x: i64, y: i64, one: i64| ((ui.w / 2) as i64 + ((x - ui.centre(g).0 as i64 * one / T as i64) * z as i64).div_euclid(one), (ui.h / 2) as i64 + ((y - ui.centre(g).1 as i64 * one / T as i64) * z as i64).div_euclid(one));
     areas(cv, g, &|x, y| { let q = at(x as i64, y as i64, 2); (q.0 as i32, q.1 as i32) }, z as f32 / 2.0, None);
     for r in &g.s.robots.list { let q = at(r.x as i64, r.y as i64, F as i64); let k = (z / 2).max(2); cv.rect(q.0 as i32 - k / 2, q.1 as i32 - k / 2, k, k, if g.p.items[r.item as usize].robot.map_or(false, |q| q.builds) { BUILD } else { rgb(0x7cc4ff) }); }
 }
