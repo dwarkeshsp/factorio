@@ -299,6 +299,7 @@ pub fn each_item(s: &mut State, f: &mut dyn FnMut(&mut Id)) {
     for c in &mut s.combat.corpses { for v in &mut c.items { st(v); } }
     for r in s.robots.list.iter_mut().chain(&mut s.garage.squad) { for v in &mut r.load { st(v); } }
     for c in &mut s.garage.cars { for v in c.trunk.iter_mut().chain(&mut c.logi.trash) { st(v); } }
+    for t in &mut s.trains.list { for c in &mut t.cars { for v in &mut c.slots { let mut st = |v: &mut Stack| if v.n > 0 { f(&mut v.item) }; st(v); } } }
     for i in s.world.ground.values_mut() { f(i); }
 }
 /// A save made before the rules grew: the stand-ins come after the real items, so they have moved up.

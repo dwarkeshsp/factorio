@@ -199,7 +199,7 @@ impl Ui {
 
     // ---- what is on the screen ----
 
-    pub fn scene(&self, g: &Game) -> Vec<Elem> { self.list(g, true) }
+    pub fn scene(&self, g: &Game) -> Vec<Elem> { let mut v = self.list(g, true); self.show_papers(g, &mut v); v }
     /// Everything on the screen. Without `full`, numbers that take long to work out are left at zero: enough to know what a click hits.
     fn list(&self, g: &Game, full: bool) -> Vec<Elem> {
         let mut v = vec![];
@@ -764,7 +764,7 @@ impl Ui {
                 let i = match self.draft_of.filter(|i| l.shelf.contains_key(i)) { Some(i) => { l.shelf.get_mut(&i).unwrap().what = What::Print(d); i } None => l.file(Sheet::new(What::Print(d), None)) };
                 self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None);
             },
-            Act::DropDraft => { if let Some(i) = self.draft_of { let gone = g.s.player.plans.throw(i); self.unpin(g, &gone); } self.draft = None; self.show(Open::Library); }
+            Act::DropDraft => { if let Some(i) = self.draft_of { let gone = g.s.player.plans.throw(i); self.unpin(g, &gone); g.burn_papers(); } self.draft = None; self.show(Open::Library); }
             Act::UpgradeDraft => if let Some(d) = &mut self.draft { g.upgrade_print(d); },
             Act::Rule(k, to) => { let l = g.pairs_of(self.more.planner); if right { if k < l.len() { l.remove(k); } } else if !to || k < l.len() { self.pick = Some(if to { Pick::To(k) } else { Pick::From(k) }); self.search.clear(); } }
             Act::Filter(k) => if right { let d = g.decon_of(self.more.planner); if k >= 100 { if k - 100 < d.tiles.len() { d.tiles.remove(k - 100); } } else if k < d.only.len() { d.only.remove(k); } } else { self.pick = Some(Pick::Only(k)); self.search.clear(); },
@@ -792,6 +792,7 @@ impl Ui {
             Act::Inv(i) if self.inventory_press(g, i, right) => {}
             Act::Inv(i) => {
                 let s = g.s.player.inv.get(i).copied().unwrap_or_default();
+                if let Some(now) = self.paper_click(g, s, right) { if now != s { g.s.player.stow(&p, now); } return; }
                 g.s.player.tool = Tool::None;
                 if let (Open::Coach(id), true) = (self.open, (s.n > 0 && self.shift) || self.ctrl) { self.give_car(g, id, s, right); return; }
                 if let (Open::Entity(id), true) = (self.open, self.shift || self.ctrl) { if !g.in_reach(id) { g.say("Too far away to put things in"); return; } }
@@ -828,6 +829,10 @@ impl Ui {
             else if h.n > 0 && here.n == 0 { let k = g.insert(id, h.item, 1, true); g.s.player.hand.n -= k; if k == 0 { g.say(format!("{} does not go in there", p.items[h.item as usize].name)); } }
             return;
         }
+        if let SlotRef::Slot(i) = r { if g.s.world.get(id).map_or(false, |e| matches!(p.ents[e.p as usize].kind, Kind::Chest | Kind::Pad)) {
+            let here = g.s.world.get(id).unwrap().slots[i];
+            if let Some(now) = self.paper_click(g, here, right) { g.s.world.get_mut(id).unwrap().slots[i] = now; return; }
+        } }
         let Some(e) = g.s.world.get_mut(id) else { return };
         let s = match r { SlotRef::Slot(i) => &mut e.slots[i], SlotRef::Out(i) => &mut e.out[i], SlotRef::Fuel => &mut e.fuel, SlotRef::Mod(_) => return };
         let here = *s;
@@ -910,6 +915,7 @@ impl Ui {
     /// Take what a quickbar slot stands for: the item, a ghost of it if there is none, or a planning tool.
     pub fn take(&mut self, g: &mut Game, l: Link, half: bool) {
         match l {
+            Link::Item(i) if half && g.p.paper(i).map_or(false, |k| g.s.player.plans.shelf.contains_key(&k)) => { let k = g.p.paper(i).unwrap(); self.open_sheet(g, k); }
             Link::Item(i) => {
                 let name = g.p.items[i as usize].name.to_lowercase();
                 if g.s.player.count(i) == 0 && g.s.player.hand.get() != Some(i) {

@@ -89,6 +89,7 @@ pub fn inserter_color(name: &str) -> C { match name { "burner-inserter" => rgb(0
 
 /// An item's picture on a square of `px` pixels.
 pub fn icon(p: &Protos, item: Id, px: i32) -> Sprite {
+    if let Some(k) = p.paper_kind(item) { return crate::papers::picture(k, px); }
     let it = &p.items[p.base_of(item) as usize];
     if let Some(s) = pack::fit(&format!("item:{}", it.id), px) { return s; }
     let k = match it.place { Some(e) => { let q = &p.ents[e as usize]; key(&q.id, if q.kind == Kind::Pipe { 10 } else { 0 }, 0, true) } None => "item:iron-plate".into() };

@@ -2,6 +2,7 @@
 //! The strings are those of the real game, as far as it and this game have the same things: a zero, then base64 of deflated JSON.
 use crate::plans::*;
 use crate::proto::*;
+use crate::papers::*;
 use crate::sim::Game;
 use crate::world::*;
 use serde::{Deserialize, Serialize};
@@ -49,22 +50,23 @@ pub const OWN: usize = 1 << 20;
 
 impl Plans {
     /// Put a sheet at the end of its book, or of the library. Returns its number.
-    pub fn file(&mut self, mut s: Sheet) -> usize {
-        let own = s.within.map_or(!self.game_tab, |b| b >= OWN);
-        let id = self.free(own);
-        s.at = self.last_in(s.within, own);
+    pub fn file(&mut self, s: Sheet) -> usize { let to = self.goes(s.within); let id = self.free(to); self.file_as(s, id) }
+    fn file_as(&mut self, mut s: Sheet, id: usize) -> usize {
+        s.at = self.last_in(s.within, region(id));
         if let Some(What::Book(open)) = s.within.and_then(|b| self.shelf.get_mut(&b)).map(|b| &mut b.what) { if open.is_none() { *open = Some(id); } }
         self.shelf.insert(id, s);
         id
     }
-    fn free(&self, own: bool) -> usize { if own { self.shelf.keys().last().map_or(OWN, |k| (k + 1).max(OWN)) } else { self.shelf.range(..OWN).last().map_or(0, |k| k.0 + 1) } }
-    fn last_in(&self, within: Option<usize>, own: bool) -> u32 { self.shelf.iter().filter(|o| o.1.within == within && (*o.0 >= OWN) == own).map(|o| o.1.at + 1).max().unwrap_or(0) }
+    /// The library of what is put in this book, or at the top of the open tab.
+    fn goes(&self, within: Option<usize>) -> u8 { within.map_or(!self.game_tab as u8, region) }
+    fn free(&self, to: u8) -> usize { let (from, end) = [(0, OWN), (OWN, CARRIED), (INSIDE, usize::MAX)][to as usize]; self.shelf.range(from..end).last().map_or(from, |k| k.0 + 1) }
+    fn last_in(&self, within: Option<usize>, to: u8) -> u32 { self.shelf.iter().filter(|o| o.1.within == within && region(*o.0) == to).map(|o| o.1.at + 1).max().unwrap_or(0) }
     /// The player's own sheets, which go along into every game.
-    pub fn own(&self) -> BTreeMap<usize, Sheet> { self.shelf.range(OWN..).map(|(k, s)| (*k, s.clone())).collect() }
+    pub fn own(&self) -> BTreeMap<usize, Sheet> { self.shelf.range(OWN..CARRIED).map(|(k, s)| (*k, s.clone())).collect() }
     /// Bring them into this game, in place of those it was saved with.
-    pub fn bring(&mut self, own: BTreeMap<usize, Sheet>) { self.shelf.retain(|k, _| *k < OWN); self.shelf.extend(own.into_iter().filter(|s| s.0 >= OWN)); }
+    pub fn bring(&mut self, own: BTreeMap<usize, Sheet>) { self.shelf.retain(|k, _| region(*k) != 1); self.shelf.extend(own.into_iter().filter(|s| region(s.0) == 1)); }
     /// What lies in a book, or at the top of the open tab, in its order.
-    pub fn sheets_in(&self, within: Option<usize>) -> Vec<usize> { let mut v: Vec<(u32, usize)> = self.shelf.iter().filter(|s| s.1.within == within && (within.is_some() || (*s.0 >= OWN) != self.game_tab)).map(|s| (s.1.at, *s.0)).collect(); v.sort(); v.into_iter().map(|x| x.1).collect() }
+    pub fn sheets_in(&self, within: Option<usize>) -> Vec<usize> { let mut v: Vec<(u32, usize)> = self.shelf.iter().filter(|s| s.1.within == within && (within.is_some() || region(*s.0) == !self.game_tab as u8)).map(|s| (s.1.at, *s.0)).collect(); v.sort(); v.into_iter().map(|x| x.1).collect() }
     /// Follow books to the sheet that is meant.
     pub fn meant(&self, id: usize) -> Option<usize> { let mut id = id; for _ in 0..12 { match &self.shelf.get(&id)?.what { What::Book(open) => id = (*open)?, _ => return Some(id) } } None }
     /// Throw a sheet away, a book with all that is in it.
@@ -80,26 +82,28 @@ impl Plans {
     fn settle(&mut self, b: Option<usize>) { let Some(b) = b else { return }; let l = self.sheets_in(Some(b)); if let Some(What::Book(open)) = self.shelf.get_mut(&b).map(|s| &mut s.what) { if open.map_or(true, |o| !l.contains(&o)) { *open = l.first().copied(); } } }
     /// Move a sheet into a book, or to the top of the open tab. A book cannot go into itself. From one library to the other it gets a new number, which comes back.
     pub fn move_to(&mut self, id: usize, to: Option<usize>) -> Option<usize> {
-        let own = to.map_or(!self.game_tab, |b| b >= OWN);
-        if (id >= OWN) != own && self.shelf.contains_key(&id) { let new = self.copy(id, to)?; self.throw(id); return Some(new); }
+        if (region(id) != self.goes(to) || loose(id)) && self.shelf.contains_key(&id) {
+            let mut up = to; while let Some(b) = up { if b == id { return None; } up = self.shelf.get(&b).and_then(|s| s.within); }
+            let new = self.copy(id, to)?; self.throw(id); return Some(new); }
         self.shift(id, to).then_some(id)
     }
     fn shift(&mut self, id: usize, to: Option<usize>) -> bool {
         let mut up = to;
         while let Some(b) = up { if b == id { return false; } up = self.shelf.get(&b).and_then(|s| s.within); }
-        let at = self.last_in(to, id >= OWN);
+        let at = self.last_in(to, region(id));
         let Some(s) = self.shelf.get_mut(&id) else { return false };
         let from = std::mem::replace(&mut s.within, to); s.at = at;
         self.settle(from); self.settle(to);
         true
     }
     /// Copy a sheet, a book with all that is in it, to the same place.
-    pub fn copy(&mut self, id: usize, to: Option<usize>) -> Option<usize> {
+    pub fn copy(&mut self, id: usize, to: Option<usize>) -> Option<usize> { let n = self.free(self.goes(to)); self.copy_as(id, to, n) }
+    pub fn copy_as(&mut self, id: usize, to: Option<usize>, new: usize) -> Option<usize> {
         let mut s = self.shelf.get(&id)?.clone();
         let (inside, open) = (self.sheets_in(Some(id)), if let What::Book(o) = s.what { o } else { None });
         if let What::Book(o) = &mut s.what { *o = None; }
         s.within = to;
-        let new = self.file(s);
+        self.file_as(s, new);
         for i in inside { let c = self.copy(i, Some(new)); if open == Some(i) { if let Some(What::Book(o)) = self.shelf.get_mut(&new).map(|s| &mut s.what) { *o = c; } } }
         Some(new)
     }

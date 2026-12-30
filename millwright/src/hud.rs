@@ -99,7 +99,9 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 if icons.is_empty() && *what > 0 { glyph(cv, [Glyph::Print, Glyph::Decon, Glyph::Upgrade, Glyph::Library][*what as usize % 4], r.x + r.w / 2, r.y + r.h / 2, r.w as f32 * 0.6); }
                 for k in 1..4 { let d = r.w * k / 4; cv.rect(r.x + d, r.y + 1, 1, r.h - 2, [255, 255, 255, 28]); cv.rect(r.x + 1, r.y + d, r.w - 2, 1, [255, 255, 255, 28]); }
                 let n = if icons.len() < 2 { 1 } else { 2 }; let k = (r.w - 6) / n;
-                for (j, i) in icons.iter().take(4).enumerate() { let s = sp.icon(p, *i, k - 2); cv.blit(&s, r.x + 4 + j as i32 % n * k, r.y + 4 + j as i32 / n * k); }
+                // In a small slot the paper has to show round a single thing.
+                let less = if n == 1 && r.w < 50 { k / 4 } else { 0 };
+                for (j, i) in icons.iter().take(4).enumerate() { let s = sp.icon(p, *i, k - 2 - less); cv.blit(&s, r.x + 4 + less / 2 + j as i32 % n * k, r.y + 4 + less / 2 + j as i32 / n * k); }
             }
             Elem::Plan { r, print } => {
                 cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, rgb(0x234b70));
@@ -148,7 +150,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     crate::alerts::point(cv, sp, g, ui);
     // The pointer, with what is in the hand beside it.
     let (mx, my) = ui.mouse;
-    if let Some(i) = g.s.player.hand.get() { let s = sp.icon(p, i, 28); cv.blit(&s, mx + 12, my + 12); let t = g.s.player.hand.n.to_string(); cv.text_o(mx + 30, my + 28, &t, 12, TEXT); }
+    if let Some(i) = g.s.player.hand.get().filter(|i| p.paper(*i).is_none()) { let s = sp.icon(p, i, 28); cv.blit(&s, mx + 12, my + 12); let t = g.s.player.hand.n.to_string(); cv.text_o(mx + 30, my + 28, &t, 12, TEXT); }
     match g.tool() {
         crate::plans::Tool::None => {}
         crate::plans::Tool::Ghost(i) => { let s = sp.icon(p, i, 28); cv.blit_a(&s, mx + 12, my + 12, 150, Some(rgb(0x6fb7ff))); }

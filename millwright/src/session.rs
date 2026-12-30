@@ -88,6 +88,7 @@ impl Session {
             Event::Wait { ticks } => self.run(*ticks),
         }
         self.ui.keep_ghost(&mut self.g);
+        self.g.hold_paper();
         if let Some(o) = self.ui.more.order.take() { self.obey(o); }
     }
     /// Let the menu do more than play: save and load, begin new worlds, stop the clock.

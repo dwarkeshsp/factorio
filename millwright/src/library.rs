@@ -274,7 +274,7 @@ impl Ui {
         let Some(s) = g.s.player.plans.shelf.get(&i) else { return };
         let kind = s.kind();
         if right { self.open_sheet(g, i); return; }
-        if let (Tool::Print(h), 3) = (g.s.player.tool, kind) { if h != i { if let Some(n) = g.s.player.plans.move_to(h, Some(i)) { g.moved_sheet(h, n); g.s.player.tool = Tool::None; g.say("Put in the book"); } return; } }
+        if let (Tool::Print(h), 3) = (g.s.player.tool, kind) { if h != i { if let Some(n) = g.s.player.plans.move_to(h, Some(i)) { g.moved_sheet(h, n); g.burn_papers(); g.s.player.tool = Tool::None; g.say("Put in the book"); } return; } }
         self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None);
     }
     /// Open whatever kind of sheet it is.
@@ -308,10 +308,10 @@ impl Ui {
         match a {
             Lib::Shelf(game) => { g.s.player.plans.game_tab = game; self.more.folder = None; self.rows = [0, 0]; }
             Lib::Into(b) => { self.more.folder = b; self.rows = [0, 0]; }
-            Lib::Here => if let Tool::Print(h) = g.s.player.tool { if let Some(n) = g.s.player.plans.move_to(h, self.more.folder) { g.moved_sheet(h, n); g.s.player.tool = Tool::None; } },
+            Lib::Here => if let Tool::Print(h) = g.s.player.tool { if let Some(n) = g.s.player.plans.move_to(h, self.more.folder) { g.moved_sheet(h, n); g.burn_papers(); g.s.player.tool = Tool::None; } },
             Lib::Take(i) => { self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None); }
             Lib::Copy(i) => { let to = g.s.player.plans.shelf.get(&i).and_then(|s| s.within); if g.s.player.plans.copy(i, to).is_some() { g.say("Copied: the copy lies beside it in the library"); } }
-            Lib::Throw(i) => if sure == Some(i) { let up = g.s.player.plans.shelf.get(&i).and_then(|s| s.within); let gone = g.s.player.plans.throw(i); self.unpin(g, &gone); self.show(Open::Library); self.more.folder = up; } else { self.more.sure = Some(i); },
+            Lib::Throw(i) => if sure == Some(i) { let up = g.s.player.plans.shelf.get(&i).and_then(|s| s.within); let gone = g.s.player.plans.throw(i); self.unpin(g, &gone); g.burn_papers(); self.show(Open::Library); self.more.folder = up; } else { self.more.sure = Some(i); },
             Lib::UpgradeAll(i) => { g.upgrade_sheet(i); g.say("Upgraded by the upgrade planner"); }
             Lib::String(i) => if let Some(t) = g.export(i) { self.show(Open::Strings); self.more.text = t; self.field = Some(Field::Text); self.all = true; },
             Lib::DraftString => if let Some(d) = self.trimmed(&g.p) { let t = g.export_print(&d); let (d, of) = (self.draft.take(), self.draft_of); self.show(Open::Strings); self.draft = d; self.draft_of = of; self.more.text = t; self.field = Some(Field::Text); self.all = true; },
