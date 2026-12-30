@@ -418,8 +418,7 @@ impl Game {
     }
     /// How much of what it asks for an entity gets, in thousandths: the best that any of its networks offers.
     fn supplied(&self, id: u32, sat: &[i64]) -> i64 {
-        if let Some(v) = self.layout.both.get(&id) { return v.iter().map(|n| sat[*n as usize]).max().unwrap_or(0); }
-        let n = self.layout.net[id as usize]; if n < 0 { 0 } else { sat[n as usize] }
+        self.layout.nets_of(id).iter().map(|n| sat[*n as usize]).max().unwrap_or(0)
     }
     /// Whatever stands in the reach of several networks shares itself out evenly: what it asks for over those that have power.
     fn power_tick(&mut self) -> Vec<i64> {
@@ -444,16 +443,16 @@ impl Game {
                     // An engine makes no use of heat above 165 degrees, a turbine none above 500; both take the same amount of steam whatever its heat.
                     let top = if q.kind == Kind::Turbine { HOT_J } else { STEAM_J };
                     let (most, j) = ((*left).min(q.power / top) / parts, seg.warmth().min(top));
-                    for net in &nets { *left -= most; steam[*net] += most * j; engines.push((e.id, *net, s, most, j)); }
+                    for net in nets { *left -= most; steam[*net as usize] += most * j; engines.push((e.id, *net as usize, s, most, j)); }
                     if nets.is_empty() { engines.push((e.id, usize::MAX, s, most, j)); }
                 }
-                Kind::Solar => { for net in &nets { solar[*net] += q.power * sun / 1000 / parts; } panels.push(e.id); }
-                Kind::Accumulator => { let (d, c) = ((e.energy / parts).min(q.power), ((q.store - e.energy) / parts).min(q.power)); for net in &nets { store[*net] += d; room[*net] += c; cells.push((e.id, *net, d, c)); } if nets.is_empty() { cells.push((e.id, usize::MAX, d, c)); } }
-                _ if nets.len() < 2 => for net in &nets { need[*net] += self.draw(e); },
+                Kind::Solar => { for net in nets { solar[*net as usize] += q.power * sun / 1000 / parts; } panels.push(e.id); }
+                Kind::Accumulator => { let (d, c) = ((e.energy / parts).min(q.power), ((q.store - e.energy) / parts).min(q.power)); for net in nets { store[*net as usize] += d; room[*net as usize] += c; cells.push((e.id, *net as usize, d, c)); } if nets.is_empty() { cells.push((e.id, usize::MAX, d, c)); } }
+                _ if nets.len() < 2 => for net in nets { need[*net as usize] += self.draw(e); },
                 _ => {
-                    let live: Vec<usize> = nets.iter().copied().filter(|n| self.s.power.get(*n).map_or(false, |x| x.1 > 0)).collect();
+                    let live: Vec<i32> = nets.iter().copied().filter(|n| self.s.power.get(*n as usize).map_or(false, |x| x.1 > 0)).collect();
                     let on = if live.is_empty() { &nets[..1] } else { &live[..] };
-                    for net in on { need[*net] += self.draw(e) / on.len() as i64; }
+                    for net in on { need[*net as usize] += self.draw(e) / on.len() as i64; }
                 }
             }
         }
