@@ -523,7 +523,7 @@ impl Ui {
     /// Point the character's aim at what is under the mouse. Called before every tick, since the view moves with the character.
     pub fn aim(&mut self, g: &mut Game) {
         let over = self.under(g).map_or(false, |a| a != Act::MapArea);
-        g.s.player.afar = self.afar();
+        g.s.player.afar = self.afar(); g.s.garage.by_heading = self.option(3);
         g.s.player.plans.twist = match self.select { Some((_, right)) if g.tool() == Tool::Decon => right as u8 | ((self.shift && self.ctrl) as u8) << 1, _ => 0 };
         let a = self.to_world(g, self.mouse);
         let busy = g.s.player.left || self.sweep.is_some();
@@ -716,6 +716,7 @@ impl Ui {
                 let held = match g.s.player.tool { Tool::None => g.s.player.hand.get().map(Link::Item), Tool::Ghost(i) => Some(Link::Item(i)), t => Some(Link::Tool(t)) };
                 match (g.s.player.quick[k], held) {
                     (Some(l), _) => self.take(g, l, right),
+                    (None, Some(Link::Tool(Tool::Spider))) if !g.s.garage.picked.is_empty() => { let n = g.store_remote(); g.s.player.quick[k] = Some(Link::Spiders(n)); }
                     (None, Some(l)) if !matches!(l, Link::Tool(Tool::Paste)) => g.s.player.quick[k] = Some(l),
                     (None, None) => { self.pick = Some(Pick::Quick(k)); self.search.clear(); }
                     _ => {}
@@ -750,6 +751,7 @@ impl Ui {
             Act::Choose(i) => { let e = p.items[i as usize].place; match self.pick {
                 Some(Pick::Quick(k)) => g.s.player.quick[k] = Some(Link::Item(i)),
                 Some(Pick::Only(k)) if k >= 100 => { let l = &mut g.decon_of(self.more.planner).tiles; if !l.contains(&i) { if k - 100 < l.len() { l[k - 100] = i; } else { l.push(i); } } }
+                Some(Pick::Only(k)) if g.make(i).is_some() => { let d = g.decon_of(self.more.planner); if !d.cars.contains(&i) { if let Some(c) = k.checked_sub(d.only.len()).and_then(|k| d.cars.get_mut(k)) { *c = i; } else { d.cars.push(i); } } }
                 Some(Pick::Only(k)) => if let Some(e) = e { let l = &mut g.decon_of(self.more.planner).only; if k < l.len() { l[k] = e; } else { l.push(e); } },
                 Some(Pick::From(k)) => { let to = e.and_then(|e| better(&p, e)).and_then(|e| p.ents[e as usize].item); let l = g.pairs_of(self.more.planner); if k < l.len() { l[k] = (i, to); } else { l.push((i, to)); } }
                 Some(Pick::To(k)) => if let Some(r) = g.pairs_of(self.more.planner).get_mut(k) { r.1 = Some(i); },
@@ -777,7 +779,7 @@ impl Ui {
             Act::DropDraft => { if let Some(i) = self.draft_of { let gone = g.s.player.plans.throw(i); self.unpin(g, &gone); } self.draft = None; self.show(Open::Library); }
             Act::UpgradeDraft => if let Some(d) = &mut self.draft { g.upgrade_print(d); },
             Act::Rule(k, to) => { let l = g.pairs_of(self.more.planner); if right { if k < l.len() { l.remove(k); } } else if !to || k < l.len() { self.pick = Some(if to { Pick::To(k) } else { Pick::From(k) }); self.search.clear(); } }
-            Act::Filter(k) => if right { let d = g.decon_of(self.more.planner); if k >= 100 { if k - 100 < d.tiles.len() { d.tiles.remove(k - 100); } } else if k < d.only.len() { d.only.remove(k); } } else { self.pick = Some(Pick::Only(k)); self.search.clear(); },
+            Act::Filter(k) => if right { let d = g.decon_of(self.more.planner); if k >= 100 { if k - 100 < d.tiles.len() { d.tiles.remove(k - 100); } } else if k < d.only.len() { d.only.remove(k); } else if k - d.only.len() < d.cars.len() { let n = d.only.len(); d.cars.remove(k - n); } } else { self.pick = Some(Pick::Only(k)); self.search.clear(); },
             Act::DraftIcon(k) => if right { if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons.remove(k); } } } else { self.pick = Some(Pick::Icon(k)); self.search.clear(); },
             Act::Wild => g.decon_of(self.more.planner).wild ^= true,
             Act::Pick(r) => if let Open::Entity(id) = self.open { if self.held_back(g, id) { return; } set_recipe(g, id, r); },
@@ -925,12 +927,13 @@ impl Ui {
             Link::Item(i) => {
                 let name = g.p.items[i as usize].name.to_lowercase();
                 if g.s.player.count(i) == 0 && g.s.player.hand.get() != Some(i) {
-                    if self.option(1) && { let k = &g.p.items[i as usize]; k.place.is_some() || k.floor > 0 || k.fills } { self.hold(g, Tool::Ghost(i)); } else { g.say(format!("You have no {name}")); }
+                    if self.option(1) && { let k = &g.p.items[i as usize]; k.place.is_some() || k.floor > 0 || k.fills || k.vehicle.is_some() } { self.hold(g, Tool::Ghost(i)); } else { g.say(format!("You have no {name}")); }
                     return;
                 }
                 g.grab(i);
                 if half && g.s.player.hand.n > 1 { let k = g.s.player.hand.n / 2; let some = g.s.player.hand.some(k); g.s.player.hand.n -= g.s.player.stow(&g.p.clone(), some); }
             }
+            Link::Spiders(n) => { let v = g.remote(n); if v.is_empty() { g.say("The spidertrons of this remote are gone"); } self.hold(g, Tool::Spider); g.s.garage.picked = v; }
             Link::Tool(Tool::Print(i)) if half => self.open_sheet(g, i),
             Link::Tool(t) => if half { match t { Tool::Decon => self.planners(false), Tool::Upgrade => self.planners(true), _ => {} } } else { self.hold(g, t); },
         }
@@ -1044,7 +1047,7 @@ impl Ui {
                 if let Some(pr) = g.held_print_mut() { pr.turn(&p, back); }
                 else if g.turn_track(back) {}
                 else if g.car_in_hand().is_some() { g.s.player.rail.turn ^= 1; }
-                else if g.s.player.hand.get().map_or(false, |i| g.make(i).is_some()) { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; }
+                else if g.car_held().is_some() { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; }
                 else if g.ghost().is_some() { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; g.turn_line(); }
                 else if g.turn_coach() {}
                 else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && self.seen(g, id) { let back = self.shift; g.turning(id, |g| g.rotate_entity(id, back)); } else { self.turn(g, |_, d, f| ((d + by) % 4, f)); } }
@@ -1053,7 +1056,7 @@ impl Ui {
                 let i = ((d.as_bytes()[0] - b'0') as usize + 9) % 10;
                 if self.shift { self.set_bar(0, i); return; }
                 if let Some(l) = g.s.player.quick[self.shown_bar(if self.ctrl { 1.min(self.quickbars() - 1) } else { 0 }) * 10 + i] {
-                    let held = match l { Link::Item(k) => g.s.player.hand.get() == Some(k) || g.s.player.tool == Tool::Ghost(k), Link::Tool(t) => g.s.player.tool == t };
+                    let held = match l { Link::Item(k) => g.s.player.hand.get() == Some(k) || g.s.player.tool == Tool::Ghost(k), Link::Tool(t) => g.s.player.tool == t, Link::Spiders(n) => g.s.player.tool == Tool::Spider && g.remote(n) == g.s.garage.picked };
                     if held { g.put_hand_away(); g.s.player.tool = Tool::None; } else { self.take(g, l, false); }
                 }
             }

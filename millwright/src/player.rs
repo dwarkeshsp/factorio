@@ -13,7 +13,7 @@ pub struct Job { pub recipe: u16, pub steps: Vec<(u16, u32)>, pub used: Vec<(Id,
 
 /// What a quickbar slot leads to: an item, or a planning tool or blueprint.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Link { Item(Id), Tool(Tool) }
+pub enum Link { Item(Id), Tool(Tool), /** A remote with its own spidertrons, by its number in `Garage::remotes`. */ Spiders(u32) }
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Player {

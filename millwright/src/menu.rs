@@ -77,7 +77,7 @@ fn step(k: usize, v: u32) -> usize { let l = SETTINGS[k].list; (0..l.len()).min_
 fn lines(t: &str, n: usize) -> Vec<String> { let mut v = vec![String::new()]; for w in t.split(' ') { if v.last().unwrap().len() + w.len() >= n { v.push(String::new()); } let l = v.last_mut().unwrap(); if !l.is_empty() { l.push(' '); } l.push_str(w); } v }
 
 /// Preferences, kept in a bit each; those that are usually on are kept as turned off.
-pub const OPTIONS: [(&str, bool); 3] = [("Show the small map", true), ("Take a ghost with Q when you have none of a thing", true), ("Show the hint in the corner at the start", true)];
+pub const OPTIONS: [(&str, bool); 4] = [("Show the small map", true), ("Take a ghost with Q when you have none of a thing", true), ("Show the hint in the corner at the start", true), ("Cars and tanks drive the way of the key, not steered", false)];
 
 impl Ui {
     pub fn option(&self, k: usize) -> bool { (self.more.options >> k & 1 == 1) != OPTIONS[k].1 }

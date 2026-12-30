@@ -30,7 +30,7 @@ impl Game {
     fn owner_at(&self, o: u32) -> (i32, i32) { let (x, y) = if o == ME { (self.s.player.x, self.s.player.y) } else { self.car(o).map_or((self.s.player.x, self.s.player.y), |c| c.at()) }; (x * (F / T), y * (F / T)) }
     fn owner_has(&self, o: u32, i: Id) -> u32 { if o == ME { self.s.player.inv.iter().filter(|s| s.n > 0 && s.item == i).map(|s| s.n).sum() } else { self.car(o).map_or(0, |c| c.count(i)) } }
     fn owner_take(&mut self, o: u32, i: Id, n: u32) -> Stack { if o == ME { self.s.player.draw(i, n) } else { self.car_mut(o).map_or(Stack::default(), |c| c.draw(i, n)) } }
-    fn owner_add(&mut self, o: u32, s: Stack) -> u32 { let p = self.p.clone(); if o == ME { self.s.player.stow(&p, s) } else { self.car_mut(o).map_or(0, |c| c.stow(&p, s)) } }
+    fn owner_add(&mut self, o: u32, s: Stack) -> u32 { let p = self.p.clone(); if o == ME { self.s.player.stow(&p, s) } else { self.car_mut(o).map_or(0, |c| { let n = c.open(); c.stow_in(&p, s, n) }) } }
     /// Whoever has a personal roboport that is switched on: a vehicle's always is.
     fn owners(&self) -> Vec<u32> {
         let has = |g: &Grid| g.has(&self.p, "roboport");
@@ -104,12 +104,18 @@ impl Game {
         let near = |cx: i32, cy: i32| { let (dx, dy) = ((cx * HALF - at.0) as i64, (cy * HALF - at.1) as i64); (dx.abs().max(dy.abs()) <= side as i64 * HALF as i64).then_some(dx * dx + dy * dy) };
         if let Some(pack) = p.combat.repair_item {
             for id in self.s.world.hurt.keys() { if let Some(e) = self.s.world.get(*id) { if self.is_ours(e) && !l.decon.contains_key(id) { if let Some(d) = near(e.cx2(), e.cy2()) { jobs.push((d, Task::Mend(*id), Some(pack), 1)); } } } }
-            for c in self.s.garage.cars.iter().filter(|c| c.harm > 0) { if let Some(d) = near(c.x * 2 / T, c.y * 2 / T) { jobs.push((d, Task::Mend(c.id | CAR), Some(pack), 1)); } }
+            for c in self.s.garage.cars.iter().filter(|c| c.harm > 0 && !self.s.garage.marked.contains(&c.id)) { if let Some(d) = near(c.x * 2 / T, c.y * 2 / T) { jobs.push((d, Task::Mend(c.id | CAR), Some(pack), 1)); } }
         }
         for id in l.decon.keys() { if let Some(e) = self.s.world.get(*id) { if !matches!(p.ents[e.p as usize].kind, Kind::Nest | Kind::Worm) { if let Some(d) = near(e.cx2(), e.cy2()) { let bomb = if p.ents[e.p as usize].kind == Kind::Cliff { let Some(b) = self.blaster() else { continue }; Some(b) } else { None }; jobs.push((d, Task::Remove(*id), bomb, 1)); } } } }
         for (id, m) in &l.upgrade { if let (Some(i), Some(e)) = (p.ents[m.3 as usize].item, self.s.world.get(*id)) { if !l.decon.contains_key(id) { if let Some(d) = near(e.cx2(), e.cy2()) { jobs.push((d, Task::Upgrade(*id), Some(i), 1)); } } } }
         for (id, g) in &l.ghosts { let (w, h) = World::dims(&p, g.p, g.dir); if let (Some(i), Some(d)) = (p.ents[g.p as usize].item, near(2 * g.x + w, 2 * g.y + h)) { jobs.push((d, Task::Build(*id), Some(i), 1)); } }
         for id in l.wants.keys() { if let Some(e) = self.s.world.get(*id) { if let Some(d) = near(e.cx2(), e.cy2()) { let k = self.lacks(*id); if let Some(i) = k.first() { jobs.push((d, Task::Fill(*id), Some(*i), k.iter().filter(|x| *x == i).count() as u32)); } } } }
+        for (t, need, n, (x, y)) in self.car_jobs() { if let Some(d) = near(x * 2 / T, y * 2 / T) {
+            // Its own robots cannot take a vehicle apart: they would bring everything back to it.
+            if matches!(t, Task::Remove(k) if k ^ CAR == o) { continue; }
+            let i = match t { Task::Build(k) => self.car_for(k ^ CAR, &|i| self.owner_has(o, i) > 0).or(need), _ => need };
+            jobs.push((d, t, i, if need.is_some() { n } else { 1 }));
+        } }
         // Floors, things on the ground and fish.
         let tile = |t: u32| { let q = untile(t); near(2 * q.0 + 1, 2 * q.1 + 1) };
         for (t, i) in &l.floors { if let Some(d) = tile(*t) { jobs.push((d, Task::Floor(*t), Some(*i), 1)); } }
@@ -125,7 +131,7 @@ impl Game {
         for (_, task, item, n) in jobs {
             if free == 0 { break; }
             if let Some(i) = item { if self.owner_has(o, i) == 0 { continue; } }
-            if let Task::Build(k) = task { let g = &self.s.player.plans.ghosts[&k]; if self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { continue; } }
+            if let (Task::Build(k), false) = (task, task.of_car()) { let g = &self.s.player.plans.ghosts[&k]; if self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { continue; } }
             if self.owner_take(o, robot, 1).n == 0 { break; }
             let mut load = vec![];
             if let Some(i) = item { let k = self.owner_take(o, i, n.min(cargo)); load.push(k); }
