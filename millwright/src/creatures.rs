@@ -171,7 +171,9 @@ impl Game {
                         continue;
                     };
                     // The way has closed since it was found, by a new nest say: give up and go home.
-                    if u.stuck > 600 { u.stuck = 0; u.group = 0; u.mode = Mode::Home; u.path.clear(); u.step = 0; continue; }
+                    // Shuffling to and fro before it never counts as stuck, so one far behind its time gives up too.
+                    let late = !g.settle && self.s.world.tick > g.leave + self.p.combat.groups.late * 2 + 4 * g.path.len() as u64 * T as u64 / q.speed.max(1) as u64;
+                    if u.stuck > 600 || late { u.stuck = 0; u.group = 0; u.mode = Mode::Home; u.path.clear(); u.step = 0; continue; }
                     let ahead = u.step > g.rear + 14;
                     let (gx, gy) = (wx as i32 * T + T / 2, wy as i32 * T + T / 2);
                     if (u.x - gx).abs().max((u.y - gy).abs()) < T * 3 / 4 { u.step += 1; }

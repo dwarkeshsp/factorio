@@ -826,7 +826,8 @@ impl Ui {
         if g.s.player.hand.n > 0 || g.s.player.tool != Tool::None { g.put_hand_away(); g.s.player.tool = Tool::None; return; }
         if !g.s.player.aim_world {
             let sc = self.list(g, false);
-            let hit = sc.iter().rev().find_map(|e| match e { Elem::Slot { r, item: Some(i), .. } if r.has(self.mouse) => Some(*i), _ => None });
+            // Not what is worn or slung: a second suit from the inventory in the hand would only be in the way.
+            let hit = sc.iter().rev().find_map(|e| match e { Elem::Slot { r, item: Some(i), act, .. } if r.has(self.mouse) && !matches!(act, Act::Armor | Act::Gun(_)) => Some(*i), _ => None });
             if let Some(i) = hit { self.take(g, Link::Item(i), false); }
             return;
         }

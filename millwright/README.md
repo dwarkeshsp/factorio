@@ -80,7 +80,7 @@ python3 -m millwright.film OUT                                                # 
 - `src/world.rs`, `layout.rs`, `belts.rs`, `sim.rs`, `player.rs`: the simulation, 60 steps a second in whole numbers.
 - `src/combat.rs` (pollution, nests, evolution, attack groups), `creatures.rs` (how enemies move and choose), `weapons.rs` (turrets, guns, health), `combat_view.rs` (drawing them). Their numbers come from `tools/combat_rules.py`.
 - `src/ui.rs` (what windows hold and what clicks and keys do), `hud.rs` (drawing them), `view.rs`, `ground.rs`, `art.rs`, `pack.rs`, `gfx.rs` (drawing the world).
-- `art/`: every machine, item, plant and ground texture, modelled in code and rendered with light and shadow into `assets/art.bin`. To change one: `cd art && cargo run --release icons.tsv ../assets/art.bin` (about three minutes on four cores).
+- `art/`: every machine, item, plant and ground texture, modelled in code and rendered with light and shadow into `assets/art.bin`. To change one: `cd art && cargo run --release icons.tsv ../assets/art.bin` (about three minutes on four cores). The browser build shows the same pictures from PNG sheets that `examples/sheets.rs` lays out.
 - `src/session.rs`: input events in, frames out. The command-line program (`main.rs`) and the browser build (`web.rs`) both sit on it.
 - `python/millwright/`: the Python driver, the action set, the prompt, the model players and the run loop.
 - `assets/`: the rendered pictures, and DejaVu fonts, under their own licence.

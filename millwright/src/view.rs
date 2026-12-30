@@ -186,13 +186,6 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             for i in 1..=12 { let t = i as f32 / 12.0; let q = (a0.0 + (b0.0 - a0.0) * t, a0.1 + (b0.1 - a0.1) * t + 4.0 * sag * t * (1.0 - t)); cv.line(last.0, last.1, q.0, q.1, (u / 22.0).max(1.0), rgb(0xb06a38)); last = q; }
         } }
     }
-    // A rocket on its way up, gathering speed.
-    for e in list.iter().filter(|e| p.ents[e.p as usize].kind == Kind::Silo && e.cursor > 0) {
-        if Game::BACK - e.cursor > Game::RISE { continue; }
-        let t = (Game::BACK - e.cursor) as f32 / 60.0;
-        let (sx, sy) = at(e.x + 3, e.y + 3);
-        if let Some(s) = pack::load("rocket", z) { cv.blit(&s.0, sx, sy - (t * t * 0.14 * u) as i32); }
-    }
     crate::robot_view::flying(cv, sp, g, ui);
     let dark = darkness(w.tick);
     if dark > 0 {
@@ -226,6 +219,13 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             else if matches!(e.status, Status::NoResources | Status::WrongFluid) { l(cv, 0.24, 0.24, 0.76, 0.76, 0.14); l(cv, 0.76, 0.24, 0.24, 0.76, 0.14); }
             else { l(cv, 0.6, 0.12, 0.36, 0.52, 0.12); l(cv, 0.36, 0.52, 0.64, 0.5, 0.12); l(cv, 0.64, 0.5, 0.4, 0.9, 0.12); }
         }
+    }
+    // A rocket on its way up, gathering speed, in front of every sign and lit by its own fire.
+    for e in list.iter().filter(|e| p.ents[e.p as usize].kind == Kind::Silo && e.cursor > 0) {
+        if Game::BACK - e.cursor > Game::RISE { continue; }
+        let t = (Game::BACK - e.cursor) as f32 / 60.0;
+        let (sx, sy) = at(e.x + 3, e.y + 3);
+        if let Some(s) = pack::load("rocket", z) { cv.blit(&s.0, sx, sy - (t * t * 0.14 * u) as i32); }
     }
     crate::robot_view::ground(cv, g, ui);
     crate::overlay::plans(cv, sp, g, ui);
