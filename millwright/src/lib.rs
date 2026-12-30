@@ -1,15 +1,20 @@
 //! Millwright: a factory-building game for people and language models.
 pub mod art;
+pub mod artillery;
 pub mod belts;
 pub mod circuits;
 pub mod combat;
 pub mod combat_view;
 pub mod creatures;
+pub mod gates;
 pub mod gfx;
 pub mod ground;
 pub mod history;
+pub mod helpers;
 pub mod hud;
 pub mod layout;
+pub mod ordnance;
+pub mod ordnance_view;
 pub mod overlay;
 pub mod pack;
 pub mod plans;

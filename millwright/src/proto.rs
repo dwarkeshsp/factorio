@@ -78,7 +78,7 @@ impl Kind {
     /// Part of the railway: tracks, signals and stops.
     pub fn rail(&self) -> bool { matches!(self, Kind::Rail | Kind::TrainStop | Kind::Signal | Kind::ChainSignal) }
     /// Shoots at enemies by itself.
-    pub fn guard(&self) -> bool { matches!(self, Kind::Turret | Kind::Laser | Kind::Flame) }
+    pub fn guard(&self) -> bool { matches!(self, Kind::Turret | Kind::Laser | Kind::Flame | Kind::Artillery) }
     pub fn wild(&self) -> bool { matches!(self, Kind::Tree | Kind::Rock | Kind::Nest | Kind::Worm | Kind::Cliff) } }
 pub struct EntP {
     pub id: String, pub name: String, pub kind: Kind, pub w: i32, pub h: i32, pub mine_ticks: i64, pub speed: i32, pub range: i32, pub cycle: i32,

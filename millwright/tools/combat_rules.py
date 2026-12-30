@@ -85,6 +85,48 @@ POLLUTION = {  # units a minute while working
 }
 
 
+# What is shot: `damage` is physical harm to what is struck, `hit` any other harm to it, `area` harm to all within the radius.
+# A cannon shell goes on through what it kills until it has done `pierce` damage.
+AMMO = {
+    "firearm-magazine": {"damage": 5, "shots": 10}, "piercing-rounds-magazine": {"damage": 8, "shots": 10}, "uranium-rounds-magazine": {"damage": 24, "shots": 10},
+    "shotgun-shell": {"fits": "shell", "damage": 8, "shots": 10, "pellets": 12}, "piercing-shotgun-shell": {"fits": "shell", "damage": 12, "shots": 10, "pellets": 18},
+    "rocket": {"fits": "rocket", "hit": {"explosion": 200}, "shots": 1},
+    "explosive-rocket": {"fits": "rocket", "hit": {"explosion": 50}, "area": {"explosion": 100}, "radius_x100": 650, "shots": 1},
+    "atomic-bomb": {"fits": "rocket", "hit": {"explosion": 400}, "range_pct": 150, "rate_pct": 10, "nuke": True, "shots": 1},
+    "flamethrower-ammo": {"fits": "flame", "hit": {"fire": 2}, "shots": 100},
+    "cannon-shell": {"fits": "cannon", "damage": 1000, "hit": {"explosion": 100}, "pierce": 1000, "shots": 1},
+    "explosive-cannon-shell": {"fits": "cannon", "damage": 180, "area": {"explosion": 300}, "radius_x100": 400, "pierce": 100, "shots": 1},
+    "uranium-cannon-shell": {"fits": "cannon", "damage": 2000, "hit": {"explosion": 200}, "pierce": 2200, "shots": 1},
+    "explosive-uranium-cannon-shell": {"fits": "cannon", "damage": 350, "area": {"explosion": 315}, "radius_x100": 425, "pierce": 150, "shots": 1},
+    "artillery-shell": {"fits": "artillery", "area": {"physical": 1000, "explosion": 1000}, "radius_x100": 400, "shots": 1},
+}
+# The last four are built into vehicles.
+GUNS = {
+    "pistol": {"range": 15, "per_second": 4}, "submachine-gun": {"range": 18, "per_second": 10},
+    "shotgun": {"fits": "shell", "range": 15, "per_second": 1.5}, "combat-shotgun": {"fits": "shell", "range": 15, "per_second": 2, "damage_pct": 150},
+    "rocket-launcher": {"fits": "rocket", "range": 36, "per_second": 1}, "flamethrower": {"fits": "flame", "range": 15, "per_second": 60},
+    "vehicle-machine-gun": {"range": 20, "per_second": 15}, "tank-cannon": {"fits": "cannon", "range": 30, "per_second": 0.667},
+    "tank-flamethrower": {"fits": "flame", "range": 9, "per_second": 67.5}, "spidertron-rocket-launcher": {"fits": "rocket", "range": 36, "per_second": 1},
+}
+# What is thrown.
+CAPSULES = {
+    "grenade": {"range": 15, "per_second": 2, "radius_x100": 650, "area": {"explosion": 35}},
+    "cluster-grenade": {"range": 20, "per_second": 2, "radius_x100": 1100, "splits": 7, "into": "grenade"},
+    "poison-capsule": {"range": 25, "per_second": 2, "radius_x100": 1100, "cloud": {"poison": 8}, "every": 30, "ticks": 1200},
+    "slowdown-capsule": {"range": 25, "per_second": 2, "radius_x100": 900, "slow_pct": 25, "ticks": 1800},
+    "defender-capsule": {"range": 20, "per_second": 4, "helper": "defender", "helpers": 1},
+    "distractor-capsule": {"range": 25, "per_second": 2, "helper": "distractor", "helpers": 3},
+    "destroyer-capsule": {"range": 25, "per_second": 2, "helper": "destroyer", "helpers": 5},
+    "cliff-explosives": {"range": 10, "per_second": 2, "radius_x100": 150, "cliffs": True},
+}
+# Robots that fight: two kinds go with whoever threw them and are limited in number, the third stays where it was thrown.
+HELPERS = [
+    {"id": "defender", "name": "Defender", "health": 60, "resist": {"acid": [0, 80], "fire": [0, 95]}, "ticks": 2700, "damage": 8, "harm": "physical", "range": 15, "per_second": 3, "follows": True},
+    {"id": "distractor", "name": "Distractor", "health": 180, "resist": {"acid": [0, 85], "fire": [0, 95]}, "ticks": 5400, "damage": 5, "harm": "laser", "range": 15, "per_second": 1.5, "follows": False},
+    {"id": "destroyer", "name": "Destroyer", "health": 60, "resist": {"acid": [0, 90], "fire": [0, 95]}, "ticks": 7200, "damage": 20, "harm": "electric", "range": 20, "per_second": 3, "follows": True},
+]
+
+
 def combat():
     return {
         "enemies": True,
@@ -96,12 +138,17 @@ def combat():
             {"id": "spitter-spawner", "name": "Spitter nest", "health": 350, "regen": 1.2, "resist": _nest, "most": 7, "makes": SPITTERS},
         ],
         "nest_cooldown": [360, 150],
-        "ammo": {"firearm-magazine": {"damage": 5, "shots": 10}, "piercing-rounds-magazine": {"damage": 8, "shots": 10}, "uranium-rounds-magazine": {"damage": 24, "shots": 10}, "shotgun-shell": {"damage": 8, "shots": 10, "pellets": 12, "shell": True}},
-        "guns": {"pistol": {"range": 15, "per_second": 4}, "submachine-gun": {"range": 18, "per_second": 10}, "shotgun": {"range": 15, "per_second": 1.5, "shell": True}},
+        "ammo": AMMO, "guns": GUNS, "capsules": CAPSULES, "helpers": HELPERS,
+        # A mine is armed after two seconds, then goes off under anything within reach and stuns what it hurts.
+        "mine": {"arms": 120, "reach_x100": 250, "radius_x100": 600, "area": {"explosion": 250}, "stun": 180},
+        "artillery": {"range": 224, "far": 560, "near": 32, "per_second": 0.3, "holds": 15, "flare": 3600},
         "turret": {"range": 18, "per_second": 10, "magazines": 10},
         "armors": {
             "light-armor": {"physical": [3, 20], "acid": [0, 20], "explosion": [2, 20], "fire": [0, 10]},
             "heavy-armor": {"physical": [6, 30], "acid": [0, 40], "explosion": [20, 30], "fire": [0, 30]},
+            "modular-armor": {"physical": [6, 30], "acid": [0, 50], "explosion": [30, 35], "fire": [0, 40]},
+            "power-armor": {"physical": [8, 30], "acid": [0, 60], "explosion": [40, 40], "fire": [0, 60]},
+            "power-armor-mk2": {"physical": [10, 40], "acid": [0, 70], "explosion": [60, 50], "fire": [0, 70]},
         },
         "laser": {"range": 24, "per_second": 1.5, "damage": 20, "shot_kj": 800},
         # Fire in units a second; a patch of burning ground grows up to six times as hot and lasts two to thirty seconds.

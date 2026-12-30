@@ -28,7 +28,7 @@ pub struct Deed { pub name: String, pub steps: Vec<Step> }
 
 /// What the pointer carries when it is not an item.
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Tool { #[default] None, Copy, Cut, Paste, NewPrint, Print(usize), Decon, Upgrade, Ghost(Id), Wire(crate::circuits::Hue) }
+pub enum Tool { #[default] None, Copy, Cut, Paste, NewPrint, Print(usize), Decon, Upgrade, Ghost(Id), Wire(crate::circuits::Hue), /** The remote for the artillery. */ Artillery }
 impl Tool { pub fn selects(&self) -> bool { matches!(self, Tool::Copy | Tool::Cut | Tool::NewPrint | Tool::Decon | Tool::Upgrade) } }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -54,7 +54,7 @@ pub struct Plans {
 pub enum Fit { Free, Same, Swap, Turn, Wild, Blocked }
 
 /// Does it matter which way this faces?
-pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Pad | Kind::Wall | Kind::Turret | Kind::Laser | Kind::Radar | Kind::Roboport | Kind::Tree | Kind::Rock | Kind::Switch | Kind::Speaker | Kind::Panel) }
+pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Pad | Kind::Wall | Kind::Turret | Kind::Laser | Kind::Mine | Kind::Artillery | Kind::Radar | Kind::Roboport | Kind::Tree | Kind::Rock | Kind::Switch | Kind::Speaker | Kind::Panel) }
 /// The same for a planned thing: an ordinary assembling machine has a front only when its recipe needs pipes.
 fn faces(p: &Protos, g: &Ghost) -> bool { let k = p.ents[g.p as usize].kind; turns(k) && !(k == Kind::Assembler && crate::player::layout_free(p, g.p) && !g.set.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid())) }
 fn tile(x: i32, y: i32) -> u32 { (y * SIZE + x) as u32 }
@@ -219,7 +219,7 @@ impl Game {
     /// Plan for a thing to be here. Returns whether anything changed.
     fn want(&mut self, g: &Ghost) -> bool {
         let p = self.p.clone();
-        if let Some(o) = self.standing(g) { if (o.p, o.x, o.y) == (g.p, g.x, g.y) { let id = o.id; let a = self.s.player.plans.decon.remove(&id).is_some(); if a { self.s.world.version += 1; } return a; } }
+        if let Some(o) = self.stands(g) { if (o.p, o.x, o.y) == (g.p, g.x, g.y) { let id = o.id; let a = self.s.player.plans.decon.remove(&id).is_some(); if a { self.s.world.version += 1; } return a; } }
         if self.s.player.plans.planned(&p, g).map_or(false, |i| self.s.player.plans.ghosts[&i] == *g) { return false; }
         self.s.player.plans.add(&p, g.clone());
         true
@@ -227,11 +227,11 @@ impl Game {
     /// Plan for a thing to be gone.
     fn unwant(&mut self, g: &Ghost) -> bool {
         if let Some(id) = self.s.player.plans.planned(&self.p, g) { self.s.player.plans.drop_ghost(id); return true; }
-        if let Some(o) = self.standing(g) { if o.p == g.p && (o.x, o.y) == (g.x, g.y) { let id = o.id; return self.mark(id); } }
+        if let Some(o) = self.stands(g) { if o.p == g.p && (o.x, o.y) == (g.x, g.y) { let id = o.id; return self.mark(id); } }
         false
     }
     /// What stands where a planned thing goes. For a track, the same track.
-    pub fn standing(&self, g: &Ghost) -> Option<&Ent> { if self.p.ents[g.p as usize].kind == Kind::Rail { self.s.world.rail_at(g.dir, g.x, g.y).and_then(|i| self.s.world.get(i)) } else { self.s.world.at(g.x, g.y) } }
+    pub fn stands(&self, g: &Ghost) -> Option<&Ent> { if self.p.ents[g.p as usize].kind == Kind::Rail { self.s.world.rail_at(g.dir, g.x, g.y).and_then(|i| self.s.world.get(i)) } else { self.s.world.at(g.x, g.y) } }
     fn mark(&mut self, id: u32) -> bool {
         let Some(e) = self.s.world.get(id) else { return false };
         let k = (e.p, e.x, e.y);
@@ -253,7 +253,7 @@ impl Game {
         for (g, f) in parts.into_iter().zip(fits) {
             let on = cover(&p, &g);
             match f {
-                Fit::Same => { let o = self.standing(&g).unwrap(); let (id, from) = (o.id, self.settings(o)); if g.set != Settings::default() && from != g.set { self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } steps.extend(self.tie_up(id, &g.ties)); if !g.mods.is_empty() { let near = self.in_reach(id); self.ask_modules(id, g.mods, near); } }
+                Fit::Same => { let o = self.stands(&g).unwrap(); let (id, from) = (o.id, self.settings(o)); if g.set != Settings::default() && from != g.set { self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } steps.extend(self.tie_up(id, &g.ties)); if !g.mods.is_empty() { let near = self.in_reach(id); self.ask_modules(id, g.mods, near); } }
                 Fit::Turn | Fit::Blocked if force < 2 => {}
                 Fit::Swap | Fit::Turn => {
                     let o = self.s.world.at(g.x, g.y).unwrap(); let (id, op, od) = (o.id, o.p, (o.dir, o.flip));
@@ -421,7 +421,7 @@ impl Game {
         if self.floors_far(&d) { self.say(format!("Too far away to undo: {}", d.name.to_lowercase())); self.s.player.plans.undo.push(d); return; }
         for s in d.steps.iter().rev() { self.step(s, false); }
         // What was built stays until it is taken away, and what was taken away is only planned again.
-        let there = |s: &Step| match s { Step::Add(g) => self.standing(g).map_or(false, |e| self.s.player.plans.decon.contains_key(&e.id)), _ => false };
+        let there = |s: &Step| match s { Step::Add(g) => self.stands(g).map_or(false, |e| self.s.player.plans.decon.contains_key(&e.id)), _ => false };
         let gone = |s: &Step| matches!(s, Step::Del(g) if self.s.player.plans.planned(&self.p, g).is_some());
         let next = if d.steps.iter().any(there) { ". Marked in red to be mined" } else if d.steps.iter().any(gone) { ". Planned again, to be built" } else { "" };
         self.say(format!("Undone: {}{next}", d.name.to_lowercase()));
