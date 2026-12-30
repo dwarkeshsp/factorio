@@ -28,7 +28,7 @@ fn main() {
     g.s.terrain.fish = Some(vec![(cx + 15, cy + 6), (cx + 21, cy + 7), (cx + 18, cy + 9), (cx + 22, cy + 11)]);
     g.s.player.x = (cx + 1) * T; g.s.player.y = (cy + 5) * T;
     g.s.player.hand = Stack::new(p.item("raw-fish"), 5);
-    if a.len() > 2 { g.s.world.tick = 7 * 3600 - 3600; }
+    if a.len() > 2 { g.s.world.tick = 12_600; }
     s.run(90);
     std::fs::write(&a[1], s.save()).unwrap();
 }

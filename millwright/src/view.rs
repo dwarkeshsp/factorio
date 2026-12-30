@@ -206,9 +206,9 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         for e in &list { let q = &p.ents[e.p as usize]; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); let on = e.status == Status::Working || e.status == Status::LowPower;
             let l = match q.kind { Kind::Furnace | Kind::Boiler => (3.2, 0.6), Kind::Lab => (3.6, 0.5), Kind::Reactor => (5.0, 0.8), Kind::Exchanger => (2.6, 0.5), Kind::HeatPipe => (1.3, 0.45), Kind::Lamp => (6.5, 0.95), Kind::Assembler | Kind::Drill | Kind::Pumpjack | Kind::Silo => (2.6, 0.22), _ => continue };
             if on || q.kind == Kind::HeatPipe && g.degrees(e) >= heat::WORKS { lights.push((c.0 as f32, c.1 as f32, l.0 * u, l.1)); } }
-        cv.night(dark, &lights);
         // Uranium ore glows by itself.
-        for y in ty0..=ty1 { for x in tx0..=tx1 { if let Some(i) = World::ix(x, y) { if w.ore[i].n > 0 && w.ore[i].item == p.uranium && w.grid[i] == 0 && w.is_charted(x, y) { let (sx, sy) = at(x, y); cv.rect(sx, sy, z, z, [110, 235, 60, (dark / 6) as u8]); } } } }
+        for y in ty0..=ty1 { for x in tx0..=tx1 { if (x + y) % 2 == 0 { if let Some(i) = World::ix(x, y) { if w.ore[i].n > 0 && w.ore[i].item == p.uranium && w.grid[i] == 0 { let (sx, sy) = at(x, y); lights.push(((sx + z / 2) as f32, (sy + z / 2) as f32, 1.5 * u, 0.4)); } } } } }
+        cv.night(dark, &lights);
     }
     // What each machine makes, and what is wrong with it.
     for e in &list {
