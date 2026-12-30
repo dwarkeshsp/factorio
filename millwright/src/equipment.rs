@@ -40,7 +40,7 @@ impl Protos {
                 let t = &self.items[i];
                 let q = Item { id: format!("{}#{k}", t.id), name: t.name.clone(), icon: t.icon.clone(), tab: t.tab.clone(), fuel_kind: String::new(), burnt: None, equip: None, vehicle: t.vehicle.clone(), like: Some(i as Id), stack: 1, module: None, robot: None, ..*t };
                 self.items.push(q);
-                self.price.push(self.price[i]);
+                self.price.push(self.price[i]); self.order.push(self.order[i]);
                 let c = &mut self.combat;
                 c.ammo_of.push(None); c.gun_of.push(None); c.armor_of.push(c.armor_of[i]); c.fuel_of.push(0); c.capsule_of.push(None);
             }

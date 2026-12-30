@@ -76,6 +76,7 @@ impl Game {
         for u in units { for (k, d) in harm.each() { self.hurt_foe(Foe::Unit(u), k, d); } }
         for id in self.standing(x, y, r) { if !spares || !self.s.world.get(id).map_or(false, |e| self.is_ours(e)) { for (k, d) in harm.each() { self.hurt_entity(id, k, d); } } }
         if spares { return; }
+        self.kill_fish(x, y, r);
         for h in self.s.combat.helpers.iter_mut() { if ((h.x - x) as i64).pow(2) + ((h.y - y) as i64).pow(2) <= r2 { for (k, d) in harm.each() { h.health -= self.p.combat.helpers[h.kind as usize].resist.apply(k, d); } } }
         if self.dist_to(x, y) <= r { for (k, d) in harm.each() { self.hurt_player(k, d); } }
         for (k, d) in harm.each() { self.hurt_cars(x, y, r, k, d); }
@@ -232,7 +233,7 @@ impl Game {
     // ---- capsules ----
 
     /// A thrown capsule does what it is for.
-    fn open(&mut self, c: &CapsuleP, x: i32, y: i32) {
+    pub fn open(&mut self, c: &CapsuleP, x: i32, y: i32) {
         let p = self.p.clone();
         let t = self.s.world.tick;
         let r = c.radius_x100 * T / 100;

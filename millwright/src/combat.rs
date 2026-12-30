@@ -306,7 +306,7 @@ fn settle(w: &mut World, p: &Protos, e: Id, x: i32, y: i32) -> u32 {
     let q = &p.ents[e as usize];
     for ty in y - 1..y + q.h + 1 { for tx in x - 1..x + q.w + 1 {
         if World::ix(tx, ty).is_none() || w.is_water(tx, ty) { return 0; }
-        if let Some(o) = w.at(tx, ty) { if !matches!(p.ents[o.p as usize].kind, Kind::Tree | Kind::Rock) { return 0; } }
+        if let Some(o) = w.at(tx, ty) { if !matches!(p.ents[o.p as usize].kind, Kind::Tree | Kind::Rock | Kind::Cliff) { return 0; } }
     } }
     for ty in y - 1..y + q.h + 1 { for tx in x - 1..x + q.w + 1 { let id = w.id_at(tx, ty); if id != 0 { w.remove(id); } } }
     let id = w.place_raw(p, e, x, y, 0);
@@ -652,6 +652,8 @@ impl Game {
         if q.kind == Kind::Mine && self.armed(self.s.world.get(id).unwrap()) { self.detonate(id); return; }
         // Once builder robots are known, what is lost leaves a plan to build it again.
         let left = (ours && self.s.robots.leaves && q.item.is_some() && !self.s.player.plans.decon.contains_key(&id)).then(|| self.as_ghost(self.s.world.get(id).unwrap()));
+        // A hot reactor goes up like an atomic bomb.
+        if q.kind == Kind::Reactor && self.degrees(self.s.world.get(id).unwrap()) >= crate::heat::GOES_UP { self.s.combat.nukes.push(crate::ordnance::Nuke { x, y, start: t, pct: 100 }); }
         self.s.world.remove(id);
         if let Some(g) = left { self.leave_ghost(g); }
         self.s.combat.show(x, y, t, Show::Burst { r: w * T * 2 / 3 });

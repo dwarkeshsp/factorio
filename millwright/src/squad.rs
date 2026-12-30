@@ -1,6 +1,7 @@
 //! Personal roboports: construction robots that set out from whoever wears one, or from a vehicle that has one in its grid, with
 //! what is carried there, and come back to it. They do the same work as a roboport's robots, in a square around their owner.
 use crate::equipment::Grid;
+use crate::plans::untile;
 use crate::proto::*;
 use crate::robots::*;
 use crate::sim::Game;
@@ -105,10 +106,16 @@ impl Game {
             for id in self.s.world.hurt.keys() { if let Some(e) = self.s.world.get(*id) { if self.is_ours(e) && !l.decon.contains_key(id) { if let Some(d) = near(e.cx2(), e.cy2()) { jobs.push((d, Task::Mend(*id), Some(pack), 1)); } } } }
             for c in self.s.garage.cars.iter().filter(|c| c.harm > 0) { if let Some(d) = near(c.x * 2 / T, c.y * 2 / T) { jobs.push((d, Task::Mend(c.id | CAR), Some(pack), 1)); } }
         }
-        for id in l.decon.keys() { if let Some(e) = self.s.world.get(*id) { if !matches!(p.ents[e.p as usize].kind, Kind::Nest | Kind::Worm) { if let Some(d) = near(e.cx2(), e.cy2()) { jobs.push((d, Task::Remove(*id), None, 0)); } } } }
+        for id in l.decon.keys() { if let Some(e) = self.s.world.get(*id) { if !matches!(p.ents[e.p as usize].kind, Kind::Nest | Kind::Worm) { if let Some(d) = near(e.cx2(), e.cy2()) { let bomb = if p.ents[e.p as usize].kind == Kind::Cliff { let Some(b) = self.blaster() else { continue }; Some(b) } else { None }; jobs.push((d, Task::Remove(*id), bomb, 1)); } } } }
         for (id, m) in &l.upgrade { if let (Some(i), Some(e)) = (p.ents[m.3 as usize].item, self.s.world.get(*id)) { if !l.decon.contains_key(id) { if let Some(d) = near(e.cx2(), e.cy2()) { jobs.push((d, Task::Upgrade(*id), Some(i), 1)); } } } }
         for (id, g) in &l.ghosts { let (w, h) = World::dims(&p, g.p, g.dir); if let (Some(i), Some(d)) = (p.ents[g.p as usize].item, near(2 * g.x + w, 2 * g.y + h)) { jobs.push((d, Task::Build(*id), Some(i), 1)); } }
         for id in l.wants.keys() { if let Some(e) = self.s.world.get(*id) { if let Some(d) = near(e.cx2(), e.cy2()) { let k = self.lacks(*id); if let Some(i) = k.first() { jobs.push((d, Task::Fill(*id), Some(*i), k.iter().filter(|x| *x == i).count() as u32)); } } } }
+        // Floors, things on the ground and fish.
+        let tile = |t: u32| { let q = untile(t); near(2 * q.0 + 1, 2 * q.1 + 1) };
+        for (t, i) in &l.floors { if let Some(d) = tile(*t) { jobs.push((d, Task::Floor(*t), Some(*i), 1)); } }
+        for t in &l.lifts { if let Some(d) = tile(*t) { let q = untile(*t); if self.s.world.floor.contains_key(&q) || self.can_dig(q.0, q.1) { jobs.push((d, Task::Lift(*t), None, 0)); } } }
+        for t in &l.litter { if let Some(d) = tile(*t) { jobs.push((d, Task::Litter(*t), None, 0)); } }
+        for t in l.fish.keys() { if let Some(d) = tile(*t) { jobs.push((d, Task::Fish(*t), None, 0)); } }
         if jobs.is_empty() { return; }
         // What somebody is at already.
         let taken: BTreeSet<Task> = self.s.robots.list.iter().chain(&self.s.garage.squad).filter_map(|r| match r.job { Job::Work(t) | Job::Fetch { task: t, .. } => Some(t), _ => None }).collect();
@@ -123,7 +130,7 @@ impl Game {
             let mut load = vec![];
             if let Some(i) = item { let k = self.owner_take(o, i, n.min(cargo)); load.push(Stack::new(i, k)); }
             self.s.garage.squad_id += 1;
-            self.s.garage.squad.push(Robot { id: 1 << 24 | self.s.garage.squad_id, item: robot, x: at.0, y: at.1, energy: q.battery, load, job: Job::Work(task), home: o, charge: None, used: 0, hurt: 0 });
+            self.s.garage.squad.push(Robot { id: 1 << 24 | self.s.garage.squad_id, item: robot, x: at.0, y: at.1, energy: q.battery, load, job: Job::Work(task), home: o, charge: None, used: 0, more: vec![], hurt: 0 });
             free -= 1;
         }
     }

@@ -246,11 +246,6 @@ impl Ui {
         let t = crate::view::map_tile(g, self, self.mouse);
         let (x, y) = (t.0 * T + T / 2, t.1 * T + T / 2);
         let r = (8 * T / self.map_zoom).max(2 * T);
-        if g.s.player.tool == Tool::Spider {
-            if right { g.send_spiders(x, y, self.shift); return true; }
-            if g.s.garage.cars.iter().any(|c| g.make(c.item) == Some(Make::Spider) && (c.x - x).abs() < r && (c.y - y).abs() < r) { g.pick_spiders((x - r, y - r), (x + r, y + r), self.shift); return true; }
-            return false;
-        }
         if right || g.s.player.tool != Tool::None { return false; }
         let near = g.s.garage.cars.iter().filter(|c| g.make(c.item) != Some(Make::Car) && (c.x - x).abs() < r && (c.y - y).abs() < r).min_by_key(|c| (c.x - x).abs() + (c.y - y).abs()).map(|c| c.id);
         if let Some(id) = near { self.show(Open::Car(id)); return true; }
@@ -424,8 +419,7 @@ pub fn over(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
 pub fn dots(g: &Game) -> Vec<((i32, i32), C, i32)> { g.s.garage.cars.iter().filter(|c| g.s.garage.riding != Some(c.id)).map(|c| ((c.x / T, c.y / T), match g.make(c.item) { Some(Make::Spider) => PAINT[c.color as usize % 8], Some(Make::Tank) => rgb(0xc8a878), _ => rgb(0xf0d060) }, 5)).collect() }
 /// The ways spidertrons were sent, on the map; `at` turns a place into a point on the screen.
 pub fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
-    let z = ui.map_zoom as i64;
-    let at = |x: i32, y: i32| ((ui.w as i64 / 2 + ((x - g.s.player.x + ui.map_pan.0) as i64 * z).div_euclid(T as i64)) as f32, (ui.h as i64 / 2 + ((y - g.s.player.y + ui.map_pan.1) as i64 * z).div_euclid(T as i64)) as f32);
+    let at = |x: i32, y: i32| { let q = ui.to_screen(g, x, y); (q.0 as f32, q.1 as f32) };
     for c in &g.s.garage.cars {
         let mut from = at(c.x, c.y);
         for k in &c.goals { let Goal::To(x, y) = k else { continue }; let to = at(*x, *y); cv.line(from.0, from.1, to.0, to.1, 2.0, PAINT[c.color as usize % 8]); from = to; }

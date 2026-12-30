@@ -46,9 +46,9 @@ fn pole_top(id: &str) -> f32 { match id { "small-electric-pole" => 2.2, "medium-
 fn ore_color(p: &Protos, i: Id) -> C { if p.items[i as usize].id == "iron-ore" { return rgb(0xa3b2bc); } let c = p.items[i as usize].color; [c[0], c[1], c[2], 255] }
 
 pub fn draw(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
-    if ui.open == Open::Map { map(cv, g, ui); } else { world(cv, sp, g, ui); }
+    if ui.more.chart { map(cv, g, ui); crate::remote::chart(cv, g, ui); } else { world(cv, sp, g, ui); }
     let scene = ui.scene(g);
-    if ui.open != Open::Map { minimap(cv, sp, g); }
+    if !ui.more.chart { minimap(cv, sp, g); }
     interface(cv, sp, g, ui, &scene);
 }
 
@@ -75,6 +75,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let (sx, sy) = at(x, y); let u = z as f32; let (fx, fy) = (sx as f32 + ((k >> 3) % 10) as f32 * 0.08 * u + t * 0.2 * u, sy as f32 + ((k >> 12) % 10) as f32 * 0.09 * u);
         let l = (0.12 + ((k >> 20) % 5) as f32 * 0.05) * u; cv.line(fx, fy, fx + l, fy - 0.02 * u, 0.045 * u, [186, 214, 208, (g * 62.0) as u8]);
     } } } }
+    crate::overlay::fish(cv, g, &|x, y| ui.to_screen(g, x, y), z, (tx0, ty0, tx1, ty1));
     let ph = (w.tick / 2 % 16) as u8;
     let list: Vec<&Ent> = w.within(tx0 - 5, ty0 - 2, tx1 + 1, ty1 + 6).into_iter().filter(|e| w.is_charted(e.x, e.y)).collect();
     let belts: Vec<&&Ent> = list.iter().filter(|e| is_belt(p.ents[e.p as usize].kind)).collect();
@@ -235,6 +236,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if let Some(s) = pack::load("rocket", z) { cv.blit(&s.0, sx, sy - (t * t * 0.14 * u) as i32); }
     }
     crate::robot_view::ground(cv, g, ui);
+    crate::remote::fog(cv, g, ui);
     crate::overlay::plans(cv, sp, g, ui);
     combat_view::above(cv, g, ui);
     crate::vehicle_view::over(cv, sp, g, ui);
@@ -270,7 +272,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         // Right after building, the pointer still rests on what was built: that needs no words.
         let just_built = w.at(x, y).map_or(false, |o| o.p == e && (o.x, o.y) == (x, y));
         if let (Some(why), false) = (g.problem_text(), just_built) { let tw = cv.text_width(&why, 12, true); let up = if q.kind == Kind::Inserter && dir % 2 == 0 { q.range * z } else { 0 }; let (wx, wy) = ((sx + gw * z / 2 - tw / 2).max(8), (sy - up - 24).max(6)); cv.rect(wx - 5, wy - 2, tw + 10, 20, [18, 22, 26, 215]); cv.text(wx, wy, &why, 12, true, rgb(0xff9a8c)); }
-    } else if let (Some(i), true) = (g.paving(), over_world) {
+    } else if let (Some(i), true) = (g.paver(), over_world) {
         let (x, y, n) = g.brush();
         let bad = g.paving_problem();
         let (sx, sy) = at(x, y);
@@ -284,7 +286,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let (wx, wy) = g.s.player.aim;
         let id = g.entity_under(wx, wy);
         let mark = |cv: &mut Canvas, x: i32, y: i32, ew: i32, eh: i32, c: C| { let (sx, sy) = at(x, y); let (pw, phh) = (ew * z, eh * z); let k = (z / 3).max(4); for (cx, cy, dx, dy) in [(sx, sy, 1, 1), (sx + pw, sy, -1, 1), (sx, sy + phh, 1, -1), (sx + pw, sy + phh, -1, -1)] { cv.rect(cx.min(cx + dx * k), cy.min(cy + dy * 2), k, 2, c); cv.rect(cx.min(cx + dx * 2), cy.min(cy + dy * k), 2, k, c); } };
-        if let Some(e) = w.get(id) { mark(cv, e.x, e.y, e.w, e.h, if g.in_reach(id) { rgb(0xffe27a) } else { rgb(0xff7a6a) });
+        if let Some(e) = w.get(id) { mark(cv, e.x, e.y, e.w, e.h, if ui.touch(g, id) { rgb(0xffe27a) } else { rgb(0xff7a6a) });
             let q = &p.ents[e.p as usize];
             if q.kind == Kind::Pole { let n = q.supply * z; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); cv.frame(c.0 - n / 2, c.1 - n / 2, n, n, 1, [150, 200, 255, 220]); }
             signs(cv, sp, p, e, &at, z);
@@ -292,7 +294,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             if q.kind == Kind::Inserter { let o = |k: i32| at(e.x + DX[e.dir as usize] * k, e.y + DY[e.dir as usize] * k); throw(cv, o(-q.range), o(q.range), z); }
         } else { let (x, y) = (wx.div_euclid(T), wy.div_euclid(T)); if World::ix(x, y).map_or(false, |i| w.ore[i].n > 0) { let near = g.dist_to(x * T + T / 2, y * T + T / 2) * 10 <= p.character.resource_reach_x10 * T; mark(cv, x, y, 1, 1, if near { rgb(0xffe27a) } else { rgb(0xff7a6a) }); } }
     }
-    if g.s.player.mining.is_some() { let k = (g.s.player.mine_prog * 60 / g.mine_need().max(1)) as i32; let (x, y) = (ui.w / 2 - 30, ui.h / 2 + z / 2 + 4); cv.rect(x - 1, y - 1, 62, 8, EDGE); cv.rect(x, y, k, 6, rgb(0xffe27a)); }
+    if g.s.player.mining.is_some() { let k = (g.s.player.mine_prog * 60 / g.mine_need().max(1)) as i32; let (x, y) = { let q = ui.to_screen(g, g.s.player.x, g.s.player.y); (q.0 - 30, q.1 + z / 2 + 4) }; cv.rect(x - 1, y - 1, 62, 8, EDGE); cv.rect(x, y, k, 6, rgb(0xffe27a)); }
 }
 /// Signs at a machine's pipe openings: an arrow in or out, with the fluid that belongs there.
 fn signs(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, e: &Ent, at: &dyn Fn(i32, i32) -> (i32, i32), z: i32) {
@@ -346,7 +348,7 @@ fn probe(p: Id, x: i32, y: i32, dir: u8) -> Ent { Ent { p, x, y, dir, entrance: 
 
 /// Bare ground on the map. Smog reddens only this, so that ore, water and machines keep the colors they are known by.
 const LAND: C = [0x77, 0x80, 0x4d, 255];
-fn map_color(g: &Game, x: i32, y: i32) -> C { if g.s.world.is_charted(x, y) { let c = plain_color(g, x, y); if c == LAND { combat_view::haze(g, x, y, c) } else { c } } else { rgb(0x0c0e10) } }
+pub fn map_color(g: &Game, x: i32, y: i32) -> C { if g.s.world.is_charted(x, y) { let c = plain_color(g, x, y); if c == LAND { combat_view::haze(g, x, y, c) } else { c } } else { rgb(0x0c0e10) } }
 /// The oil well whose mark on the map, three tiles across, covers this tile.
 fn well_by(g: &Game, x: i32, y: i32) -> Option<(i32, i32)> {
     (0..9).map(|k| (x + k % 3 - 1, y + k / 3 - 1)).find(|q| World::ix(q.0, q.1).map_or(false, |i| { let o = g.s.world.ore[i]; o.n > 0 && o.item == g.p.crude }))
@@ -373,15 +375,15 @@ fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
     cv.rect(x + n / 2 - 2, y + n / 2 - 2, 5, 5, EDGE);
     cv.rect(x + n / 2 - 1, y + n / 2 - 1, 3, 3, rgb(0xffffff));
 }
-pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let z = ui.map_zoom; ((g.s.player.x - ui.map_pan.0 + (m.0 - ui.w / 2) * T / z).div_euclid(T), (g.s.player.y - ui.map_pan.1 + (m.1 - ui.h / 2) * T / z).div_euclid(T)) }
+pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let q = ui.to_world(g, m); (q.0.div_euclid(T), q.1.div_euclid(T)) }
 fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
     crate::robot_view::map(cv, g, ui);
     crate::ordnance_view::map(cv, g, ui);
     crate::vehicle_view::map(cv, g, ui);
     let z = ui.map_zoom;
-    let (cx, cy) = (ui.w / 2 + ui.map_pan.0 * z / T, ui.h / 2 + ui.map_pan.1 * z / T);
-    for (t, c, s) in combat_view::dots(g) { let (x, y) = (ui.w / 2 + ((t.0 * T + T / 2 - g.s.player.x + ui.map_pan.0) * z).div_euclid(T), ui.h / 2 + ((t.1 * T + T / 2 - g.s.player.y + ui.map_pan.1) * z).div_euclid(T)); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
+    let (cx, cy) = ui.to_screen(g, g.s.player.x, g.s.player.y);
+    for (t, c, s) in combat_view::dots(g) { let (x, y) = ui.to_screen(g, t.0 * T + T / 2, t.1 * T + T / 2); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
     cv.rect(cx - 5, cy - 5, 11, 11, EDGE); cv.rect(cx - 3, cy - 3, 7, 7, rgb(0xffffff));
     cv.text_o(cx + 9, cy - 8, "You", 12, TEXT);
     let t = map_tile(g, ui, ui.mouse);

@@ -260,7 +260,7 @@ fn apply(s: &mut Session, c: &Change, salt: i32) -> Option<Value> {
                 let (x0, y0) = ((e.cx2() - q.supply).div_euclid(2), (e.cy2() - q.supply).div_euclid(2));
                 let near: BTreeSet<u32> = (0..q.supply * q.supply).map(|k| g.s.world.id_at(x0 + k % q.supply, y0 + k / q.supply)).filter(|i| *i != 0).collect();
                 for m in near.iter().filter_map(|i| g.s.world.get(*i)) { match kind(m) {
-                    Kind::Engine => { feeds.insert(e.id); }
+                    Kind::Engine | Kind::Turbine => { feeds.insert(e.id); }
                     Kind::Drill => { let (x, y, n) = g.drill_area(m.p, m.x, m.y); if (0..n * n).filter_map(|k| World::ix(x + k % n, y + k / n)).any(|i| g.s.world.ore[i].n > 0 && g.s.world.ore[i].item == coal) { digs.insert(m.id); } }
                     _ => {}
                 } }
@@ -305,7 +305,7 @@ pub fn notices(cv: &mut Canvas, shifts: &[Shift], now: u64) {
 /// Every machine's state in one line each, for diagnosis after a game. A player never sees it.
 pub fn census(s: &Session) -> Value {
     let (g, p) = (&s.g, &s.g.p);
-    let machine = |k: Kind| matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Engine | Kind::Drill | Kind::Pumpjack | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Silo);
+    let machine = |k: Kind| matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Engine | Kind::Turbine | Kind::Reactor | Kind::Exchanger | Kind::Drill | Kind::Pumpjack | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Silo);
     let rows: Vec<Value> = g.s.world.iter().filter(|e| machine(p.ents[e.p as usize].kind)).map(|e| serde_json::json!([e.id, p.ents[e.p as usize].id, e.x, e.y, format!("{:?}", e.status), e.recipe.map(|r| p.recipes[r as usize].id.clone())])).collect();
     serde_json::json!({ "tick": s.now(), "machines": rows, "messages": g.messages, "power": g.s.power, "at": g.s.player.tile(), "window": format!("{:?}", s.ui.open),
         "carried": g.stock().iter().sum::<i64>() })

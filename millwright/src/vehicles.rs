@@ -536,7 +536,7 @@ impl Game {
     /// The ammunition a gun fires next.
     fn loaded(&self, id: u32, k: usize) -> Option<Id> { let g = self.car(id)?.guns.get(k)?; g.open.get().or(g.ammo.get()) }
     /// Use up a shot and wait for the next.
-    fn spend(&mut self, id: u32, k: usize, q: &GunP) -> Option<Id> {
+    fn use_shot(&mut self, id: u32, k: usize, q: &GunP) -> Option<Id> {
         let i = self.loaded(id, k)?;
         let shots = self.p.combat.ammo_of[i as usize]?.shots;
         let pause = self.pause(q, i);
@@ -568,7 +568,7 @@ impl Game {
         if name == "tank-cannon" && turn(c.turret, heading((ax - x) as i64, (ay - y) as i64)).abs() > 2000 { return; }
         let from = self.muzzle(c, make);
         match self.aim_gun(from, &q, ammo, (ax, ay), exact) {
-            Ok(aim) => { while self.car(id).map_or(false, |c| c.guns[k].wait <= 0) && self.reload(id, make, k) { let Some(i) = self.spend(id, k, &q) else { break }; self.shoot(&q, i, from, aim); } if make == Make::Spider { if let Some(c) = self.car_mut(id) { c.gun = (k + 1) % 4; } } }
+            Ok(aim) => { while self.car(id).map_or(false, |c| c.guns[k].wait <= 0) && self.reload(id, make, k) { let Some(i) = self.use_shot(id, k, &q) else { break }; self.shoot(&q, i, from, aim); } if make == Make::Spider { if let Some(c) = self.car_mut(id) { c.gun = (k + 1) % 4; } } }
             Err("") => {}
             Err(why) => self.say(why),
         }
@@ -586,7 +586,7 @@ impl Game {
         if self.p.combat.ammo_of[ammo as usize].map_or(true, |a| a.nuke) { return; }
         let Some((_, foe)) = self.nearest_foe(from.0, from.1, self.reach_of(&q, Some(ammo)), &|_, _| true) else { return };
         let Some((x, y)) = self.foe_spot(foe) else { return };
-        if let Some(i) = self.spend(id, k, &q) { self.shoot(&q, i, from, Aim { foe: Some(foe), x, y }); }
+        if let Some(i) = self.use_shot(id, k, &q) { self.shoot(&q, i, from, Aim { foe: Some(foe), x, y }); }
     }
     /// Tab in a vehicle: the next gun. False if the player's own guns are meant.
     pub fn next_car_gun(&mut self) -> bool {
