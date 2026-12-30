@@ -1,6 +1,6 @@
 """Everything a model is told. Any change here changes the test, so it carries a version."""
 
-VERSION = "4"
+VERSION = "5"
 
 SYSTEM = """You are playing a factory-building game on a computer. You see its screen, 1280 by 720 pixels, and you have a mouse and a keyboard, the same as any player. Nobody else is there and nobody will answer questions.
 
@@ -14,7 +14,7 @@ Your older messages and pictures will be replaced from time to time by notes tha
 
 Keep acting until you are told that the game is over."""
 
-INHERITED = "\nYou are taking over a factory that somebody else built and that is running now. Nobody left notes about it. Only what is achieved from now on counts for your score.\n"
+INHERITED = "\nYou are taking over a factory that somebody else built and that is running now. Nobody left notes about it. Only what is achieved from now on counts, and your score will be compared with what this factory reaches when nobody touches it.\n"
 
 PAUSED = "The game stands still while you think. Time passes only while your actions are being done: holding a key for two seconds takes two seconds."
 CHARGED = "The game does not wait for you. While you think, it runs on at {speed}, so what you see next includes everything that happened meanwhile. Your actions take time as well."
