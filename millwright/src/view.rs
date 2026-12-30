@@ -369,6 +369,7 @@ pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let z = ui.map
 fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
     crate::robot_view::map(cv, g, ui);
+    crate::ordnance_view::map(cv, g, ui);
     let z = ui.map_zoom;
     let (cx, cy) = (ui.w / 2 + ui.map_pan.0 * z / T, ui.h / 2 + ui.map_pan.1 * z / T);
     for (t, c, s) in combat_view::dots(g) { let (x, y) = (ui.w / 2 + ((t.0 * T + T / 2 - g.s.player.x + ui.map_pan.0) * z).div_euclid(T), ui.h / 2 + ((t.1 * T + T / 2 - g.s.player.y + ui.map_pan.1) * z).div_euclid(T)); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }

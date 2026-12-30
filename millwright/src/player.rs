@@ -99,7 +99,7 @@ impl Player {
 }
 
 /// How far an entity's solid part sits inside its tiles; None if it can be walked over.
-fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Belt | Kind::Underground | Kind::Splitter => None, Kind::Pole | Kind::Inserter => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
+fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Mine => None, Kind::Pole | Kind::Inserter => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
 const HALF: i32 = 51;
 /// Whether the player must move for something to be built, and where to.
 enum Aside { Stay, To(i32, i32), Stuck }
@@ -108,10 +108,12 @@ enum Aside { Stay, To(i32, i32), Stuck }
 pub fn layout_free(p: &Protos, e: Id) -> bool { p.ents[e as usize].crafts.iter().any(|c| c == "craft") }
 
 impl Game {
+    /// Does it stand in the way of walking and of shot?
+    pub fn blocks(&self, e: &Ent) -> bool { let k = self.p.ents[e.p as usize].kind; inset(k, e.w).is_some() && !(k == Kind::Gate && e.phase >= crate::gates::OPEN) }
     pub fn solid(&self, x: i32, y: i32) -> bool {
         for ty in (y - HALF).div_euclid(T)..=(y + HALF).div_euclid(T) { for tx in (x - HALF).div_euclid(T)..=(x + HALF).div_euclid(T) {
             if self.s.world.is_water(tx, ty) { return true; }
-            if let Some(e) = self.s.world.at(tx, ty) { if let Some(i) = inset(self.p.ents[e.p as usize].kind, e.w) {
+            if let Some(e) = self.s.world.at(tx, ty).filter(|e| self.blocks(e)) { if let Some(i) = inset(self.p.ents[e.p as usize].kind, e.w) {
                 if x + HALF > e.x * T + i && x - HALF < (e.x + e.w) * T - i && y + HALF > e.y * T + i && y - HALF < (e.y + e.h) * T - i { return true; }
             } }
         } }

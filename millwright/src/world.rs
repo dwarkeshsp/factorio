@@ -294,7 +294,7 @@ impl World {
         let q = &p.ents[e as usize];
         let id = match self.free.pop() { Some(i) => i, None => { self.ents.push(None); self.ents.len() as u32 - 1 } };
         let (slots, out, tracks) = match q.kind {
-            Kind::Chest | Kind::Pad => (q.slots, 0, 0), Kind::Furnace => (1, 1, 0), Kind::Turret => (1, 0, 0), Kind::Roboport => (2 * q.slots, 0, 0), Kind::Assembler => (0, 1, 0), Kind::Lab => (p.packs.len(), 0, 0), Kind::Silo => (0, 1, 0),
+            Kind::Chest | Kind::Pad => (q.slots, 0, 0), Kind::Furnace => (1, 1, 0), Kind::Turret | Kind::Artillery => (1, 0, 0), Kind::Roboport => (2 * q.slots, 0, 0), Kind::Assembler => (0, 1, 0), Kind::Lab => (p.packs.len(), 0, 0), Kind::Silo => (0, 1, 0),
             Kind::Belt | Kind::Underground => (0, 0, 1), Kind::Splitter => (0, 0, 2), _ => (0, 0, 0),
         };
         let boxes = match q.kind { Kind::Boiler => 2, Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Engine | Kind::Tank | Kind::Mover | Kind::Pumpjack | Kind::Flame => 1, _ => 0 };

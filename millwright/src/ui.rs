@@ -24,7 +24,7 @@ pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), 
 pub enum Field { Search, Name, Amount }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Glyph { Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
+pub enum Glyph { Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, TechArea,
@@ -121,7 +121,7 @@ pub const S: i32 = 40;
 
 /// Tabs of the crafting window, in order.
 pub const TABS: [(&str, &str); 5] = [("logistics", "Logistics"), ("production", "Production"), ("intermediate", "Products"), ("combat", "Combat"), ("fluid", "Fluids")];
-pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Pad | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter | Kind::Laser | Kind::Flame | Kind::Turret | Kind::Roboport) }
+pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Pad | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter | Kind::Laser | Kind::Flame | Kind::Turret | Kind::Artillery | Kind::Roboport) }
 
 /// Pipes and tanks: their window can empty them. With something to build in hand, a click on a pipe goes on building.
 pub fn holds_fluid(k: Kind) -> bool { matches!(k, Kind::Pipe | Kind::PipeGround | Kind::Tank) }
@@ -311,6 +311,11 @@ impl Ui {
                 ly += 54;
             }
             Kind::Roboport => { rule(&mut c, &mut ly); ly = self.roboport(g, e, x, ly, &mut c); }
+            Kind::Artillery => {
+                rule(&mut c, &mut ly); label(&mut c, lx, ly + 12, "Shells"); slot(&mut c, lx + 90, ly, &e.slots[0], None, SlotRef::Slot(0)); ly += 54;
+                // The switch is kept the other way round, so that a new turret looks for targets.
+                c.push(Elem::Tab { r: R::new(lx, ly, 250, 26), text: if e.setup.auto { "Finds targets by itself: off" } else { "Finds targets by itself: on" }.into(), act: Act::Auto, on: !e.setup.auto }); ly += 36;
+            }
             Kind::Turret => { rule(&mut c, &mut ly); label(&mut c, lx, ly + 12, "Ammunition"); slot(&mut c, lx + 90, ly, &e.slots[0], None, SlotRef::Slot(0)); ly += 54; }
             _ => {}
         }
@@ -486,6 +491,7 @@ impl Ui {
         let (ax, ay) = g.s.player.aim;
         let force = if self.shift { 1 + self.ctrl as u8 } else { 0 };
         let tool = g.s.player.tool;
+        if tool == Tool::Artillery { if right { g.s.player.tool = Tool::None; } else { g.call_fire(ax, ay); } return; }
         if tool.selects() { if self.select.is_none() { self.select = Some(((ax.div_euclid(T), ay.div_euclid(T)), right)); } return; }
         if let (false, Some(pr)) = (right, g.held_print().cloned()) { let (x, y) = g.print_corner(&pr); g.place_print(&pr, x, y, force, "Planned"); return; }
         let id = g.entity_under(ax, ay);
@@ -526,6 +532,7 @@ impl Ui {
             Act::Gun(i) | Act::Ammo(i) => g.rack_click(i, matches!(act, Act::Gun(_)), self.shift || self.ctrl),
             Act::Title => self.moving = Some(self.mouse),
             Act::Close => if self.pick.is_some() { self.pick = None; self.search.clear(); } else { self.show(Open::None); },
+            Act::MapArea if g.s.player.tool == Tool::Artillery && !right => { let (x, y) = crate::view::map_tile(g, self, self.mouse); g.call_fire(x * T + T / 2, y * T + T / 2); }
             Act::MapArea | Act::TechArea => self.panning = Some(self.mouse),
             Act::TechBar(down) => { self.panning = Some(self.mouse); self.bar = Some(down); }
             Act::OpenTech => self.toggle(g, Open::Tech),
@@ -730,6 +737,8 @@ impl Ui {
             Glyph::Paste => if g.s.player.plans.clips.is_empty() { g.say("Nothing copied yet") } else { tool(self, g, Tool::Paste) },
             Glyph::Decon => if right { self.show(Open::Planner(false)); } else { tool(self, g, Tool::Decon) }, Glyph::Upgrade => if right { self.show(Open::Planner(true)); } else { tool(self, g, Tool::Upgrade) },
             Glyph::Library => self.toggle(g, Open::Library), Glyph::Tech => self.toggle(g, Open::Tech), Glyph::Stats => self.toggle(g, Open::Stats), Glyph::Map => { self.toggle(g, Open::Map); self.map_pan = (0, 0); } Glyph::Help => self.toggle(g, Open::Help),
+            // The remote also works on the map, so that stays open.
+            Glyph::Artillery => if g.has_artillery() { if g.s.player.tool == Tool::Artillery { g.s.player.tool = Tool::None; } else { if self.open != Open::Map { self.show(Open::None); } self.hold(g, Tool::Artillery); } } else { g.say("Artillery has to be researched first") },
             Glyph::Trash => {}
         }
     }
@@ -768,7 +777,7 @@ impl Ui {
         }
         if self.alt_down {
             self.alt_used = true;
-            match k { "b" => self.shortcut(g, Glyph::Print, false), "d" => self.shortcut(g, Glyph::Decon, false), "u" => self.shortcut(g, Glyph::Upgrade, false), _ => {} }
+            match k { "b" => self.shortcut(g, Glyph::Print, false), "d" => self.shortcut(g, Glyph::Decon, false), "u" => self.shortcut(g, Glyph::Upgrade, false), "t" => self.shortcut(g, Glyph::Artillery, false), _ => {} }
             return;
         }
         match k {
