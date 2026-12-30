@@ -294,6 +294,11 @@ fn advanced_oil_makes_three_fluids_and_stops_when_one_backs_up() {
     // With nowhere to go, a second craft is the last.
     let e = g.s.world.get(r).unwrap();
     assert_eq!((e.fl[2].1, e.status), (50_000, Status::OutputFull));
+    // Its status names what is in the way: with room for the others, only petroleum.
+    { let e = g.s.world.get_mut(r).unwrap(); e.fl[2].1 = 0; e.fl[3].1 = 0; }
+    g.tick();
+    let said = g.status_text(g.s.world.get(r).unwrap());
+    assert!(said.starts_with("Output full: petroleum gas"), "{said}");
 }
 
 #[test]
@@ -422,6 +427,7 @@ fn a_rocket_can_be_built_and_launched() {
     for _ in 0..10 { for i in ["low-density-structure", "processing-unit", "rocket-fuel"] { let k = p.item(i); let e = held(&g, s, i); if e < 20 { g.insert(s, k, 20 - e, true); } } go(&mut g, cell, 190); }
     let more = g.s.world.get(s).unwrap().phase;
     assert!(more > 105, "{more}");
+    assert_eq!(g.status_text(g.s.world.get(s).unwrap()), "Rocket ready to launch. Also building the next one");
     let score = millwright::score::Score::new(&p);
     assert!(score.now(&g) < 10_000.0);
     assert!(g.launch(s));
@@ -536,4 +542,40 @@ fn losing_power_is_announced_once() {
     g.s.world.remove(far);
     go(&mut g, cell, 180);
     assert!(said(&g).len() == 1 && said(&g)[0].starts_with("3 machines have lost power"), "{:?}", said(&g));
+}
+
+#[test]
+fn a_second_hand_never_stays_stuck_at_a_laboratory() {
+    // Two inserters feed one laboratory with packs that the research under way does not use.
+    let mut g = flat();
+    let cell = grid(&mut g, 100, 96);
+    many(&mut g, 104, 96, 3);
+    let p = g.p.clone();
+    let l = put(&mut g, "lab", 100, 100, 0);
+    // It lacks one of two: both hands set out to bring it.
+    fill(&mut g, l, "logistic-science-pack", 1);
+    let mut hands = vec![];
+    for x in [100, 102] { let c = put(&mut g, "wooden-chest", x, 98, 0); fill(&mut g, c, "logistic-science-pack", 20); hands.push(put(&mut g, "inserter", x, 99, 2)); }
+    let t = p.techs.iter().position(|t| t.id == "automation").unwrap();
+    g.s.research.done[t] = false; g.s.research.progress[t] = 0; g.s.research.current = Some(t);
+    go(&mut g, cell, 900);
+    let n = held(&g, l, "logistic-science-pack");
+    assert_eq!(n, 3);
+    for i in hands { assert_eq!(g.s.world.get(i).unwrap().held.n, 0); }
+}
+
+#[test]
+fn low_power_names_boilers_without_fuel() {
+    let mut g = flat();
+    plant(&mut g);
+    poles(&mut g, 22, 60, 21);
+    let l = put(&mut g, "electric-furnace", 58, 22, 0);
+    fill(&mut g, l, "iron-ore", 50);
+    run(&mut g, 300);
+    let say = |g: &Game| g.status_text(g.s.world.get(l).unwrap());
+    assert_eq!(say(&g), "Working");
+    let b = g.s.world.ents.iter().flatten().find(|e| g.p.ents[e.p as usize].kind == Kind::Boiler).unwrap().id;
+    { let e = g.s.world.get_mut(b).unwrap(); e.fuel = Stack::default(); e.energy = 0; }
+    run(&mut g, 9000);
+    assert_eq!(say(&g), "No power. The boiler is out of fuel");
 }

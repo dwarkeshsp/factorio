@@ -266,12 +266,21 @@ impl Ui {
                 c.push(Elem::Bar { r: R::new(ax + 10, ly + 14, (ox - ax - 22).max(20), 12), k: if e.active { (e.prog * 100 / need) as i32 } else { 0 }, c: ACCENT });
                 let mut ax = ox;
                 for (i, hint) in outs { slot(&mut c, ax, ly, &e.out[i], hint, SlotRef::Out(i)); ax += S + 2; }
-                for b in fl_out { fluid(&mut c, ax, b); ax += S + 2; }
-                ly += 54;
+                let mut below = 0;
+                for b in fl_out {
+                    fluid(&mut c, ax, b);
+                    // The product that has nowhere to go stops the others too: mark it.
+                    let full = rec.and_then(|r| r.fluid_out.get(b - ins)).map_or(false, |x| e.fl[b].1 > x.2 as i64 * 1000);
+                    if full { c.push(Elem::Label { x: ax + 6, y: ly + S + 2, size: 11, bold: true, text: "Full".into(), c: BAD }); below = 12; }
+                    ax += S + 2;
+                }
+                ly += 54 + below;
                 if q.kind == Kind::Silo {
                     let ready = e.phase >= Game::PARTS;
-                    label(&mut c, lx, ly, &if ready { format!("Rocket ready.  Next one: {} of {}", e.phase - Game::PARTS, Game::PARTS) } else { format!("Rocket parts: {} of {}", e.phase, Game::PARTS) });
-                    c.push(Elem::Bar { r: R::new(lx, ly + 22, 210, 12), k: if e.phase == 2 * Game::PARTS { 100 } else { e.phase % Game::PARTS * 100 / Game::PARTS }, c: ACCENT });
+                    // Two lines while a rocket stands ready: it goes on using up parts for the next, which is easily missed.
+                    if ready { label(&mut c, lx, ly - 6, "Ready to launch. Also building"); }
+                    label(&mut c, lx, ly + if ready { 10 } else { 0 }, &if ready { format!("the next rocket: {} of {}", e.phase - Game::PARTS, Game::PARTS) } else { format!("Rocket parts: {} of {}", e.phase, Game::PARTS) });
+                    c.push(Elem::Bar { r: R::new(lx, ly + if ready { 30 } else { 22 }, 210, 12), k: if e.phase == 2 * Game::PARTS { 100 } else { e.phase % Game::PARTS * 100 / Game::PARTS }, c: ACCENT });
                     let why = g.no_launch(id);
                     let i = e.slots.len() - 1;
                     label(&mut c, lx + 226, ly - 6, "Carries"); slot(&mut c, lx + 226, ly + 10, &e.slots[i], p.find_item("satellite"), SlotRef::Slot(i));
