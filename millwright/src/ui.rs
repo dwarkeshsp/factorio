@@ -523,7 +523,7 @@ impl Ui {
     /// Point the character's aim at what is under the mouse. Called before every tick, since the view moves with the character.
     pub fn aim(&mut self, g: &mut Game) {
         let over = self.under(g).map_or(false, |a| a != Act::MapArea);
-        g.s.player.afar = self.afar(); g.s.garage.by_heading = self.option(3);
+        g.s.player.afar = self.afar(); g.s.garage.by_heading = self.option(crate::menu::HEADING);
         g.s.player.plans.twist = match self.select { Some((_, right)) if g.tool() == Tool::Decon => right as u8 | ((self.shift && self.ctrl) as u8) << 1, _ => 0 };
         let a = self.to_world(g, self.mouse);
         let busy = g.s.player.left || self.sweep.is_some();

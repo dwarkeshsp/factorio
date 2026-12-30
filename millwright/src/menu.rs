@@ -77,7 +77,9 @@ fn step(k: usize, v: u32) -> usize { let l = SETTINGS[k].list; (0..l.len()).min_
 fn lines(t: &str, n: usize) -> Vec<String> { let mut v = vec![String::new()]; for w in t.split(' ') { if v.last().unwrap().len() + w.len() >= n { v.push(String::new()); } let l = v.last_mut().unwrap(); if !l.is_empty() { l.push(' '); } l.push_str(w); } v }
 
 /// Preferences, kept in a bit each; those that are usually on are kept as turned off.
-pub const OPTIONS: [(&str, bool); 4] = [("Show the small map", true), ("Take a ghost with Q when you have none of a thing", true), ("Show the hint in the corner at the start", true), ("Cars and tanks drive the way of the key, not steered", false)];
+/// The option that makes cars and tanks go to the side of the screen whose key is pressed.
+pub const HEADING: usize = 3;
+pub const OPTIONS: [(&str, bool); 4] = [("Show the small map", true), ("Take a ghost with Q when you have none of a thing", true), ("Show the hint in the corner at the start", true), ("Vehicle driving mode", false)];
 
 impl Ui {
     pub fn option(&self, k: usize) -> bool { (self.more.options >> k & 1 == 1) != OPTIONS[k].1 }
@@ -135,7 +137,7 @@ impl Ui {
         for (k, o) in OPTIONS.iter().enumerate() {
             let yy = y + 84 + k as i32 * 34;
             label(v, x + 16, yy + 6, 13, false, TEXT, o.0);
-            v.push(Elem::Tab { r: R::new(x + 390, yy, 154, 28), text: if self.option(k) { "Yes" } else { "No" }.into(), act: Act::Menu(Menu::Opt(k)), on: self.option(k) });
+            v.push(Elem::Tab { r: R::new(x + 390, yy, 154, 28), text: match (k == HEADING, self.option(k)) { (true, true) => "Heading", (true, false) => "Steering", (_, true) => "Yes", _ => "No" }.into(), act: Act::Menu(Menu::Opt(k)), on: self.option(k) });
         }
         v.push(Elem::Button { r: R::new(x + 16, y + h - 42, 120, 30), text: "Back".into(), act: Act::Menu(Menu::Go(Open::Menu)), on: true });
     }

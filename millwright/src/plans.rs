@@ -134,16 +134,16 @@ impl Plans {
 }
 
 impl Print {
-    /// Move everything so that the top left corner is at nought, and measure it.
+    /// Move everything so that the top left corner is at nought, and measure it. A vehicle counts for three by three tiles.
     pub fn square(&mut self, p: &Protos) {
-        let xs = |f: &dyn Fn(i32, i32) -> i32, m: bool| { let v = self.parts.iter().map(|g| f(g.x, g.y)).chain(self.tiles.iter().map(|t| f(t.0, t.1))).chain(self.cars.iter().map(|c| { let t = c.tile(); f(t.0, t.1) })); if m { v.min() } else { v.max() }.unwrap_or(0) };
+        let xs = |f: &dyn Fn(i32, i32) -> i32, m: bool| { let v = self.parts.iter().map(|g| f(g.x, g.y)).chain(self.tiles.iter().map(|t| f(t.0, t.1))).chain(self.cars.iter().map(|c| { let t = c.tile(); f(t.0 - 1, t.1 - 1) })); if m { v.min() } else { v.max() }.unwrap_or(0) };
         let (x0, y0) = (xs(&|x, _| x, true), xs(&|_, y| y, true));
         for g in &mut self.parts { *g = g.moved(-x0, -y0); }
         for t in &mut self.tiles { t.0 -= x0; t.1 -= y0; }
         for c in &mut self.cars { *c = c.moved(-x0, -y0); }
         self.parts.sort_by_key(|g| (g.y, g.x)); self.tiles.sort_by_key(|t| (t.1, t.0));
-        self.w = self.parts.iter().map(|g| g.x + World::dims(p, g.p, g.dir).0).chain(self.tiles.iter().map(|t| t.0 + 1)).chain(self.cars.iter().map(|c| c.tile().0 + 1)).max().unwrap_or(0);
-        self.h = self.parts.iter().map(|g| g.y + World::dims(p, g.p, g.dir).1).chain(self.tiles.iter().map(|t| t.1 + 1)).chain(self.cars.iter().map(|c| c.tile().1 + 1)).max().unwrap_or(0);
+        self.w = self.parts.iter().map(|g| g.x + World::dims(p, g.p, g.dir).0).chain(self.tiles.iter().map(|t| t.0 + 1)).chain(self.cars.iter().map(|c| c.tile().0 + 2)).max().unwrap_or(0);
+        self.h = self.parts.iter().map(|g| g.y + World::dims(p, g.p, g.dir).1).chain(self.tiles.iter().map(|t| t.1 + 1)).chain(self.cars.iter().map(|c| c.tile().1 + 2)).max().unwrap_or(0);
     }
     /// The size of one copy when several are laid side by side.
     pub fn cell(&self) -> (i32, i32) { self.grid.map_or((self.w.max(1), self.h.max(1)), |g| (g.w.max(1), g.h.max(1))) }

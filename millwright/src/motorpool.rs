@@ -52,7 +52,7 @@ impl Game {
     pub fn car_held(&self) -> Option<Id> { let i = match self.s.player.tool { Tool::Ghost(i) => i, Tool::None => self.s.player.hand.get()?, _ => return None }; self.make(i).map(|_| i) }
     /// The ghost of a vehicle near a point.
     pub fn car_ghost_at(&self, x: i32, y: i32, item: Option<Id>) -> Option<u32> {
-        self.s.garage.ghosts.iter().filter(|(_, g)| item.map_or(true, |i| i == g.item)).map(|(id, g)| ((g.x - x).abs().max((g.y - y).abs()), *id)).filter(|k| k.0 <= T).min().map(|k| k.1)
+        self.s.garage.ghosts.iter().filter(|(_, g)| item.map_or(true, |i| i == g.item)).map(|(id, g)| { let dy = (g.y - y).abs(); ((g.x - x).abs().max(if self.make(g.item) == Some(Make::Spider) { dy.min((g.y - y - 9 * T / 8).abs()) } else { dy }), *id) }).filter(|k| k.0 <= T).min().map(|k| k.1)
     }
 
     // ---- choosing and marking ----
