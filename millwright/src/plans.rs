@@ -12,7 +12,7 @@ pub struct Settings { pub recipe: Option<u16>, #[serde(default, skip_serializing
 
 /// Something planned: where it goes, or in a blueprint where it stands from the top left corner.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
-pub struct Ghost { pub p: Id, pub x: i32, pub y: i32, pub dir: u8, pub entrance: bool, pub set: Settings, /** Modules it is to hold. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub mods: Vec<Id>, #[serde(default, skip_serializing_if = "no")] pub flip: bool }
+pub struct Ghost { pub p: Id, pub x: i32, pub y: i32, pub dir: u8, pub entrance: bool, pub set: Settings, /** Modules it is to hold. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub mods: Vec<Id>, #[serde(default, skip_serializing_if = "no")] pub flip: bool, /** Its red and green wires, and copper ones to power switches. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub ties: Vec<crate::circuits::Tie> }
 
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
 pub struct Print { pub name: String, pub icons: Vec<Id>, pub parts: Vec<Ghost>, pub w: i32, pub h: i32 }
@@ -20,13 +20,15 @@ pub struct Print { pub name: String, pub icons: Vec<Id>, pub parts: Vec<Ghost>, 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub enum Step { Add(Ghost), Del(Ghost), Upgrade { x: i32, y: i32, to: Id }, Cancel { x: i32, y: i32, to: Id }, Set { x: i32, y: i32, from: Settings, to: Settings },
     /// A floor tile laid, swapped or taken up; and water filled in, which stays.
-    Floor { x: i32, y: i32, from: Option<Id>, to: Option<Id> }, Fill }
+    Floor { x: i32, y: i32, from: Option<Id>, to: Option<Id> }, Fill,
+    /// A wire tied on or taken off.
+    Wire { a: crate::wires::End, b: crate::wires::End, hue: crate::circuits::Hue, on: bool } }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Deed { pub name: String, pub steps: Vec<Step> }
 
 /// What the pointer carries when it is not an item.
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Tool { #[default] None, Copy, Cut, Paste, NewPrint, Print(usize), Decon, Upgrade, Ghost(Id) }
+pub enum Tool { #[default] None, Copy, Cut, Paste, NewPrint, Print(usize), Decon, Upgrade, Ghost(Id), Wire(crate::circuits::Hue) }
 impl Tool { pub fn selects(&self) -> bool { matches!(self, Tool::Copy | Tool::Cut | Tool::NewPrint | Tool::Decon | Tool::Upgrade) } }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -52,7 +54,7 @@ pub struct Plans {
 pub enum Fit { Free, Same, Swap, Turn, Wild, Blocked }
 
 /// Does it matter which way this faces?
-pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Pad | Kind::Wall | Kind::Turret | Kind::Laser | Kind::Radar | Kind::Roboport | Kind::Tree | Kind::Rock) }
+pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Pad | Kind::Wall | Kind::Turret | Kind::Laser | Kind::Radar | Kind::Roboport | Kind::Tree | Kind::Rock | Kind::Switch | Kind::Speaker | Kind::Panel) }
 /// The same for a planned thing: an ordinary assembling machine has a front only when its recipe needs pipes.
 fn faces(p: &Protos, g: &Ghost) -> bool { let k = p.ents[g.p as usize].kind; turns(k) && !(k == Kind::Assembler && crate::player::layout_free(p, g.p) && !g.set.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid())) }
 fn tile(x: i32, y: i32) -> u32 { (y * SIZE + x) as u32 }
@@ -92,6 +94,7 @@ impl Print {
     pub fn turn(&mut self, p: &Protos, back: bool) {
         for _ in 0..if back { 3 } else { 1 } {
             for g in &mut self.parts { let (_, h) = World::dims(p, g.p, g.dir); (g.x, g.y) = (self.h - g.y - h, g.x); if let Some(d) = crate::rails::moved(p, g, 0) { g.dir = d; } else if faces(p, g) { g.dir = (g.dir + 1) % 4; } }
+            let h = self.h; crate::wires::turn_ties(&mut self.parts, |x, y| (h - 1 - y, x));
             (self.w, self.h) = (self.h, self.w);
         }
     }
@@ -102,6 +105,8 @@ impl Print {
             if let Some(d) = crate::rails::moved(p, g, 1 + vertical as u8) { g.dir = d; } else if faces(p, g) { (g.dir, g.flip) = crate::layout::mirrored(p, g.p, g.dir, g.flip, vertical); }
             for k in &mut g.set.setup.prio { *k = -*k; }
         }
+        let (w, h) = (self.w, self.h); if !vertical { crate::wires::swap_sides(p, &mut self.parts); }
+        crate::wires::turn_ties(&mut self.parts, |x, y| if vertical { (x, h - 1 - y) } else { (w - 1 - x, y) });
     }
     /// Modules by kind.
     pub fn modules(&self) -> Vec<(Id, u32)> { let mut m: BTreeMap<Id, u32> = BTreeMap::new(); for i in self.parts.iter().flat_map(|g| &g.mods) { *m.entry(*i).or_insert(0) += 1; } m.into_iter().collect() }
@@ -123,12 +128,12 @@ pub fn better(p: &Protos, e: Id) -> Option<Id> {
 }
 
 /// Things with settings of their own besides a recipe.
-pub fn can_set(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Splitter | Kind::Chest | Kind::TrainStop | Kind::Signal | Kind::ChainSignal) }
+pub fn can_set(k: Kind) -> bool { k != Kind::Pole && crate::circuits::wirable(k) }
 pub fn wild(k: Kind) -> bool { k.wild() }
 
 impl Game {
     pub fn settings(&self, e: &Ent) -> Settings { Settings { recipe: if self.p.ents[e.p as usize].kind == Kind::Assembler { e.recipe } else { None }, setup: e.setup.clone() } }
-    pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e), mods: e.mods.iter().filter(|m| m.n > 0).map(|m| m.item).chain(self.lacks(e.id)).collect(), flip: e.flip } }
+    pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e), mods: e.mods.iter().filter(|m| m.n > 0).map(|m| m.item).chain(self.lacks(e.id)).collect(), flip: e.flip, ties: self.ties(e) } }
     /// Modules a machine still needs to be as it was planned.
     pub fn lacks(&self, id: u32) -> Vec<Id> {
         let (Some(w), Some(e)) = (self.s.player.plans.wants.get(&id), self.s.world.get(id)) else { return vec![] };
@@ -153,8 +158,9 @@ impl Game {
     /// Give an entity settings copied elsewhere, as far as they fit it.
     pub fn apply(&mut self, id: u32, s: &Settings) {
         let Some(e) = self.s.world.get(id) else { return };
-        if self.p.ents[e.p as usize].kind == Kind::Assembler { if let Some(r) = s.recipe { if self.s.research.enabled[r as usize] && self.p.makes(e.p, r as usize) { crate::ui::set_recipe(self, id, r as usize); } } }
+        if self.p.ents[e.p as usize].kind == Kind::Assembler { if let Some(r) = s.recipe { if self.s.research.enabled[r as usize] && self.p.makes(e.p, r as usize) { crate::ui::set_recipe(self, id, r as usize); } } if let Some(e) = self.s.world.get_mut(id) { e.setup = s.setup.clone(); } }
         else if can_set(self.p.ents[e.p as usize].kind) { self.s.world.get_mut(id).unwrap().setup = s.setup.clone(); }
+        self.circuits_changed(id);
     }
     /// Change what is set on an entity from its window.
     pub fn adjust(&mut self, id: u32, f: impl FnOnce(&mut Setup)) {
@@ -170,7 +176,7 @@ impl Game {
         let (q, o) = (&self.p.ents[e.p as usize], &self.p.ents[of as usize]);
         // A machine's settings on a chest that asks: what the machine uses in half a minute.
         let asks = if let (Some(r), true) = (s.recipe, o.kind == Kind::Assembler && q.role.map_or(false, |r| r.asks())) { Some(self.half_minute(of, r as usize)) } else { None };
-        if q.kind != o.kind && asks.is_none() { return; }
+        if q.kind != o.kind && asks.is_none() { self.paste_condition(id, o.kind, s); return; }
         let (x, y, from) = (e.x, e.y, self.settings(e));
         if let Some(v) = asks { self.s.world.get_mut(id).unwrap().setup.asks = v; } else { self.apply(id, s); }
         let to = self.settings(self.s.world.get(id).unwrap());
@@ -235,25 +241,26 @@ impl Game {
 
     // ---- placing plans ----
 
-    pub fn place_ghost(&mut self, g: Ghost, force: u8) -> bool { let one = Print { w: 0, h: 0, parts: vec![Ghost { x: 0, y: 0, ..g.clone() }], ..Default::default() }; self.place_print(&one, g.x, g.y, force, "Planned") }
+    pub fn place_ghost(&mut self, g: Ghost, force: u8) -> bool { let one = Print { w: 0, h: 0, parts: vec![g.moved(-g.x, -g.y)], ..Default::default() }; self.place_print(&one, g.x, g.y, force, "Planned") }
 
     /// Lay a print down with its corner at a tile. `force` 0 wants every part to fit; 1 clears trees and rocks and skips parts that do not fit; 2 clears everything in the way.
     pub fn place_print(&mut self, pr: &Print, tx: i32, ty: i32, force: u8, verb: &str) -> bool {
         let p = self.p.clone();
-        let parts: Vec<Ghost> = pr.parts.iter().map(|g| Ghost { x: g.x + tx, y: g.y + ty, ..g.clone() }).collect();
+        let parts: Vec<Ghost> = pr.parts.iter().map(|g| g.moved(tx, ty)).collect();
         let fits: Vec<Fit> = parts.iter().map(|g| self.fit(g)).collect();
         if force == 0 && fits.iter().any(|f| matches!(f, Fit::Wild | Fit::Turn | Fit::Blocked)) { self.say("Something is in the way. Hold Shift to build around it"); return false; }
         let mut steps = vec![];
         for (g, f) in parts.into_iter().zip(fits) {
             let on = cover(&p, &g);
             match f {
-                Fit::Same => { let o = self.standing(&g).unwrap(); let (id, from) = (o.id, self.settings(o)); if g.set != Settings::default() && from != g.set { self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } if !g.mods.is_empty() { let near = self.in_reach(id); self.ask_modules(id, g.mods, near); } }
+                Fit::Same => { let o = self.standing(&g).unwrap(); let (id, from) = (o.id, self.settings(o)); if g.set != Settings::default() && from != g.set { self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } steps.extend(self.tie_up(id, &g.ties)); if !g.mods.is_empty() { let near = self.in_reach(id); self.ask_modules(id, g.mods, near); } }
                 Fit::Turn | Fit::Blocked if force < 2 => {}
                 Fit::Swap | Fit::Turn => {
                     let o = self.s.world.at(g.x, g.y).unwrap(); let (id, op, od) = (o.id, o.p, (o.dir, o.flip));
                     if od != (g.dir, g.flip) { let mut e = self.as_ghost(self.s.world.get(id).unwrap()); steps.push(Step::Del(e.clone())); { let o = self.s.world.get_mut(id).unwrap(); o.dir = g.dir; o.flip = g.flip; } self.s.world.version += 1; self.s.world.rail_version += 1; e.dir = g.dir; e.flip = g.flip; steps.push(Step::Add(e)); }
                     if op != g.p { self.plan_upgrade(id, g.p); steps.push(Step::Upgrade { x: g.x, y: g.y, to: g.p }); }
                     if g.set != Settings::default() { self.apply(id, &g.set); }
+                    steps.extend(self.tie_up(id, &g.ties));
                     if !g.mods.is_empty() { self.ask_modules(id, g.mods, false); }
                 }
                 _ => {
@@ -286,7 +293,7 @@ impl Game {
         for g in self.s.player.plans.clear(&p, &me) { if (g.x, g.y) == (x, y) && self.p.ents[g.p as usize].kind == self.p.ents[ep as usize].kind {
             // A plain assembling machine goes down facing north; its pipes belong where the plan has them.
             if by_hand && self.p.ents[ep as usize].kind == Kind::Assembler && faces(&self.p, &g) { let e = self.s.world.get_mut(id).unwrap(); (e.dir, e.flip) = (g.dir, g.flip); self.s.world.version += 1; }
-            self.apply(id, &g.set); if !g.mods.is_empty() { self.ask_modules(id, g.mods, by_hand); } if g.p == ep && g.dir == self.s.world.get(id).unwrap().dir { self.s.world.get_mut(id).unwrap().entrance = g.entrance; self.s.world.version += 1; } } }
+            self.apply(id, &g.set); self.tie_up(id, &g.ties); if !g.mods.is_empty() { self.ask_modules(id, g.mods, by_hand); } if g.p == ep && g.dir == self.s.world.get(id).unwrap().dir { self.s.world.get_mut(id).unwrap().entrance = g.entrance; self.s.world.version += 1; } } }
     }
 
     /// Leave a plan where something of ours was destroyed.
@@ -329,7 +336,7 @@ impl Game {
         if ids.is_empty() && gs.is_empty() { return None; }
         let mut steps = vec![];
         let mut out = None;
-        if matches!(t, Tool::Copy | Tool::Cut | Tool::NewPrint) { out = Some(self.make_print(&ids, &gs)); }
+        if matches!(t, Tool::Copy | Tool::Cut | Tool::NewPrint) { out = Some(self.make_print(&ids, &gs, t == Tool::Cut)); }
         match t {
             Tool::Decon if other => for i in ids { let g = self.as_ghost(self.s.world.get(i).unwrap()); let w = wild(self.p.ents[g.p as usize].kind); self.s.player.plans.decon.remove(&i); if !w { steps.push(Step::Add(g)); } },
             Tool::Decon | Tool::Cut => {
@@ -349,10 +356,11 @@ impl Game {
         self.s.world.version += 1;
         out
     }
-    fn make_print(&self, ids: &[u32], gs: &[u32]) -> Print {
+    fn make_print(&self, ids: &[u32], gs: &[u32], moving: bool) -> Print {
         let mut parts: Vec<Ghost> = ids.iter().map(|i| self.as_ghost(self.s.world.get(*i).unwrap())).chain(gs.iter().map(|i| self.s.player.plans.ghosts[i].clone())).collect();
         let (x0, y0) = (parts.iter().map(|g| g.x).min().unwrap(), parts.iter().map(|g| g.y).min().unwrap());
-        for g in &mut parts { g.x -= x0; g.y -= y0; }
+        self.trim_ties(&mut parts, moving);
+        for g in &mut parts { *g = g.moved(-x0, -y0); }
         parts.sort_by_key(|g| (g.y, g.x));
         let size = |f: fn((i32, i32)) -> i32, at: fn(&Ghost) -> i32| parts.iter().map(|g| at(g) + f(World::dims(&self.p, g.p, g.dir))).max().unwrap();
         let (w, h) = (size(|d| d.0, |g| g.x), size(|d| d.1, |g| g.y));
@@ -389,6 +397,7 @@ impl Game {
             Step::Cancel { x, y, to } => mark(self, *x, *y, *to, !forward),
             Step::Floor { x, y, from, to } => { let (was, now) = if forward { (*from, *to) } else { (*to, *from) }; self.refloor(*x, *y, was, now); }
             Step::Fill => {}
+            Step::Wire { a, b, hue, on } => self.set_wire(*a, *b, *hue, *on == forward),
             Step::Set { x, y, from, to } => { let id = self.s.world.id_at(*x, *y); if id != 0 { let s = if forward { to } else { from }; self.apply(id, s); } }
         }
     }

@@ -84,7 +84,7 @@ pub fn plans(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let c = g.s.player.tile();
     let _ = o;
     let cs = at(c.0, c.1);
-    let near: Vec<Ghost> = l.ghosts.values().filter(|q| seen(q.x, q.y)).map(|q| Ghost { x: q.x - c.0, y: q.y - c.1, ..q.clone() }).collect();
+    let near: Vec<Ghost> = l.ghosts.values().filter(|q| seen(q.x, q.y)).map(|q| q.moved(-c.0, -c.1)).collect();
     parts(cv, sp, p, &near, cs.0, cs.1, z, &|_| (135, Some(GHOST)));
     let cross = |cv: &mut Canvas, id: u32, c: C| { let Some(e) = g.s.world.get(id) else { return }; if !seen(e.x, e.y) { return; } let m = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); let k = (e.w.min(e.h) * z) as f32 * 0.3; let (x, y) = (m.0 as f32, m.1 as f32); for (cc, w) in [(rgb(0x14100f), 0.5), (c, 0.26)] { cv.line(x - k, y - k, x + k, y + k, w * k, cc); cv.line(x + k, y - k, x - k, y + k, w * k, cc); } };
     for id in l.decon.keys() { cross(cv, *id, rgb(0xf0453a)); }

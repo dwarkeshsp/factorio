@@ -149,6 +149,7 @@ impl Ui {
             Tool::Paste => "Paste: click to plan it.  R: turn.  H, V: flip.  Shift: build around obstacles.  Shift+wheel: older copies.  Q: stop",
             Tool::NewPrint => "New blueprint: drag over buildings.  Q: stop", Tool::Print(_) => "Blueprint: click to plan it here.  R: turn.  H, V: flip.  Shift: build around obstacles.  Q: stop",
             Tool::Decon => "Mark for removal: drag over things.  Shift or right button: take marks off.  Q: stop", Tool::Upgrade => "Mark for upgrade: drag over things.  Shift or right button: take marks off.  Q: stop",
+            Tool::Wire(_) => "Wire: click one thing, then the next.  The same again takes the wire off.  Q: stop",
             Tool::Ghost(_) => "You have none, so this places a ghost to fill in later.  R: turn.  Q: stop",
         };
         if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, qy - 34, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, qy - 31, 12, false, TEXT, hint); }

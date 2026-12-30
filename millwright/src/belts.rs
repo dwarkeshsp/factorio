@@ -30,6 +30,7 @@ pub fn step(w: &mut World, l: &mut Layout) {
     for i in 0..l.links.len() {
         if !l.awake[i] { continue; }
         let k = l.links[i];
+        if l.held[i] { continue; }
         let e = raw(w, k.id).unwrap();
         if e.tracks.len() == 2 {
             // Both halves of a splitter move together, when its first track comes up. Splitters never rest.
@@ -38,11 +39,13 @@ pub fn step(w: &mut World, l: &mut Layout) {
         }
         let mut tr = std::mem::take(&mut e.tracks[0]);
         let mut moved = false;
-        for lane in 0..2 { let (m, sent) = advance(w, &k, lane, &mut tr.lanes[lane], 0); moved |= m; if sent { wake_next(l, &k); } }
+        for lane in 0..2 { let (m, sent) = advance(w, &k, lane, &mut tr.lanes[lane], 0); moved |= m; if sent { wake_next(l, &k); if l.web.any { enters(w, l, &k); } } }
         raw(w, k.id).unwrap().tracks[0] = tr;
         if moved { l.wake(i); } else { l.awake[i] = false; }
     }
 }
+/// An item has just moved on to the next belt: note it if that belt tells its network.
+fn enters(w: &mut World, l: &Layout, k: &Link) { if l.web.at.contains_key(&k.next) { if let Some(i) = w.last_moved { w.entered.push((k.next, i)); } } }
 fn wake_next(l: &mut Layout, k: &Link) { if let Some(n) = l.link_ix.get(&(k.next, k.next_track)) { l.wake(n); } }
 
 /// Move one lane forward. Only items at or past `from` move, and those leaving the tile go to the next one. Returns whether
@@ -61,7 +64,7 @@ fn advance(w: &mut World, k: &Link, lane: usize, items: &mut Vec<(Id, i32)>, fro
                 (Join::Side { lane: to }, Some(n)) => insert(&mut n.tracks[k.next_track].lanes[to], item, if (to == 0) == (lane == 0) { 188 } else { 68 }),
                 _ => false,
             };
-            if sent { items.remove(0); limit = limit.min(np - GAP).min(len - 1); continue_first(items, k.speed, limit, from); return (true, true); }
+            if sent { w.last_moved = Some(item); items.remove(0); limit = limit.min(np - GAP).min(len - 1); continue_first(items, k.speed, limit, from); return (true, true); }
         }
         let to = np.min(limit).max(pos);
         moved |= to != pos;
@@ -84,7 +87,7 @@ fn splitter(w: &mut World, l: &mut Layout, id: u32) {
     let speed = l.links[l.link_ix.get(&(id, 0)).unwrap()].speed;
     let side = |p: i8| (p > 0) as usize;
     for lane in 0..2 {
-        for t in 0..2 { let i = l.link_ix.get(&(id, t)).unwrap(); let k = l.links[i]; if advance(w, &k, lane, &mut tr[t].lanes[lane], MID).1 { wake_next(l, &k); } l.wake(i); }
+        for t in 0..2 { let i = l.link_ix.get(&(id, t)).unwrap(); let k = l.links[i]; if advance(w, &k, lane, &mut tr[t].lanes[lane], MID).1 { wake_next(l, &k); if l.web.any { enters(w, l, &k); } } l.wake(i); }
         let lead = if set.prio[0] != 0 { side(set.prio[0]) } else { (toggle[lane] >> 1) as usize };
         for t in [lead, 1 - lead] {
             let Some(mut j) = tr[t].lanes[lane].iter().position(|x| x.1 < MID) else { continue };
