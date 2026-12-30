@@ -134,7 +134,14 @@ impl Ground {
             out.px.push([col[0].min(255.0) as u8, col[1].min(255.0) as u8, col[2].min(255.0) as u8, 255]);
         } }
         for y in y0..y0 + B { for x in x0..x0 + B { if let Some(i) = w.floor.get(&(x, y)) { floor(w, p, *i, &mut out, x, y, (x - x0) * z, (y - y0) * z, z); } } }
-        if z < 12 { for y in y0..y0 + B { for x in x0..x0 + B { if let Some(i) = World::ix(x, y) { let o = w.ore[i]; if o.n > 0 && !w.floor.contains_key(&(x, y)) { let c = p.items[o.item as usize].color; for b in (y - y0) * z..(y - y0 + 1) * z { for a in (x - x0) * z..(x - x0 + 1) * z { let q = &mut out.px[(b * n + a) as usize]; for k in 0..3 { q[k] = ((q[k] as u32 + 2 * c[k] as u32) / 3) as u8; } } } } } } } return out; }
+        if z < 12 { for y in y0..y0 + B { for x in x0..x0 + B { if let Some(i) = World::ix(x, y) { let o = w.ore[i]; if o.n > 0 && !w.floor.contains_key(&(x, y)) { let c = if p.items[o.item as usize].id == "iron-ore" { [0x8f, 0xa0, 0xad] } else { p.items[o.item as usize].color }; let some = 150 + 30 * ore_level(o.n) as u32;
+                // Broken lumps, lit from the upper left, with ground between them, so that no field passes for a lake or a floor.
+                for b in (y - y0) * z..(y - y0 + 1) * z { for a in (x - x0) * z..(x - x0 + 1) * z {
+                    let h = hash(61, (x0 * z + a).div_euclid(2), (y0 * z + b).div_euclid(2));
+                    let q = &mut out.px[(b * n + a) as usize];
+                    if h % 256 < some { let light = 62 + (h >> 8) % 56 + if (x0 * z + a + y0 * z + b).rem_euclid(4) < 2 { 14 } else { 0 }; for k in 0..3 { q[k] = (c[k] as u32 * light / 100).min(255) as u8; } }
+                    else { for k in 0..3 { q[k] = (q[k] as u32 * 3 / 5) as u8; } }
+                } } } } } } return out; }
         // Ore first as one layer of shadows, then lumps back to front, then plants on bare ground.
         for pass in 0..2 { for y in y0 - 1..=y0 + B { for x in x0 - 1..=x0 + B {
             let Some(i) = World::ix(x, y) else { continue };

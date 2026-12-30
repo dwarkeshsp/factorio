@@ -476,8 +476,10 @@ impl Ui {
 /// The item whose picture stands for a technology.
 pub fn art_of(p: &Protos, t: usize) -> Option<Id> {
     let id = p.techs[t].id.as_str();
-    let robot = if id == "construction-robotics" { "construction-robot" } else if id == "logistic-robotics" || id.starts_with("worker-robots") { "logistic-robot" } else { "" };
-    if let Some(i) = p.find_item(robot) { return Some(i); }
+    const SIGNS: [(&str, &str); 14] = [("construction-robotics", "construction-robot"), ("logistic-robotics", "logistic-robot"), ("worker-robots", "logistic-robot"), ("steel-axe", "steel-plate"), ("toolbelt", "wooden-chest"),
+        ("physical-projectile", "piercing-rounds-magazine"), ("weapon-shooting", "submachine-gun"), ("stronger-explosives", "grenade"), ("refined-flammables", "flamethrower-turret"), ("laser-", "laser-turret"),
+        ("inserter-capacity", "bulk-inserter"), ("mining-productivity", "electric-mining-drill"), ("lab-research", "lab"), ("modules", "speed-module")];
+    if let Some(i) = SIGNS.iter().find(|s| id.starts_with(s.0)).and_then(|s| p.find_item(s.1)) { return Some(i); }
     let made = || p.techs[t].unlocks.iter().map(|r| p.recipes[*r].item);
     let own = |i: &Id| p.items[*i as usize].id == p.techs[t].id;
     made().find(own).or(made().find(|i| p.items[*i as usize].place.is_some())).or(made().next()).or(p.techs[t].packs.last().copied())
