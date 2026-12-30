@@ -353,6 +353,7 @@ impl Game {
             let (x, y) = (e.cx2() * T / 2, e.cy2() * T / 2);
             if e.prog < r.arms { e.prog += 1; e.status = Status::Idle; continue; }
             e.status = Status::Working;
+            if let Some(now) = self.ruled_by(id) { if now { self.detonate(id); } continue; }
             if !near.contains(&(x.div_euclid(8 * T), y.div_euclid(8 * T))) { continue; }
             if self.s.combat.units.iter().any(|u| u.health > 0 && dist((u.x, u.y), (x, y)) <= reach as i64) { self.detonate(id); }
         }

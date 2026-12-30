@@ -1,0 +1,537 @@
+//! Circuit networks, checked against what the real game's wiki says of them.
+use millwright::{circuits::*, proto::*, session::*, sim::*, world::*};
+
+// ---- help ----
+
+/// Flat empty ground, everything researched, and solar panels with a substation that powers the tiles around (100, 100).
+fn flat() -> Game {
+    let mut g = Game::new(Protos::base(), 1);
+    clear(&mut g);
+    g
+}
+fn clear(g: &mut Game) {
+    let n = (SIZE * SIZE) as usize;
+    let v = g.s.world.version;
+    g.s.world.ents = vec![None]; g.s.world.built.clear(); g.s.world.free.clear(); g.s.world.grid = vec![0; n]; g.s.world.water = vec![false; n]; g.s.world.ore = vec![Ore::default(); n]; g.s.world.version = v + 1;
+    for t in 0..g.p.techs.len() { g.finish_tech(t); }
+}
+fn powered() -> Game {
+    let mut g = flat();
+    put(&mut g, "substation", 100, 100, 0);
+    for k in 0..4 { put(&mut g, "solar-panel", 102 + k * 3, 106, 0); }
+    g
+}
+fn put(g: &mut Game, e: &str, x: i32, y: i32, dir: u8) -> u32 {
+    let p = g.p.clone();
+    let id = g.s.world.place_raw(&p, p.ent(e), x, y, dir);
+    if p.ents[p.ent(e) as usize].kind == Kind::Pole { g.s.world.wire_up(&p, id); }
+    id
+}
+fn end(g: &Game, id: u32, t: u8) -> (i32, i32, u8) { let e = g.s.world.get(id).unwrap(); (e.x, e.y, t) }
+fn wire(g: &mut Game, hue: Hue, a: (u32, u8), b: (u32, u8)) { let (a, b) = (end(g, a.0, a.1), end(g, b.0, b.1)); g.set_wire(a, b, hue, true); }
+fn red(g: &mut Game, a: u32, b: u32) { wire(g, Hue::Red, (a, 0), (b, 0)); }
+fn change(g: &mut Game, id: u32, f: impl FnOnce(&mut Circuit)) { let mut c = g.circuit(g.s.world.get(id).unwrap()); f(&mut c); g.s.world.get_mut(id).unwrap().setup.circuit = Some(Box::new(c)); g.circuits_changed(id); }
+fn part(g: &mut Game, id: u32, p: Part) { change(g, id, |c| c.part = p); }
+fn run(g: &mut Game, n: u32) { for _ in 0..n { g.tick(); } }
+fn v(s: &str) -> Sig { Sig::virt(s) }
+fn it(g: &Game, s: &str) -> Sig { Sig::Item(g.p.item(s)) }
+fn cond(l: Sig, c: Cmp, r: i32) -> Cond { Cond::new(l, c, Value::Num(r)) }
+fn constant(g: &mut Game, x: i32, y: i32, s: &[(Sig, i32)]) -> u32 { let id = put(g, "constant-combinator", x, y, 0); tell(g, id, s); id }
+fn tell(g: &mut Game, id: u32, s: &[(Sig, i32)]) { part(g, id, Part::Constant { on: true, groups: vec![Group { rows: s.iter().map(|x| Some(*x)).collect(), ..Default::default() }] }); }
+fn arith(a: Value, sum: Sum, b: Value, out: Sig) -> Part { Part::Arith(Arith { a, sum, b, out: Some(out), ..Default::default() }) }
+fn decide(when: Vec<Clause>, then: Vec<Send>, other: Vec<Send>) -> Part { Part::Decide(Decide { when, then, other }) }
+fn when(c: Cond) -> Clause { Clause { cond: c, ..Default::default() } }
+fn copies(s: Sig) -> Send { Send { sig: Some(s), ..Default::default() } }
+fn gives(s: Sig, n: i32) -> Send { Send { sig: Some(s), count: false, value: n, ..Default::default() } }
+/// A pole to read a network from.
+fn probe(g: &mut Game, x: i32, y: i32) -> u32 { let p = g.p.clone(); g.s.world.place_raw(&p, p.ent("small-electric-pole"), x, y, 0) }
+fn fill(g: &mut Game, id: u32, item: &str, n: u32) { let i = g.p.item(item); g.insert(id, i, n, true); }
+fn set(g: &mut Game, id: u32, f: impl FnOnce(&mut Setup)) { f(&mut g.s.world.get_mut(id).unwrap().setup); g.s.world.version += 1; }
+fn holds(g: &Game, id: u32) -> u32 { g.s.world.get(id).unwrap().slots.iter().map(|s| s.n).sum() }
+fn recipe(g: &Game, s: &str) -> usize { g.p.recipes.iter().position(|r| r.id == s).unwrap() }
+
+// ---- networks ----
+
+#[test]
+fn wires_of_one_color_add_up_and_receivers_add_both_colors() {
+    let mut g = flat();
+    let (a, b, c, p) = (constant(&mut g, 100, 100, &[(v("A"), 3)]), constant(&mut g, 102, 100, &[(v("A"), 4), (v("B"), 1)]), constant(&mut g, 104, 100, &[(v("A"), 10), (v("B"), -1)]), probe(&mut g, 102, 102));
+    red(&mut g, a, p); red(&mut g, b, p); wire(&mut g, Hue::Green, (c, 0), (p, 0));
+    run(&mut g, 1);
+    let (r, k) = g.on_wires(p, 0);
+    assert_eq!((r.get(v("A")), r.get(v("B")), k.get(v("A"))), (7, 1, 10));
+    assert_eq!(g.signals(p), Signals::of(&[(v("A"), 17)]), "what adds up to nothing is gone");
+    // A network of two separate wires stays two networks.
+    let q = probe(&mut g, 106, 102); wire(&mut g, Hue::Green, (q, 0), (c, 0)); run(&mut g, 1);
+    assert_eq!((g.on_wires(q, 0).0.0.len(), g.signals(q).get(v("A"))), (0, 10));
+    // A constant combinator that is switched off, or a group of one, says nothing.
+    part(&mut g, c, Part::Constant { on: false, groups: vec![Group { rows: vec![Some((v("A"), 1))], ..Default::default() }] }); run(&mut g, 1);
+    assert!(g.signals(q).is_empty());
+    part(&mut g, c, Part::Constant { on: true, groups: vec![Group { on: false, rows: vec![Some((v("A"), 1))], ..Default::default() }, Group { rows: vec![Some((v("C"), 5))], ..Default::default() }] }); run(&mut g, 1);
+    assert_eq!(g.signals(q), Signals::of(&[(v("C"), 5)]));
+}
+
+#[test]
+fn radars_join_the_networks_wired_to_them() {
+    let mut g = flat();
+    let (a, r, q, p) = (constant(&mut g, 100, 100, &[(v("A"), 3)]), put(&mut g, "radar", 102, 100, 0), put(&mut g, "radar", 180, 100, 0), probe(&mut g, 184, 102));
+    red(&mut g, a, r); red(&mut g, q, p); run(&mut g, 1);
+    assert_eq!(g.signals(p).get(v("A")), 3);
+}
+
+// ---- combinators ----
+
+/// What a combinator with these settings makes of a red and a green input, after its one tick of thought.
+fn makes(kind: &str, part_: Part, r: &[(Sig, i32)], gr: &[(Sig, i32)]) -> Signals {
+    let mut g = powered();
+    let (a, b, c, p) = (constant(&mut g, 97, 100, r), constant(&mut g, 97, 102, gr), put(&mut g, kind, 99, 100, 1), probe(&mut g, 99, 103));
+    part(&mut g, c, part_);
+    red(&mut g, a, c); wire(&mut g, Hue::Green, (b, 0), (c, 0)); wire(&mut g, Hue::Red, (c, 1), (p, 0));
+    run(&mut g, 4);
+    g.signals(p)
+}
+
+#[test]
+fn arithmetic_works_like_the_real_one() {
+    let two = |a: i32, s: Sum, b: i32| makes("arithmetic-combinator", arith(Value::Sig(v("A")), s, Value::Sig(v("B")), v("C")), &[(v("A"), a)], &[(v("B"), b)]).get(v("C"));
+    for (a, s, b, r) in [(7, Sum::Times, -3, -21), (7, Sum::Divide, 2, 3), (-7, Sum::Divide, 2, -3), (7, Sum::Divide, 0, 0), (-7, Sum::Modulo, 3, -1), (7, Sum::Modulo, -3, 1), (3, Sum::Power, 4, 81), (1, Sum::Left, 4, 16), (-16, Sum::Right, 2, -4), (6, Sum::And, 3, 2), (6, Sum::Or, 3, 7), (6, Sum::Xor, 3, 5), (i32::MAX, Sum::Plus, 1, i32::MIN), (5, Sum::Minus, 9, -4)] {
+        assert_eq!(two(a, s, b), r, "{a} {} {b}", s.sign());
+    }
+    let (a, b) = (v("A"), v("B"));
+    let each = |out| makes("arithmetic-combinator", arith(Value::Sig(EACH), Sum::Times, Value::Num(2), out), &[(a, 1), (b, 5)], &[(a, 1)]);
+    assert_eq!(each(EACH), Signals::of(&[(a, 4), (b, 10)]));
+    assert_eq!(each(v("X")), Signals::of(&[(v("X"), 14)]), "each with one output adds up");
+    // Reading only one wire.
+    let one = Part::Arith(Arith { a: Value::Sig(a), a_from: Wires { red: true, green: false }, sum: Sum::Minus, b: Value::Sig(a), b_from: Wires { red: false, green: true }, out: Some(a) });
+    assert_eq!(makes("arithmetic-combinator", one, &[(a, 9)], &[(a, 4)]).get(a), 5);
+}
+
+#[test]
+fn deciders_choose_by_groups_of_conditions() {
+    let (a, b, c) = (v("A"), v("B"), v("C"));
+    let d = |p: Part, s: &[(Sig, i32)]| makes("decider-combinator", p, s, &[]);
+    let input = [(a, 5), (b, 1), (c, 9)];
+    assert_eq!(d(decide(vec![when(cond(a, Cmp::More, 4))], vec![copies(b), gives(v("X"), 7)], vec![]), &input), Signals::of(&[(b, 1), (v("X"), 7)]));
+    assert_eq!(d(decide(vec![when(cond(a, Cmp::More, 5))], vec![copies(b)], vec![gives(v("X"), 3)]), &input), Signals::of(&[(v("X"), 3)]), "the other outputs, when not met");
+    // (A > 9 and B = 1) or C = 9.
+    let or = Clause { or: true, ..when(cond(c, Cmp::Equal, 9)) };
+    assert_eq!(d(decide(vec![when(cond(a, Cmp::More, 9)), when(cond(b, Cmp::Equal, 1)), or], vec![copies(EVERYTHING)], vec![]), &input), Signals::of(&input));
+    // And binds tighter than or.
+    let or = Clause { or: true, ..when(cond(c, Cmp::Equal, 8)) };
+    assert!(d(decide(vec![when(cond(a, Cmp::More, 4)), when(cond(b, Cmp::Equal, 2)), or], vec![copies(EVERYTHING)], vec![]), &input).is_empty());
+    assert_eq!(d(decide(vec![when(cond(EACH, Cmp::More, 4))], vec![copies(EACH)], vec![]), &input), Signals::of(&[(a, 5), (c, 9)]));
+    assert_eq!(d(decide(vec![when(cond(EACH, Cmp::More, 4))], vec![gives(EACH, 1)], vec![]), &input), Signals::of(&[(a, 1), (c, 1)]));
+    assert_eq!(d(decide(vec![when(cond(EACH, Cmp::More, 4))], vec![gives(v("X"), 1)], vec![]), &input), Signals::of(&[(v("X"), 2)]), "how many passed");
+    assert_eq!(d(decide(vec![when(cond(ANYTHING, Cmp::More, 6))], vec![copies(ANYTHING)], vec![]), &input), Signals::of(&[(c, 9)]));
+    assert_eq!(d(decide(vec![when(cond(EVERYTHING, Cmp::More, 0))], vec![gives(EVERYTHING, 1)], vec![]), &input), Signals::of(&[(a, 1), (b, 1), (c, 1)]));
+}
+
+#[test]
+fn selectors_sort_count_and_look_up() {
+    let (a, b, c) = (v("A"), v("B"), v("C"));
+    let input = [(a, 5), (b, 1), (c, 9)];
+    let s = |x: Selector, i: &[(Sig, i32)]| makes("selector-combinator", Part::Selector(x), i, &[]);
+    assert_eq!(s(Selector::default(), &input), Signals::of(&[(c, 9)]), "the largest first");
+    assert_eq!(s(Selector { rising: true, index: Value::Num(1), ..Default::default() }, &input), Signals::of(&[(a, 5)]));
+    assert_eq!(s(Selector { index: Value::Sig(b), ..Default::default() }, &input), Signals::of(&[(a, 5)]));
+    assert_eq!(s(Selector { cmp: Cmp::Less, index: Value::Num(2), ..Default::default() }, &input), Signals::of(&[(a, 5), (c, 9)]));
+    assert_eq!(s(Selector { mode: Select::Count, count: Some(v("N")), ..Default::default() }, &input), Signals::of(&[(v("N"), 3)]));
+    let g = flat();
+    let (i, w) = (it(&g, "iron-plate"), it(&g, "water"));
+    assert_eq!(s(Selector { mode: Select::Stack, ..Default::default() }, &[(i, 3), (w, 9), (a, 2)]), Signals::of(&[(i, 100)]));
+    assert_eq!(s(Selector { mode: Select::Random, every: 5, ..Default::default() }, &input).0.len(), 1);
+}
+
+#[test]
+fn a_random_selector_keeps_its_choice_for_the_set_time() {
+    let mut g = powered();
+    let (a, c, p) = (constant(&mut g, 97, 100, &[(v("A"), 1), (v("B"), 2), (v("C"), 3), (v("D"), 4)]), put(&mut g, "selector-combinator", 99, 100, 1), probe(&mut g, 99, 103));
+    part(&mut g, c, Part::Selector(Selector { mode: Select::Random, every: 10, ..Default::default() }));
+    red(&mut g, a, c); wire(&mut g, Hue::Red, (c, 1), (p, 0));
+    run(&mut g, 5);
+    let mut seen = std::collections::BTreeSet::new(); let mut last = g.signals(p); let mut since = 0; let mut spans = vec![];
+    for _ in 0..600 { run(&mut g, 1); since += 1; let s = g.signals(p); assert_eq!(s.0.len(), 1); seen.insert(s.0[0].1); if s != last { spans.push(since); since = 0; last = s; } }
+    assert_eq!(seen.len(), 4);
+    assert!(spans[1..].iter().all(|n| n % 10 == 0), "{spans:?}");
+}
+
+#[test]
+fn every_combinator_takes_one_tick() {
+    let mut g = powered();
+    let a = constant(&mut g, 97, 98, &[]);
+    let c: Vec<u32> = (0..3).map(|k| { let c = put(&mut g, "arithmetic-combinator", 97, 100 + 2 * k, 2); part(&mut g, c, arith(Value::Sig(EACH), Sum::Plus, Value::Num(0), EACH)); c }).collect();
+    let p = probe(&mut g, 99, 106);
+    red(&mut g, a, c[0]); wire(&mut g, Hue::Red, (c[0], 1), (c[1], 0)); wire(&mut g, Hue::Red, (c[1], 1), (c[2], 0)); wire(&mut g, Hue::Red, (c[2], 1), (p, 0));
+    run(&mut g, 10);
+    tell(&mut g, a, &[(v("A"), 1)]);
+    let mut n = 0; while g.signals(p).is_empty() { run(&mut g, 1); n += 1; assert!(n < 20); }
+    // The constant one needs a tick to say it, and each of the three a tick to pass it on.
+    assert_eq!(n, 4);
+}
+
+#[test]
+fn a_combinator_without_power_says_nothing_and_a_constant_one_needs_none() {
+    let mut g = flat();
+    let (a, c, p) = (constant(&mut g, 97, 100, &[(v("A"), 1)]), put(&mut g, "arithmetic-combinator", 99, 100, 1), probe(&mut g, 99, 103));
+    part(&mut g, c, arith(Value::Sig(EACH), Sum::Plus, Value::Num(0), EACH));
+    red(&mut g, a, c); wire(&mut g, Hue::Red, (c, 1), (p, 0)); run(&mut g, 5);
+    assert!(g.signals(p).is_empty() && g.signals(c).get(v("A")) == 1);
+}
+
+#[test]
+fn memory_cell_clock_and_latch() {
+    let mut g = powered();
+    // A clock: a decider passes C on to itself while C < 30, and a constant combinator adds one a tick.
+    let (one, d) = (constant(&mut g, 97, 98, &[(v("C"), 1)]), put(&mut g, "decider-combinator", 97, 100, 2));
+    part(&mut g, d, decide(vec![when(cond(v("C"), Cmp::Less, 30))], vec![copies(v("C"))], vec![]));
+    red(&mut g, one, d); wire(&mut g, Hue::Red, (d, 1), (d, 0));
+    run(&mut g, 100);
+    let mut v0 = vec![]; for _ in 0..60 { run(&mut g, 1); v0.push(g.signals(d).get(v("C"))); }
+    assert_eq!((*v0.iter().min().unwrap(), *v0.iter().max().unwrap(), v0.iter().filter(|x| **x == 1).count()), (1, 30, 2), "{v0:?}");
+    // A latch: set below 20, held until 90.
+    let (level, l) = (constant(&mut g, 103, 98, &[(v("A"), 50)]), put(&mut g, "decider-combinator", 103, 100, 2));
+    let s = v("S");
+    let or = Clause { or: true, ..when(cond(s, Cmp::Equal, 1)) };
+    part(&mut g, l, decide(vec![when(cond(v("A"), Cmp::Less, 20)), or, when(cond(v("A"), Cmp::Less, 90))], vec![gives(s, 1)], vec![]));
+    red(&mut g, level, l); wire(&mut g, Hue::Green, (l, 1), (l, 0));
+    let at = |g: &mut Game, n: i32| { tell(g, level, &[(v("A"), n)]); run(g, 5); g.signals(l).get(s) };
+    at(&mut g, 95);
+    assert_eq!([50, 10, 50, 89, 90, 50, 19, 60].map(|n| at(&mut g, n)), [0, 1, 1, 1, 0, 0, 1, 1]);
+}
+
+// ---- what buildings tell ----
+
+#[test]
+fn chests_tell_what_they_hold_and_how_much_is_free() {
+    let mut g = flat();
+    let (c, p) = (put(&mut g, "iron-chest", 100, 100, 0), probe(&mut g, 102, 100));
+    fill(&mut g, c, "iron-plate", 250); fill(&mut g, c, "coal", 7);
+    red(&mut g, c, p); run(&mut g, 1);
+    assert_eq!(g.signals(p), Signals::of(&[(it(&g, "iron-plate"), 250), (it(&g, "coal"), 7)]), "read as soon as a wire is tied to it");
+    change(&mut g, c, |c| { c.set(Op::Contents, false, None); c.set(Op::Empty, true, Some(v("E"))); }); run(&mut g, 1);
+    assert_eq!(g.signals(p), Signals::of(&[(v("E"), 28)]));
+}
+
+#[test]
+fn belts_tell_each_thing_once_or_all_that_lies_on_them() {
+    let mut g = flat();
+    let b: Vec<u32> = (0..8).map(|x| put(&mut g, "transport-belt", 100 + x, 100, 1)).collect();
+    let p = probe(&mut g, 104, 102);
+    red(&mut g, b[4], p); change(&mut g, b[4], |c| { c.set(Op::Contents, true, None); c.mode = 0; });
+    let i = g.p.item("iron-plate"); let s = Sig::Item(i);
+    run(&mut g, 1);
+    for k in 0..3 { let e = g.s.world.get_mut(b[0]).unwrap(); e.tracks[0].lanes[0].insert(0, (i, 0)); g.s.world.version += 1; run(&mut g, 40); let _ = k; }
+    // By now some have passed; count pulses from a fresh start.
+    let mut g2 = flat();
+    let b: Vec<u32> = (0..8).map(|x| put(&mut g2, "transport-belt", 100 + x, 100, 1)).collect();
+    let p = probe(&mut g2, 104, 102);
+    red(&mut g2, b[4], p); change(&mut g2, b[4], |c| { c.set(Op::Contents, true, None); c.mode = 0; });
+    g2.s.world.get_mut(b[0]).unwrap().tracks[0].lanes[0] = vec![(i, 64), (i, 0)].into(); g2.s.world.version += 1;
+    let mut n = vec![]; for _ in 0..400 { run(&mut g2, 1); n.push(g2.signals(p).get(s)); }
+    assert_eq!((n.iter().sum::<i32>(), n.iter().filter(|x| **x > 0).count()), (2, 2), "one tick for each thing that comes on");
+    // They come to rest on the last tile.
+    change(&mut g2, b[4], |c| c.mode = 1); run(&mut g2, 1);
+    assert_eq!(g2.signals(p).get(s), 0);
+    change(&mut g2, b[4], |c| c.mode = 2); run(&mut g2, 1);
+    assert_eq!(g2.signals(p).get(s), 2, "the whole belt");
+    red(&mut g2, b[7], p); change(&mut g2, b[4], |c| c.set(Op::Contents, false, None)); change(&mut g2, b[7], |c| { c.set(Op::Contents, true, None); c.mode = 1; }); run(&mut g2, 1);
+    assert_eq!(g2.signals(p).get(s), 2, "held");
+}
+
+#[test]
+fn machines_tell_what_they_do() {
+    let mut g = powered();
+    let (m, p) = (put(&mut g, "assembling-machine-2", 95, 100, 0), probe(&mut g, 99, 103));
+    g.set_recipe(m, Some(recipe(&g, "iron-gear-wheel"))); g.s.world.version += 1;
+    red(&mut g, m, p); run(&mut g, 1);
+    assert!(g.signals(p).is_empty(), "nothing until it is chosen");
+    change(&mut g, m, |c| c.set(Op::Ingredients, true, None)); run(&mut g, 1);
+    assert_eq!(g.signals(p), Signals::of(&[(it(&g, "iron-plate"), 2)]));
+    change(&mut g, m, |c| { c.set(Op::Ingredients, false, None); c.set(Op::Finished, true, Some(v("F"))); c.set(Op::Working, true, Some(v("W"))); });
+    fill(&mut g, m, "iron-plate", 6);
+    let (mut f, mut w) = (0, 0); for _ in 0..200 { run(&mut g, 1); f += g.signals(p).get(v("F")); w += g.signals(p).get(v("W")); }
+    // Half a second at speed 0.75 is 40 ticks, three times.
+    assert_eq!(f, 3); assert!((117..=122).contains(&w), "{w}");
+    change(&mut g, m, |c| { c.set(Op::Finished, false, None); c.set(Op::Working, false, None); c.set(Op::Contents, true, None); }); run(&mut g, 1);
+    assert_eq!(g.signals(p), Signals::of(&[(it(&g, "iron-gear-wheel"), 3)]));
+}
+
+#[test]
+fn tanks_accumulators_drills_and_labs_tell() {
+    let mut g = powered();
+    let p = probe(&mut g, 99, 103);
+    let t = put(&mut g, "storage-tank", 95, 100, 0); red(&mut g, t, p); run(&mut g, 1);
+    let s = g.layout.seg_of.get(&(t, 0)).unwrap(); let w = g.p.item("water"); g.layout.segs[s].fluid = Some(w); g.layout.segs[s].amount = 12_345_000; run(&mut g, 1);
+    assert_eq!(g.signals(p).get(it(&g, "water")), 12345);
+    change(&mut g, t, |c| { c.set(Op::Contents, false, None); c.set(Op::FluidHeat, true, Some(v("T"))); }); run(&mut g, 1);
+    assert_eq!(g.signals(p), Signals::of(&[(v("T"), 15)]));
+    let q = probe(&mut g, 107, 103);
+    let a = put(&mut g, "accumulator", 104, 100, 0); red(&mut g, a, q); run(&mut g, 1);
+    g.s.world.get_mut(a).unwrap().energy = 2_500_000; run(&mut g, 1);
+    assert_eq!(g.signals(q).get(v("A")), 50);
+    let iron = g.p.item("iron-ore");
+    for y in 60..80 { for x in 60..90 { g.s.world.ore[World::ix(x, y).unwrap()] = Ore { item: iron, n: 10 }; } }
+    let (d, r) = (put(&mut g, "electric-mining-drill", 62, 62, 0), probe(&mut g, 67, 63));
+    red(&mut g, d, r); change(&mut g, d, |c| c.set(Op::Ore, true, None)); run(&mut g, 2);
+    assert_eq!(g.signals(r).get(Sig::Item(iron)), 250, "five by five tiles");
+    change(&mut g, d, |c| c.mode = 1); run(&mut g, 2);
+    assert_eq!(g.signals(r).get(Sig::Item(iron)), 6000, "the whole patch");
+}
+
+#[test]
+fn roboports_tell_the_network_and_its_robots() {
+    let mut g = powered();
+    let (r, c, p) = (put(&mut g, "roboport", 92, 98, 0), put(&mut g, "passive-provider-chest", 98, 104, 0), probe(&mut g, 97, 103));
+    fill(&mut g, c, "iron-plate", 55); fill(&mut g, r, "logistic-robot", 5); fill(&mut g, r, "construction-robot", 3);
+    red(&mut g, r, p); run(&mut g, 3);
+    assert_eq!(g.signals(p).get(it(&g, "iron-plate")), 55);
+    change(&mut g, r, |c| { for (o, s) in [(Op::FreeCarriers, "X"), (Op::Carriers, "Y"), (Op::Builders, "T"), (Op::Ports, "R")] { c.set(o, true, Some(v(s))); } }); run(&mut g, 1);
+    assert_eq!(["X", "Y", "T", "R"].map(|s| g.signals(p).get(v(s))), [5, 5, 3, 1]);
+    let k = put(&mut g, "requester-chest", 99, 98, 0); let coal = g.p.item("coal"); set(&mut g, k, |s| s.asks = vec![(coal, 20)]);
+    change(&mut g, r, |c| { c.ops.clear(); c.set(Op::Contents, true, None); c.mode = 1; }); run(&mut g, 2);
+    assert_eq!(g.signals(p), Signals::of(&[(Sig::Item(coal), 20)]), "requests not met");
+}
+
+// ---- what buildings heed ----
+
+/// A chest, an inserter and a chest in a row, the inserter wired to a constant combinator.
+fn arm(g: &mut Game, kind: &str) -> (u32, u32, u32, u32) {
+    let (a, i, b, k) = (put(g, "iron-chest", 98, 97, 0), put(g, kind, 99, 97, 1), put(g, "iron-chest", 100, 97, 0), constant(g, 99, 95, &[]));
+    red(g, i, k); (a, i, b, k)
+}
+
+#[test]
+fn an_inserter_heeds_a_condition() {
+    let mut g = powered();
+    let (a, i, b, k) = arm(&mut g, "inserter");
+    fill(&mut g, a, "iron-plate", 50);
+    run(&mut g, 300);
+    let n = holds(&g, b); assert!(n > 2, "a wire alone stops nothing");
+    change(&mut g, i, |c| { c.enable = true; c.cond = cond(v("A"), Cmp::More, 5); }); run(&mut g, 300);
+    assert!(holds(&g, b) <= n + 1); assert!(g.off(i)); assert_eq!(g.s.world.get(i).unwrap().status, Status::Disabled);
+    let n = holds(&g, b); tell(&mut g, k, &[(v("A"), 6)]); run(&mut g, 300);
+    assert!(holds(&g, b) > n + 2);
+    // Without wires the condition says nothing.
+    let e = [end(&g, i, 0), end(&g, k, 0)]; tell(&mut g, k, &[]); g.set_wire(e[0], e[1], Hue::Red, false); run(&mut g, 2);
+    assert!(!g.off(i));
+}
+
+#[test]
+fn inserters_take_filters_and_hand_size_from_signals() {
+    let mut g = powered();
+    let (a, i, b, k) = arm(&mut g, "bulk-inserter");
+    fill(&mut g, a, "iron-plate", 100); fill(&mut g, a, "coal", 100);
+    change(&mut g, i, |c| { c.set(Op::SetFilters, true, None); c.set(Op::SetHand, true, Some(v("S"))); });
+    let (coal, s) = (it(&g, "coal"), v("S"));
+    tell(&mut g, k, &[(coal, 1), (s, 3)]); run(&mut g, 200);
+    let e = g.s.world.get(b).unwrap(); let n = holds(&g, b);
+    assert!(n > 3 && n % 3 == 0 && e.slots.iter().all(|x| x.n == 0 || Sig::Item(x.item) == coal), "{n}");
+    // Signals that say nothing let nothing through.
+    tell(&mut g, k, &[]); run(&mut g, 60); let n = holds(&g, b); run(&mut g, 200);
+    assert_eq!(holds(&g, b), n);
+}
+
+#[test]
+fn an_inserter_tells_what_is_in_its_hand() {
+    let mut g = powered();
+    let (a, i, _, _) = arm(&mut g, "inserter");
+    fill(&mut g, a, "iron-plate", 3); let s = it(&g, "iron-plate");
+    change(&mut g, i, |c| { c.set(Op::Contents, true, None); c.mode = 0; });
+    let mut n = 0; for _ in 0..400 { run(&mut g, 1); n += g.signals(i).get(s); }
+    assert_eq!(n, 3, "each picked up once");
+    fill(&mut g, a, "iron-plate", 1); change(&mut g, i, |c| c.mode = 1);
+    let mut n = 0; for _ in 0..200 { run(&mut g, 1); n += g.signals(i).get(s); }
+    assert!(n > 20, "for as long as it is held");
+}
+
+#[test]
+fn an_assembler_takes_its_recipe_from_signals() {
+    let mut g = powered();
+    let (m, k) = (put(&mut g, "assembling-machine-2", 95, 100, 0), constant(&mut g, 99, 103, &[]));
+    red(&mut g, m, k); change(&mut g, m, |c| c.set(Op::SetRecipe, true, None));
+    let (gear, pipe) = (it(&g, "iron-gear-wheel"), it(&g, "pipe"));
+    let now = |g: &Game| g.s.world.get(m).unwrap().recipe.map(|r| g.p.recipes[r as usize].id.clone());
+    tell(&mut g, k, &[(gear, 1), (v("A"), 4)]); run(&mut g, 3);
+    assert_eq!(now(&g).as_deref(), Some("iron-gear-wheel"));
+    // What is under way is finished first.
+    fill(&mut g, m, "iron-plate", 2); run(&mut g, 5); tell(&mut g, k, &[(pipe, 1)]); run(&mut g, 5);
+    assert_eq!(now(&g).as_deref(), Some("iron-gear-wheel")); run(&mut g, 60);
+    assert_eq!(now(&g).as_deref(), Some("pipe"));
+    let made = g.s.world.get(m).unwrap(); assert!(made.out.iter().any(|s| Sig::Item(s.item) == gear && s.n == 1), "the gear waits to be taken out");
+    tell(&mut g, k, &[]); run(&mut g, 3);
+    assert_eq!(now(&g), None);
+}
+
+#[test]
+fn belts_stop_and_start_and_splitters_take_sides() {
+    let mut g = flat();
+    let b: Vec<u32> = (0..6).map(|x| put(&mut g, "transport-belt", 100 + x, 100, 1)).collect();
+    let k = constant(&mut g, 103, 102, &[]); red(&mut g, b[3], k);
+    change(&mut g, b[3], |c| { c.enable = true; c.cond = cond(v("A"), Cmp::More, 0); });
+    let i = g.p.item("coal"); g.s.world.get_mut(b[0]).unwrap().tracks[0].lanes[0] = vec![(i, 10)].into(); g.s.world.version += 1;
+    run(&mut g, 300);
+    let on = |g: &Game, n: u32| g.s.world.get(n).unwrap().tracks.iter().flat_map(|t| &t.lanes).map(|l| l.len()).sum::<usize>();
+    assert_eq!((on(&g, b[2]), on(&g, b[3])), (1, 0), "nothing gets onto a belt that is switched off");
+    tell(&mut g, k, &[(v("A"), 1)]); run(&mut g, 300);
+    assert_eq!(on(&g, b[5]), 1);
+    // A splitter's sides.
+    let s = put(&mut g, "splitter", 110, 100, 1); let q = constant(&mut g, 110, 103, &[]); red(&mut g, s, q);
+    change(&mut g, s, |c| { c.set(Op::OutSides, true, None); c.sides[2] = cond(v("L"), Cmp::More, 0); c.sides[3] = cond(v("R"), Cmp::More, 0); });
+    for (n, side) in [("L", -1), ("R", 1), ("Z", 0)] { tell(&mut g, q, &[(v(n), 1)]); run(&mut g, 3); assert_eq!(g.s.world.get(s).unwrap().setup.prio[1], side, "{n}"); }
+}
+
+#[test]
+fn a_chest_takes_requests_from_signals() {
+    let mut g = powered();
+    let (c, k) = (put(&mut g, "requester-chest", 98, 98, 0), constant(&mut g, 99, 95, &[])); red(&mut g, c, k);
+    change(&mut g, c, |c| { c.set(Op::Contents, false, None); c.set(Op::SetRequests, true, None); });
+    let (coal, iron) = (g.p.item("coal"), g.p.item("iron-plate"));
+    tell(&mut g, k, &[(Sig::Item(coal), 40), (Sig::Item(iron), 7), (v("A"), 3)]); run(&mut g, 3);
+    let mut a = g.s.world.get(c).unwrap().setup.asks.clone(); a.sort(); let mut b = vec![(coal, 40), (iron, 7)]; b.sort();
+    assert_eq!(a, b);
+}
+
+#[test]
+fn conditions_on_the_logistic_network_need_no_wire() {
+    let mut g = powered();
+    let (_, i, _, _) = arm(&mut g, "inserter");
+    put(&mut g, "roboport", 90, 98, 0); let c = put(&mut g, "passive-provider-chest", 98, 104, 0);
+    let s = it(&g, "iron-plate");
+    change(&mut g, i, |c| { c.robots = true; c.stock = cond(s, Cmp::Less, 10); }); run(&mut g, 3);
+    assert!(!g.off(i)); fill(&mut g, c, "iron-plate", 10); run(&mut g, 3); assert!(g.off(i));
+}
+
+#[test]
+fn a_power_switch_joins_two_networks_when_told() {
+    let mut g = flat();
+    let (a, b, s) = (put(&mut g, "medium-electric-pole", 100, 100, 0), put(&mut g, "medium-electric-pole", 120, 100, 0), put(&mut g, "power-switch", 109, 100, 0));
+    wire(&mut g, Hue::Copper, (a, 0), (s, 0)); wire(&mut g, Hue::Copper, (s, 1), (b, 0));
+    // Nine tiles is as far as they reach: set the poles nearer if this fails.
+    run(&mut g, 1);
+    let same = |g: &Game| g.layout.net[a as usize] == g.layout.net[b as usize];
+    assert!(same(&g), "on by hand, as it is built");
+    part(&mut g, s, Part::Switch { on: false }); run(&mut g, 2); assert!(!same(&g));
+    let k = constant(&mut g, 110, 104, &[]); red(&mut g, s, k);
+    change(&mut g, s, |c| { c.enable = true; c.cond = cond(v("A"), Cmp::Less, 10); }); run(&mut g, 2); assert!(same(&g));
+    tell(&mut g, k, &[(v("A"), 10)]); run(&mut g, 2); assert!(!same(&g));
+}
+
+#[test]
+fn lamps_shine_when_told_and_in_the_color_told() {
+    let mut g = powered();
+    let (l, k) = (put(&mut g, "small-lamp", 98, 98, 0), constant(&mut g, 99, 95, &[]));
+    run(&mut g, 2); let lit = |g: &Game| g.lit(g.s.world.get(l).unwrap());
+    assert!(!lit(&g), "not by day");
+    red(&mut g, l, k); change(&mut g, l, |c| { c.enable = true; c.cond = cond(v("A"), Cmp::More, 0); }); tell(&mut g, k, &[(v("A"), 1), (v("green"), 1), (v("blue"), 5)]); run(&mut g, 2);
+    assert!(lit(&g)); assert_eq!(g.s.world.get(l).unwrap().status, Status::Working);
+    let color = |g: &Game| g.lamp_color(g.s.world.get(l).unwrap());
+    assert_eq!(color(&g), [255, 255, 191]);
+    change(&mut g, l, |c| if let Part::Lamp(x) = &mut c.part { x.colors = true; }); run(&mut g, 1);
+    assert_eq!(color(&g), HUES[1].1, "green comes before blue");
+    change(&mut g, l, |c| if let Part::Lamp(x) = &mut c.part { x.way = Colors::Parts; }); tell(&mut g, k, &[(v("A"), 1), (v("red"), 999), (v("blue"), 70)]); run(&mut g, 2);
+    assert_eq!(color(&g), [255, 0, 70]);
+    change(&mut g, l, |c| if let Part::Lamp(x) = &mut c.part { x.way = Colors::Packed; }); tell(&mut g, k, &[(v("A"), 1), (v("white"), 0x102030)]); run(&mut g, 2);
+    assert_eq!(color(&g), [0x10, 0x20, 0x30]);
+    tell(&mut g, k, &[]); run(&mut g, 2); assert!(!lit(&g));
+}
+
+#[test]
+fn speakers_play_and_raise_alerts() {
+    let mut g = powered();
+    let (s, k) = (put(&mut g, "programmable-speaker", 98, 98, 0), constant(&mut g, 99, 95, &[])); red(&mut g, s, k);
+    change(&mut g, s, |c| { c.cond = cond(v("A"), Cmp::More, 0); if let Part::Speaker(x) = &mut c.part { x.alert = true; x.text = "Out of coal".into(); } }); run(&mut g, 5);
+    assert!(g.speaker_alerts().is_empty());
+    tell(&mut g, k, &[(v("A"), 1)]); run(&mut g, 5);
+    assert_eq!(g.speaker_alerts().iter().map(|a| a.2.as_str()).collect::<Vec<_>>(), ["Out of coal"]);
+    let notes = |g: &mut Game| { let mut n = std::collections::BTreeSet::new(); for _ in 0..120 { run(g, 1); n.insert(g.s.circuits.sounding[&s].1); } n.len() };
+    let one = notes(&mut g); change(&mut g, s, |c| if let Part::Speaker(x) = &mut c.part { x.polyphony = true; }); let many = notes(&mut g);
+    assert!((4..=5).contains(&one) && (20..=21).contains(&many), "{one} {many}");
+}
+
+#[test]
+fn a_display_panel_shows_the_first_message_that_fits() {
+    let mut g = flat();
+    let (d, k) = (put(&mut g, "display-panel", 98, 98, 0), constant(&mut g, 99, 95, &[])); red(&mut g, d, k);
+    let (coal, iron) = (it(&g, "coal"), it(&g, "iron-plate"));
+    let m = |c, i, t: &str| Message { cond: c, icon: Some(i), text: t.into() };
+    part(&mut g, d, Part::Panel(Panel { list: vec![m(cond(coal, Cmp::Less, 5), coal, "coal is short"), m(cond(ANYTHING, Cmp::More, 50), ANYTHING, "plenty")], ..Default::default() }));
+    let show = |g: &Game| g.shown(g.s.world.get(d).unwrap());
+    run(&mut g, 2); assert_eq!(show(&g), Some((Some(coal), "coal is short".into())));
+    tell(&mut g, k, &[(coal, 6)]); run(&mut g, 2); assert_eq!(show(&g), None);
+    tell(&mut g, k, &[(coal, 6), (iron, 60)]); run(&mut g, 2); assert_eq!(show(&g), Some((Some(iron), "plenty".into())));
+}
+
+#[test]
+fn gates_open_when_told_and_tell_who_comes() {
+    let mut g = flat();
+    let (w, a, _b) = (put(&mut g, "stone-wall", 99, 100, 0), put(&mut g, "gate", 100, 100, 0), put(&mut g, "gate", 101, 100, 0));
+    let k = constant(&mut g, 99, 96, &[]); red(&mut g, w, k);
+    let phase = |g: &Game| g.s.world.get(a).unwrap().phase;
+    let to = |g: &mut Game, x: i32, y: i32| { g.s.player.x = x * T + T / 2; g.s.player.y = y * T + T / 2; };
+    change(&mut g, w, |c| c.set(Op::Player, true, Some(v("G"))));
+    to(&mut g, 100, 120); run(&mut g, 30); assert_eq!((phase(&g), g.signals(w).get(v("G"))), (0, 0));
+    to(&mut g, 100, 102); run(&mut g, 30); assert_eq!((phase(&g), g.signals(w).get(v("G"))), (16, 1));
+    // With a condition of its own it opens for that alone.
+    change(&mut g, w, |c| { c.enable = true; c.cond = cond(v("A"), Cmp::More, 0); }); run(&mut g, 30); assert_eq!((phase(&g), g.signals(w).get(v("G"))), (0, 1));
+    tell(&mut g, k, &[(v("A"), 1)]); to(&mut g, 100, 120); run(&mut g, 30); assert_eq!(phase(&g), 16);
+}
+
+#[test]
+fn a_mine_goes_off_when_told() {
+    let mut g = flat();
+    let (m, k) = (put(&mut g, "land-mine", 100, 100, 0), constant(&mut g, 104, 100, &[])); red(&mut g, m, k);
+    change(&mut g, m, |c| { c.enable = true; c.cond = cond(v("A"), Cmp::More, 0); }); run(&mut g, 200);
+    assert!(g.s.world.get(m).is_some());
+    tell(&mut g, k, &[(v("A"), 1)]); run(&mut g, 3); assert!(g.s.world.at(100, 100).is_none());
+}
+
+#[test]
+fn turrets_tell_their_ammunition_and_can_be_switched_off() {
+    let mut g = flat();
+    let (t, k) = (put(&mut g, "gun-turret", 100, 100, 0), constant(&mut g, 104, 100, &[])); red(&mut g, t, k);
+    fill(&mut g, t, "firearm-magazine", 7);
+    change(&mut g, t, |c| { c.set(Op::Ammo, true, None); c.enable = true; c.cond = cond(v("A"), Cmp::Equal, 0); }); run(&mut g, 2);
+    assert_eq!(g.signals(t).get(it(&g, "firearm-magazine")), 7); assert_ne!(g.s.world.get(t).unwrap().status, Status::Disabled);
+    tell(&mut g, k, &[(v("A"), 1)]); run(&mut g, 2); assert_eq!(g.s.world.get(t).unwrap().status, Status::Disabled);
+}
+
+#[test]
+fn a_reactor_tells_its_heat_and_fuel() {
+    let mut g = flat();
+    let (r, p) = (put(&mut g, "nuclear-reactor", 100, 100, 0), probe(&mut g, 107, 102)); red(&mut g, r, p);
+    fill(&mut g, r, "uranium-fuel-cell", 5);
+    change(&mut g, r, |c| { c.set(Op::Heat, true, Some(v("T"))); c.set(Op::Fuel, true, None); }); run(&mut g, 600);
+    let e = g.s.world.get(r).unwrap();
+    assert!(g.signals(p).get(v("T")) > 15); assert_eq!((g.signals(p).get(v("T")) as i64, g.signals(p).get(it(&g, "uranium-fuel-cell"))), (g.degrees(e), 5));
+}
+
+#[test]
+fn a_lab_tells_the_cost_and_chooses_the_research() {
+    let mut g = powered();
+    // As at the start of a game but for what the test needs.
+    for d in g.s.research.done.iter_mut() { *d = true; }
+    let t = |g: &Game, s: &str| g.p.techs.iter().position(|t| t.id == s).unwrap();
+    let (a, b) = (t(&g, "logistics"), t(&g, "lamp")); g.s.research.done[a] = false; g.s.research.done[b] = false; g.s.research.current = Some(a);
+    let (l, k) = (put(&mut g, "lab", 95, 98, 0), constant(&mut g, 99, 95, &[])); red(&mut g, l, k);
+    change(&mut g, l, |c| c.set(Op::Cost, true, None)); run(&mut g, 2);
+    assert_eq!(g.signals(l).get(it(&g, "automation-science-pack")) as i64, g.cost(a));
+    change(&mut g, l, |c| { c.set(Op::Cost, false, None); c.set(Op::SetResearch, true, None); c.tech = Some(b as u16); c.cond = cond(v("A"), Cmp::More, 0); });
+    tell(&mut g, k, &[(v("A"), 1)]); run(&mut g, 2); g.queue_tick();
+    assert_eq!(g.s.research.current, Some(b)); assert!(g.research_ruled());
+}
+
+// ---- keeping wires ----
+
+#[test]
+fn a_saved_game_goes_on_exactly_as_it_would_have() {
+    let mut s = Session::new(include_str!("../data/base.json"), 1).unwrap(); clear(&mut s.g);
+    let g = &mut s.g;
+    put(g, "substation", 100, 100, 0); for k in 0..4 { put(g, "solar-panel", 102 + k * 3, 106, 0); }
+    let (one, d) = (constant(g, 97, 98, &[(v("C"), 1)]), put(g, "decider-combinator", 97, 100, 2));
+    part(g, d, decide(vec![when(cond(v("C"), Cmp::Less, 30))], vec![copies(v("C"))], vec![]));
+    red(g, one, d); wire(g, Hue::Red, (d, 1), (d, 0));
+    s.run(47);
+    let mut t = Session::load(&s.save()).unwrap();
+    for _ in 0..40 { s.run(1); t.run(1); assert_eq!(s.g.signals(d), t.g.signals(d)); }
+    assert!(s.g.signals(d).get(v("C")) > 0);
+}

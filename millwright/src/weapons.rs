@@ -88,6 +88,7 @@ impl Game {
         let p = self.p.clone();
         for id in self.guns.1.clone() {
             let Some(e) = self.s.world.get(id) else { continue };
+            if self.off(id) { self.s.world.get_mut(id).unwrap().status = Status::Disabled; continue; }
             match p.ents[e.p as usize].kind { Kind::Turret => self.gun_turret(id), Kind::Laser => self.laser_turret(id), Kind::Flame => self.flame_turret(id), _ => {} }
         }
     }

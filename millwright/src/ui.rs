@@ -529,7 +529,7 @@ impl Ui {
         }
         if id != 0 && self.shift {
             if right { let e = g.s.world.get(id).unwrap(); if kind == Some(Kind::Assembler) || kind.map_or(false, can_set) { g.s.player.copied = Some((e.p, g.settings(e))); g.say("Settings copied"); } }
-            else if kind == Some(Kind::Pole) { if reach { g.unwire(id); } }
+            else if kind == Some(Kind::Pole) { if reach { g.strip(id); } }
             else if let Some(c) = g.s.player.copied.clone() { self.sweep = Some(Sweep::Paste { last: id }); if reach { g.paste_settings(id, c.0, &c.1); g.say("Settings pasted"); } else { g.say("Too far away to reach"); } }
             return;
         }
@@ -723,6 +723,7 @@ impl Ui {
     }
     /// Research a technology next, after whatever it still needs. The rest of the queue moves back.
     fn put_first(&mut self, g: &mut Game, t: usize) {
+        if g.research_ruled() { g.say("A lab on a circuit network chooses the research"); return; }
         let old = std::mem::take(&mut g.s.player.plans.queue);
         let mut q = g.needed(t);
         if q.is_empty() || q.iter().any(|k| g.p.techs[*k].trigger.is_some()) { g.s.player.plans.queue = old; self.enqueue(g, t); return; }
