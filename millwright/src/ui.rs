@@ -22,7 +22,7 @@ pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), /** The one thing a slot of the inventory is kept for, and the picture on a tag. */ Slot(usize), Tag, Trunk(usize) }
 /// The text box being typed in.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed, /** The settings of a map as text. */ Exchange }
+pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed, /** The name of a roboport's requests. */ Berth, /** The settings of a map as text. */ Exchange }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Glyph { Import, Book, Logi, RedWire, GreenWire, CopperWire, Circuit, Robots, Legs, Port, Spider, Zap, Alerts, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
@@ -718,6 +718,7 @@ impl Ui {
             Act::Span(k) => { self.span = k; self.rows = [0, 0]; }
             Act::ListBar(i) => self.jump_list(g, i),
             Act::Focus(Field::Name) if matches!(self.open, Open::Car(_)) => { if let Open::Car(id) = self.open { if let Some(c) = g.car(id) { self.search = c.name.clone(); } } self.field = Some(Field::Name); if right { self.search.clear(); } }
+            Act::Focus(Field::Berth) => if let Open::Entity(id) = self.open { self.search = g.s.world.get(id).map_or(String::new(), |e| e.setup.berth_name.clone()); self.field = Some(Field::Berth); self.all = !self.search.is_empty(); },
             Act::Focus(Field::Exchange) => { self.search = self.exchange_text(); self.field = Some(Field::Exchange); self.all = true; }
             Act::Focus(f @ (Field::Seed | Field::File)) => { self.search = if f == Field::File { self.more.file.clone() } else { self.more.making.as_ref().map_or(String::new(), |m| m.seed.to_string()) }; self.field = Some(f); self.all = !self.search.is_empty(); }
             Act::Focus(Field::Amount) => if let Some(k) = self.asking { self.ask_click(g, self.more.section, k, false); },
@@ -781,7 +782,7 @@ impl Ui {
             Act::Rid => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.trash = !s.trash); },
             Act::Except(on) => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.except = on); },
             Act::Side(io, to) => if let Open::Entity(id) = self.open { g.adjust(id, |s| { s.prio[io] = to; if io == 1 && to == 0 { s.filters.clear(); } }); },
-            Act::Berth(k, d) => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.berths[k] = (s.berths[k] as i32 + d).clamp(0, 350) as u16); },
+            Act::Berth(k, d) => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.berths[k] = (s.berths[k] as i32 + d).clamp(0, 350) as u16); g.share_berths(id); },
             Act::Hand(d) => if let Open::Entity(id) = self.open { let most = g.s.world.get(id).map_or(1, |e| g.hand_size(&p.ents[e.p as usize])) as i32; g.adjust(id, |s| { let now = if s.hand == 0 { most } else { s.hand as i32 }; let to = (now + d as i32).clamp(1, most); s.hand = if to == most { 0 } else { to as u8 }; }); },
             Act::Flush => if let Open::Entity(id) = self.open { g.flush(id); },
             Act::Limit => if let Open::Entity(id) = self.open { if self.limiting || right { g.adjust(id, |s| s.limit = None); self.limiting = false; } else { self.limiting = true; } },

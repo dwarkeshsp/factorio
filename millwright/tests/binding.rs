@@ -50,3 +50,10 @@ fn keys_go_along_into_another_game_and_a_save() {
     key(&mut s, "n"); assert!(s.ui.more.chart);
     let mut t = Session::load(&s.save()).unwrap(); key(&mut t, "n"); assert!(!t.ui.more.chart);
 }
+#[test]
+fn f9_goes_back_to_the_usual_zoom_and_alt_y_takes_the_discharge_remote() {
+    let mut s = field(); let z = s.ui.zoom;
+    for _ in 0..3 { s.event(&Event::Scroll { up: false }); } assert_ne!(s.ui.zoom, z);
+    key(&mut s, "f9"); assert_eq!(s.ui.zoom, z); key(&mut s, "shift+f9"); assert!(s.ui.zoom > z); key(&mut s, "f9");
+    s.g.messages.clear(); key(&mut s, "alt+y"); assert_eq!(s.g.s.player.tool, Tool::Zap);
+}
