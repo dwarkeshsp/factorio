@@ -71,3 +71,25 @@ def test_every_technology_matches():
         gives = sorted(RECIPES[k].get("name", ITEMS.get(k, {}).get("name", k)).lower() for k in t["unlocks"])
         if q["unlocks"] and [k.split(" to ")[0] if "cracking" in k else k for k in gives] != sorted(k.lower().split(" to ")[0] if "cracking" in k else k.lower() for k in q["unlocks"]): wrong.append(f"{name}: unlocks {gives}, should be {q['unlocks']}")
     assert not wrong, "\n" + "\n".join(wrong)
+
+
+# What each level of a research adds, from the tables on the wiki's research pages. An endless level is the last one.
+BONUSES = {
+    "physical-projectile-damage": dict(bullet_damage_pct=[10, 10, 20, 20, 20, 40, 40], turret_damage_pct=[10, 10, 20, 20, 20, 40, 70], shotgun_damage_pct=[10, 10, 20, 20, 20, 40, 40], cannon_damage_pct=[0, 0, 0, 0, 90, 130, 100]),
+    "stronger-explosives": dict(grenade_damage_pct=[25, 20, 20, 20, 20, 20, 20], mine_damage_pct=[0, 20, 20, 20, 20, 20, 20], rocket_damage_pct=[0, 0, 30, 40, 50, 60, 50]),
+    "laser-weapons-damage": dict(laser_damage_pct=[20, 20, 30, 40, 50, 70, 70], destroyer_damage_pct=[0, 0, 0, 0, 40, 60, 30], discharge_damage_pct=[0, 0, 0, 0, 0, 70, 70]),
+    "weapon-shooting-speed": dict(shooting_speed_pct=[10, 20, 20, 30, 30, 40], shotgun_speed_pct=[10, 20, 20, 30, 40, 40], rocket_speed_pct=[0, 0, 50, 70, 90, 130], cannon_speed_pct=[0, 0, 0, 0, 80, 150]),
+    "refined-flammables": dict(fire_damage_pct=[20, 20, 20, 30, 30, 40, 20]), "laser-shooting-speed": dict(laser_speed_pct=[10, 20, 30, 30, 40, 40, 50]),
+    "follower-robot-count": dict(followers=[5, 10, 10, 20, 25]), "artillery-shell-range": dict(artillery_range_pct=[30]), "artillery-shell-speed": dict(artillery_speed_pct=[100]),
+    "braking-force": dict(braking_pct=[10, 15, 15, 15, 15, 15, 15]),
+}
+
+
+def test_military_research_adds_what_it_should():
+    techs = {t["id"]: t for t in RULES["technologies"]}
+    wrong = []
+    for name, keys in BONUSES.items():
+        for i in range(max(map(len, keys.values()))):
+            has, want = techs[f"{name}-{i + 1}"]["bonus"], {k: v[i] for k, v in keys.items() if v[i]}
+            if has != want: wrong.append(f"{name} {i + 1}: {has}, should be {want}")
+    assert not wrong, "\n" + "\n".join(wrong)

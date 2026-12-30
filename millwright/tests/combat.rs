@@ -286,7 +286,9 @@ fn a_flamethrower_turret_burns_what_is_ahead_of_it() {
     let t = flamer(&mut g, "crude-oil");
     run(&mut g, 5);
     assert_eq!(g.s.world.get(t).unwrap().status, Status::Idle, "joined to the tank");
-    raid(&mut g, "big-biter", 6, C + 38, C - 45, t);
+    // The oil comes down where they were, so what runs straight at it gets through: they are held up by something stout.
+    let bait = put(&mut g, "artillery-turret", C + 39, C - 20);
+    raid(&mut g, "big-biter", 6, C + 38, C - 45, bait);
     run(&mut g, 1800);
     assert_eq!(g.s.combat.kills.get("big-biter"), Some(&6), "{:?}", g.combat_report());
     let oil: i64 = g.layout.segs.iter().map(|s| s.amount).max().unwrap();
@@ -323,10 +325,12 @@ fn armor_takes_its_share_and_stays_with_the_body() {
     assert_eq!(g.s.player.harm, 6300, "6 less, then 30 % less");
     g.hurt_player(Harm::Acid, 400_000 + 100_000);
     assert!(g.s.player.down.is_some());
-    // The body is still there after half an hour.
-    run(&mut g, 30 * 3600);
+    // The body is there for a quarter of an hour.
+    run(&mut g, 15 * 3600 - 60);
     assert_eq!(g.s.player.armor.n, 0);
     assert!(g.s.combat.corpses[0].items.iter().any(|s| s.item == a));
+    run(&mut g, 120);
+    assert!(g.s.combat.corpses.is_empty());
 }
 
 #[test]

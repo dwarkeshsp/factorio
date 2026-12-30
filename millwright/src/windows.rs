@@ -67,7 +67,7 @@ fn tree(p: &Protos) -> Vec<(i32, i32)> {
 }
 pub fn bonus(k: &str, n: i64) -> String { match k { "mining_speed_pct" => format!("Character mines {n}% faster"), "inventory_slots" => format!("{n} more inventory slots"), "lab_speed_pct" => format!("Labs work {n}% faster"), "hand" => format!("Inserters carry {n} more"), "bulk_hand" => format!("Bulk inserters carry {n} more"), "drill_productivity_pct" => format!("{n}% more from every drill and pumpjack"),
     "robot_speed_pct" => format!("Robots fly {n}% faster"), "robot_cargo" => format!("Robots carry {n} more"), "leave_plans" => "Destroyed buildings leave plans to rebuild them".into(),
-    "bullet_damage_pct" => format!("Bullets do {n}% more damage"), "turret_damage_pct" => format!("Gun turrets do {n}% more damage"), "shooting_speed_pct" => format!("Guns fire {n}% faster"), "laser_damage_pct" => format!("Lasers do {n}% more damage"), "laser_speed_pct" => format!("Laser turrets fire {n}% faster"), "fire_damage_pct" => format!("Fire does {n}% more damage"), "grenade_damage_pct" => format!("Grenades do {n}% more damage"), k => format!("{}: +{n}", k.replace("_pct", " (%)").replace('_', " ")) } }
+    "bullet_damage_pct" => format!("Bullets do {n}% more damage"), "turret_damage_pct" => format!("Gun turrets do {n}% more damage"), "shooting_speed_pct" => format!("Guns fire {n}% faster"), "laser_damage_pct" => format!("Lasers do {n}% more damage"), "destroyer_damage_pct" => format!("Destroyers do {n}% more damage"), "discharge_damage_pct" => format!("Discharge defense does {n}% more damage"), "laser_speed_pct" => format!("Laser turrets fire {n}% faster"), "fire_damage_pct" => format!("Fire does {n}% more damage"), "grenade_damage_pct" => format!("Grenades do {n}% more damage"), k => format!("{}: +{n}", k.replace("_pct", " (%)").replace('_', " ")) } }
 
 /// Each point averaged with its neighbours, so that single items leaving a machine read as a rate.
 fn smooth(v: Vec<i64>) -> Vec<i64> { (0..v.len()).map(|i| { let s = &v[i.saturating_sub(4)..(i + 5).min(v.len())]; s.iter().sum::<i64>() / s.len() as i64 }).collect() }
@@ -366,6 +366,10 @@ impl Ui {
         let show: &dyn Fn(i64) -> String = if self.stat_tab == 3 { &|n| rate(n / 1000) } else { &rate };
         let _ = h; let l = self.graphs(g);
         for (k, t) in names.iter().enumerate() { self.side(g, v, x + 14 + k as i32 * 442, y + 80, t, l[k], name, show, scale); }
+        if self.stat_tab == 4 {
+            let c = &g.s.combat; let all = c.evo.iter().map(|v| *v as i128).sum::<i128>().max(1); let pct = |k: usize| c.evo[k] as i128 * 100 / all;
+            label(v, x + 456, y + 570, 11, false, SOFT, format!("Evolution of enemies 0.{:03}: time {}%, pollution {}%, nests destroyed {}%", c.evolution(), pct(0), pct(1), pct(2)));
+        }
         label(v, x + 14, y + 570, 11, false, SOFT, format!("The graphs cover up to {} points each. Click an item to see only its line.", POINTS));
         v.push(close(x + 886, y));
     }

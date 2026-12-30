@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub const ZOOMS: [i32; 8] = [6, 8, 12, 16, 24, 32, 48, 64];
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory, Strings, Answers, /** The logistic networks, a tag on the map, and all about a thing. */ Nets, Tag(u32), Pedia(crate::pedia::Topic), Car(u32), /** A locomotive or wagon. */ Coach(u32), Trains, /** An equipment grid. */ Grid(crate::equipment::GridOf) }
+pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory, Strings, Answers, /** The logistic networks, a tag on the map, and all about a thing. */ Nets, Tag(u32), Pedia(crate::pedia::Topic), Car(u32), /** The body lying at a spot. */ Body(i32, i32), /** A locomotive or wagon. */ Coach(u32), Trains, /** An equipment grid. */ Grid(crate::equipment::GridOf) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 /// What the item selection window is choosing for.
@@ -29,7 +29,7 @@ pub enum Glyph { RedWire, GreenWire, CopperWire, Circuit, Robots, Legs, Port, Sp
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, /** The small map. */ Small, TechArea,
-    Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Auto, Rack, Alarm, Armor, Gun(usize), Ammo(usize), TechBar(bool), ListBar(usize),
+    Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Auto, Rack, Alarm, Armor, /** A stack in the open body, the robots that follow, and pollution on the map. */ Body(usize), Followers, Gun(usize), Ammo(usize), TechBar(bool), ListBar(usize),
     /// Settings of the open machine: a filter slot, filter meaning, preferred side, chest limit, and hand size.
     Sieve(usize), Except(bool), Side(usize, i8), Limit, Hand(i8),
     /// Empty the pipes the open thing is part of.
@@ -205,6 +205,7 @@ impl Ui {
             Open::Grid(of) => { self.inventory(g, ax, ay, &mut v, "Inventory"); self.grid(g, of, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); }
             Open::Tech => self.techs(g, &mut v),
             Open::Stats => self.stats(g, &mut v), Open::Power(id) => self.power(g, id, &mut v),
+            Open::Body(bx, by) => { self.inventory(g, ax, ay, &mut v, "Inventory"); crate::combat_view::body(g, (bx, by), ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); }
             Open::Help => self.help(&mut v), Open::Victory => self.victory(g, &mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v), Open::Strings => self.strings(&mut v), Open::Answers => self.answers(g, &mut v), Open::Nets => self.networks(g, &mut v), Open::Tag(i) => self.tag_window(g, i, &mut v), Open::Pedia(t) => self.pedia(g, t, &mut v),
             Open::Coach(id) => if g.coach(id).is_some() { let (ax, ay) = self.place(868, crate::train_ui::HEIGHT); if self.more.rail.map { self.map_panel(ax, ay, &mut v); } else { self.inventory(g, ax, ay, &mut v, "Inventory"); } self.car_window(g, id, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); },
             Open::Trains => self.trains_window(g, &mut v),
@@ -626,14 +627,16 @@ impl Ui {
             else if let Some(c) = g.s.player.copied.clone() { self.sweep = Some(Sweep::Paste { last: id }); if reach { g.paste_settings(id, c.0, &c.1); g.say("Settings pasted"); } else { g.say("Too far away to reach"); } }
             return;
         }
+        if g.hand_uses() == Some(right) { g.use_hand(); return; }
         if right { if !g.minable(ax, ay) { g.say(if World::ix(ax.div_euclid(T), ay.div_euclid(T)).map_or(false, |i| g.s.world.ore[i].n > 0 && g.s.world.ore[i].item == g.p.uranium) { "Uranium ore can't be mined by hand: it takes an electric mining drill and sulfuric acid" } else { "Nothing to mine there" }); } g.s.player.right = true; return; }
-        if g.use_hand() { return; }
+        if let (Some(k), true) = (g.corpse_under(), g.s.player.hand.n == 0) { let c = &g.s.combat.corpses[k]; let at = (c.x, c.y); if g.dist_to(at.0, at.1) <= g.p.character.reach * T { self.show(Open::Body(at.0, at.1)); } else { g.say("Too far away to open: walk closer"); } return; }
         if id == 0 && !building && self.open_ghost(g, (ax.div_euclid(T), ay.div_euclid(T))) { return; }
         if g.paving().is_some() { g.s.player.left = true; g.drag_build(); return; }
         if building && g.upgrade_too_far() { g.say("Too far away to build: walk closer"); return; }
         if building && (id == 0 || g.ghost_problem().is_none() || !kind.map_or(false, openable)) { g.s.player.left = true; g.s.player.last_built = None; g.build(false); return; }
         if kind == Some(Kind::Pole) { if reach { self.show(Open::Power(id)); } else { g.say("Too far away to open: walk closer"); } return; }
         if id != 0 && kind.map_or(false, |k| openable(k) || holds_fluid(k)) || crate::circuit_view::opens(g, id) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
+        else if g.hand_uses() == Some(true) { g.say("Right-click to use this"); }
     }
     /// Open a window, or close them all.
     pub fn show(&mut self, o: Open) { self.leave_tag(); self.remember(o); self.more.ahead.clear(); self.more.shelf = 0; self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; self.more.circuit = Default::default(); let map = self.more.rail.map && matches!(o, Open::Coach(_)); self.more.rail = crate::train_ui::RailUi { map, zoom: self.more.rail.zoom, ..Default::default() }; self.more.sure = None; self.more.params = false; self.more.no_tiles = false; self.more.no_mods = false; if o != Open::Answers { self.more.asking = None; } }
@@ -645,7 +648,8 @@ impl Ui {
         if b == Mouse::Middle { if let Act::Quick(i) = act { let k = self.bars[i / 10] * 10 + i % 10; g.s.player.quick[k] = g.s.player.quick[k].is_none().then(|| g.s.player.hand.get().map(Link::Item)).flatten(); } if let Act::Inv(i) = act { self.keep_slot(g, i); } return; }
         let p = g.p.clone();
         match act {
-            Act::Panel | Act::Look(_) | Act::Rack | Act::Alarm => {}
+            Act::Panel | Act::Look(_) | Act::Rack | Act::Alarm | Act::Followers => {}
+            Act::Body(i) => if let Open::Body(x, y) = self.open { g.body_click((x, y), i, right, self.shift, self.ctrl); if g.body_at((x, y)).is_none() { self.show(Open::None); } },
             Act::Alert(a, i) => self.alert_click(g, a, i, right),
             Act::AlertOn(a) => g.s.alerts.off ^= 1 << a as u8,
             Act::Armor if right && g.s.garage.suit.w > 0 && g.s.player.armor.n > 0 => self.show(Open::Grid(crate::equipment::GridOf::Suit)),
@@ -1052,6 +1056,7 @@ impl Ui {
         if self.won == 0 && g.s.stats.rockets > 0 { self.won = g.s.world.tick; }
         if self.won > 0 && g.s.world.tick == self.won + 300 { self.show(Open::Victory); }
         if self.more.ghost.is_some() && g.s.world.get(crate::standin::STANDIN).is_none() { self.more.ghost = None; }
+        if let Open::Body(x, y) = self.open { if g.body_at((x, y)).is_none() || g.dist_to(x, y) > g.p.character.reach * T { self.show(Open::None); } }
         if let Open::Entity(id) | Open::Power(id) = self.open { if g.s.world.get(id).is_none() || !self.touch(g, id) { self.show(Open::None); } }
         if self.afar() { let k = self.more.keys; self.pan_view((k[3] as i32 - k[1] as i32) * 14, (k[0] as i32 - k[2] as i32) * 14); }
         // Back at the starting point after death, the view goes along.

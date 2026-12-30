@@ -1538,8 +1538,6 @@
    "vision": 30
   },
   "expansion": {
-   "first": 216000,
-   "keep": 2,
    "wait": [
     36000,
     216000
@@ -2802,7 +2800,22 @@
     "weight": 700,
     "power_w": 150000,
     "slots": 80,
-    "fuel_slots": 1
+    "fuel_slots": 1,
+    "mine_ms": 400,
+    "resist": {
+     "acid": [
+      0,
+      20
+     ],
+     "fire": [
+      0,
+      50
+     ],
+     "impact": [
+      50,
+      30
+     ]
+    }
    }
   },
   {
@@ -2822,7 +2835,30 @@
     "grid": [
      6,
      8
-    ]
+    ],
+    "mine_ms": 500,
+    "resist": {
+     "acid": [
+      0,
+      70
+     ],
+     "explosion": [
+      15,
+      70
+     ],
+     "fire": [
+      15,
+      60
+     ],
+     "impact": [
+      50,
+      80
+     ],
+     "physical": [
+      15,
+      60
+     ]
+    }
    }
   },
   {
@@ -2840,7 +2876,38 @@
     "grid": [
      10,
      6
-    ]
+    ],
+    "mine_ms": 1000,
+    "resist": {
+     "acid": [
+      0,
+      70
+     ],
+     "electric": [
+      0,
+      70
+     ],
+     "explosion": [
+      20,
+      75
+     ],
+     "fire": [
+      15,
+      60
+     ],
+     "impact": [
+      50,
+      80
+     ],
+     "laser": [
+      0,
+      70
+     ],
+     "physical": [
+      15,
+      60
+     ]
+    }
    }
   },
   {
@@ -3355,6 +3422,7 @@
     "h": 4,
     "type": "legs",
     "use_w": 200000,
+    "store_kj": 56,
     "walk_pct": 30
    }
   },
@@ -9146,7 +9214,7 @@
   },
   {
    "id": "laser-weapons-damage-1",
-   "name": "Laser weapons damage 1",
+   "name": "Energy weapons damage 1",
    "prereqs": [
     "laser",
     "military-science-pack"
@@ -9167,7 +9235,7 @@
   },
   {
    "id": "laser-weapons-damage-2",
-   "name": "Laser weapons damage 2",
+   "name": "Energy weapons damage 2",
    "prereqs": [
     "laser-weapons-damage-1"
    ],
@@ -9187,7 +9255,7 @@
   },
   {
    "id": "laser-weapons-damage-3",
-   "name": "Laser weapons damage 3",
+   "name": "Energy weapons damage 3",
    "prereqs": [
     "laser-weapons-damage-2"
    ],
@@ -9207,7 +9275,7 @@
   },
   {
    "id": "laser-weapons-damage-4",
-   "name": "Laser weapons damage 4",
+   "name": "Energy weapons damage 4",
    "prereqs": [
     "laser-weapons-damage-3"
    ],
@@ -9227,7 +9295,7 @@
   },
   {
    "id": "laser-weapons-damage-5",
-   "name": "Laser weapons damage 5",
+   "name": "Energy weapons damage 5",
    "prereqs": [
     "utility-science-pack",
     "laser-weapons-damage-4"
@@ -9244,12 +9312,13 @@
     "utility-science-pack"
    ],
    "bonus": {
-    "laser_damage_pct": 50
+    "laser_damage_pct": 50,
+    "destroyer_damage_pct": 40
    }
   },
   {
    "id": "laser-weapons-damage-6",
-   "name": "Laser weapons damage 6",
+   "name": "Energy weapons damage 6",
    "prereqs": [
     "laser-weapons-damage-5"
    ],
@@ -9265,7 +9334,9 @@
     "utility-science-pack"
    ],
    "bonus": {
-    "laser_damage_pct": 70
+    "laser_damage_pct": 70,
+    "destroyer_damage_pct": 60,
+    "discharge_damage_pct": 70
    }
   },
   {
@@ -11046,9 +11117,9 @@
    ],
    "bonus": {
     "bullet_damage_pct": 40,
-    "turret_damage_pct": 40,
+    "turret_damage_pct": 70,
     "shotgun_damage_pct": 40,
-    "cannon_damage_pct": 70
+    "cannon_damage_pct": 100
    },
    "level": 7,
    "grow": [
@@ -11080,7 +11151,7 @@
    "bonus": {
     "grenade_damage_pct": 20,
     "mine_damage_pct": 20,
-    "rocket_damage_pct": 60
+    "rocket_damage_pct": 50
    },
    "level": 7,
    "grow": [
@@ -11122,7 +11193,7 @@
   },
   {
    "id": "laser-weapons-damage-7",
-   "name": "Laser weapons damage",
+   "name": "Energy weapons damage",
    "prereqs": [
     "space-science-pack",
     "laser-weapons-damage-6"
@@ -11140,7 +11211,9 @@
     "space-science-pack"
    ],
    "bonus": {
-    "laser_damage_pct": 70
+    "laser_damage_pct": 70,
+    "destroyer_damage_pct": 30,
+    "discharge_damage_pct": 70
    },
    "level": 7,
    "grow": [

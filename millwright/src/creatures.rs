@@ -101,7 +101,7 @@ impl Game {
         None
     }
 
-    /// Everything of the player's that fights or draws creatures: turrets first, then radars, then mines not yet buried.
+    /// Everything of the player's that fights or draws creatures: turrets first, then mines not yet buried. They leave radars alone.
     fn military(&self) -> Vec<(u32, (i32, i32, i32, i32))> { self.guns.1.iter().chain(self.arms.mines.iter().filter(|i| self.s.world.get(**i).map_or(false, |e| !self.armed(e)))).filter_map(|i| self.s.world.get(*i)).map(|e| (e.id, (e.x, e.y, e.w, e.h))).collect() }
 
     pub fn creatures_tick(&mut self) {
@@ -120,6 +120,8 @@ impl Game {
             if u.cool > 0 { u.cool -= 1; }
             if u.patience > 0 { u.patience -= 1; }
             u.walking = false;
+            // Belts carry them along.
+            if let Some(e) = self.s.world.at(u.x.div_euclid(T), u.y.div_euclid(T)) { let q = &p.ents[e.p as usize]; if q.kind == Kind::Belt { let (nx, ny) = (u.x + DX[e.dir as usize] * q.speed, u.y + DY[e.dir as usize] * q.speed); if !self.solid(nx, ny) { u.x = nx; u.y = ny; } } }
             if t < u.stunned { continue; }
             let speed = if t < u.slowed.0 { (q.speed * u.slowed.1 as i32 / 100).max(1) } else { q.speed };
             let from_player = { let (dx, dy) = ((u.x - px) as i64, (u.y - py) as i64); (isqrt(dx * dx + dy * dy) as i32 - if riding { T } else { 0 }).max(0) };
@@ -128,8 +130,7 @@ impl Game {
                 let armed = |k: Target| match k { Target::Player | Target::Helper(_) | Target::Robot(_) | Target::Car(_) => true, Target::Ent(i) => military.iter().any(|m| m.0 == i), Target::None => false };
                 if !(u.mode == Mode::Hunt && armed(u.target)) {
                     let mut best = if alive && from_player < sight { Some((from_player, Target::Player)) } else { None };
-                    // Creatures at home defend it; only an attack goes for turrets it happens to see.
-                    if u.mode != Mode::Rest && u.mode != Mode::Home { for (id, r) in &military { let d = gap(u.x, u.y, *r); if d < sight && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Ent(*id))); } } }
+                    for (id, r) in &military { let d = gap(u.x, u.y, *r); if d < sight && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Ent(*id))); } }
                     for c in self.s.garage.cars.iter().filter(|c| self.s.garage.riding != Some(c.id)) { let d = self.car_gap(c, u.x, u.y); if d < sight && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Car(c.id))); } }
                     for h in &self.s.combat.helpers { let d = crate::ordnance::dist((u.x, u.y), (h.x, h.y)) as i32; if d < sight && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Helper(h.id))); } }
                     // Robots at work draw nobody, but those already fighting go for them too.
@@ -338,11 +339,11 @@ impl Game {
         let t = self.s.world.tick;
         let (px, py) = (self.s.player.x, self.s.player.y);
         for id in self.s.combat.worms.clone() {
+            let Some(e) = self.s.world.get_mut(id) else { continue };
+            if e.prog > 0 { e.prog -= 1; if e.prog > 0 { continue; } } else if (t + id as u64) % 10 != 0 { continue; }
             let Some(e) = self.s.world.get(id) else { continue };
             let (x, y) = (e.cx2() * T / 2, e.cy2() * T / 2);
             // `prog` counts down to the next spit, `phase` is the way it faces.
-            if e.prog > 0 { self.s.world.get_mut(id).unwrap().prog -= 1; continue; }
-            if (t + id as u64) % 10 != 0 { continue; }
             let Some(k) = p.combat.worm_of[e.p as usize] else { continue };
             // At peace a worm only answers whoever hurt it.
             if p.combat.peace && !self.s.world.hurt.contains_key(&id) || p.combat.quiet { continue; }
@@ -363,6 +364,7 @@ impl Game {
 
     /// Something near a nest was hurt: everyone at home within 50 tiles goes for the player if they are about, otherwise for the nearest turret.
     pub fn call_help(&mut self, x: i32, y: i32) {
+        if self.arms.hush { return; }
         let near = |a: i32, b: i32, d: i32| (a - x).abs().max((b - y).abs()) < d;
         let (px, py) = self.s.player.tile();
         let target = if self.s.player.down.is_none() && near(px, py, 50) { Target::Player } else { match self.military().into_iter().filter(|m| near(m.1 .0, m.1 .1, 40)).min_by_key(|m| (gap(x * T, y * T, m.1), m.0)) { Some(m) => Target::Ent(m.0), None => return } };

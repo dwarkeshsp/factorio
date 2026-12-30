@@ -476,7 +476,7 @@ pub fn about(g: &Game, item: Id) -> Vec<String> {
             "legs" => v.push(format!("{}% faster on foot, for {}", q.walk_pct, watts(q.use_w))),
             "belt" => v.push(format!("Belts no longer move you, for {}", watts(q.use_w))), "night" => v.push(format!("See in the dark, for {}", watts(q.use_w))),
             "laser" => { v.push(format!("Shoots the nearest enemy within {} tiles by itself", q.range)); v.push(format!("{} laser damage, {} shots a second, {} kJ each", q.damage * (100 + g.s.combat.laser_pct) / 100, tenths(q.per_minute * 1000 / 60), q.shot_kj)); }
-            "discharge" => { v.push(format!("{} electric damage to all enemies within {} tiles, throws them back and stuns them", q.damage * (100 + g.s.combat.laser_pct) / 100, q.range)); v.push("Set off with its remote on the shortcut bar".into()); }
+            "discharge" => { v.push(format!("{} electric damage to all enemies within {} tiles, throws them back and stuns them", q.damage * (100 + g.bonus_of("discharge_damage_pct")) / 100, q.range)); v.push("Set off with its remote on the shortcut bar".into()); }
             "roboport" => v.push(format!("Up to {} construction robots work from your inventory, within {} by {} tiles", q.robots, q.area, q.area)),
             _ => {}
         }
