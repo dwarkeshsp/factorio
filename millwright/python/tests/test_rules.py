@@ -33,6 +33,9 @@ def test_every_item_is_here_with_its_numbers():
         if e and "mining" in q: same("mining time", e["mine_ms"], round(q["mining"] * 1000))
         if e and "size" in q: same("size", sorted([e["w"], e["h"]]), q["size"])
         if e and "resist" in q: same("resistances", {k: [float(x) for x in v] for k, v in RULES["combat"]["resist"].get(i, {}).items()}, {k: v for k, v in q["resist"].items() if k in ("physical", "explosion", "fire", "acid", "laser", "impact", "electric", "poison")})
+        worn = RULES["combat"]["armors"].get(i)
+        if "resist" in q and (worn or v and "resist" in v): same("resistances", {k: [float(x) for x in r] for k, r in (v["resist"] if v else worn).items()}, q["resist"])
+        if v and "mine_ms" in v: same("mining time", v["mine_ms"], round(q["mining"] * 1000))
     assert not wrong, "\n" + "\n".join(wrong)
 
 

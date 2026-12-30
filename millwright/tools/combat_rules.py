@@ -102,6 +102,9 @@ def combat():
         "armors": {
             "light-armor": {"physical": [3, 20], "acid": [0, 20], "explosion": [2, 20], "fire": [0, 10]},
             "heavy-armor": {"physical": [6, 30], "acid": [0, 40], "explosion": [20, 30], "fire": [0, 30]},
+            "modular-armor": {"physical": [6, 30], "acid": [0, 50], "explosion": [30, 35], "fire": [0, 40]},
+            "power-armor": {"physical": [8, 30], "acid": [0, 60], "explosion": [40, 40], "fire": [0, 60]},
+            "power-armor-mk2": {"physical": [10, 40], "acid": [0, 70], "explosion": [60, 50], "fire": [0, 70]},
         },
         "laser": {"range": 24, "per_second": 1.5, "damage": 20, "shot_kj": 800},
         # Fire in units a second; a patch of burning ground grows up to six times as hot and lasts two to thirty seconds.
