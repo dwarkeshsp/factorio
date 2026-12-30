@@ -1,0 +1,104 @@
+//! Plans opened like buildings, turns undone, runs of underground pieces, swaps in place, refunds and the layers of the map.
+mod common;
+use common::*;
+use millwright::{plans::*, session::*, standin::*, ui::*, world::*};
+
+fn plan(s: &mut Session, id: &str, x: i32, y: i32) { let (tx, ty) = s.g.s.player.tile(); let g = Ghost { p: s.g.p.ent(id), x: tx + x, y: ty + y, dir: 0, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![] }; assert!(s.g.place_ghost(g, 0)); s.g.s.player.tool = Tool::None; }
+
+#[test]
+fn a_plan_opens_like_the_machine_it_stands_for() {
+    let mut s = field();
+    plan(&mut s, "assembling-machine-2", 3, 3);
+    click(&mut s, &[], "left", 4, 4);
+    assert!(s.ui.on_ghost()); show(&mut s, "ghost-recipes");
+    let gear = s.g.p.recipe_for(s.g.p.item("iron-gear-wheel")).unwrap();
+    s.ui.tab = 2; press(&mut s, |a| a == Act::Pick(gear), false);
+    assert_eq!(ghost(&s, 4, 4).unwrap().set.recipe, Some(gear as u16));
+    give(&mut s.g, "speed-module", 2); hold(&mut s, "speed-module");
+    press(&mut s, |a| a == Act::Ent(SlotRef::Mod(0)), false);
+    show(&mut s, "ghost-set");
+    let m = s.g.p.item("speed-module");
+    assert_eq!((ghost(&s, 4, 4).unwrap().mods, s.g.s.player.hand.n), (vec![m], 2), "a plan takes nothing out of the hand");
+    key(&mut s, "e"); key(&mut s, "q");
+    // Built by hand it is what was set.
+    hold(&mut s, "assembling-machine-2"); click(&mut s, &[], "left", 4, 4);
+    assert_eq!((name(&s, 4, 4).as_str(), at(&s, 4, 4).unwrap().recipe), ("assembling-machine-2", Some(gear as u16)));
+    assert!(!s.ui.on_ghost());
+}
+#[test]
+fn a_planned_chest_keeps_its_requests_and_closes_when_its_plan_goes() {
+    let mut s = field();
+    plan(&mut s, "requester-chest", 3, 3);
+    click(&mut s, &[], "left", 3, 3);
+    press(&mut s, |a| a == Act::Ask(0, 0), false);
+    let gear = s.g.p.item("iron-gear-wheel"); choose(&mut s, gear);
+    assert_eq!(ghost(&s, 3, 3).unwrap().set.setup.wanted()[0].item, gear); show(&mut s, "ghost-chest");
+    let (tx, ty) = s.g.s.player.tile(); s.g.unplan(tx + 3, ty + 3); s.run(2);
+    assert!(s.ui.open == Open::None && s.g.s.world.standin.is_none());
+}
+#[test]
+fn turning_can_be_undone() {
+    let mut s = field();
+    put(&mut s, "inserter", 3, 3, 0);
+    let (x, y) = px(&s, 3, 3); s.event(&Event::Move { x, y, ticks: 1 });
+    key(&mut s, "r"); assert_eq!(at(&s, 3, 3).unwrap().dir, 1);
+    key(&mut s, "shift+r"); key(&mut s, "shift+r"); assert_eq!(at(&s, 3, 3).unwrap().dir, 3);
+    key(&mut s, "ctrl+z"); key(&mut s, "ctrl+z"); assert_eq!(at(&s, 3, 3).unwrap().dir, 1);
+    key(&mut s, "ctrl+z"); assert_eq!(at(&s, 3, 3).unwrap().dir, 0);
+    key(&mut s, "ctrl+y"); assert_eq!(at(&s, 3, 3).unwrap().dir, 1);
+}
+#[test]
+fn dragging_underground_pieces_spaces_them_as_far_as_they_reach() {
+    let mut s = field();
+    give(&mut s.g, "pipe-to-ground", 50);
+    hold(&mut s, "underground-belt"); s.g.s.player.hand_dir = 1;
+    drag(&mut s, &[], "left", &[(-6, 2), (0, 2), (5, 2)]);
+    let u = |s: &Session, y: i32| (-9..10).filter(|x| !name(s, *x, y).is_empty()).collect::<Vec<_>>();
+    assert_eq!(u(&s, 2), vec![-6, -1, 0, 5]);
+    assert!(at(&s, -6, 2).unwrap().pair != 0 && at(&s, 0, 2).unwrap().pair != 0);
+    key(&mut s, "q"); hold(&mut s, "pipe-to-ground"); s.g.s.player.hand_dir = 3;
+    drag(&mut s, &[], "left", &[(-9, -2), (0, -2), (3, -2)]);
+    show(&mut s, "under");
+    let v = u(&s, -2); assert_eq!((v.len(), v[1] - v[0], v[2] - v[1]), (3, 10, 1));
+    assert!(at(&s, -9, -2).unwrap().pair != 0);
+}
+#[test]
+fn gates_go_over_walls_and_pipes_below_ground_over_pipes() {
+    let mut s = field();
+    give(&mut s.g, "gate", 5); give(&mut s.g, "pipe-to-ground", 5); give(&mut s.g, "pipe", 5); give(&mut s.g, "stone-wall", 5);
+    put(&mut s, "stone-wall", 3, 3, 0); put(&mut s, "pipe", 5, 3, 0);
+    hold(&mut s, "gate"); click(&mut s, &[], "left", 3, 3); assert_eq!(name(&s, 3, 3), "gate");
+    key(&mut s, "q"); hold(&mut s, "stone-wall"); click(&mut s, &[], "left", 3, 3); assert_eq!(name(&s, 3, 3), "stone-wall");
+    key(&mut s, "q"); hold(&mut s, "pipe-to-ground"); click(&mut s, &[], "left", 5, 3); assert_eq!(name(&s, 5, 3), "pipe-to-ground");
+    key(&mut s, "q"); hold(&mut s, "pipe"); click(&mut s, &[], "left", 5, 3); assert_eq!(name(&s, 5, 3), "pipe");
+}
+#[test]
+fn a_cancelled_craft_gives_back_what_was_made_on_the_way() {
+    let mut s = field();
+    s.g.s.player.inv.iter_mut().for_each(|k| *k = Stack::default());
+    give(&mut s.g, "iron-plate", 9); give(&mut s.g, "copper-plate", 3);
+    let r = s.g.p.recipe_for(s.g.p.item("inserter")).unwrap(); let (circuit, plate, gear) = (s.g.p.item("electronic-circuit"), s.g.p.item("iron-plate"), s.g.p.item("iron-gear-wheel"));
+    assert_eq!(s.g.craft(r, 1), 1);
+    let t = s.g.job_ticks(&s.g.s.player.jobs[0]) as u32;
+    s.run(t - 5); s.g.cancel_job(0);
+    let have = |i| s.g.s.player.count(i);
+    assert_eq!((have(circuit), have(gear), s.g.s.player.count(plate)), (1, 1, 9 - 1 - 2));
+}
+#[test]
+fn the_map_shows_the_layers_asked_for() {
+    let mut s = field();
+    for x in 0..5 { put(&mut s, "medium-electric-pole", 8 * x, 5, 0); } put(&mut s, "gun-turret", 4, 12, 0); let a = put(&mut s, "assembling-machine-2", 8, 9, 0);
+    let gear = s.g.p.recipe_for(s.g.p.item("iron-gear-wheel")).unwrap(); s.g.set_recipe(a, Some(gear));
+    key(&mut s, "m"); for _ in 0..5 { s.event(&Event::Scroll { up: true }); } show(&mut s, "layers");
+    let before = s.frame().to_vec();
+    press(&mut s, |a| a == Act::Layer(POWER), false); s.event(&Event::Move { x: 5, y: 400, ticks: 0 });
+    assert!(s.frame() != before && !s.ui.layer(POWER));
+}
+#[test]
+fn over_ore_q_takes_a_plan_of_the_best_drill_known() {
+    let mut s = field();
+    let (tx, ty) = s.g.s.player.tile(); let i = World::ix(tx + 3, ty + 3).unwrap(); s.g.s.world.ore[i] = Ore { item: s.g.p.item("iron-ore"), n: 500 };
+    let d = s.g.p.item("electric-mining-drill"); let n = s.g.s.player.count(d); s.g.s.player.take(d, n); let b = s.g.p.item("burner-mining-drill"); let n = s.g.s.player.count(b); s.g.s.player.take(b, n);
+    let (x, y) = px(&s, 3, 3); s.event(&Event::Move { x, y, ticks: 1 }); key(&mut s, "q");
+    assert_eq!(s.g.s.player.tool, Tool::Ghost(d));
+}

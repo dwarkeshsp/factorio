@@ -35,6 +35,7 @@ pub mod score;
 pub mod session;
 pub mod sheets;
 pub mod sim;
+pub mod standin;
 pub mod terrain;
 pub mod ui;
 pub mod view;

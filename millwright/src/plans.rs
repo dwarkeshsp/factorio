@@ -40,6 +40,8 @@ pub enum Wish { #[default] None, Lay(Id), Lift }
 pub enum Step { Add(Ghost), Del(Ghost), Upgrade { x: i32, y: i32, to: Id }, Cancel { x: i32, y: i32, to: Id }, Set { x: i32, y: i32, from: Settings, to: Settings },
     /// A floor tile laid, swapped or taken up; and water filled in, which stays.
     Floor { x: i32, y: i32, from: Option<Id>, to: Option<Id> }, Fill,
+    /// A building turned: direction, flipped, and whether it is the way in.
+    Turn { x: i32, y: i32, from: (u8, bool, bool), to: (u8, bool, bool) },
     /// A wire tied on or taken off.
     Wire { a: crate::wires::End, b: crate::wires::End, hue: crate::circuits::Hue, on: bool },
     /// A change of what is planned for a floor tile.
@@ -218,6 +220,7 @@ impl Game {
     }
     /// Change what is set on an entity from its window.
     pub fn adjust(&mut self, id: u32, f: impl FnOnce(&mut Setup)) {
+        if id == crate::standin::STANDIN { if let Some(e) = self.s.world.get_mut(id) { f(&mut e.setup); } return; }
         let Some(e) = self.s.world.get(id) else { return };
         let (x, y, from) = (e.x, e.y, self.settings(e));
         f(&mut self.s.world.get_mut(id).unwrap().setup);
@@ -579,6 +582,7 @@ impl Game {
             Step::Wish { x, y, from, to } => { let now = if forward { *to } else { *from }; self.plan_floor(*x, *y, now, &mut vec![]); }
             Step::Fill => {}
             Step::Wire { a, b, hue, on } => self.set_wire(*a, *b, *hue, *on == forward),
+            Step::Turn { x, y, from, to } => self.turn_to(*x, *y, if forward { *to } else { *from }),
             Step::Set { x, y, from, to } => { let id = self.s.world.id_at(*x, *y); if id != 0 { let s = if forward { to } else { from }; self.apply(id, s); } }
         }
     }

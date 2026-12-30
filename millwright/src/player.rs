@@ -318,7 +318,11 @@ impl Game {
         let (e, x, y, dir) = self.ghost()?;
         let (w, h) = World::dims(&self.p, e, dir);
         if !self.s.player.afar && self.dist_to(x * T + w * T / 2, y * T + h * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
-        if self.replaceable(e, x, y, dir) || self.belts_under(e, x, y, dir).is_some() { return None; }
+        if self.replaceable(e, x, y, dir) || self.belts_under(e, x, y, dir).is_some() {
+            if self.p.ents[e as usize].kind != Kind::PipeGround { return None; }
+            let mut e2 = Ent { p: e, x, y, w, h, dir, ..Ent::default() }; e2.fl = vec![(0, 0)];
+            return would_mix(&self.s.world, &self.p, &self.layout, &e2).map(|_| "That would join pipes holding different fluids");
+        }
         self.no_room(e, x, y, dir, self.flip_for(e))
     }
     /// The thing in hand would take the place of what is under the pointer, were it within reach.
@@ -430,6 +434,9 @@ impl Game {
     fn replaceable(&self, e: Id, x: i32, y: i32, dir: u8) -> bool {
         let Some(o) = self.s.world.at(x, y) else { return false };
         let (a, b) = (&self.p.ents[e as usize], &self.p.ents[o.p as usize]);
+        let pair = |x: Kind, y: Kind| (a.kind, b.kind) == (x, y) || (a.kind, b.kind) == (y, x);
+        let mixed = pair(Kind::Pipe, Kind::PipeGround) || pair(Kind::Wall, Kind::Gate);
+        if mixed && (o.x, o.y) == (x, y) { return true; }
         let same = a.kind == b.kind || (is_belt(a.kind) && is_belt(b.kind) && a.w == 1 && b.w == 1);
         same && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter)))
     }
@@ -447,10 +454,30 @@ impl Game {
         if self.s.player.last_built == Some((x, y)) { return; }
         if let Some(f) = self.s.player.planning { self.plan_at_aim(f); return; }
         if self.p.ents[e as usize].kind == Kind::Belt && self.drag_belt(e, x, y) { return; }
+        if matches!(self.p.ents[e as usize].kind, Kind::Underground | Kind::PipeGround) && self.drag_under(e) { return; }
         let q = &self.p.ents[e as usize];
         // While dragging, poles are spaced as far apart as their wires allow.
         if q.kind == Kind::Pole { if let Some((lx, ly)) = self.s.player.last_built { let d = ((x - lx).pow(2) + (y - ly).pow(2)) * 100; let step = q.wire_x10 - 5; if d < (step - 10).max(10).pow(2) { return; } } }
         self.build(true);
+    }
+    /// Dragging on with something that runs below ground: each piece goes as far from the last as it reaches, and the next pair starts right behind it. Returns whether there is nothing more to do.
+    fn drag_under(&mut self, e: Id) -> bool {
+        let Some((lx, ly)) = self.s.player.last_built else { return false };
+        let p = self.p.clone();
+        let q = &p.ents[e as usize];
+        let Some(o) = self.s.world.at(lx, ly).filter(|o| o.p == e) else { return false };
+        let pipe = q.kind == Kind::PipeGround;
+        // The way the line goes on: a belt runs its way, a pipe goes below ground away from its opening and comes up the other way round.
+        let open = if pipe { o.pair == 0 } else { o.entrance && o.pair == 0 };
+        let d = if pipe && open { (o.dir + 2) % 4 } else { o.dir } as usize;
+        let aim = self.s.player.aim;
+        let k = (aim.0.div_euclid(T) - lx) * DX[d] + (aim.1.div_euclid(T) - ly) * DY[d];
+        let step = if open { if pipe { q.range - 1 } else { q.range } } else { 1 };
+        if k < step { return true; }
+        self.s.player.aim = ((lx + DX[d] * step) * T + T / 2, (ly + DY[d] * step) * T + T / 2);
+        self.build(true);
+        self.s.player.aim = aim;
+        true
     }
     /// Dragging a belt on: leave belts that cross the line alone, and once past something in the way, pass under it if there are underground belts to do it with. Returns whether that was all there was to do here.
     fn drag_belt(&mut self, e: Id, x: i32, y: i32) -> bool {
@@ -551,6 +578,7 @@ impl Game {
             let (id, spare) = self.swap_in(old.id, e, dir);
             self.worn(id, self.s.player.hand.hurt);
             for s in spare { self.s.player.stow(&p, s); }
+            if kind == Kind::PipeGround { dir = (dir + 2) % 4; self.s.player.hand_dir = dir; }
             if let Some(w) = self.s.player.plans.wants.get(&id) { let m = w.3.clone(); self.ask_modules(id, m, true); }
         } else {
             let entrance = self.goes_down(e, x, y, dir);
@@ -755,7 +783,7 @@ impl Game {
     pub fn cancel_job(&mut self, i: usize) {
         if i >= self.s.player.jobs.len() { return; }
         let j = self.s.player.jobs.remove(i);
-        for (k, n) in j.used { self.s.player.add(&self.p.clone(), k, n); }
+        for (k, n) in self.refund(&j) { self.s.player.add(&self.p.clone(), k, n); }
     }
     pub fn job_ticks(&self, j: &Job) -> i64 { j.steps.iter().map(|(r, n)| self.p.recipes[*r as usize].ticks * *n as i64).sum() }
     fn craft_tick(&mut self) {

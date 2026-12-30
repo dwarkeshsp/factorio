@@ -139,6 +139,8 @@ pub struct World {
     pub built: Vec<u32>,
     /// Belts that may have been changed since belts last moved. Not saved.
     pub touched: Vec<u32>,
+    /// Stands for the plan whose window is open: see `standin.rs`.
+    pub standin: Option<Box<Ent>>,
     /// Health lost by whatever has been damaged, in thousandths, by entity id.
     pub hurt: BTreeMap<u32, i64>,
     /// Items that came onto wired belts this tick, and the last item that moved from one belt to the next. Not saved.
@@ -178,7 +180,7 @@ impl From<Saved> for World {
             s.charted = runs(&widen(unrun(&s.charted), a / 32, b / 32, false));
         }
         let mut w = World { seed: s.seed, tick: s.tick, water: unrun(&s.water), ore: s.ore.iter().flat_map(|x| std::iter::repeat(Ore { item: x.1, n: x.2 }).take(x.0 as usize)).collect(), grid: vec![0; (SIZE * SIZE) as usize], ents: vec![None; s.count as usize], free: s.free,
-            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect(), touched: vec![], hurt: s.hurt, entered: vec![], last_moved: None,
+            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect(), touched: vec![], standin: None, hurt: s.hurt, entered: vec![], last_moved: None,
             floor: s.floor.iter().map(|x| ((x.0, x.1), x.2)).collect(), wells: s.wells.iter().map(|x| ((x.0, x.1), x.2)).collect() };
         let wild = s.wild.into_iter().map(|(id, p, x, y, n)| Ent { id, p, x, y, w: n, h: n, ..Ent::default() });
         for e in s.ents.into_iter().chain(s.nests).chain(wild) { for y in e.y..e.y + e.h { for x in e.x..e.x + e.w { w.grid[(y * SIZE + x) as usize] = e.id; } } let i = e.id as usize; w.ents[i] = Some(e); }
@@ -209,10 +211,11 @@ impl World {
     pub fn is_water(&self, x: i32, y: i32) -> bool { World::ix(x, y).map_or(true, |i| self.water[i]) }
     pub fn at(&self, x: i32, y: i32) -> Option<&Ent> { World::ix(x, y).and_then(|i| self.get(self.grid[i])) }
     pub fn id_at(&self, x: i32, y: i32) -> u32 { World::ix(x, y).map_or(0, |i| self.grid[i]) }
-    pub fn get(&self, id: u32) -> Option<&Ent> { if id == 0 { None } else { self.ents.get(id as usize).and_then(|e| e.as_ref()) } }
+    pub fn get(&self, id: u32) -> Option<&Ent> { if id == 0 { None } else { match self.ents.get(id as usize) { Some(e) => e.as_ref(), None => self.standin.as_deref().filter(|e| e.id == id) } } }
     /// To change an entity. Belts handed out here are noted, so that a belt at rest is looked at again.
     pub fn get_mut(&mut self, id: u32) -> Option<&mut Ent> {
         if id == 0 { return None; }
+        if id as usize >= self.ents.len() { return self.standin.as_deref_mut().filter(|e| e.id == id); }
         let e = self.ents.get_mut(id as usize)?.as_mut()?;
         if !e.tracks.is_empty() && self.touched.last() != Some(&id) { self.touched.push(id); }
         Some(e)
@@ -231,7 +234,7 @@ impl World {
         let n = (SIZE * SIZE) as usize;
         let c = SIZE / 2;
         let mut w = World { seed, tick: 0, water: vec![false; n], ore: vec![Ore::default(); n], grid: vec![0; n], ents: vec![None], free: vec![], ground: BTreeMap::new(), floor: BTreeMap::new(), wells: BTreeMap::new(),
-            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1, built: vec![], touched: vec![], hurt: BTreeMap::new(), entered: vec![], last_moved: None };
+            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1, built: vec![], touched: vec![], standin: None, hurt: BTreeMap::new(), entered: vec![], last_moved: None };
         // Eight compass points, shuffled by the seed, hold the starting lake and the starting ore fields.
         let mut spots: Vec<usize> = (0..8).collect();
         for i in (1..8).rev() { spots.swap(i, hash(seed ^ 77, i as i32, 3) as usize % (i + 1)); }
@@ -315,10 +318,10 @@ impl World {
 
     pub fn dims(p: &Protos, e: Id, dir: u8) -> (i32, i32) { let q = &p.ents[e as usize]; if dir % 2 == 1 { (q.h, q.w) } else { (q.w, q.h) } }
 
-    pub fn place_raw(&mut self, p: &Protos, e: Id, x: i32, y: i32, dir: u8) -> u32 {
+    /// A new building of this kind, empty and as it is set at first, not standing anywhere yet.
+    pub fn blank(&self, p: &Protos, id: u32, e: Id, x: i32, y: i32, dir: u8) -> Ent {
         let (w, h) = World::dims(p, e, dir);
         let q = &p.ents[e as usize];
-        let id = match self.free.pop() { Some(i) => i, None => { self.ents.push(None); self.ents.len() as u32 - 1 } };
         let (slots, out, tracks) = match q.kind {
             Kind::Chest | Kind::Pad => (q.slots, 0, 0), Kind::Furnace => (1, 1, 0), Kind::Turret | Kind::Artillery => (1, 0, 0), Kind::Roboport => (2 * q.slots, 0, 0), Kind::Assembler | Kind::Reactor => (0, 1, 0), Kind::Lab => (p.packs.len(), 0, 0), Kind::Silo => (0, 1, 0),
             Kind::Belt | Kind::Underground => (0, 0, 1), Kind::Splitter => (0, 0, 2), _ => (0, 0, 0),
@@ -328,6 +331,12 @@ impl World {
         // A silo makes one thing only, and has a slot more for what the rocket carries.
         if q.kind == Kind::Silo { if let Some(r) = (0..p.recipes.len()).find(|r| p.makes(e, *r)) { ent.recipe = Some(r as u16); ent.slots = vec![Stack::default(); p.recipes[r].solid.len() + 1]; } }
         if matches!(q.kind, Kind::Combinator | Kind::Switch | Kind::Speaker | Kind::Panel) { ent.setup.circuit = Some(Box::new(crate::circuits::Circuit::fresh(p, e))); }
+        ent
+    }
+    pub fn place_raw(&mut self, p: &Protos, e: Id, x: i32, y: i32, dir: u8) -> u32 {
+        let id = match self.free.pop() { Some(i) => i, None => { self.ents.push(None); self.ents.len() as u32 - 1 } };
+        let ent = self.blank(p, id, e, x, y, dir);
+        let (w, h, q) = (ent.w, ent.h, &p.ents[e as usize]);
         for ty in y..y + h { for tx in x..x + w { self.grid[(ty * SIZE + tx) as usize] = id; } }
         self.ents[id as usize] = Some(ent);
         if !q.kind.wild() { if let Err(i) = self.built.binary_search(&id) { self.built.insert(i, id); } self.version += 1; }
