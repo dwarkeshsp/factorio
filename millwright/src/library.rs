@@ -101,12 +101,12 @@ impl Ui {
         for k in 0..(rows * 7) as usize {
             let (cx, cy) = (x + 14 + k as i32 % 7 * 85, top + k as i32 / 7 * 88);
             match list.get(from + k) {
-                Some(i) => { let s = &l.shelf[i]; v.push(Elem::Paper { r: R::new(cx + 8, cy, 64, 64), icons: s.icons().clone(), act: Act::Take(*i), name: s.title(), mark: held == Some(*i) || active == Some(*i), what: s.kind() }); label(v, cx, cy + 66, false, TEXT, short(&s.title(), 12)); }
+                Some(i) => { let s = &l.shelf[i]; v.push(Elem::Paper { r: R::new(cx + 8, cy, 64, 64), icons: s.icons().clone(), act: Act::Take(*i), name: s.told(), mark: held == Some(*i) || active == Some(*i), what: s.kind() }); label(v, cx, cy + 66, false, TEXT, short(&s.title(), 12)); }
                 None => v.push(Elem::Slot { r: R::new(cx + 8, cy, 64, 64), item: None, n: 0, act: Act::Lib(Lib::Here), dim: true, mark: false }),
             }
         }
         if list.is_empty() && book.is_none() { for (k, t) in ["No blueprints yet.  Press New blueprint, then drag over buildings to save their layout.", "Placing one lays out ghosts, which you fill in by building over them, or robots do."].iter().enumerate() { label(v, x + 100, y + 440 + k as i32 * 18, false, SOFT, *t); } }
-        if let Some(b) = book { button(v, x + 14, y + 464, 190, if self.more.sure == Some(b) { "Yes, with all in it" } else { "Throw the book away" }, Act::Lib(Lib::Throw(b))); }
+        if let Some(b) = book { self.about_field(R::new(x + 214, y + 465, if list.len() as i32 > rows * 7 { 200 } else { 392 }, 26), if self.field == Some(Field::About) { &self.more.about } else { &l.shelf[&b].notes }, v); button(v, x + 14, y + 464, 190, if self.more.sure == Some(b) { "Yes, with all in it" } else { "Throw the book away" }, Act::Lib(Lib::Throw(b))); }
         if list.len() as i32 > rows * 7 { label(v, x + 420, y + 470, false, SOFT, format!("{} to {} of {}.  Wheel: more", from + 1, (from + rows as usize * 7).min(list.len()), list.len())); }
     }
 
@@ -144,12 +144,14 @@ impl Ui {
             }
         }
         let mut shown = d.clone(); if self.more.no_cars { shown.cars.clear(); shown.coaches.clear(); } if self.more.no_tiles { shown.tiles.clear(); } if self.more.no_mods { for g in &mut shown.parts { g.mods.clear(); } }
-        v.push(Elem::Plan { r: R::new(x + 320, y + 42, 386, 382), print: shown });
+        v.push(Elem::Plan { r: R::new(x + 320, y + 42, 386, 348), print: shown });
+        self.about_field(R::new(x + 320, y + 398, 386, 26), &self.more.about, v);
         let mut bx = x + 14;
         for (w, t, act) in [(80, if self.draft_of.is_some() { "Delete" } else { "Discard" }, Act::DropDraft), (140, "Upgrade its things", Act::UpgradeDraft), (70, "String", Act::Lib(Lib::DraftString)), (100, if self.more.params { "Setup" } else { "Parameters" }, Act::Lib(if self.more.params { Lib::Setup } else { Lib::Params }))] { button(v, bx, by, w, t, act); bx += w + 6; }
         if self.draft_of.is_some() { button(v, bx, by, 60, "Copy", Act::Lib(Lib::DraftCopy)); }
         button(v, x + 556, by, 150, if self.draft_of.is_some() { "Save" } else { "Create blueprint" }, Act::SaveDraft);
     }
+    fn about_field(&self, r: R, t: &str, v: &mut Vec<Elem>) { v.push(Elem::Field { r, text: t.into(), hint: "Description", field: Field::About, on: self.field == Some(Field::About), all: self.all && self.field == Some(Field::About) }); }
     /// Everything a print takes, and what kind of thing each is: a building, a module or a floor.
     fn totals(&self, g: &Game, d: &Print) -> Vec<(Id, u32, u8)> {
         let mut t: Vec<(Id, u32, u8)> = d.count().iter().filter_map(|(e, n)| g.p.ents[*e as usize].item.map(|i| (i, *n, 0))).collect();
@@ -212,7 +214,7 @@ impl Ui {
     pub fn planner(&self, g: &Game, up: bool, v: &mut Vec<Elem>) {
         let l = &g.s.player.plans;
         let sheet = self.more.planner.and_then(|i| l.shelf.get(&i).map(|s| (i, s))).filter(|s| s.1.kind() == if up { 2 } else { 1 });
-        let hh = if up { 480 } else { 566 };
+        let hh = if up { 480 } else { 566 } + if sheet.is_some() { 32 } else { 0 };
         let (x, y) = self.place(460, hh);
         panel(v, R::new(x, y, 460, hh), if up { "Upgrade planner" } else { "Deconstruction planner" });
         v.push(close(x + 456, y));
@@ -221,8 +223,9 @@ impl Ui {
             let on = self.field == Some(Field::Title(i));
             v.push(Elem::Field { r: R::new(x + 14, top, 200, 26), text: if on { self.search.clone() } else { s.name().into() }, hint: "Click to name it", field: Field::Title(i), on, all: self.all });
             for k in 0..4 { v.push(Elem::Slot { r: R::new(x + 222 + k * 30, top - 1, 28, 28), item: s.icons().get(k as usize).copied(), n: 0, act: Act::Lib(Lib::Icon(k as usize)), dim: false, mark: false }); }
-        } else { label(v, x + 14, top + 4, false, SOFT, "This is the planner of the shortcut bar.  Keep one of your own:"); button(v, x + 372, top - 2, 74, "Keep", Act::Lib(Lib::Keep)); }
+        } else { label(v, x + 14, top + 4, false, SOFT, "The shortcut bar's planner.  Keep one of your own:"); button(v, x + 372, top - 2, 74, "Keep", Act::Lib(Lib::Keep)); }
         top += 36;
+        if let Some((_, s)) = sheet { self.about_field(R::new(x + 14, y + hh - 76, 432, 26), if self.field == Some(Field::About) { &self.more.about } else { &s.notes }, v); }
         let slot = |v: &mut Vec<Elem>, r: R, i: Option<Id>, act: Act| v.push(Elem::Slot { r, item: i, n: 0, act, dim: false, mark: false });
         if up {
             let rules = sheet.map_or(&l.upgrade_rules, |s| if let What::Upgrade(d) = &s.1.what { d } else { &l.upgrade_rules });
@@ -283,14 +286,14 @@ impl Ui {
     pub fn open_sheet(&mut self, g: &mut Game, i: usize) {
         let Some(s) = g.s.player.plans.shelf.get(&i).cloned() else { return };
         match s.what {
-            What::Print(p) => { self.show(Open::Draft); self.draft = Some(p); self.draft_of = Some(i); }
+            What::Print(p) => { self.show(Open::Draft); self.draft = Some(p); self.draft_of = Some(i); self.more.about = s.notes; }
             What::Decon(_) => { self.show(Open::Planner(false)); self.more.planner = Some(i); }
             What::Upgrade(_) => { self.show(Open::Planner(true)); self.more.planner = Some(i); }
             What::Book(_) => { self.show(Open::Library); self.more.folder = Some(i); }
         }
     }
     /// The sheet whose window is open, other than a blueprint's.
-    fn opened(&self) -> Option<usize> { match self.open { Open::Library => self.more.folder, Open::Planner(_) => self.more.planner, _ => None } }
+    pub fn opened(&self) -> Option<usize> { match self.open { Open::Library => self.more.folder, Open::Planner(_) => self.more.planner, _ => None } }
     /// Place a print, or ask first what it is to be set to.
     pub fn stamp(&mut self, g: &mut Game, pr: Print, at: (i32, i32), force: u8) {
         if pr.params.is_empty() { g.place_print(&pr, at.0, at.1, force, "Planned"); return; }
@@ -370,7 +373,8 @@ impl Ui {
             Some(Field::Amount | Field::Most) => self.typed_amount(g),
             Some(Field::Text) => self.tag_typed(g),
             Some(Field::File) => self.more.file = t, Some(Field::Seed) => self.seed_typed(), Some(Field::Exchange) => self.exchange_typed(),
-            Some(Field::Search) => self.more.shelf = 0,
+            Some(Field::Search) => { self.more.shelf = 0; if self.more.finding.is_some() { self.more.finding = Some(g.find_on_map(&t)); } }
+            Some(Field::About) => if let Some(s) = self.opened().and_then(|i| g.s.player.plans.shelf.get_mut(&i)) { s.notes = self.more.about.trim().into(); },
             Some(Field::Title(i)) => if let Some(s) = g.s.player.plans.shelf.get_mut(&i) { *s.name_mut() = t; },
             Some(Field::Answer(k)) => if let Some(a) = &mut self.more.asking { a.said[k] = Asked::Count(t.parse().unwrap_or(0)); follow(&g.p, a); },
             Some(Field::ParamName(k)) => if let Some(q) = self.draft.as_mut().and_then(|d| d.params.get_mut(k)) { q.name = t; },

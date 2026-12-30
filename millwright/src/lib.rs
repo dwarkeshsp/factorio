@@ -39,6 +39,8 @@ pub mod proto;
 pub mod rails;
 pub mod robot_view;
 pub mod remote;
+pub mod finder;
+pub mod orders;
 pub mod robots;
 pub mod scenario;
 pub mod score;

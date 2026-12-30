@@ -49,6 +49,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 cv.text(r.x + 6, r.y + 2, &a0, 11, true, TEXT); cv.text(r.x + 6, r.y + 15, &b0, 11, true, TEXT);
                 let st = if g.s.research.done[*t] { "Researched" } else if g.s.research.current == Some(*t) { "In progress" } else if g.s.player.plans.queue.contains(t) { "Queued" } else if tech.trigger.is_some() { "Make items" } else if g.can_research(*t) { "Available" } else if g.can_queue(*t) { "After the queue" } else { "Locked" };
                 cv.text(r.x + 48, r.y + 32, st, 11, false, SOFT);
+                if tech.grow.is_some() { let t = format!("{} - \u{221e}", tech.level.unwrap_or(1)); cv.text_o(r.x + 5, r.y + 55, &t, 11, TEXT); }
                 let step = (102 / tech.packs.len().max(1) as i32).min(18);
                 for (k, i) in tech.packs.iter().enumerate() { let s = sp.icon(p, *i, 18); cv.blit(&s, r.x + 48 + k as i32 * step, r.y + 50); }
             }
@@ -134,8 +135,11 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     }
     // Messages lie over any window, on a dark strip of their own so that they can be read there.
     // News is at the top left already, unless a window covers it.
-    let news: Vec<&str> = if ui.open == Open::None { g.news.iter().rev().filter(|m| g.s.world.tick - m.1 < 3600).take(6).map(|m| m.0.as_str()).collect() } else { vec![] };
-    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 600 && ui.open != Open::World && !news.contains(&m.0.as_str())).take(6).enumerate() {
+    let news: Vec<&str> = if ui.open == Open::None && ui.more.finding.is_none() { g.news.iter().rev().filter(|m| g.s.world.tick - m.1 < 3600).take(6).map(|m| m.0.as_str()).collect() } else { vec![] };
+    // Windows as wide as the screen show the latest in their title bar.
+    let wide = matches!(ui.open, Open::Tech | Open::Pedia(_));
+    if let Some(m) = g.messages.last().filter(|m| wide && g.s.world.tick - m.1 < 600) { let x = 180; cv.rect(x, 14, ui.w - x - 70, 28, PANEL_HI); let t = fold(cv, &m.0, 12, true, ui.w - x - 90).swap_remove(0); cv.text(x + 6, 20, &t, 12, true, rgb(0xffe9b0)); }
+    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 600 && !wide && ui.open != Open::World && !news.contains(&m.0.as_str())).take(6).enumerate() {
         let y = ui.h - 112 - i as i32 * 22;
         if ui.open != Open::None { let tw = cv.text_width(&m.0, 13, true); cv.rect(6, y - 2, tw + 14, 21, [18, 22, 26, 235]); }
         cv.text_o(12, y, &m.0, 13, rgb(0xffe9b0));
@@ -143,7 +147,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     if ui.open == Open::None { crate::circuit_draw::alerts(cv, sp, g, ui); }
     // News stays for a minute under the top left corner, for whoever was not looking.
     let below = 34 + 30 * scene.iter().filter(|e| matches!(e, Elem::Area { act: Act::Alarm, .. })).count() as i32;
-    if ui.open == Open::None { for (i, m) in g.news.iter().rev().filter(|m| g.s.world.tick - m.1 < 3600).take(6).enumerate() { cv.text_o(12, below + i as i32 * 22, &m.0, 13, rgb(0x9fe8b8)); } }
+    if ui.open == Open::None && ui.more.finding.is_none() { for (i, m) in g.news.iter().rev().filter(|m| g.s.world.tick - m.1 < 3600).take(6).enumerate() { cv.text_o(12, below + i as i32 * 22, &m.0, 13, rgb(0x9fe8b8)); } }
     // What was just mined or made by hand rises beside the character, with how many are carried now.
     if ui.open == Open::None && !ui.afar() { let have = g.stock(); for (i, x) in g.gains.iter().rev().filter(|x| g.s.world.tick - x.2 < 600).take(5).enumerate() { let s = sp.icon(p, x.0, 18); let y = ui.h / 2 - 64 - i as i32 * 21; cv.blit(&s, ui.w / 2 + 26, y); cv.text_o(ui.w / 2 + 48, y, &format!("+{} {} ({})", x.1, p.items[x.0 as usize].name.to_lowercase(), have[x.0 as usize]), 12, rgb(0xffffff)); } }
     // Tooltip for the slot under the pointer, unless a window that takes the whole screen lies over it.
@@ -151,7 +155,13 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     let scene = &scene[over..];
     let tip = scene.iter().rev().find_map(|e| match e { Elem::Slot { r, item: Some(i), act, .. } if r.has(ui.mouse) => Some((*i, *act)), Elem::Piece { r, item, act, .. } if r.has(ui.mouse) && g.s.player.hand.n == 0 => Some((*item, *act)), _ => None });
     let word = scene.iter().rev().find_map(|e| match e { Elem::Glyph { r, tip, .. } if r.has(ui.mouse) => Some(tip.to_string()), Elem::Paper { r, name, .. } | Elem::Prey { r, name, .. } if r.has(ui.mouse) => Some(name.clone()), Elem::Circuit(b) if b.target().map_or(false, |t| t.0.has(ui.mouse)) => crate::circuit_draw::tip(p, b), _ => None }).filter(|t| !t.is_empty());
-    if let Some(t) = word { let tw = cv.text_width(&t, 12, true) + 16; let (x, y) = ((ui.mouse.0 + 16).min(ui.w - tw - 4), (ui.mouse.1 - 30).max(4)); cv.rect(x - 1, y - 1, tw + 2, 26, ACCENT); cv.rect(x, y, tw, 24, rgb(0x1b2025)); cv.text(x + 8, y + 3, &t, 12, true, TEXT); }
+    if let Some((t, more)) = word.as_ref().and_then(|t| t.split_once('\n')) {
+        let mut l = fold(cv, &more.replace('\n', " "), 12, false, 300); l.truncate(9); l.insert(0, t.to_string());
+        let tw = l.iter().enumerate().map(|(k, t)| cv.text_width(t, 12, k == 0)).max().unwrap_or(0) + 16; let th = l.len() as i32 * 18 + 8;
+        let (x, y) = ((ui.mouse.0 + 16).min(ui.w - tw - 4), (ui.mouse.1 - th - 4).max(4));
+        cv.rect(x - 1, y - 1, tw + 2, th + 2, ACCENT); cv.rect(x, y, tw, th, rgb(0x1b2025));
+        for (k, t) in l.iter().enumerate() { cv.text(x + 8, y + 3 + k as i32 * 18, t, 12, k == 0, if k == 0 { TEXT } else { SOFT }); }
+    } else if let Some(t) = word { let tw = cv.text_width(&t, 12, true) + 16; let (x, y) = ((ui.mouse.0 + 16).min(ui.w - tw - 4), (ui.mouse.1 - 30).max(4)); cv.rect(x - 1, y - 1, tw + 2, 26, ACCENT); cv.rect(x, y, tw, 24, rgb(0x1b2025)); cv.text(x + 8, y + 3, &t, 12, true, TEXT); }
     if let Some((i, act)) = tip { tooltip(cv, sp, g, ui, i, act); }
     crate::alerts::point(cv, sp, g, ui);
     // The pointer, with what is in the hand beside it.
@@ -160,7 +170,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     match g.tool() {
         crate::plans::Tool::None => {}
         crate::plans::Tool::Ghost(i) => { let s = sp.icon(p, i, 28); cv.blit_a(&s, mx + 12, my + 12, 150, Some(rgb(0x6fb7ff))); }
-        t => { use crate::plans::Tool::*; let k = match t { Copy => Glyph::Copy, Cut => Glyph::Cut, Paste => Glyph::Paste, Decon => Glyph::Decon, Upgrade | Downgrade => Glyph::Upgrade, Wire(crate::circuits::Hue::Red) => Glyph::RedWire, Wire(crate::circuits::Hue::Green) => Glyph::GreenWire, Wire(_) => Glyph::CopperWire, Artillery => Glyph::Artillery, Spider => Glyph::Spider, Zap => Glyph::Zap, _ => Glyph::Print }; cv.rect(mx + 12, my + 12, 26, 26, [20, 24, 28, 210]); glyph(cv, k, mx + 25, my + 25, 22.0); if t == Artillery { let n = g.guns_for(g.s.player.aim.0, g.s.player.aim.1).to_string(); cv.text_o(mx + 40, my + 24, &n, 12, TEXT); } }
+        t => { use crate::plans::Tool::*; let k = match t { Copy => Glyph::Copy, Cut => Glyph::Cut, Paste => Glyph::Paste, Decon => Glyph::Decon, Upgrade | Downgrade => Glyph::Upgrade, Wire(crate::circuits::Hue::Red) => Glyph::RedWire, Wire(crate::circuits::Hue::Green) => Glyph::GreenWire, Wire(_) => Glyph::CopperWire, Artillery => Glyph::Artillery, Spider => Glyph::Spider, Zap => Glyph::Zap, _ => Glyph::Print }; cv.rect(mx + 12, my + 12, 26, 26, [20, 24, 28, 210]); glyph(cv, k, mx + 25, my + 25, 22.0); if t == Artillery { let n = g.guns_for(g.s.player.aim.0, g.s.player.aim.1); let t = format!("{n} in range"); let most = ui.w - cv.text_width(&t, 13, true) - 6; let (x, y) = if mx + 44 > most { (most, my + 42) } else { (mx + 44, my + 18) }; cv.text_o(x, y, &t, 13, if n > 0 { rgb(0xffe0a0) } else { rgb(0xff8a7a) }); } }
     }
     for (c, o) in [(EDGE, 1), (rgb(0xffffff), 0)] { for k in 0..14 { let len = if k < 11 { k * 7 / 10 + 1 } else { (13 - k).max(1) }; cv.rect(mx - o, my + k - o, len + 2 * o, 1 + 2 * o, c); } }
 }
@@ -333,10 +343,15 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let head = fold(cv, &title, 13, true, 186);
     let rows: Vec<(Option<Id>, bool, String, C)> = lines.into_iter().flat_map(|(ic, t, c)| fold(cv, &t, 11, false, if ic.is_some() { 168 } else { 190 }).into_iter().enumerate().map(move |(k, t)| (ic.filter(|_| k == 0), ic.is_some(), t, c))).collect();
     let top = 9 + head.len() as i32 * 19;
-    let (x, y, w, h) = (ui.w - 214, 300, 206, top + 4 + rows.len() as i32 * 21);
+    // What does not fit above the shortcut bar and the guns goes into further columns to the left.
+    let (y, w) = (300, 206);
+    let most = ((ui.strip_top(g).min(ui.h - 100) - 8 - y - top - 4) / 21).max(4) as usize;
+    let cols = rows.len().div_ceil(most).max(1) as i32;
+    let (x, h) = (ui.w - 8 - w * cols, top + 4 + rows.len().min(most) as i32 * 21);
+    let w = w * cols;
     cv.rect(x, y, w, h, a(PANEL, 235)); cv.frame(x, y, w, h, 1, EDGE);
     for (k, t) in head.iter().enumerate() { cv.text(x + 10, y + 5 + k as i32 * 19, t, 13, true, TEXT); }
-    for (k, (ic, indent, t, c)) in rows.iter().enumerate() { let yy = y + top + k as i32 * 21; if let Some(i) = ic { let s = sp.icon(p, *i, 18); cv.blit(&s, x + 10, yy); } cv.text(x + if *indent { 33 } else { 10 }, yy, t, 11, false, *c); }
+    for (k, (ic, indent, t, c)) in rows.iter().enumerate() { let (x, yy) = (x + (k / most) as i32 * 206, y + top + (k % most) as i32 * 21); if let Some(i) = ic { let s = sp.icon(p, *i, 18); cv.blit(&s, x + 10, yy); } cv.text(x + if *indent { 33 } else { 10 }, yy, t, 11, false, *c); }
 }
 /// Text broken into lines no wider than `w` pixels.
 fn fold(cv: &mut Canvas, t: &str, size: u8, bold: bool, w: i32) -> Vec<String> {

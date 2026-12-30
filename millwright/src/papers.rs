@@ -100,7 +100,7 @@ impl Ui {
         let mut k = 0;
         while k < v.len() {
             if let Elem::Slot { r, item, act, .. } = &mut v[k] { if let Some(s) = item.and_then(|i| g.p.paper(i)).and_then(|n| g.s.player.plans.shelf.get(&n)) {
-                let e = Elem::Paper { r: R::new(r.x + 3, r.y + 3, r.w - 6, r.h - 6), icons: s.icons().clone(), act: *act, name: s.title(), mark: false, what: s.kind() };
+                let e = Elem::Paper { r: R::new(r.x + 3, r.y + 3, r.w - 6, r.h - 6), icons: s.icons().clone(), act: *act, name: s.told(), mark: false, what: s.kind() };
                 *item = None; v.insert(k + 1, e); k += 1;
             } }
             k += 1;

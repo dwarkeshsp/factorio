@@ -143,6 +143,13 @@ impl Ui {
             let mut k = i;
             while k + 1 < jobs.len() && jobs[k + 1].recipe == jobs[i].recipe { k += 1; }
             let rec = &g.p.recipes[jobs[i].recipe as usize];
+            // Parts that have to be made first stand before it, in orange; what is done already is gone.
+            let mut parts: Vec<(u16, u32)> = vec![];
+            for (q, j) in jobs[i..=k].iter().enumerate() {
+                let mut gone = if i + q == 0 { j.prog } else { 0 };
+                for (r, n) in &j.steps[..j.steps.len().saturating_sub(1)] { let t = g.p.recipes[*r as usize].ticks * *n as i64; if gone >= t { gone -= t; continue; } gone = 0; match parts.iter_mut().find(|x| x.0 == *r) { Some(x) => x.1 += n, None => parts.push((*r, *n)) } }
+            }
+            for (q, m) in parts { if n >= 17 { break; } let r = R::new(10 + n % 9 * (S + 2), h - S - 8 - n / 9 * (S + 8), S, S); let q = &g.p.recipes[q as usize]; v.push(Elem::Slot { r, item: Some(q.item), n: m * q.count, act: Act::Job(k), dim: false, mark: false }); v.push(Elem::Box { r, c: [235, 130, 30, 80] }); n += 1; }
             let r = R::new(10 + n % 9 * (S + 2), h - S - 8 - n / 9 * (S + 8), S, S);
             v.push(Elem::Slot { r, item: Some(rec.item), n: (k - i + 1) as u32 * rec.count, act: Act::Job(k), dim: false, mark: false });
             if i == 0 { v.push(Elem::Bar { r: R::new(r.x, r.y - 6, S, 5), k: (jobs[0].prog * 100 / g.job_ticks(&jobs[0]).max(1)) as i32, c: ACCENT }); }
@@ -183,7 +190,7 @@ impl Ui {
     fn link(&self, g: &Game, v: &mut Vec<Elem>, r: R, l: Option<Link>, act: Act) {
         let pl = &g.s.player;
         match l {
-            Some(Link::Tool(Tool::Print(i))) => { let s = pl.plans.shelf.get(&i); v.push(Elem::Paper { r, icons: s.map_or(vec![], |d| d.icons().clone()), act, name: s.map_or(String::new(), |d| d.title()), mark: pl.tool == Tool::Print(i), what: s.map_or(0, |d| d.kind()) }) }
+            Some(Link::Tool(Tool::Print(i))) => { let s = pl.plans.shelf.get(&i); v.push(Elem::Paper { r, icons: s.map_or(vec![], |d| d.icons().clone()), act, name: s.map_or(String::new(), |d| d.told()), mark: pl.tool == Tool::Print(i), what: s.map_or(0, |d| d.kind()) }) }
             Some(Link::Tool(t)) => { let (k, tip) = match t { Tool::Copy => (Glyph::Copy, "Copy"), Tool::Cut => (Glyph::Cut, "Cut"), Tool::NewPrint => (Glyph::Print, "New blueprint"), Tool::Upgrade => (Glyph::Upgrade, "Mark for upgrade"), Tool::Wire(Hue::Red) => (Glyph::RedWire, "Red wire"), Tool::Wire(Hue::Green) => (Glyph::GreenWire, "Green wire"), Tool::Wire(Hue::Copper) => (Glyph::CopperWire, "Copper wire"), Tool::Artillery => (Glyph::Artillery, "Artillery remote"), Tool::Spider => (Glyph::Spider, "Spidertron remote"), Tool::Zap => (Glyph::Zap, "Discharge defense remote"), _ => (Glyph::Decon, "Mark for removal") }; v.push(Elem::Glyph { r, g: k, act, on: pl.tool == t, tip });
                 // The guns that could hit what the pointer is on.
                 if t == Tool::Artillery { let n = g.guns_for(pl.aim.0, pl.aim.1).to_string(); label(v, r.x + r.w - 5 - n.len() as i32 * 7, r.y + r.h - 17, 12, true, TEXT, n); } }
@@ -417,7 +424,7 @@ impl Ui {
         v.push(Elem::Panel { r: R::new(x, y, 432, 440), title: title.into() });
         let list: Vec<(Id, usize)> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; p.items[*i as usize].like.is_none() && match self.pick {
             Some(Pick::Only(k)) if k >= 100 => p.items[*i as usize].floor > 0 || p.items[*i as usize].fills, Some(Pick::Only(_)) => e.is_some() || p.items[*i as usize].vehicle.is_some() || crate::trains::car_kind(p, *i).is_some(), Some(Pick::From(_)) => e.is_some() || p.items[*i as usize].module.is_some(),
-            Some(Pick::To(k)) => match self.pair(g, k) { Some(r) => *i != r && match (e, p.items[r as usize].place) { (Some(e), Some(r)) => family(p, r, e), _ => p.items[r as usize].module.is_some() && p.items[*i as usize].module.is_some() }, None => false }, Some(Pick::Set(_) | Pick::Ask) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
+            Some(Pick::To(k)) => match self.pair(g, k) { Some(r) => *i != r && match (e, p.items[r as usize].place) { (Some(e), Some(r)) => family(p, r, e), _ => p.items[r as usize].module.is_some() && p.items[*i as usize].module.is_some() }, None => false }, Some(Pick::Set(_) | Pick::Ask | Pick::Quick(_) | Pick::Slot(_) | Pick::Trunk(_)) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
         self.shelves(g, x + 11, y + 40, 330, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
         v.push(close(x + 428, y));
     }
