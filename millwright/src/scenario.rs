@@ -71,7 +71,9 @@ pub struct Shift {
 
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
-struct Plan { setup: Vec<Step>, shifts: Vec<Shift>, enemies: bool }
+struct Plan { setup: Vec<Step>, shifts: Vec<Shift>, enemies: bool,
+    /// The saved game that is taken over, for whoever starts the game: the file holds it, not the plan.
+    #[allow(dead_code)] from: Option<String> }
 
 /// How long a notice stays on the screen, from the player's first input after it.
 const NOTICE: u64 = 3 * 3600;
@@ -79,7 +81,11 @@ const EVERY: u64 = 30;
 
 fn id_of(g: &Game, s: &str) -> Result<Id, String> { g.p.find_item(s).ok_or(format!("no item {s}")) }
 
-pub fn begin(s: &mut Session, text: &str) -> Result<(), String> {
+pub fn begin(s: &mut Session, text: &str) -> Result<(), String> { lay_out(s, text, false) }
+/// A plan for a game that somebody else played up to now. What was made in it so far does not count.
+pub fn take_over(s: &mut Session, text: &str) -> Result<(), String> { forget(&mut s.g); lay_out(s, text, true) }
+
+fn lay_out(s: &mut Session, text: &str, lived_in: bool) -> Result<(), String> {
     let plan: Plan = serde_json::from_str(text).map_err(|e| format!("plan: {e}"))?;
     // Nothing attacks while the past is played out, nor afterwards unless the plan asks for it.
     s.g.s.combat.calm = true;
@@ -87,7 +93,7 @@ pub fn begin(s: &mut Session, text: &str) -> Result<(), String> {
     if !plan.enemies { crate::combat::no_nests(&mut s.g.s.world, &s.g.p); s.g.s.combat = crate::combat::Combat { calm: true, ..Default::default() }; s.g.s.world.version += 1; }
     for step in plan.setup { prepare(s, step)?; }
     s.g.s.combat.calm = !plan.enemies;
-    if plan.enemies { crate::combat::make_room(&mut s.g.s.world, &s.g.p); s.g.s.world.version += 1; }
+    if plan.enemies && !lived_in { crate::combat::make_room(&mut s.g.s.world, &s.g.p); s.g.s.world.version += 1; }
     // A shift that names something the rules lack would otherwise wait silently for ever.
     for x in &plan.shifts {
         match &x.when { When::MachineMade { item, .. } => { id_of(&s.g, item)?; } When::Tech(t) => { tech(&s.g, t)?; } When::Tick(_) => {} }
@@ -95,6 +101,11 @@ pub fn begin(s: &mut Session, text: &str) -> Result<(), String> {
     }
     s.shifts = plan.shifts;
     Ok(())
+}
+fn forget(g: &mut Game) {
+    let n = g.p.items.len();
+    g.s.stats = crate::sim::Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
+    g.messages.clear(); g.news.clear(); g.gains.clear();
 }
 fn tech(g: &Game, id: &str) -> Result<usize, String> { g.p.techs.iter().position(|t| t.id == id).ok_or(format!("no technology {id}")) }
 
@@ -134,12 +145,7 @@ fn prepare(s: &mut Session, step: Step) -> Result<(), String> {
         Step::Stand { x, y } => { g.s.player.x = x * T + T / 2; g.s.player.y = y * T + T / 2; g.s.world.start = (x, y); g.s.world.chart(x, y); }
         Step::Chart { x, y } => g.s.world.chart(x, y),
         Step::Run { ticks } => for _ in 0..ticks { g.tick(); },
-        Step::ResetStats => {
-            let n = p.items.len();
-            g.s.stats = crate::sim::Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
-            g.s.world.tick = 0;
-            g.messages.clear(); g.news.clear(); g.gains.clear();
-        }
+        Step::ResetStats => { forget(g); g.s.world.tick = 0; }
     }
     Ok(())
 }
@@ -186,7 +192,7 @@ fn swap_rules(s: &mut Session, patch: &Value) -> Result<(), String> {
 
 /// Called after every tick of play.
 pub fn step(s: &mut Session) {
-    let now = s.g.s.world.tick;
+    let now = s.now();
     if now % EVERY != 0 || s.shifts.iter().all(|x| x.done.is_some()) { return; }
     for k in 0..s.shifts.len() {
         if s.shifts[k].done.is_some() { continue; }
@@ -299,6 +305,6 @@ pub fn census(s: &Session) -> Value {
     let (g, p) = (&s.g, &s.g.p);
     let machine = |k: Kind| matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Engine | Kind::Drill | Kind::Pumpjack | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Silo);
     let rows: Vec<Value> = g.s.world.iter().filter(|e| machine(p.ents[e.p as usize].kind)).map(|e| serde_json::json!([e.id, p.ents[e.p as usize].id, e.x, e.y, format!("{:?}", e.status), e.recipe.map(|r| p.recipes[r as usize].id.clone())])).collect();
-    serde_json::json!({ "tick": g.s.world.tick, "machines": rows, "messages": g.messages, "power": g.s.power, "at": g.s.player.tile(), "window": format!("{:?}", s.ui.open),
+    serde_json::json!({ "tick": s.now(), "machines": rows, "messages": g.messages, "power": g.s.power, "at": g.s.player.tile(), "window": format!("{:?}", s.ui.open),
         "carried": g.stock().iter().sum::<i64>() })
 }

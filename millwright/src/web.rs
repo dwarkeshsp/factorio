@@ -52,7 +52,7 @@ pub extern "C" fn events() -> u32 { let t = text(); match serde_json::from_str::
 #[no_mangle]
 pub extern "C" fn run(ticks: u32) { with(|s| s.run(ticks)) }
 #[no_mangle]
-pub extern "C" fn tick() -> u32 { with(|s| s.g.s.world.tick as u32) }
+pub extern "C" fn tick() -> u32 { with(|s| s.now() as u32) }
 /// Draws the frame and returns where its 1280 by 720 RGBA pixels are.
 #[no_mangle]
 pub extern "C" fn frame() -> *const u8 { with(|s| s.frame().as_ptr() as usize) as *const u8 }

@@ -49,7 +49,7 @@ def start(out, cfg):
     return Game(cfg["seed"], **have)
 
 
-def play(out, player, cfg, rules=None, plan=None, before=None):
+def play(out, player, cfg, rules=None, plan=None, before=None, handover=None):
     out = Path(out)
     (out / "frames").mkdir(parents=True, exist_ok=False)
     (out / "config.json").write_text(json.dumps(cfg, indent=1))
@@ -59,6 +59,8 @@ def play(out, player, cfg, rules=None, plan=None, before=None):
         (out / "plan.json").write_text(Path(plan).read_text())
     if before:
         (out / "before.md").write_text(before)
+    if handover:
+        (out / "handover.md").write_text(handover)
     with start(out, cfg) as g:
         player.show(f"The game begins. Game time 0:00 of {cfg['minutes']}:00.", shoot(g, out / "frames" / "0000.jpg"))
         player.keep(out / "chat.jsonl", 0)
@@ -158,8 +160,8 @@ def lessons(out, player, cfg):
 
 def told(out, cfg):
     """What the player of this folder's game is told at the start."""
-    before = Path(out) / "before.md"
-    return prompts.system(cfg["minutes"], cfg["speed"], bool(cfg["plan"]), before.read_text() if before.exists() else None)
+    before, handover = ((Path(out) / f).read_text() if (Path(out) / f).exists() else None for f in ("before.md", "handover.md"))
+    return prompts.system(cfg["minutes"], cfg["speed"], bool(cfg["plan"]), before, handover)
 
 
 def cut(events, ticks):
@@ -200,6 +202,7 @@ def main():
     a.add_argument("--seed", type=int, default=1)
     a.add_argument("--rules", help="a rules file; the normal game without it")
     a.add_argument("--plan", help="a plan file: what already stands in the world, and what changes during the game")
+    a.add_argument("--handover", help="a file of notes that the factory's builder left, which the player is given")
     a.add_argument("--minutes", type=int, default=60)
     a.add_argument("--speed", type=float, default=0, help="how fast the game runs while the model thinks: 0 stops it, 1 is real time")
     a.add_argument("--effort", default="medium")
@@ -224,13 +227,14 @@ def main():
     if a.model and a.usd <= 0:
         sys.exit("a model costs money: set a limit with --usd")
     cfg = {"model": a.model or "script", "effort": a.effort, "seed": a.seed, "rules": Path(a.rules).stem if a.rules else "base", "plan": Path(a.plan).stem if a.plan else None, "minutes": a.minutes,
-           "speed": a.speed, "usd": a.usd or 1e9, "prompt": prompts.VERSION, "after": a.after and Path(a.after).name}
+           "speed": a.speed, "usd": a.usd or 1e9, "prompt": prompts.VERSION, "after": a.after and Path(a.after).name, "handover": a.handover and Path(a.handover).stem}
     before = (Path(a.after) / "lessons.md").read_text() if a.after else None
+    handover = Path(a.handover).read_text() if a.handover else None
     if a.model:
-        player = make(a.model, prompts.system(a.minutes, a.speed, bool(a.plan), before), effort=a.effort)
+        player = make(a.model, prompts.system(a.minutes, a.speed, bool(a.plan), before, handover), effort=a.effort)
     else:
         player = Script(json.loads(Path(a.script).read_text()), a.think)
-    s = play(a.out, player, cfg, a.rules, a.plan, before)
+    s = play(a.out, player, cfg, a.rules, a.plan, before, handover)
     print(json.dumps({k: v for k, v in s.items() if k != "report"}))
 
 

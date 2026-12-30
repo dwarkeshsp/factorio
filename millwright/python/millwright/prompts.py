@@ -14,7 +14,8 @@ Your older messages and pictures will be replaced from time to time by notes tha
 
 Keep acting until you are told that the game is over."""
 
-INHERITED = "\nYou are taking over a factory that somebody else built and that is running now. Nobody left notes about it. Only what is achieved from now on counts, and your score will be compared with what this factory reaches when nobody touches it.\n"
+INHERITED = "\nYou are taking over a factory that somebody else built and that is running now. {notes}Only what is achieved from now on counts, and your score will be compared with what this factory reaches when nobody touches it.\n"
+HANDOVER = "These are the notes its builder left you:\n\n<notes>\n{notes}\n</notes>\n\n"
 
 PAUSED = "The game stands still while you think. Time passes only while your actions are being done: holding a key for two seconds takes two seconds."
 CHARGED = "The game does not wait for you. While you think, it runs on at {speed}, so what you see next includes everything that happened meanwhile. Your actions take time as well."
@@ -33,6 +34,6 @@ def lessons(score, curve, inherited):
     return LESSONS.format(score=score, step=step, curve=", ".join(f"{x:,.0f}" for x in curve[step - 1::step]), factory=" and with another factory to take over" if inherited else "")
 
 
-def system(minutes, speed, inherited=False, before=None):
+def system(minutes, speed, inherited=False, before=None, handover=None):
     pace = {1: "normal speed", 0.5: "half speed", 0.25: "quarter speed"}.get(speed, f"{speed:g} times normal speed")
-    return SYSTEM.format(clock=CHARGED.format(speed=pace) if speed else PAUSED, minutes=minutes, inherited=(INHERITED if inherited else "") + (BEFORE.format(notes=before) if before else ""))
+    return SYSTEM.format(clock=CHARGED.format(speed=pace) if speed else PAUSED, minutes=minutes, inherited=(INHERITED.format(notes=HANDOVER.format(notes=handover) if handover else "Nobody left notes about it. ") if inherited else "") + (BEFORE.format(notes=before) if before else ""))

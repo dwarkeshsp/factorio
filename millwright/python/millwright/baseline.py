@@ -31,8 +31,9 @@ def way(rules, made, known):
 
 def baseline(plan, minutes, rules=None, seed=1):
     p = json.loads(Path(plan).read_text())
-    p["setup"].append({"do": "queue", "ids": way(Rules(rules or BASE), {s["recipe"] for s in p["setup"] if s.get("recipe", "").endswith("science-pack")},
-                                                        [t for s in p["setup"] if s["do"] == "research" for t in s["ids"]])})
+    if "from" not in p:  # a game taken over keeps the research its last player lined up
+        p["setup"].append({"do": "queue", "ids": way(Rules(rules or BASE), {s["recipe"] for s in p["setup"] if s.get("recipe", "").endswith("science-pack")},
+                                                            [t for s in p["setup"] if s["do"] == "research" for t in s["ids"]])})
     with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
         json.dump(p, f)
         f.flush()
