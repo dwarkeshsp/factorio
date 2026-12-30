@@ -207,3 +207,11 @@ def test_a_game_taken_over_forgets_the_last_players_deaths():
     with run.Game(seed=7, plan=Path(__file__).parents[2] / "data" / "plans" / "hand-636.json") as g:
         c = g.report()["combat"]
     assert c["deaths"] == 0 and not c["kills"] and c["evolution"] > 0.3
+
+
+def test_what_the_last_player_dropped_is_still_there_without_enemies(tmp_path):
+    for x in ("hand-636", "hand-636-calm"):
+        with run.Game(seed=7, plan=Path(__file__).parents[2] / "data" / "plans" / f"{x}.json") as g:
+            g.save(tmp_path / x)
+    bodies = [json.loads((tmp_path / x).read_text())["state"]["combat"]["corpses"] for x in ("hand-636", "hand-636-calm")]
+    assert bodies[0] == bodies[1] and any(i["n"] == 100 for b in bodies[1] for i in b["items"])

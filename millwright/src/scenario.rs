@@ -90,7 +90,7 @@ fn lay_out(s: &mut Session, text: &str, lived_in: bool) -> Result<(), String> {
     // Nothing attacks while the past is played out, nor afterwards unless the plan asks for it.
     s.g.s.combat.calm = true;
     // Where nothing will ever attack there are no nests either: a player who sees one plans around it.
-    if !plan.enemies { crate::combat::no_nests(&mut s.g.s.world, &s.g.p); s.g.s.combat = crate::combat::Combat { calm: true, ..Default::default() }; s.g.s.world.version += 1; }
+    if !plan.enemies { crate::combat::no_nests(&mut s.g.s.world, &s.g.p); let corpses = std::mem::take(&mut s.g.s.combat.corpses); s.g.s.combat = crate::combat::Combat { calm: true, corpses, ..Default::default() }; s.g.s.world.version += 1; }
     for step in plan.setup { prepare(s, step)?; }
     s.g.s.combat.calm = !plan.enemies;
     if plan.enemies && !lived_in { crate::combat::make_room(&mut s.g.s.world, &s.g.p); s.g.s.world.version += 1; }
