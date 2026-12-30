@@ -63,8 +63,9 @@ $('new').onclick=()=>fresh();$('pause').onclick=()=>{if(!ready)return;up();pause
 (async()=>{try{
  let n=0;const get=async f=>{const r=await fetch(f);if(!r.ok)throw Error('The game files did not load.');
  const rd=r.body.getReader(),parts=[];for(;;){const{done,value}=await rd.read();if(done)return new Blob(parts).arrayBuffer();parts.push(value);n+=value.length;say('Loading, '+(n/1e6).toFixed(1)+' MB')}};
- const[code,art]=await Promise.all([get('millwright.wasm'),get('art.bin')]);
- g=(await WebAssembly.instantiate(code,{})).instance.exports;put(new Uint8Array(art));g.art();
+ const pics=async()=>{const list=await get('pictures.json'),count=1+Math.max(...JSON.parse(dec.decode(list)).map(p=>Math.max(p[1][0],p[2][0])));return[list,...await Promise.all(Array.from({length:count},(_,i)=>get('sheet-'+i+'.png')))]};
+ const[code,art]=await Promise.all([get('millwright.wasm'),pics()]);
+ g=(await WebAssembly.instantiate(code,{})).instance.exports;for(const a of art){put(new Uint8Array(a));g.art()}
  const old=await store('readonly',s=>s.get('game')).catch(()=>null);
  if(old){put(old);if(g.load()){ready=true;draw();pause(true);say('Your last game is here. Click to go on, or start a new one.')}}
  if(!ready)await fresh();requestAnimationFrame(loop)
