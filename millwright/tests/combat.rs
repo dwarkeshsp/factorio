@@ -391,6 +391,26 @@ fn a_settler_shut_out_by_the_others_nest_settles_beside_it() {
 }
 
 #[test]
+fn an_attacker_that_cannot_get_going_gives_up_and_goes_home() {
+    let mut g = flat();
+    g.s.player.x = 20 * T;
+    let home = nest(&mut g, C - 12, C);
+    // The way starts under a nest put up since.
+    nest(&mut g, C + 2, C - 2);
+    let path: Vec<(i16, i16)> = (4..=60).map(|k| ((C + k) as i16, C as i16)).collect();
+    g.s.combat.last_id = 900;
+    g.s.combat.groups.push(Group { id: 900, x: C, y: C, leave: 0, marching: true, settle: false, path, rear: 0, next_settler: 0 });
+    let k = kind(&g, "small-spitter");
+    for i in 0..4 {
+        g.hatch(k, C, C - 1 + i, home);
+        let u = g.s.combat.units.last_mut().unwrap(); u.group = 900; u.mode = Mode::March; u.step = 0;
+    }
+    // Pushed about by the others, none counts as stuck for long.
+    for _ in 0..170 { run(&mut g, 100); for u in &mut g.s.combat.units { u.stuck = 0; } }
+    assert!(g.s.combat.units.iter().all(|u| u.group != 900), "still waiting there");
+}
+
+#[test]
 fn the_warning_names_the_side_the_nest_is_on() {
     for (x, y, side) in [(60, 0, "to the east:"), (-60, 0, "to the west:"), (40, -40, "to the northeast:"), (0, 60, "to the south:")] {
         let mut g = flat();
