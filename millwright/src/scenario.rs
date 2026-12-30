@@ -8,7 +8,7 @@ use crate::sim::Game;
 use crate::world::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One step in preparing the world before play begins.
 #[derive(Deserialize)]
@@ -50,6 +50,8 @@ pub enum Change {
     Turn,
     /// One belt tile with items on it, chosen by the seed, is gone.
     Gap,
+    /// The power pole that the coal drills hang on is gone. With them the boilers go out, and with the boilers everything.
+    Unplug,
 }
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
@@ -239,6 +241,37 @@ fn apply(s: &mut Session, c: &Change, salt: i32) -> Option<Value> {
             let id = pick(g.s.world.iter().filter(|e| kind(e) == Kind::Belt && e.tracks[0].lanes.iter().any(|l| !l.is_empty()) && far(e)).map(|e| e.id).collect())?;
             let e = g.s.world.remove(id)?;
             Some(serde_json::json!({ "belt": id, "x": e.x, "y": e.y }))
+        }
+        Change::Unplug => {
+            let coal = p.find_item("coal")?;
+            // Which machines each pole reaches, and of those which dig coal and which make power.
+            let mut reach: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+            let (mut digs, mut feeds) = (BTreeSet::new(), BTreeSet::new());
+            for e in g.s.world.iter().filter(|e| kind(e) == Kind::Pole) {
+                let q = &p.ents[e.p as usize];
+                let (x0, y0) = ((e.cx2() - q.supply).div_euclid(2), (e.cy2() - q.supply).div_euclid(2));
+                let near: BTreeSet<u32> = (0..q.supply * q.supply).map(|k| g.s.world.id_at(x0 + k % q.supply, y0 + k / q.supply)).filter(|i| *i != 0).collect();
+                for m in near.iter().filter_map(|i| g.s.world.get(*i)) { match kind(m) {
+                    Kind::Engine => { feeds.insert(e.id); }
+                    Kind::Drill => { let (x, y, n) = g.drill_area(m.p, m.x, m.y); if (0..n * n).filter_map(|k| World::ix(x + k % n, y + k / n)).any(|i| g.s.world.ore[i].n > 0 && g.s.world.ore[i].item == coal) { digs.insert(m.id); } }
+                    _ => {}
+                } }
+                reach.insert(e.id, near.into_iter().filter(|i| kind(g.s.world.get(*i).unwrap()) != Kind::Pole).collect());
+            }
+            // The machines that still have power without a pole.
+            let lit = |gone: u32| -> BTreeSet<u32> {
+                let mut todo: Vec<u32> = feeds.iter().copied().filter(|i| *i != gone).collect();
+                let mut on: BTreeSet<u32> = todo.iter().copied().collect();
+                while let Some(i) = todo.pop() { for k in &g.s.world.get(i).unwrap().wires { if *k != gone && on.insert(*k) { todo.push(*k); } } }
+                on.iter().flat_map(|i| &reach[i]).copied().collect()
+            };
+            let all = lit(0);
+            // The one that darkens the most coal drills, and of those the one that darkens the least else, so that the mine goes first.
+            let cost: Vec<(u32, (usize, std::cmp::Reverse<usize>))> = reach.keys().copied().filter(|i| far(g.s.world.get(*i).unwrap())).map(|i| { let on = lit(i); let dark = || all.iter().filter(|m| !on.contains(m)); (i, (dark().filter(|m| digs.contains(m)).count(), std::cmp::Reverse(dark().count()))) }).collect();
+            let worst = cost.iter().map(|x| x.1).max().filter(|w| w.0 > 0)?;
+            let id = pick(cost.iter().filter(|x| x.1 == worst).map(|x| x.0).collect())?;
+            let e = g.s.world.remove(id)?;
+            Some(serde_json::json!({ "pole": id, "x": e.x, "y": e.y, "drills": worst.0, "machines": worst.1.0 }))
         }
     }
 }

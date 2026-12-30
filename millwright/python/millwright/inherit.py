@@ -556,7 +556,8 @@ def oil_field(size, corner, seed):
 def shifts(rules, packs, seed, minutes):
     """Things that happen to a grown factory, at even distances through a game: two that nobody announces, an ore field
     that runs dry, and a recipe that changes for good, with a notice on the screen. These four come round again in a
-    longer game, once for every hundred minutes, with another ore and another recipe each time."""
+    longer game, once for every hundred minutes, with another ore and another recipe each time. Halfway through a longer
+    game comes the worst: the coal mine loses its power pole, and unless somebody notices, everything goes dark."""
     rng = random.Random(f"shifts-{seed}")
     rounds = max(1, minutes // 100)
     dry, changed, out = set(), set(), []
@@ -570,6 +571,8 @@ def shifts(rules, packs, seed, minutes):
         changed.add(item)
         out += [("fault", {"do": "turn"}, None), ("dry field", {"do": "exhaust", "item": ore, "leave": 8}, None),
                 ("new recipe", {"do": "rules", "patch": {"recipes": {item: new}}}, say), ("gap", {"do": "gap"}, None)]
+    if rounds > 1:
+        out.insert(len(out) // 2, ("lost pole", {"do": "unplug"}, None))
     return [dict(name=n, when={"tick": round(minutes * 3600 * (i + 1) / (len(out) + 2))}, change=c, **({"say": s} if s else {})) for i, (n, c, s) in enumerate(out)]
 
 
