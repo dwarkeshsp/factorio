@@ -103,6 +103,9 @@ impl Game {
         }
         let (x, y) = from;
         let foe = if exact {
+            // A bullet can also be meant for a fish.
+            let fish = self.fish_near(to.0, to.1, T * 3 / 4).filter(|_| g.fits == Fits::Bullet && dist(from, to) <= range as i64 && self.foe_under(to.0, to.1).is_none());
+            if fish.is_some() { return Ok(Aim { foe: None, x: to.0, y: to.1 }); }
             let f = self.foe_under(to.0, to.1).or_else(|| Some(self.entity_under(to.0, to.1)).filter(|i| *i != 0).map(Foe::Ent)).ok_or("")?;
             let far = match f { Foe::Ent(id) => { let e = self.s.world.get(id).unwrap(); gap(x, y, (e.x, e.y, e.w, e.h)) as i64 } Foe::Unit(id) => { let u = self.s.combat.unit(id).unwrap(); dist(from, (u.x, u.y)) } };
             if far > range as i64 { return Err("Too far away to shoot"); }
@@ -134,6 +137,7 @@ impl Game {
             Fits::Bullet => {
                 self.s.combat.show(x, y - T / 2, t, Show::Tracer { x: aim.x, y: aim.y });
                 if let Some(f) = aim.foe { for (k, d) in a.hit.pct(pct).each() { self.hurt_foe(f, k, d); } }
+                else { self.kill_fish(aim.x, aim.y, T * 3 / 4); }
             }
             // Pellets spread, each hitting the first thing in its way, wall or worm.
             Fits::Shell => for _ in 0..a.pellets {
@@ -353,6 +357,7 @@ impl Game {
             let (x, y) = (e.cx2() * T / 2, e.cy2() * T / 2);
             if e.prog < r.arms { e.prog += 1; e.status = Status::Idle; continue; }
             e.status = Status::Working;
+            if let Some(now) = self.ruled_by(id) { if now { self.detonate(id); } continue; }
             if !near.contains(&(x.div_euclid(8 * T), y.div_euclid(8 * T))) { continue; }
             if self.s.combat.units.iter().any(|u| u.health > 0 && dist((u.x, u.y), (x, y)) <= reach as i64) { self.detonate(id); }
         }

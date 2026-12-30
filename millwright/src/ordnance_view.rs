@@ -88,7 +88,7 @@ pub fn below(cv: &mut Canvas, g: &Game, ui: &Ui) {
 }
 
 /// Everything in the air: robots, shells, clouds, fires in the trees, and marks for the artillery.
-pub fn over(cv: &mut Canvas, g: &Game, ui: &Ui) {
+pub fn over(cv: &mut Canvas, sp: &mut crate::view::Sprites, g: &Game, ui: &Ui) {
     let u = ui.scale() as f32; let t = g.s.world.tick; let c = &g.s.combat;
     let at = |x: i32, y: i32| { let s = ui.to_screen(g, x, y); (s.0 as f32, s.1 as f32) };
     let seen = |p: (f32, f32), r: f32| p.0 > -r && p.1 > -r && p.0 < ui.w as f32 + r && p.1 < ui.h as f32 + r;
@@ -126,14 +126,18 @@ pub fn over(cv: &mut Canvas, g: &Game, ui: &Ui) {
         let f = ((o.until - t).min(120) as f32 / 120.0) * ((t - o.start).min(30) as f32 / 30.0);
         for i in 0..34 { let h = hash(19, o.x + i, o.y); let a = (h % 628) as f32 / 100.0 + (t as f32 / 400.0) * if i % 2 == 0 { 1.0 } else { -1.0 }; let q = ((h / 700 % 100) as f32 / 100.0).sqrt() * 0.82; disc(cv, m.0 + a.cos() * q * r, m.1 + a.sin() * q * r, r * (0.2 + (h / 70000 % 10) as f32 / 60.0), [92, 170, 70, (34.0 * f) as u8]); }
     }
+    let z = ui.scale();
     for h in &c.helpers {
         let o = at(h.x, h.y); if !seen(o, 100.0) { continue; }
         let col = [rgb(0x8f969c), rgb(0x3a8fd0), rgb(0xa04fc4)][(h.kind as usize).min(2)]; let bob = (((t + h.id as u64 * 13) % 80) as f32 / 80.0 * std::f32::consts::TAU).sin() * 0.05 * u; let y = o.1 - 0.9 * u + bob;
         disc(cv, o.0, o.1, 0.2 * u, [0, 0, 0, 70]);
+        let q = &g.p.combat.helpers[h.kind as usize]; let id = ["defender", "distractor", "destroyer"][(h.kind as usize).min(2)];
+        if let Some(s) = sp.flyer(110 + h.kind as Id, id, (t / 2 % 2) as u8, z) { cv.blit(&s.0, o.0 as i32 - z / 2, y as i32 - z / 2); } else {
         let spin = t as f32 * 0.9 + h.id as f32; for k in 0..3 { let a = spin + k as f32 * 2.094; cv.line(o.0, y - 0.16 * u, o.0 + a.cos() * 0.34 * u, y - 0.16 * u + a.sin() * 0.12 * u, 0.05 * u, [210, 214, 218, 130]); }
         disc(cv, o.0, y, 0.22 * u, rgb(0x23262a)); disc(cv, o.0, y, 0.18 * u, col); disc(cv, o.0 - 0.05 * u, y - 0.06 * u, 0.07 * u, [255, 255, 255, 90]);
         let (fx, fy) = [(0.0, -1.0), (0.7, -0.7), (1.0, 0.0), (0.7, 0.7), (0.0, 1.0), (-0.7, 0.7), (-1.0, 0.0), (-0.7, -0.7)][h.face as usize % 8]; cv.line(o.0 + fx * 0.1 * u, y + fy * 0.08 * u, o.0 + fx * 0.32 * u, y + fy * 0.24 * u, 0.07 * u, rgb(0x2c3034)); disc(cv, o.0 + fx * 0.12 * u, y + fy * 0.1 * u, 0.045 * u, rgb(0xff5038));
-        let q = &g.p.combat.helpers[h.kind as usize]; if h.health < q.health { let w = (0.6 * u) as i32; cv.rect(o.0 as i32 - w / 2, (o.1 - 0.4 * u) as i32, w, 3, rgb(0x14110f)); cv.rect(o.0 as i32 - w / 2, (o.1 - 0.4 * u) as i32, (w as i64 * h.health.max(0) / q.health) as i32, 3, rgb(0x4fc25a)); }
+        }
+        if h.health < q.health { let w = (0.6 * u) as i32; cv.rect(o.0 as i32 - w / 2, (o.1 - 0.4 * u) as i32, w, 3, rgb(0x14110f)); cv.rect(o.0 as i32 - w / 2, (o.1 - 0.4 * u) as i32, (w as i64 * h.health.max(0) / q.health) as i32, 3, rgb(0x4fc25a)); }
     }
     for f in &c.flares { let o = at(f.x, f.y); if seen(o, 200.0) { target(cv, o, u, t); } }
     if g.s.player.tool == crate::plans::Tool::Artillery && g.s.player.aim_world { let a = g.s.player.aim; let n = g.guns_for(a.0, a.1); let o = at(a.0, a.1); target(cv, o, u, t); let s = format!("{n} in range"); cv.text_o(o.0 as i32 + 14, o.1 as i32 + 10, &s, 13, if n > 0 { rgb(0xffe0a0) } else { rgb(0xff8a7a) }); }

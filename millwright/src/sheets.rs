@@ -242,7 +242,7 @@ impl Game {
                 if let Some(n) = e["bar"].as_u64() { setup.limit = Some(n as u16); }
                 for (k, t) in ["input_priority", "output_priority"].iter().enumerate() { setup.prio[k] = match e[*t].as_str() { Some("left") => -1, Some("right") => 1, _ => 0 }; }
             }
-            parts.push(Ghost { p: id, x: place(&e["position"]["x"], w), y: place(&e["position"]["y"], h), dir, entrance: e["type"].as_str() != Some("output"), set: Settings { recipe, setup }, mods, flip: e["mirror"].as_bool() == Some(true) });
+            parts.push(Ghost { p: id, x: place(&e["position"]["x"], w), y: place(&e["position"]["y"], h), dir, entrance: e["type"].as_str() != Some("output"), set: Settings { recipe, setup }, mods, flip: e["mirror"].as_bool() == Some(true), ties: vec![] });
         }
         let tiles: Vec<(i32, i32, Id)> = b["tiles"].as_array().into_iter().flatten().filter_map(|t| Some((t["position"]["x"].as_f64()? as i32, t["position"]["y"].as_f64()? as i32, tile_item(p, t["name"].as_str()?)?))).collect();
         if parts.is_empty() && tiles.is_empty() { return None; }

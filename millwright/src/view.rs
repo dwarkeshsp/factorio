@@ -5,6 +5,7 @@ use crate::gfx::*;
 use crate::ground;
 use crate::hud::{interface, short, EDGE, PANEL};
 use crate::combat_view;
+use crate::heat;
 use crate::layout::{self, is_belt};
 use crate::proto::*;
 use crate::sim::Game;
@@ -118,16 +119,21 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let on = if q.kind == Kind::Underground { e.entrance } else { e.status == Status::Working || e.status == Status::LowPower };
         let pose = match q.kind {
             Kind::Pipe => { let mut m = 0; for d in 0..4 { if let Some(o) = w.at(e.x + DX[d], e.y + DY[d]) { if layout::ports(p, o).iter().any(|t| (t.1, t.2) == (e.x + DX[d], e.y + DY[d]) && t.3 as usize == (d + 2) % 4) { m |= 1 << d; } } } m }
-            Kind::Wall => (0..4).fold(0, |m, d| if w.at(e.x + DX[d], e.y + DY[d]).map_or(false, |o| o.p == e.p) { m | 1 << d } else { m }),
-            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.phase >= Game::PARTS) as u8, Kind::Turret => e.phase as u8, Kind::Laser => ((e.phase + 1) / 2 % 8) as u8, _ => if e.flip { e.dir + 4 } else { e.dir },
+            Kind::Wall => (0..4).fold(0, |m, d| if w.at(e.x + DX[d], e.y + DY[d]).map_or(false, |o| o.p == e.p || p.ents[o.p as usize].kind == Kind::Gate && (o.dir % 2 == 0) == (d % 2 == 1)) { m | 1 << d } else { m }),
+            Kind::HeatPipe => heat::joints(p, e).iter().fold(0, |m, (x, y, d)| { let to = (x + DX[*d as usize], y + DY[*d as usize], (d + 2) % 4); if w.at(to.0, to.1).map_or(false, |o| heat::joints(p, o).contains(&to)) { m | 1 << d } else { m } }),
+            Kind::Cliff => crate::terrain::run(w, e) | (hash(3, e.x, e.y) % 2 * 16) as u8,
+            // A reactor's lamp shows that it burns, the pipes around it whether they are hot.
+            Kind::Reactor => (on != (g.degrees(e) >= heat::WORKS)) as u8,
+            Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.phase >= Game::PARTS) as u8, Kind::Turret => e.phase as u8, Kind::Laser => ((e.phase + 1) / 2 % 8) as u8, Kind::Gate => e.dir % 2, Kind::Mine => g.armed(e) as u8, Kind::Artillery => (e.phase / 2 % 32) as u8, _ => if e.flip { e.dir + 4 } else { e.dir },
         };
-        let frame = if q.kind == Kind::Flame { combat_view::sweep(e) } else if on && q.kind != Kind::Laser { ph } else { 0 };
-        (e, sp.entity(p, e.p, pose, frame, on || q.kind.guard(), z))
+        let frame = if q.kind == Kind::Flame { combat_view::sweep(e) } else if q.kind == Kind::Gate { (e.phase * 4 / crate::gates::OPEN).clamp(0, 4) as u8 } else if q.kind.guard() && q.kind != Kind::Laser && q.kind != Kind::Turret { 0 } else if on && q.kind != Kind::Laser { ph } else { 0 };
+        let on = if q.kind == Kind::HeatPipe { g.degrees(e) >= heat::WORKS } else { on || q.kind.guard() || q.kind == Kind::Gate };
+        (e, sp.entity(p, e.p, pose, frame, on, z))
     }).collect();
     solid.sort_by_key(|(e, _)| (e.y + e.h, e.x));
     for (e, s) in &solid { let (sx, sy) = at(e.x, e.y); cv.cast(&s.1, sx, sy); }
     // Assembling machines grow a pipe stub at each opening their recipe uses.
-    let stubs = |cv: &mut Canvas, e: &Ent, north: bool| if p.ents[e.p as usize].kind == Kind::Assembler && layout_free(p, e.p) { for (_, x, y, d) in layout::ports(p, e) { if (d == 0) == north { if let Some(s) = pack::load(&format!("nozzle/{d}/0"), z) { let (sx, sy) = at(x, y); cv.blit(&s.0, sx, sy); } } } };
+    let stubs = |cv: &mut Canvas, e: &Ent, north: bool| if p.ents[e.p as usize].kind == Kind::Assembler && layout_free(p, e.p) || p.ents[e.p as usize].kind == Kind::Drill && !e.fl.is_empty() { for (_, x, y, d) in layout::ports(p, e) { if (d == 0) == north { if let Some(s) = pack::load(&format!("nozzle/{d}/0"), z) { let (sx, sy) = at(x, y); cv.blit(&s.0, sx, sy); } } } };
     let u = z as f32;
     // Inserter arms in three dimensions: base, elbow and hand, as (x, y, height) in tiles from the base's middle.
     let arms: Vec<(&&Ent, [(f32, f32, f32); 3])> = list.iter().filter(|e| p.ents[e.p as usize].kind == Kind::Inserter).map(|e| {
@@ -192,8 +198,10 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     if dark > 0 {
         let mut lights = vec![(ui.w as f32 / 2.0, ui.h as f32 / 2.0, 9.0 * u, 0.75)];
         for e in &list { let q = &p.ents[e.p as usize]; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); let on = e.status == Status::Working || e.status == Status::LowPower;
-            let l = match q.kind { Kind::Furnace | Kind::Boiler => (3.2, 0.6), Kind::Lab => (3.6, 0.5), Kind::Lamp => (6.5, 0.95), Kind::Assembler | Kind::Drill | Kind::Pumpjack | Kind::Silo => (2.6, 0.22), _ => continue };
-            if on { lights.push((c.0 as f32, c.1 as f32, l.0 * u, l.1)); } }
+            let l = match q.kind { Kind::Furnace | Kind::Boiler => (3.2, 0.6), Kind::Lab => (3.6, 0.5), Kind::Reactor => (5.0, 0.8), Kind::Exchanger => (2.6, 0.5), Kind::HeatPipe => (1.3, 0.45), Kind::Lamp => (6.5, 0.95), Kind::Assembler | Kind::Drill | Kind::Pumpjack | Kind::Silo => (2.6, 0.22), _ => continue };
+            if on || q.kind == Kind::HeatPipe && g.degrees(e) >= heat::WORKS { lights.push((c.0 as f32, c.1 as f32, l.0 * u, l.1)); } }
+        // Uranium ore glows by itself.
+        for y in ty0..=ty1 { for x in tx0..=tx1 { if (x + y) % 2 == 0 { if let Some(i) = World::ix(x, y) { if w.ore[i].n > 0 && w.ore[i].item == p.uranium && w.grid[i] == 0 { let (sx, sy) = at(x, y); lights.push(((sx + z / 2) as f32, (sy + z / 2) as f32, 1.5 * u, 0.4)); } } } } }
         cv.night(dark, &lights);
     }
     // What each machine makes, and what is wrong with it.
@@ -231,7 +239,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     crate::robot_view::ground(cv, g, ui);
     crate::remote::fog(cv, g, ui);
     crate::overlay::plans(cv, sp, g, ui);
-    combat_view::above(cv, g, ui);
+    combat_view::above(cv, sp, g, ui);
     let over_world = g.s.player.aim_world && g.s.player.down.is_none();
     // The hand: an outline of what would be built.
     if let (Some((e, x, y, dir)), true) = (g.ghost(), over_world) {
@@ -348,7 +356,7 @@ fn well_by(g: &Game, x: i32, y: i32) -> Option<(i32, i32)> {
 fn plain_color(g: &Game, x: i32, y: i32) -> C {
     let w = &g.s.world;
     if !w.is_charted(x, y) { return rgb(0x0c0e10); }
-    if let Some(e) = w.at(x, y) { return match g.p.ents[e.p as usize].kind { Kind::Tree => rgb(0x46683a), Kind::Rock => rgb(0x8d867a), k if is_belt(k) => rgb(0xe0c05a), Kind::Pipe | Kind::PipeGround => rgb(0x9fc3d8), Kind::Pole => rgb(0xf08a4a), k if combat_view::map_color(k).is_some() => combat_view::map_color(k).unwrap(), _ => rgb(0x4fd0ff) }; }
+    if let Some(e) = w.at(x, y) { return match g.p.ents[e.p as usize].kind { Kind::Tree => rgb(0x46683a), Kind::Rock => rgb(0x8d867a), Kind::Cliff => rgb(0xb09c74), Kind::HeatPipe => rgb(0xe08a5a), k if is_belt(k) => rgb(0xe0c05a), Kind::Pipe | Kind::PipeGround => rgb(0x9fc3d8), Kind::Pole => rgb(0xf08a4a), k if combat_view::map_color(k).is_some() => combat_view::map_color(k).unwrap(), _ => rgb(0x4fd0ff) }; }
     if well_by(g, x, y).is_some() { return rgb(0xd63fd0); }
     let o = w.ore[World::ix(x, y).unwrap()];
     if o.n > 0 { return ore_color(&g.p, o.item); }

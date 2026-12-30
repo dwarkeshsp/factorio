@@ -88,6 +88,7 @@ impl Game {
         let p = self.p.clone();
         for id in self.guns.1.clone() {
             let Some(e) = self.s.world.get(id) else { continue };
+            if self.off(id) { self.s.world.get_mut(id).unwrap().status = Status::Disabled; continue; }
             match p.ents[e.p as usize].kind { Kind::Turret => self.gun_turret(id), Kind::Laser => self.laser_turret(id), Kind::Flame => self.flame_turret(id), _ => {} }
         }
     }
@@ -203,7 +204,7 @@ impl Game {
         for f in hit { self.hurt_foe(f, Harm::Fire, touch * pct / 100); }
         let (tx, ty) = (x.div_euclid(T), y.div_euclid(T));
         for b in ty - 1..=ty + 1 { for a in tx - 1..=tx + 1 { self.ignite(a, b, 0); } }
-        if self.s.world.is_water(tx, ty) { return; }
+        if self.s.world.is_water(tx, ty) { self.kill_fish(x, y, T); return; }
         self.s.combat.add_smog(tx, ty, UNIT * 3 / 10 / 3600);
         let fires = &mut self.s.combat.fires;
         match fires.iter_mut().find(|f| (f.x, f.y) == (tx, ty)) {
@@ -348,7 +349,7 @@ impl Game {
         self.s.combat.shots.push(Shot { from, to: (x, y), start: t, land: t + (d / 70 + 15) as u64, by: None, fuel: 0, what: Some(i), pct: 100, foe: None });
         true
     }
-    fn refill_hand(&mut self, i: Id) { if self.s.player.hand.n == 0 { let k = self.s.player.take(i, self.p.stack(i)); self.s.player.hand = Stack::new(i, k); } }
+    fn refill_hand(&mut self, i: Id) { if self.s.player.hand.n == 0 { self.s.player.hand = self.s.player.draw(i, self.p.stack(i)); } }
 
     /// Holding a repair pack on something damaged mends it, using the pack up.
     fn repair_tick(&mut self) {
@@ -427,7 +428,7 @@ impl Game {
         let (x, y) = (self.s.combat.corpses[k].x, self.s.combat.corpses[k].y);
         if self.dist_to(x, y) > p.character.reach * T { self.say("Too far away to reach"); return true; }
         let mut items = std::mem::take(&mut self.s.combat.corpses[k].items);
-        for s in items.iter_mut() { s.n -= self.s.player.add(&p, s.item, s.n); }
+        for s in items.iter_mut() { s.n -= self.s.player.stow(&p, *s); }
         items.retain(|s| s.n > 0);
         if !items.is_empty() { self.say("Inventory is full"); }
         self.s.combat.corpses[k].items = items;

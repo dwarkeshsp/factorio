@@ -304,7 +304,7 @@ fn blueprints_are_named_kept_and_placed() {
 fn four_turns_or_two_flips_change_nothing() {
     let s = field();
     let p = &s.g.p;
-    let part = |id: &str, x, y, dir| Ghost { p: p.ent(id), x, y, dir, entrance: true, set: Settings::default(), mods: vec![], flip: false };
+    let part = |id: &str, x, y, dir| Ghost { p: p.ent(id), x, y, dir, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![] };
     let a = Print { parts: vec![part("splitter", 0, 0, 1), part("boiler", 2, 0, 0), part("steam-engine", 0, 3, 1), part("transport-belt", 5, 1, 2)], w: 6, h: 6, ..Default::default() };
     let mut b = a.clone();
     for _ in 0..4 { b.turn(p, false); } assert_eq!(a.parts, b.parts);
