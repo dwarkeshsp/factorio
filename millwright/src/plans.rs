@@ -363,7 +363,9 @@ impl Game {
         if wild(q) && !self.clears(q) { return false; }
         let k = (e.p, e.x, e.y);
         self.s.player.plans.upgrade.remove(&id);
-        self.s.player.plans.decon.insert(id, k).is_none()
+        let new = self.s.player.plans.decon.insert(id, k).is_none();
+        if new && crate::layout::is_belt(q) { self.s.world.version += 1; }
+        new
     }
 
     // ---- placing plans ----
@@ -529,7 +531,7 @@ impl Game {
             for (x, y) in &lying { let k = tile(*x, *y); if other { self.s.player.plans.litter.remove(&k); } else { self.s.player.plans.litter.insert(k); } }
         }
         match t {
-            Tool::Decon if other => for i in ids { let g = self.as_ghost(self.s.world.get(i).unwrap()); let w = wild(self.p.ents[g.p as usize].kind); self.s.player.plans.decon.remove(&i); if !w { steps.push(Step::Add(g)); } },
+            Tool::Decon if other => for i in ids { let g = self.as_ghost(self.s.world.get(i).unwrap()); let w = wild(self.p.ents[g.p as usize].kind); if self.s.player.plans.decon.remove(&i).is_some() { self.s.world.version += 1; } if !w { steps.push(Step::Add(g)); } },
             Tool::Decon | Tool::Cut => {
                 for i in ids { let g = self.as_ghost(self.s.world.get(i).unwrap()); let w = wild(self.p.ents[g.p as usize].kind); if self.mark(i) && !w { steps.push(Step::Del(g)); } }
                 for i in gs { if let Some(g) = self.s.player.plans.drop_ghost(i) { steps.push(Step::Del(g)); } }

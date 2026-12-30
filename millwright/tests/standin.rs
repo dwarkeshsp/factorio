@@ -149,3 +149,18 @@ fn a_robot_is_caught_in_the_air_and_let_go_again() {
     let night = (0..60 * 60 * 10).step_by(600).max_by_key(|t| millwright::view::darkness(*t)).unwrap();
     s.g.s.world.tick = night; show(&mut s, "night");
 }
+#[test]
+fn belts_marked_for_removal_stand_still_until_the_mark_is_taken_off() {
+    let mut s = field();
+    let ids: Vec<u32> = (0..6).map(|x| put(&mut s, "transport-belt", x, 3, 1)).collect();
+    let i = s.g.p.item("iron-plate");
+    s.g.s.world.get_mut(ids[0]).unwrap().tracks[0].lanes[0].push((i, 0));
+    s.g.s.world.version += 1;
+    let far = |s: &Session| ids.iter().position(|b| !s.g.s.world.get(*b).unwrap().tracks[0].lanes[0].is_empty()).unwrap();
+    s.run(40); assert_eq!(far(&s), 1);
+    key(&mut s, "alt+d"); drag(&mut s, &[], "left", &[(3, 3), (3, 3)]);
+    assert!(s.g.s.player.plans.decon.contains_key(&ids[3]));
+    s.run(300); assert_eq!(far(&s), 2);
+    key(&mut s, "q"); key(&mut s, "ctrl+z");
+    s.run(300); assert_eq!(far(&s), 5);
+}
