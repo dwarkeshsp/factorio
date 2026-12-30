@@ -532,12 +532,13 @@ impl Game {
         let kind = p.ents[e as usize].kind;
         let mut spare: Vec<Stack> = p.ents[old.p as usize].item.map(|i| Stack::new(i, 1)).into_iter().collect();
         let wants = self.s.player.plans.wants.remove(&old.id);
+        let down = self.goes_down(e, old.x, old.y, dir);
         self.s.world.remove(old.id);
         let id = self.s.world.place_raw(&p, e, old.x, old.y, dir);
         let n = self.s.world.get_mut(id).unwrap();
         n.slots = old.slots; n.out = old.out; n.fuel = old.fuel; n.recipe = old.recipe; n.held = old.held; n.setup = old.setup;
         if n.tracks.len() == old.tracks.len() { n.tracks = old.tracks; }
-        if p.ents[old.p as usize].kind == kind { n.entrance = old.entrance; }
+        if p.ents[old.p as usize].kind == kind { n.entrance = old.entrance; } else if kind == Kind::Underground { n.entrance = down; }
         if kind == Kind::Chest { let k = p.ents[e as usize].slots; spare.extend(n.slots.drain(k.min(n.slots.len())..)); n.slots.resize(k, Stack::default()); }
         n.fl = old.fl; n.flip = old.flip;
         // Modules move across as far as there are slots; a recipe the new machine cannot make is dropped.

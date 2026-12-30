@@ -759,3 +759,16 @@ fn control_and_shift_put_a_technology_first() {
     s.run(2);
     assert_eq!((s.g.s.research.current, &s.g.s.player.plans.queue[..]), (Some(b), &[b, a][..]));
 }
+
+#[test]
+fn an_underground_belt_pairs_when_both_ends_replace_belts() {
+    let mut s = field();
+    for y in -2..5 { put(&mut s, "transport-belt", 2, y, 2); }
+    give(&mut s.g, "underground-belt", 2);
+    hold(&mut s, "underground-belt"); s.g.s.player.hand_dir = 2;
+    click(&mut s, &[], "left", 2, -1);
+    click(&mut s, &[], "left", 2, 2);
+    s.run(2);
+    let (a, b) = (at(&s, 2, -1).unwrap(), at(&s, 2, 2).unwrap());
+    assert_eq!((a.entrance, b.entrance, a.pair, b.pair), (true, false, b.id, a.id));
+}
