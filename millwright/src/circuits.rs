@@ -763,6 +763,42 @@ impl Game {
     }
     /// Alerts that speakers raise now: the speaker, its picture and its text.
     pub fn speaker_alerts(&self) -> Vec<(u32, Option<Sig>, String, bool)> { self.s.circuits.sounding.keys().filter_map(|id| { let e = self.s.world.get(*id)?; match &e.setup.circuit.as_deref()?.part { Part::Speaker(k) if k.alert => Some((*id, k.icon, k.text.clone(), k.on_map)), _ => None } }).collect() }
+    // ---- groups shared with requests ----
+
+    /// Everything a named group of constants holds, or a group of requests of that name.
+    pub fn group_rows(&self, name: &str) -> Option<Vec<Option<(Sig, i32)>>> {
+        if name.is_empty() { return None; }
+        let own = self.s.world.iter().find_map(|e| match e.setup.circuit.as_deref().map(|c| &c.part) { Some(Part::Constant { groups, .. }) => groups.iter().find(|s| s.name == name).map(|s| s.rows.clone()), _ => None });
+        own.or_else(|| self.groups().get(name).map(|l| l.iter().map(|a| Some((Sig::Item(a.item), a.min as i32))).collect()))
+    }
+    /// The named groups of constant combinators, as requests: what stands for no item asks for nothing.
+    pub fn constant_groups(&self) -> Vec<(String, Vec<crate::personal::Ask>)> {
+        self.s.world.iter().filter_map(|e| match e.setup.circuit.as_deref().map(|c| &c.part) { Some(Part::Constant { groups, .. }) => Some(groups), _ => None }).flatten().filter(|s| !s.name.is_empty()).map(|s| (s.name.clone(), self.asks_of(&s.rows, &[]))).collect()
+    }
+    fn asks_of(&self, rows: &[Option<(Sig, i32)>], was: &[crate::personal::Ask]) -> Vec<crate::personal::Ask> {
+        rows.iter().flatten().filter_map(|r| r.0.item().filter(|i| r.1 >= 0 && !self.p.fluid(*i)).map(|i| crate::personal::Ask { item: i, min: r.1 as u32, max: was.iter().find(|a| a.item == i).and_then(|a| a.max) })).collect()
+    }
+    /// A named group of a constant combinator changed: all others of that name follow.
+    pub fn share_group(&mut self, s: &Group) {
+        self.each_constant(|g| if g.name == s.name { g.rows = s.rows.clone(); });
+        let was = self.s.player.logi.sections.iter().chain(self.s.world.iter().flat_map(|e| &e.setup.groups)).find(|x| x.name == s.name).map(|x| x.asks.clone());
+        if let Some(was) = was { let asks = self.asks_of(&s.rows, &was); self.sync(&crate::personal::Section { name: s.name.clone(), on: true, asks }); }
+    }
+    /// A named group of requests changed: constants of that name keep what is no item and take the rest.
+    pub fn constants_follow(&mut self, name: &str, asks: &[crate::personal::Ask]) {
+        let p = self.p.clone();
+        self.each_constant(|g| if g.name == name {
+            let own = |s: Sig| s.item().map_or(true, |i| p.fluid(i));
+            let same = g.rows.iter().flatten().filter(|r| !own(r.0) && r.1 >= 0).map(|r| (r.0, r.1)).eq(asks.iter().map(|a| (Sig::Item(a.item), a.min as i32)));
+            if !same { g.rows.retain(|r| r.map_or(false, |r| own(r.0))); g.rows.splice(0..0, asks.iter().map(|a| Some((Sig::Item(a.item), a.min as i32)))); }
+        });
+    }
+    /// Settings that arrive with a blueprint use the groups of this game where the names are known here.
+    pub fn adopt_constants(&self, s: &mut Setup) { if let Some(Part::Constant { groups, .. }) = s.circuit.as_deref_mut().map(|c| &mut c.part) { for g in groups { if let Some(r) = self.group_rows(&g.name) { g.rows = r; } } } }
+    fn each_constant(&mut self, mut f: impl FnMut(&mut Group)) {
+        let ids: Vec<u32> = self.s.world.iter().filter(|e| matches!(e.setup.circuit.as_deref().map(|c| &c.part), Some(Part::Constant { .. }))).map(|e| e.id).collect();
+        for id in ids { if let Some(Part::Constant { groups, .. }) = self.s.world.get_mut(id).unwrap().setup.circuit.as_deref_mut().map(|c| &mut c.part) { for g in groups { f(g); } } self.circuits_changed(id); }
+    }
     /// What a display panel shows now, if anything.
     pub fn shown(&self, e: &Ent) -> Option<(Option<Sig>, String)> {
         let c = e.setup.circuit.as_deref()?;

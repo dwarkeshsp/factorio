@@ -503,9 +503,19 @@ impl Ui {
         let Open::Entity(id) = self.open else { return };
         let Some(e) = g.s.world.get(id) else { return };
         let mut c = g.circuit(e);
+        let was = c.part.clone();
         f(&mut c);
+        // Groups of one name hold the same wherever they are.
+        let shared: Vec<Group> = match (&was, &c.part) { (Part::Constant { groups: a, .. }, Part::Constant { groups: b, .. }) if a.len() == b.len() => b.iter().zip(a).filter(|(b, a)| !b.name.is_empty() && b.rows != a.rows).map(|x| x.0.clone()).collect(), _ => vec![] };
         g.adjust(id, |s| s.circuit = Some(Box::new(c)));
         g.circuits_changed(id);
+        for s in shared { g.share_group(&s); }
+    }
+    /// The name of a group was typed: one that is in use brings what it holds along.
+    pub fn name_group(&mut self, g: &mut Game, k: u8) {
+        let name = self.more.circuit.text.trim().to_string();
+        let known = g.group_rows(&name);
+        self.reset(g, |c| if let Part::Constant { groups, .. } = &mut c.part { if let Some(s) = groups.get_mut(k as usize) { if s.name != name { s.name = name; if let Some(r) = known { s.rows = r; } } } });
     }
     pub fn circuit_press(&mut self, g: &mut Game, d: Do, right: bool) {
         let Open::Entity(id) = self.open else { return };
@@ -592,11 +602,11 @@ impl Ui {
     /// What has been typed so far takes effect at once.
     pub fn circuit_typed(&mut self, g: &mut Game) {
         let Some(Field::Circuit(t)) = self.field else { return };
-        if t == Text::Num { return; }
+        if matches!(t, Text::Num | Text::Group(_)) { return; }
         let s = self.more.circuit.text.clone();
         let n = number(&s);
         self.reset(g, |c| match (t, &mut c.part) {
-            (Text::Note, _) => c.note = s, (Text::Group(k), Part::Constant { groups, .. }) => if let Some(g) = groups.get_mut(k as usize) { g.name = s; },
+            (Text::Note, _) => c.note = s, 
             (Text::Alert, Part::Speaker(k)) => k.text = s, (Text::Panel, Part::Panel(l)) => l.text = s, (Text::Msg(k), Part::Panel(l)) => if let Some(m) = l.list.get_mut(k as usize) { m.text = s; },
             (Text::Send(o, k), Part::Decide(d)) => if let Some(x) = if o { &mut d.other } else { &mut d.then }.get_mut(k as usize) { x.value = n; },
             (Text::Every, Part::Selector(x)) => x.every = n.max(1), (Text::Level(k), Part::Lamp(l)) => l.color[k as usize] = n.clamp(0, 255) as u8, (Text::Volume, Part::Speaker(k)) => k.volume = n.clamp(0, 100), _ => {}

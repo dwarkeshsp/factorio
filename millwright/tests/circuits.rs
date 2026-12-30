@@ -765,7 +765,7 @@ fn settings_and_wires_travel_with_copies_and_upgrades() {
     assert_eq!(set_of(&s, i2).cond, cond(v("A"), Cmp::Less, 3));
 }
 #[test]
-fn shift_click_strips_a_pole_and_a_mined_pole_leaves_the_rest_joined() {
+fn shift_click_strips_a_pole() {
     let mut s = hands();
     let poles: Vec<u32> = (0..3).map(|k| put(&mut s.g, "small-electric-pole", 94 + k * 4, 94, 0)).collect();
     red(&mut s.g, poles[0], poles[1]); red(&mut s.g, poles[1], poles[2]); s.run(1);
@@ -795,4 +795,65 @@ fn every_circuit_window_draws_and_fits_the_screen() {
         }
         s.ui.open = Open::None; s.g.s.world.remove(id); s.g.s.world.version += 1; s.g.refresh();
     }
+}
+#[test]
+fn a_named_group_of_constants_is_shared_with_requests() {
+    let mut s = hands();
+    let (a, b, c) = (put(&mut s.g, "constant-combinator", 94, 95, 0), put(&mut s.g, "constant-combinator", 97, 95, 0), put(&mut s.g, "requester-chest", 100, 95, 0));
+    let (plate, coal) = (it(&s.g, "iron-plate"), it(&s.g, "coal"));
+    s.g.edit_sections(c, |l| l.push(millwright::personal::Section { name: "Train".into(), on: true, asks: vec![millwright::personal::Ask { item: plate.item().unwrap(), min: 50, max: Some(80) }] }));
+    let group = |s: &Session, id: u32| match set_of(s, id).part { Part::Constant { groups, .. } => groups[0].clone(), _ => unreachable!() };
+    // Typing a name that is in use brings what it holds.
+    for x in [94, 97] {
+        click(&mut s, x, 95);
+        let q = s.ui.scene(&s.g).iter().find_map(|e| match e { Elem::Field { r, field: millwright::ui::Field::Circuit(Text::Group(0)), .. } => Some((r.x + 20, r.y + 8)), _ => None }).unwrap();
+        mouse(&mut s, &[], "left", q); text(&mut s, "Train"); key(&mut s, "enter"); key(&mut s, "escape");
+        assert_eq!(s.ui.open, Open::None);
+    }
+    assert_eq!((group(&s, a).name, group(&s, a).rows), ("Train".into(), vec![Some((plate, 50))]));
+    // A signal added in one is in the other, and what is an item is asked for, without a most.
+    click(&mut s, 94, 95);
+    choose(&mut s, Spot::Const(0, 1), "coal", coal); text(&mut s, "20"); key(&mut s, "enter");
+    choose(&mut s, Spot::Const(0, 2), "signal a", v("A")); text(&mut s, "3"); key(&mut s, "enter");
+    assert_eq!(group(&s, b).rows, vec![Some((plate, 50)), Some((coal, 20)), Some((v("A"), 3))]);
+    let asks = s.g.sections(c)[1].asks.clone();
+    assert_eq!(asks.iter().map(|a| (Sig::Item(a.item), a.min, a.max)).collect::<Vec<_>>(), [(plate, 50, Some(80)), (coal, 20, None)]);
+    // And back: less asked for, less told. The letter stays.
+    s.g.edit_sections(c, |l| { l[1].asks.remove(1); });
+    assert_eq!(group(&s, a).rows, vec![Some((plate, 50)), Some((v("A"), 3))]);
+}
+#[test]
+fn a_mined_pole_leaves_its_neighbours_joined_and_a_destroyed_one_does_not() {
+    for mined in [true, false] {
+        let mut s = hands();
+        let poles: Vec<u32> = [92, 95, 98].iter().map(|x| { let p = s.g.p.clone(); s.g.s.world.place_raw(&p, p.ent("small-electric-pole"), *x, 94, 0) }).collect();
+        red(&mut s.g, poles[0], poles[1]); red(&mut s.g, poles[1], poles[2]); s.run(2);
+        if mined {
+            let (x, y) = on(&s, 95, 94);
+            s.event(&Event::Move { x, y, ticks: 2 }); s.event(&Event::Down { button: "right".into() }); s.run(60); s.event(&Event::Up { button: "right".into() });
+        } else { s.g.hurt_entity(poles[1], millwright::combat::Harm::Physical, 1_000_000_000); s.run(2); }
+        assert!(s.g.s.world.at(95, 94).is_none());
+        assert_eq!(tied(&s, poles[0], poles[2], Hue::Red), mined);
+    }
+}
+#[test]
+fn pumps_boilers_guns_and_silos_tell_and_heed() {
+    let mut g = powered();
+    let k = constant(&mut g, 100, 96, &[(v("A"), 1)]);
+    // A pump takes its filter from a signal and stops when told; so do a boiler, an offshore pump, an exchanger and a gun.
+    let water = it(&g, "water");
+    let m = put(&mut g, "pump", 97, 99, 0); red(&mut g, k, m);
+    change(&mut g, m, |c| c.set(Op::SetFilter, true, None)); tell(&mut g, k, &[(v("A"), 1), (water, 5)]); run(&mut g, 2);
+    assert_eq!(g.s.world.get(m).unwrap().setup.filters, vec![water.item().unwrap()]);
+    for (e, x, y) in [("pump", 97, 103), ("offshore-pump", 95, 96), ("boiler", 102, 92), ("heat-exchanger", 98, 92), ("artillery-turret", 104, 95)] {
+        let id = put(&mut g, e, x, y, 0); red(&mut g, k, id);
+        change(&mut g, id, |c| { c.enable = true; c.cond = cond(v("A"), Cmp::More, 1); }); tell(&mut g, k, &[(v("A"), 1)]); run(&mut g, 2);
+        assert!(g.off(id), "{e}"); tell(&mut g, k, &[(v("A"), 2)]); run(&mut g, 2); assert!(!g.off(id), "{e}");
+    }
+    // What they tell.
+    let read = |g: &mut Game, e: &str, x: i32, y: i32, op: Op, s: Option<Sig>| { let id = put(g, e, x, y, 0); let q = probe(g, x - 1, y); red(g, id, q); change(g, id, |c| c.set(op, true, s)); (id, q) };
+    let (b, q) = read(&mut g, "boiler", 60, 60, Op::Fuel, None); fill(&mut g, b, "coal", 5); run(&mut g, 2); assert_eq!(g.signals(q).get(it(&g, "coal")), 5);
+    let (b, q) = read(&mut g, "artillery-turret", 60, 70, Op::Ammo, None); fill(&mut g, b, "artillery-shell", 7); run(&mut g, 2); assert_eq!(g.signals(q).get(it(&g, "artillery-shell")), 7);
+    let (b, q) = read(&mut g, "rocket-silo", 60, 80, Op::Contents, None); fill(&mut g, b, "rocket-fuel", 9); run(&mut g, 2); assert_eq!(g.signals(q).get(it(&g, "rocket-fuel")), 9);
+    let (_, q) = read(&mut g, "heat-pipe", 60, 95, Op::Heat, Some(v("T"))); run(&mut g, 2); assert_eq!(g.signals(q).get(v("T")), 15);
 }
