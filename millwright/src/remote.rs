@@ -20,6 +20,8 @@ impl Ui {
     pub fn afar(&self) -> bool { self.more.far.is_some() }
     /// Can this be opened, set and turned: within reach, or from afar where it can be seen.
     pub fn touch(&self, g: &Game, id: u32) -> bool { if !self.afar() { return g.in_reach(id); } g.s.world.get(id).map_or(false, |e| g.s.world.in_sight(e.x, e.y)) }
+    /// Buildings can be turned at any distance, as long as they are in sight.
+    pub fn seen(&self, g: &Game, id: u32) -> bool { g.s.world.get(id).map_or(false, |e| g.s.world.in_sight(e.x, e.y)) || self.touch(g, id) }
     /// Go and look at a place, as it is if it can be seen, else on the map.
     pub fn look_at(&mut self, g: &Game, x: i32, y: i32) {
         if g.s.world.in_sight(x.div_euclid(T), y.div_euclid(T)) { self.zoom = self.zoom.max(NEAR + 1); self.more.chart = false; } else { self.more.chart = true; self.map_zoom = CHART / 2; }
@@ -62,6 +64,7 @@ impl Ui {
     /// From afar the right button takes plans away and marks what stands there for removal.
     pub fn mark_afar(&mut self, g: &mut Game) {
         let t = (g.s.player.aim.0.div_euclid(T), g.s.player.aim.1.div_euclid(T));
+        if { let a = g.s.player.aim; g.unplan_coach(a.0, a.1) } { return; }
         if g.s.player.plans.ghost_at(t.0, t.1).is_some() || matches!(g.s.player.plans.wish(t.0, t.1), Wish::Lay(_)) { g.unplan(t.0, t.1); return; }
         let id = g.s.world.id_at(t.0, t.1);
         let Some(Sweep::Mark { last }) = self.sweep else { return };

@@ -28,7 +28,15 @@ pub const VIRTUAL: &[(&str, &str)] = &[
     ("input", "Input"), ("output", "Output"), ("fuel", "Fuel"), ("lightning", "Lightning"), ("battery-low", "Battery low"), ("battery-half", "Battery half full"), ("battery-full", "Battery full"), ("radioactivity", "Radioactivity"), ("cold", "Low temperature"), ("hot", "High temperature"),
     ("stack", "Stack size"), ("trash", "Trash bin"), ("flask", "Science pack"), ("flag", "White flag"), ("lock", "Lock"), ("unlock", "Unlock"), ("skull", "Skull"), ("moon", "Moon"), ("sun", "Sun"), ("damage", "Damage"), ("clock", "Clock"),
     ("item-parameter", "Item parameter"), ("fuel-parameter", "Fuel parameter"), ("fluid-parameter", "Fluid parameter"), ("signal-parameter", "Signal parameter"),
+    ("curve", "Curve"), ("curve-2", "Curve 2"), ("curve-3", "Curve 3"), ("curve-4", "Curve 4"), ("corner", "Corner"), ("corner-2", "Corner 2"), ("corner-3", "Corner 3"), ("corner-4", "Corner 4"), ("t-junction", "T junction"), ("t-junction-2", "T junction 2"), ("t-junction-3", "T junction 3"), ("t-junction-4", "T junction 4"),
+    ("left-right", "Left right arrow"), ("up-down", "Up down arrow"), ("shuffle", "Shuffle arrow"), ("clockwise", "Clockwise circle arrow"), ("anticlockwise", "Anticlockwise circle arrow"),
+    ("fire", "Fire"), ("explosion", "Explosion"), ("liquid", "Liquid"), ("recycle", "Recycle"), ("map-marker", "Map marker"), ("speed", "Speed"), ("weapon", "Weapon"), ("mining", "Mining"), ("hourglass", "Hourglass"), ("alarm", "Alarm"), ("ghost", "Ghost"),
+    ("small-biter", "Small biter"), ("medium-biter", "Medium biter"), ("big-biter", "Big biter"), ("behemoth-biter", "Behemoth biter"), ("small-spitter", "Small spitter"), ("medium-spitter", "Medium spitter"), ("big-spitter", "Big spitter"), ("behemoth-spitter", "Behemoth spitter"),
+    ("small-worm", "Small worm"), ("medium-worm", "Medium worm"), ("big-worm", "Big worm"), ("behemoth-worm", "Behemoth worm"), ("biter-spawner", "Biter nest"), ("spitter-spawner", "Spitter nest"),
+    ("tree", "Tree"), ("dead-tree", "Dead tree"), ("rock", "Rock"), ("huge-rock", "Huge rock"), ("cliff", "Cliff"), ("nauvis", "Nauvis"),
 ];
+/// Creatures and what grows and lies on the land have a page of their own in the lists.
+pub fn of_land(v: u8) -> bool { VIRTUAL.iter().position(|x| x.0 == "small-biter").map_or(false, |k| v as usize >= k) }
 pub const EVERYTHING: Sig = Sig::Virt(0);
 pub const ANYTHING: Sig = Sig::Virt(1);
 pub const EACH: Sig = Sig::Virt(2);
@@ -193,7 +201,7 @@ pub fn wire_reach(p: &Protos, e: Id, hue: Hue) -> Option<i32> {
 pub enum Op {
     Contents, Crafting, Fuel, Ingredients, Finished, Working, Empty, Charge, Heat, FluidHeat, Player, Ammo, Ore, Cost, Level,
     FreeCarriers, Carriers, FreeBuilders, Builders, Ports, Red, Yellow, Green, Blue, TrainLoad, TrainId, TrainCount,
-    SetRecipe, SetFilters, SetHand, SetRequests, SetFilter, InSides, OutSides, SetResearch, SendTrain, SetLimit, SetPriority, SetTargets,
+    SetRecipe, SetFilters, SetHand, SetRequests, SetFilter, InSides, OutSides, SetResearch, SendTrain, SetLimit, SetPriority, SetTargets, OnlyTargets,
 }
 /// One line of a building's circuit settings: what it does, in words, the signal it starts with if it takes one, and whether it starts switched on.
 pub struct Row { pub op: Op, pub text: &'static str, pub sig: Option<&'static str>, pub on: bool }
@@ -224,7 +232,8 @@ pub fn rows(p: &Protos, e: Id) -> &'static [Row] {
         Kind::HeatPipe => const { &[start(with(Heat, "Read temperature", "T"))] },
         Kind::Drill | Kind::Pumpjack => const { &[row(Ore, "Read expected resources")] },
         Kind::Lab => const { &[row(SetResearch, "Set research"), row(Contents, "Read contents"), row(Cost, "Read technology cost"), with(Level, "Read technology level", "L")] },
-        Kind::Turret | Kind::Laser | Kind::Flame | Kind::Artillery => const { &[row(Ammo, "Read ammunition")] },
+        Kind::Turret | Kind::Laser | Kind::Flame => const { &[row(SetTargets, "Set priority list"), row(OnlyTargets, "Ignore everything else if"), row(Ammo, "Read ammunition")] },
+        Kind::Artillery => const { &[row(Ammo, "Read ammunition")] },
         Kind::Roboport => PORT,
         Kind::Accumulator => const { &[start(with(Charge, "Read charge", "A"))] },
         Kind::Wall => const { &[with(Player, "Read sensor", "G")] },
@@ -289,8 +298,8 @@ pub struct Decide { pub when: Vec<Clause>, pub then: Vec<Send>, pub other: Vec<S
 impl Default for Decide { fn default() -> Decide { Decide { when: vec![Clause::default()], then: vec![Send::default()], other: vec![] } } }
 /// The signals of a constant combinator, in groups that can be named and switched off one by one.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Group { pub name: String, pub on: bool, pub rows: Vec<Option<(Sig, i32)>> }
-impl Default for Group { fn default() -> Group { Group { name: String::new(), on: true, rows: vec![] } } }
+pub struct Group { pub name: String, pub on: bool, pub rows: Vec<Option<(Sig, i32)>>, /** All its values are multiplied by this, in thousandths. */ #[serde(default = "crate::personal::once")] pub times: i32 }
+impl Default for Group { fn default() -> Group { Group { name: String::new(), on: true, rows: vec![], times: 1000 } } }
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Serialize, Deserialize)]
 pub enum Select { #[default] Input, Count, Random, Stack, Time }
 impl Select { pub const ALL: [(Select, &'static str); 5] = [(Select::Input, "Select input"), (Select::Count, "Count inputs"), (Select::Random, "Random input"), (Select::Stack, "Stack size"), (Select::Time, "Time")]; }
@@ -521,7 +530,7 @@ impl Game {
                 Kind::Speaker => {}
                 Kind::Wall | Kind::Mine | Kind::Signal | Kind::Lab => {}
                 Kind::Chest => { let shut = !on; if c.shut != shut { if let Some(c) = self.s.world.get_mut(id).unwrap().setup.circuit.as_deref_mut() { c.shut = shut; } } }
-                Kind::Belt => { self.live.off[id as usize] = !on; self.layout.hold(id, !on); }
+                Kind::Belt => { self.live.off[id as usize] = !on; let marked = self.s.player.plans.decon.contains_key(&id); self.layout.hold(id, !on || marked); }
                 _ => self.live.off[id as usize] = !on,
             }
             if wired { self.heed_settings(id, k, &sig); }
@@ -551,6 +560,14 @@ impl Game {
                 if c.has(Op::InSides) { set.prio[0] = side(&c.sides[0], &c.sides[1]); }
                 if c.has(Op::OutSides) { set.prio[1] = side(&c.sides[2], &c.sides[3]); }
                 if c.has(Op::SetFilter) { set.filters = if c.has(Op::OutSides) && set.prio[1] != 0 { items(false, 1) } else { vec![] }; }
+            }
+            Kind::Turret | Kind::Laser | Kind::Flame => {
+                // The larger the signal of a kind of enemy, the higher it stands; equal ones as the game lists them.
+                if c.has(Op::SetTargets) {
+                    let mut v: Vec<(Sig, i32)> = sig.listed(&p); v.retain(|x| x.1 > 0); v.sort_by_key(|x| -(x.1 as i64));
+                    set.targets = v.iter().filter_map(|x| if let Sig::Virt(n) = x.0 { crate::aims::Prey::find(&p, VIRTUAL[n as usize].0) } else { None }).take(crate::aims::LIST).collect();
+                }
+                if c.has(Op::OnlyTargets) { set.only_targets = c.sides[0].test(sig); }
             }
             Kind::Assembler if c.has(Op::SetRecipe) => {
                 // A craft that has begun is finished first. The first signal that names something this machine can make wins.
@@ -662,7 +679,8 @@ impl Game {
                 (Op::Empty, _) => tell(&mut o, e.slots[..e.setup.open(e.slots.len())].iter().filter(|s| s.n == 0).count() as i64),
                 (Op::Charge, _) => tell(&mut o, (e.energy * 200 / q.store.max(1) + 1) / 2),
                 (Op::FluidHeat, _) => if let Some(g) = self.layout.seg_of.get(&(e.id, 0)).map(|s| &self.layout.segs[s]).filter(|g| g.amount > 0) { if let Some(f) = g.fluid { tell(&mut o, if f == p.steam { crate::heat::steam_degrees(g.warmth()) } else { 15 }); } },
-                (Op::Ammo, _) => stacks(&mut o, &e.slots),
+                (Op::Ammo, Kind::Flame) => if let Some(g) = self.layout.seg_of.get(&(e.id, 0)).map(|s| &self.layout.segs[s]) { if let Some(f) = g.fluid { o.add(Sig::Item(f), whole(g.amount * q.fluid * 1000 / g.cap.max(1))); } },
+                (Op::Ammo, k) => { stacks(&mut o, &e.slots); if k == Kind::Turret && e.held.n > 0 { o.add(Sig::Item(e.held.item), 1); } }
                 (Op::Ore, Kind::Pumpjack) => o.add(Sig::Item(p.crude), (self.well(e) * q.rate / 100) as i32),
                 (Op::Ore, _) => {
                     if c.mode == 0 { for (i, n) in self.ore_under(e.p, e.x, e.y) { o.add(Sig::Item(i), n as i32); } continue; }
@@ -784,7 +802,7 @@ impl Game {
     pub fn share_group(&mut self, s: &Group) {
         self.each_constant(|g| if g.name == s.name { g.rows = s.rows.clone(); });
         let was = self.s.player.logi.sections.iter().chain(self.s.world.iter().flat_map(|e| &e.setup.groups)).find(|x| x.name == s.name).map(|x| x.asks.clone());
-        if let Some(was) = was { let asks = self.asks_of(&s.rows, &was); self.sync(&crate::personal::Section { name: s.name.clone(), on: true, asks }); }
+        if let Some(was) = was { let asks = self.asks_of(&s.rows, &was); self.sync(&crate::personal::Section { name: s.name.clone(), on: true, asks, times: 1000 }); }
     }
     /// A named group of requests changed: constants of that name keep what is no item and take the rest.
     pub fn constants_follow(&mut self, name: &str, asks: &[crate::personal::Ask]) {
@@ -823,7 +841,7 @@ impl Game {
         let both = red.plus(green);
         let from = |w: Wires| -> std::borrow::Cow<Signals> { use std::borrow::Cow::*; match (w.red, w.green) { (true, true) => Borrowed(&both), (true, false) => Borrowed(red), (false, true) => Borrowed(green), _ => Borrowed(&NOTHING) } };
         match &c.part {
-            Part::Constant { on, groups } => { let mut o = Signals::default(); if *on { for g in groups.iter().filter(|g| g.on) { for (s, n) in g.rows.iter().flatten() { o.add(*s, *n); } } } o }
+            Part::Constant { on, groups } => { let mut o = Signals::default(); if *on { for g in groups.iter().filter(|g| g.on) { for (s, n) in g.rows.iter().flatten() { o.add(*s, (*n as i64 * g.times as i64 / 1000) as i32); } } } o }
             Part::Arith(a) => a.work(&from(a.a_from), &from(a.b_from)),
             Part::Decide(d) => d.work(&p, red, green, &both),
             Part::Selector(s) => {
@@ -848,8 +866,10 @@ impl Arith {
         let Some(out) = self.out else { return o };
         let (la, lb) = (self.a == Value::Sig(EACH), self.b == Value::Sig(EACH));
         if !la && !lb { if out != EACH { o.add(out, self.sum.of(self.a.read(a), self.b.read(b))); } return o; }
-        for x in if la { &a.0 } else { &b.0 } {
-            let v = self.sum.of(if la { x.1 } else { self.a.read(a) }, if lb { x.1 } else { self.b.read(b) });
+        // With Each on both sides, every signal of either side is worked with its own namesake on the other.
+        let both = if la && lb { let mut m = a.clone(); for x in &b.0 { if a.get(x.0) == 0 { m.0.push((x.0, 0)); } } m.0.sort_by_key(|x| x.0); Some(m) } else { None };
+        for x in &both.as_ref().unwrap_or(if la { a } else { b }).0 {
+            let v = self.sum.of(if la { a.get(x.0) } else { self.a.read(a) }, if lb { b.get(x.0) } else { self.b.read(b) });
             o.add(if out == EACH { x.0 } else { out }, v);
         }
         o

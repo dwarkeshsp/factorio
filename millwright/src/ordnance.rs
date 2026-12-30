@@ -78,8 +78,7 @@ impl Game {
         if spares { return; }
         self.kill_fish(x, y, r);
         for h in self.s.combat.helpers.iter_mut() { if ((h.x - x) as i64).pow(2) + ((h.y - y) as i64).pow(2) <= r2 { for (k, d) in harm.each() { h.health -= self.p.combat.helpers[h.kind as usize].resist.apply(k, d); } } }
-        if self.dist_to(x, y) <= r { for (k, d) in harm.each() { self.hurt_player(k, d); } }
-        for (k, d) in harm.each() { self.hurt_cars(x, y, r, k, d); }
+        for (k, d) in harm.each() { self.hurt_there(x, y, r, k, d); }
     }
     /// Everything standing within `r` of a point, in reading order.
     pub fn standing(&self, x: i32, y: i32, r: i32) -> Vec<u32> {
@@ -152,8 +151,8 @@ impl Game {
                 self.s.combat.show(x, y - T / 2, t, Show::Tracer { x: x + (dx * far / l) as i32, y: y + (dy * far / l) as i32 });
                 if let Some(h) = hit { for (k, d) in a.hit.pct(pct).each() { self.hurt_foe(h.1, k, d); } }
             },
-            Fits::Rocket => { let land = t + (dist(from, (aim.x, aim.y)) / 130 + 12) as u64; self.s.combat.shots.push(Shot { from, to: (aim.x, aim.y), start: t, land, by: None, fuel: 0, what: Some(ammo), pct, foe: aim.foe }); }
-            Fits::Flame => { let land = t + (dist(from, (aim.x, aim.y)) / 58 + 4) as u64; self.s.combat.shots.push(Shot { from, to: (aim.x, aim.y), start: t, land, by: None, fuel: 100, what: Some(ammo), pct: 100, foe: None }); }
+            Fits::Rocket => { let land = t + (dist(from, (aim.x, aim.y)) / 130 + 12) as u64; self.s.combat.shots.push(Shot { from, to: (aim.x, aim.y), start: t, land, by: None, fuel: 0, what: Some(ammo), pct, foe: aim.foe, dry: false }); }
+            Fits::Flame => { let land = t + (dist(from, (aim.x, aim.y)) / 58 + 4) as u64; self.s.combat.shots.push(Shot { from, to: (aim.x, aim.y), start: t, land, by: None, fuel: 100, what: Some(ammo), pct: 100, foe: None, dry: g.dry }); }
             Fits::Cannon => {
                 let l = dist(from, (aim.x, aim.y)).max(1);
                 let v = |d: i32| d as i64 * 256 * SHELL / l;
@@ -247,7 +246,7 @@ impl Game {
             let own = what.and_then(|i| p.combat.capsule_of[i as usize].as_ref()).map_or(0, |q| q.radius_x100 * T / 100);
             for k in 0..c.splits {
                 let to = self.around(x, y, if k == 0 { 0 } else { (r - own).max(T) });
-                self.s.combat.shots.push(Shot { from: (x, y), to, start: t, land: t + 18 + 3 * k as u64, by: None, fuel: 0, what, pct: 100, foe: None });
+                self.s.combat.shots.push(Shot { from: (x, y), to, start: t, land: t + 18 + 3 * k as u64, by: None, fuel: 0, what, pct: 100, foe: None, dry: false });
             }
             self.s.combat.show(x, y, t, Show::Burst { r: T });
         }
@@ -255,6 +254,7 @@ impl Game {
         if c.slow_pct > 0 {
             self.s.combat.show(x, y, t, Show::Slime { r });
             for u in self.s.combat.units.iter_mut() { if dist((u.x, u.y), (x, y)) <= r as i64 { u.slowed = (t + c.ticks, c.slow_pct as u8); } }
+            for k in self.s.garage.cars.iter_mut().filter(|k| k.feet.len() > 0) { if dist((k.x, k.y), (x, y)) <= r as i64 { k.slowed = (t + c.ticks, c.slow_pct as u8); } }
         }
         if let Some(k) = p.combat.helper(&c.helper) { for _ in 0..c.helpers { let at = self.around(x, y, if c.helpers > 1 { T * 2 } else { 1 }); self.let_loose(k, at.0, at.1); } }
         if c.cliffs {
@@ -269,7 +269,7 @@ impl Game {
         for _ in 0..8 { let (a, b) = (self.s.combat.dice(&self.s.world, 2 * r as u32 + 1) as i32 - r, self.s.combat.dice(&self.s.world, 2 * r as u32 + 1) as i32 - r); if (a as i64).pow(2) + (b as i64).pow(2) <= (r as i64).pow(2) { return (x + a, y + b); } }
         (x, y)
     }
-    /// Poison hurts what breathes, trees included; clouds that overlap add up. Nests, machines and robots do not mind it.
+    /// Poison hurts what breathes, trees included; clouds that overlap add up. Nests, machines, robots and vehicles do not mind it, nor does who sits in one.
     fn clouds_tick(&mut self) {
         if self.s.combat.clouds.is_empty() { return; }
         let t = self.s.world.tick;
@@ -280,7 +280,7 @@ impl Game {
             let units: Vec<u32> = self.s.combat.units.iter().filter(|u| dist((u.x, u.y), (c.x, c.y)) <= c.r as i64).map(|u| u.id).collect();
             for u in units { for (k, d) in harm.each() { self.hurt_foe(Foe::Unit(u), k, d); } }
             for id in self.standing(c.x, c.y, c.r) { if self.s.world.get(id).map_or(false, |e| matches!(self.p.ents[e.p as usize].kind, Kind::Tree | Kind::Worm)) { for (k, d) in harm.each() { self.hurt_entity(id, k, d); } } }
-            if self.dist_to(c.x, c.y) <= c.r { for (k, d) in harm.each() { self.hurt_player(k, d); } }
+            if !self.seated() && self.dist_to(c.x, c.y) <= c.r { for (k, d) in harm.each() { self.hurt_player(k, d); } }
         }
     }
 
@@ -309,7 +309,7 @@ impl Game {
                     if self.s.combat.dice(&self.s.world, 100) < 20 / near { self.ignite(tx, ty, b.steps + 1); }
                 } }
             }
-            if (self.dist_to(x * T + T / 2, y * T + T / 2)) < T { self.hurt_player(Harm::Fire, 6500); }
+            self.hurt_there(x * T + T / 2, y * T + T / 2, T - 1, Harm::Fire, 6500);
             self.hurt_entity(id, Harm::Fire, 2500);
         }
     }
@@ -337,6 +337,10 @@ impl Game {
                 self.s.combat.scars.push(Scar { x: n.x, y: n.y });
                 let cliffs: Vec<u32> = self.standing(n.x, n.y, 12 * T).into_iter().filter(|i| self.s.world.get(*i).map_or(false, |e| self.p.ents[e.p as usize].kind == Kind::Cliff)).collect();
                 for i in cliffs { self.s.world.remove(i); }
+                // The ground in an oval around it is burnt for good: floors are gone, and landfill cannot be dug out any more.
+                let (tx, ty) = (n.x.div_euclid(T), n.y.div_euclid(T));
+                for y in ty - 9..=ty + 9 { for x in tx - 12..=tx + 12 { if self.s.combat.burnt(x, y) { self.s.world.floor.remove(&(x, y)); self.s.terrain.filled.remove(&(x, y)); } } }
+                self.s.world.version += 1;
             }
         }
         self.s.combat.nukes.retain(|n| t < n.start + 71);
@@ -355,7 +359,7 @@ impl Game {
         for u in &self.s.combat.units { let k = 8 * T; for a in [-1, 1] { for b in [-1, 1] { near.insert(((u.x + a * reach).div_euclid(k), (u.y + b * reach).div_euclid(k))); } } }
         for id in self.arms.mines.clone() {
             let Some(e) = self.s.world.get_mut(id) else { continue };
-            let (x, y) = (e.cx2() * T / 2, e.cy2() * T / 2);
+            let (x, y) = e.mid();
             if e.prog < r.arms { e.prog += 1; e.status = Status::Idle; continue; }
             e.status = Status::Working;
             if let Some(now) = self.ruled_by(id) { if now { self.detonate(id); } continue; }
@@ -366,7 +370,7 @@ impl Game {
     /// A mine goes off. What is the player's comes to no harm; robots that build will put a new one down.
     pub fn detonate(&mut self, id: u32) {
         let Some(e) = self.s.world.get(id) else { return };
-        let (x, y) = (e.cx2() * T / 2, e.cy2() * T / 2);
+        let (x, y) = e.mid();
         let left = self.s.robots.leaves.then(|| self.as_ghost(e));
         let r = self.p.combat.mine.clone();
         self.s.world.remove(id);

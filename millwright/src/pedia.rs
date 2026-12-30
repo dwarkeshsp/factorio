@@ -24,7 +24,7 @@ impl Ui {
         panel(v, R::new(x, y, w, h), "Encyclopedia");
         v.push(close(x + w - 4, y));
         // Left: every thing there is, on the shelves of the crafting window.
-        let list = (0..p.items.len()).map(|i| (i as Id, i)).collect();
+        let list = (0..p.raw_items).map(|i| (i as Id, i)).collect();
         self.shelves(g, x + 12, y + 42, h - 42 - 74, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Pedia(Topic::Item(i)), dim: false, mark: t == Topic::Item(i) }));
         v.push(Elem::Line { x0: x + 440, y0: y + 35, x1: x + 440, y1: y + h - 1, c: rgb(0x3a444e) });
         v.push(Elem::Clip(Some(R::new(x + 441, y + 34, w - 442, h - 35))));

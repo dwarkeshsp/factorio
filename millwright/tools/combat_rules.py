@@ -57,7 +57,7 @@ HEALTH = {
     "pipe": 100, "pipe-to-ground": 150, "pump": 180, "storage-tank": 500, "offshore-pump": 150,
     "boiler": 200, "steam-engine": 400, "solar-panel": 200, "accumulator": 150, "small-lamp": 100,
     "burner-mining-drill": 150, "electric-mining-drill": 300, "pumpjack": 200,
-    "stone-furnace": 200, "steel-furnace": 300, "electric-furnace": 350,
+    "crash-ship": 600, "crash-debris": 150, "stone-furnace": 200, "steel-furnace": 300, "electric-furnace": 350,
     "assembling-machine-1": 300, "assembling-machine-2": 350, "assembling-machine-3": 400,
     "chemical-plant": 300, "oil-refinery": 350, "lab": 150, "beacon": 200, "rocket-silo": 5000, "cargo-landing-pad": 1000,
     "gun-turret": 400, "laser-turret": 1000, "flamethrower-turret": 1400, "stone-wall": 350, "radar": 250, "roboport": 500, **{k + "-chest": 350 for k in ("passive-provider", "active-provider", "storage", "buffer", "requester")}, "tree": 50, "dead-tree": 20, "rock": 500, "huge-rock": 2000,
@@ -89,7 +89,7 @@ POLLUTION = {  # units a minute while working
 # A cannon shell goes on through what it kills until it has done `pierce` damage.
 AMMO = {
     "firearm-magazine": {"damage": 5, "shots": 10}, "piercing-rounds-magazine": {"damage": 8, "shots": 10}, "uranium-rounds-magazine": {"damage": 24, "shots": 10},
-    "shotgun-shell": {"fits": "shell", "damage": 8, "shots": 10, "pellets": 12}, "piercing-shotgun-shell": {"fits": "shell", "damage": 12, "shots": 10, "pellets": 18},
+    "shotgun-shell": {"fits": "shell", "damage": 8, "shots": 10, "pellets": 12}, "piercing-shotgun-shell": {"fits": "shell", "damage": 8, "shots": 10, "pellets": 16},
     "rocket": {"fits": "rocket", "hit": {"explosion": 200}, "shots": 1},
     "explosive-rocket": {"fits": "rocket", "hit": {"explosion": 50}, "area": {"explosion": 100}, "radius_x100": 650, "shots": 1},
     "atomic-bomb": {"fits": "rocket", "hit": {"explosion": 400}, "range_pct": 150, "rate_pct": 10, "nuke": True, "shots": 1},
@@ -101,12 +101,13 @@ AMMO = {
     "artillery-shell": {"fits": "artillery", "area": {"physical": 1000, "explosion": 1000}, "radius_x100": 400, "shots": 1},
 }
 # The last four are built into vehicles.
+# `slow_pct`: how much slower the player walks while firing. `dry`: fire that sets nothing alight.
 GUNS = {
-    "pistol": {"range": 15, "per_second": 4}, "submachine-gun": {"range": 18, "per_second": 10},
-    "shotgun": {"fits": "shell", "range": 15, "per_second": 1.5}, "combat-shotgun": {"fits": "shell", "range": 15, "per_second": 2, "damage_pct": 150},
-    "rocket-launcher": {"fits": "rocket", "range": 36, "per_second": 1}, "flamethrower": {"fits": "flame", "range": 15, "per_second": 60},
+    "pistol": {"range": 15, "per_second": 4, "slow_pct": 80}, "submachine-gun": {"range": 18, "per_second": 10, "slow_pct": 30},
+    "shotgun": {"fits": "shell", "range": 15, "per_second": 1, "slow_pct": 40}, "combat-shotgun": {"fits": "shell", "range": 15, "per_second": 2, "damage_pct": 120, "slow_pct": 50},
+    "rocket-launcher": {"fits": "rocket", "range": 36, "per_second": 1, "slow_pct": 20}, "flamethrower": {"fits": "flame", "range": 15, "per_second": 60, "slow_pct": 60},
     "vehicle-machine-gun": {"range": 20, "per_second": 15}, "tank-cannon": {"fits": "cannon", "range": 30, "per_second": 0.667},
-    "tank-flamethrower": {"fits": "flame", "range": 9, "per_second": 67.5}, "spidertron-rocket-launcher": {"fits": "rocket", "range": 36, "per_second": 1},
+    "tank-flamethrower": {"fits": "flame", "range": 9, "per_second": 67.5, "dry": True}, "spidertron-rocket-launcher": {"fits": "rocket", "range": 36, "per_second": 1},
 }
 # What is thrown.
 CAPSULES = {
@@ -157,7 +158,7 @@ def combat():
         "repair": {"per_pack": 600, "per_tick": 2},
         "player": {"health": 250, "regen": 9, "regen_after": 600, "respawn": 600, "kit": {"pistol": 1, "firearm-magazine": 10}},
         "groups": {"gather": [3600, 36000], "late": 7200, "most": 200, "groups": 30, "vision": 30},
-        "expansion": {"wait": [36000, 216000], "size": [5, 20], "chunks": [3, 5]},
+        "expansion": {"wait": [14400, 216000], "size": [5, 20], "chunks": [3, 5]},
         "map": {"clear": 150, "cell": 128, "bases": [100, 9], "two": [170, 215], "nests": [4, 12]},
     }
 

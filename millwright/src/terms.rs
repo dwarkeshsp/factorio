@@ -18,7 +18,7 @@ const fn tilt(key: &'static str, name: &'static str) -> Setting { Setting { key,
 const fn yes(key: &'static str, name: &'static str, usual: u32) -> Setting { Setting { key, name, usual, list: &YES, kind: Kind::Switch } }
 const fn num(key: &'static str, name: &'static str, usual: u32, list: &'static [u32], unit: &'static str) -> Setting { Setting { key, name, usual, list, kind: Kind::Number(unit) } }
 
-pub const N: usize = 50;
+pub const N: usize = 53;
 pub const SETTINGS: [Setting; N] = [
     pc("iron-ore.frequency", "Frequency"), pc("iron-ore.size", "Size"), pc("iron-ore.richness", "Richness"),
     pc("copper-ore.frequency", "Frequency"), pc("copper-ore.size", "Size"), pc("copper-ore.richness", "Richness"),
@@ -40,12 +40,14 @@ pub const SETTINGS: [Setting; N] = [
     yes("expansion", "Enemies found new bases", 1),
     num("expansion.distance", "How far from their bases", 7, &[2, 3, 5, 7, 10, 14, 20], "chunks"),
     num("expansion.least", "Smallest group", 5, &[1, 2, 5, 10, 15, 20], ""), num("expansion.most", "Largest group", 20, &[5, 10, 20, 30, 40, 50], ""),
-    num("expansion.soonest", "Shortest wait", 10, &[1, 2, 4, 10, 20, 30, 60], "min"), num("expansion.latest", "Longest wait", 60, &[10, 20, 30, 60, 90, 120, 180], "min"),
+    num("expansion.soonest", "Shortest wait", 4, &[1, 2, 4, 10, 20, 30, 60], "min"), num("expansion.latest", "Longest wait", 60, &[10, 20, 30, 60, 90, 120, 180], "min"),
     yes("evolution", "Enemies evolve", 1),
     num("evolution.time", "By time", 40, &[0, 10, 20, 40, 80, 120, 150, 200, 300, 400], ""), num("evolution.nests", "By nests destroyed", 200, &[0, 50, 100, 200, 300, 400, 600, 1000], ""),
     num("evolution.pollution", "By pollution", 9, &[0, 3, 6, 9, 10, 12, 15, 20, 30], ""),
     yes("pollution", "Machines pollute", 1),
     pc("pollution.absorbed", "Taken up by the land"), pc("pollution.attacks", "Cost of an attack"),
+    num("pollution.damage", "Damages trees from", 60, &[5, 10, 20, 30, 40, 50, 60, 80, 100, 150, 200, 300, 500], ""), num("pollution.tree", "Taken up by a damaged tree", 10, &[0, 1, 2, 5, 10, 15, 20, 30, 50, 100], ""),
+    num("pollution.spread", "Spreads to each side", 2, &[0, 1, 2, 3, 4, 5, 7, 10, 15, 20, 25], "%"),
     num("research.price", "Price of technologies", 1, &[1, 2, 3, 4, 5, 10, 20, 50, 100, 1000], "times"),
 ];
 /// Ready-made worlds: the name, what is said of it, and its settings.
@@ -117,5 +119,17 @@ impl Terms {
         for u in &mut c.units { u.cost = part(u.cost, "pollution.attacks").max(1); }
         (c.quiet, c.peace, c.settle) = (self.yes("enemies.none"), self.yes("enemies.peaceful"), self.yes("expansion") && !self.yes("enemies.peaceful"));
         c.absorbed = self.get("pollution.absorbed") as i64;
+        c.trees = (self.get("pollution.damage") as i64, self.get("pollution.tree") as i64); c.spread = self.get("pollution.spread") as i64;
     }
+}
+
+/// A map's number and settings as a line of text, to give to others.
+pub fn exchange(seed: u32, t: &Terms) -> String { format!(">>>{}<<<", crate::sheets::pack(&serde_json::json!({ "seed": seed, "world": t }))) }
+/// Read such a line. Spaces and line breaks in it do no harm.
+pub fn exchanged(s: &str) -> Result<(u32, Terms), String> {
+    let bad = || "This is not a map exchange string".to_string();
+    let s: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    let v = crate::sheets::unpack(s.strip_prefix(">>>").and_then(|s| s.strip_suffix("<<<")).ok_or_else(bad)?).map_err(|_| bad())?;
+    let seed = v["seed"].as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(bad)?;
+    Ok((seed, serde_json::from_value(v["world"].clone()).map_err(|_| bad())?))
 }

@@ -325,12 +325,10 @@ fn armor_takes_its_share_and_stays_with_the_body() {
     assert_eq!(g.s.player.harm, 6300, "6 less, then 30 % less");
     g.hurt_player(Harm::Acid, 400_000 + 100_000);
     assert!(g.s.player.down.is_some());
-    // The body is there for a quarter of an hour.
-    run(&mut g, 15 * 3600 - 60);
+    // The body waits until it is fetched.
+    run(&mut g, 16 * 3600);
     assert_eq!(g.s.player.armor.n, 0);
     assert!(g.s.combat.corpses[0].items.iter().any(|s| s.item == a));
-    run(&mut g, 120);
-    assert!(g.s.combat.corpses.is_empty());
 }
 
 #[test]
@@ -351,9 +349,9 @@ fn a_shotgun_hits_hard_up_close_and_takes_only_shells() {
     // Twelve pellets of 8 damage against 4 and 10 %: 3.6 each, all of them from two tiles away.
     let left = g.s.combat.units.first().map_or(0, |u| u.health);
     assert!((75_000 - 12 * 3600..=75_000 - 9 * 3600).contains(&left), "{left}");
-    run(&mut g, 39);
+    run(&mut g, 58);
     let after = g.s.combat.units.first().map_or(0, |u| u.health);
-    assert!(after >= left, "one and a half shots a second, not more");
+    assert!(after >= left, "one shot a second, not more");
     run(&mut g, 3);
     assert!(g.s.combat.units.first().map_or(0, |u| u.health) < left - 20_000);
     // A turret refuses shells.

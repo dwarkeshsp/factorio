@@ -1,26 +1,30 @@
 //! The blueprint library: blueprints, books and planners, the pointer's use of them, and the strings they are passed around as.
 //! The strings are those of the real game, as far as it and this game have the same things: a zero, then base64 of deflated JSON.
+use crate::circuits::Hue;
 use crate::plans::*;
 use crate::proto::*;
+use crate::papers::*;
 use crate::sim::Game;
 use crate::world::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 /// Things without an item of their own that a deconstruction planner can be set to, with their names in strings.
 pub const SORTS: [(&str, &str); 7] = [("Trees", "tree"), ("Rocks", "big-rock"), ("Cliffs", "cliff"), ("Fish", "fish"), ("Dropped", "item-on-ground"), ("Ghosts", "entity-ghost"), ("Floor ghosts", "tile-ghost")];
 /// What a deconstruction planner takes. Tiles: 0 if nothing else is in the area, 1 always, 2 never, 3 nothing but tiles.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, Debug)]
 #[serde(default)]
-pub struct Decon { pub only: Vec<Id>, /** Filters that are not buildings, from `SORTS`, a bit each. */ pub sorts: u8, pub except: bool, pub wild: bool, pub tiles: Vec<Id>, pub tiles_except: bool, pub mode: u8 }
+pub struct Decon { pub only: Vec<Id>, /** Vehicles among the filters, by item. */ #[serde(default)] pub cars: Vec<Id>, /** Filters that are not buildings, from `SORTS`, a bit each. */ pub sorts: u8, pub except: bool, pub wild: bool, pub tiles: Vec<Id>, pub tiles_except: bool, pub mode: u8 }
 impl Decon {
-    fn set(&self) -> bool { !self.only.is_empty() || self.sorts != 0 }
+    fn set(&self) -> bool { !self.only.is_empty() || !self.cars.is_empty() || self.sorts != 0 }
     pub fn takes(&self, p: &Protos, e: Id) -> bool {
         let k = p.ents[e as usize].kind;
         if self.wild { return self.mode != 3 && matches!(k, Kind::Tree | Kind::Rock) != self.except; }
         let sort = match k { Kind::Tree => 0, Kind::Rock => 1, Kind::Cliff => 2, _ => 7 };
         self.mode != 3 && (!self.set() || (self.only.contains(&e) || self.sorts >> sort & 1 == 1) != self.except)
     }
+    pub fn takes_car(&self, i: Id) -> bool { self.mode != 3 && if self.wild { self.except } else { !self.set() || self.cars.contains(&i) != self.except } }
     /// The same for things that are not buildings.
     pub fn takes_sort(&self, k: usize) -> bool { self.mode != 3 && if self.wild { self.except } else { !self.set() || (self.sorts >> k & 1 == 1) != self.except } }
     pub fn takes_tile(&self, i: Id) -> bool { self.mode != 2 && !self.wild && (self.tiles.is_empty() || self.tiles.contains(&i) != self.tiles_except) }
@@ -43,17 +47,28 @@ impl Sheet {
     pub fn title(&self) -> String { if self.name().trim().is_empty() { ["Blueprint", "Deconstruction planner", "Upgrade planner", "Blueprint book"][self.kind() as usize].into() } else { self.name().into() } }
 }
 
+/// Sheets with this number or a higher one are the player's own and belong to all games; the others stay with the game.
+pub const OWN: usize = 1 << 20;
+
 impl Plans {
     /// Put a sheet at the end of its book, or of the library. Returns its number.
-    pub fn file(&mut self, mut s: Sheet) -> usize {
-        let id = self.shelf.keys().last().map_or(0, |k| k + 1);
-        s.at = self.shelf.values().filter(|o| o.within == s.within).map(|o| o.at + 1).max().unwrap_or(0);
+    pub fn file(&mut self, s: Sheet) -> usize { let to = self.goes(s.within); let id = self.free(to); self.file_as(s, id) }
+    fn file_as(&mut self, mut s: Sheet, id: usize) -> usize {
+        s.at = self.last_in(s.within, region(id));
         if let Some(What::Book(open)) = s.within.and_then(|b| self.shelf.get_mut(&b)).map(|b| &mut b.what) { if open.is_none() { *open = Some(id); } }
         self.shelf.insert(id, s);
         id
     }
-    /// What lies in a book, or at the top, in its order.
-    pub fn sheets_in(&self, within: Option<usize>) -> Vec<usize> { let mut v: Vec<(u32, usize)> = self.shelf.iter().filter(|s| s.1.within == within).map(|s| (s.1.at, *s.0)).collect(); v.sort(); v.into_iter().map(|x| x.1).collect() }
+    /// The library of what is put in this book, or at the top of the open tab.
+    fn goes(&self, within: Option<usize>) -> u8 { within.map_or(!self.game_tab as u8, region) }
+    fn free(&self, to: u8) -> usize { let (from, end) = [(0, OWN), (OWN, CARRIED), (INSIDE, usize::MAX)][to as usize]; self.shelf.range(from..end).last().map_or(from, |k| k.0 + 1) }
+    fn last_in(&self, within: Option<usize>, to: u8) -> u32 { self.shelf.iter().filter(|o| o.1.within == within && region(*o.0) == to).map(|o| o.1.at + 1).max().unwrap_or(0) }
+    /// The player's own sheets, which go along into every game.
+    pub fn own(&self) -> BTreeMap<usize, Sheet> { self.shelf.range(OWN..CARRIED).map(|(k, s)| (*k, s.clone())).collect() }
+    /// Bring them into this game, in place of those it was saved with.
+    pub fn bring(&mut self, own: BTreeMap<usize, Sheet>) { self.shelf.retain(|k, _| region(*k) != 1); self.shelf.extend(own.into_iter().filter(|s| region(s.0) == 1)); }
+    /// What lies in a book, or at the top of the open tab, in its order.
+    pub fn sheets_in(&self, within: Option<usize>) -> Vec<usize> { let mut v: Vec<(u32, usize)> = self.shelf.iter().filter(|s| s.1.within == within && (within.is_some() || region(*s.0) == !self.game_tab as u8)).map(|s| (s.1.at, *s.0)).collect(); v.sort(); v.into_iter().map(|x| x.1).collect() }
     /// Follow books to the sheet that is meant.
     pub fn meant(&self, id: usize) -> Option<usize> { let mut id = id; for _ in 0..12 { match &self.shelf.get(&id)?.what { What::Book(open) => id = (*open)?, _ => return Some(id) } } None }
     /// Throw a sheet away, a book with all that is in it.
@@ -67,23 +82,30 @@ impl Plans {
     }
     /// A book whose chosen sheet has gone stands for its first.
     fn settle(&mut self, b: Option<usize>) { let Some(b) = b else { return }; let l = self.sheets_in(Some(b)); if let Some(What::Book(open)) = self.shelf.get_mut(&b).map(|s| &mut s.what) { if open.map_or(true, |o| !l.contains(&o)) { *open = l.first().copied(); } } }
-    /// Move a sheet into a book, or to the top. A book cannot go into itself.
-    pub fn move_to(&mut self, id: usize, to: Option<usize>) -> bool {
+    /// Move a sheet into a book, or to the top of the open tab. A book cannot go into itself. From one library to the other it gets a new number, which comes back.
+    pub fn move_to(&mut self, id: usize, to: Option<usize>) -> Option<usize> {
+        if (region(id) != self.goes(to) || loose(id)) && self.shelf.contains_key(&id) {
+            let mut up = to; while let Some(b) = up { if b == id { return None; } up = self.shelf.get(&b).and_then(|s| s.within); }
+            let new = self.copy(id, to)?; self.throw(id); return Some(new); }
+        self.shift(id, to).then_some(id)
+    }
+    fn shift(&mut self, id: usize, to: Option<usize>) -> bool {
         let mut up = to;
         while let Some(b) = up { if b == id { return false; } up = self.shelf.get(&b).and_then(|s| s.within); }
-        let at = self.shelf.values().filter(|o| o.within == to).map(|o| o.at + 1).max().unwrap_or(0);
+        let at = self.last_in(to, region(id));
         let Some(s) = self.shelf.get_mut(&id) else { return false };
         let from = std::mem::replace(&mut s.within, to); s.at = at;
         self.settle(from); self.settle(to);
         true
     }
     /// Copy a sheet, a book with all that is in it, to the same place.
-    pub fn copy(&mut self, id: usize, to: Option<usize>) -> Option<usize> {
+    pub fn copy(&mut self, id: usize, to: Option<usize>) -> Option<usize> { let n = self.free(self.goes(to)); self.copy_as(id, to, n) }
+    pub fn copy_as(&mut self, id: usize, to: Option<usize>, new: usize) -> Option<usize> {
         let mut s = self.shelf.get(&id)?.clone();
         let (inside, open) = (self.sheets_in(Some(id)), if let What::Book(o) = s.what { o } else { None });
         if let What::Book(o) = &mut s.what { *o = None; }
         s.within = to;
-        let new = self.file(s);
+        self.file_as(s, new);
         for i in inside { let c = self.copy(i, Some(new)); if open == Some(i) { if let Some(What::Book(o)) = self.shelf.get_mut(&new).map(|s| &mut s.what) { *o = c; } } }
         Some(new)
     }
@@ -98,11 +120,19 @@ impl Plans {
 }
 
 impl Game {
+    /// A sheet went to the other library under a new number: the quickbar follows it.
+    pub fn moved_sheet(&mut self, old: usize, new: usize) { let pl = &mut self.s.player; for q in pl.quick.iter_mut() { if let Some(crate::player::Link::Tool(Tool::Print(i))) = q { if *i == old { *i = new; } else if !pl.plans.shelf.contains_key(i) { *q = None; } } } }
     /// The sheet the pointer carries, with books followed to the one that is meant.
     pub fn held_sheet(&self) -> Option<(usize, &Sheet)> { let Tool::Print(i) = self.s.player.tool else { return None }; let l = &self.s.player.plans; let id = l.meant(i)?; l.shelf.get(&id).map(|s| (id, s)) }
     /// What the pointer does: a planner out of the library works as the tool it is.
     pub fn tool(&self) -> Tool { match self.held_sheet().map(|s| s.1.kind()) { Some(1) => Tool::Decon, Some(2) => Tool::Upgrade, _ => self.s.player.tool } }
-    pub fn decon_rules(&self) -> &Decon { match self.held_sheet().map(|s| &s.1.what) { Some(What::Decon(d)) => d, _ => &self.s.player.plans.decon_rules } }
+    pub fn decon_rules(&self) -> Decon {
+        let mut d = match self.held_sheet().map(|s| &s.1.what) { Some(What::Decon(d)) => d.clone(), _ => self.s.player.plans.decon_rules.clone() };
+        let t = self.s.player.plans.twist;
+        if t & 1 != 0 { if d.wild || d.set() { d.except ^= true; } if !d.tiles.is_empty() { d.tiles_except ^= true; } }
+        if t & 2 != 0 && d.mode == 0 { d.mode = 1; }
+        d
+    }
     pub fn upgrade_rules(&self) -> &Pairs { match self.held_sheet().map(|s| &s.1.what) { Some(What::Upgrade(d)) => d, _ => &self.s.player.plans.upgrade_rules } }
     /// A planner's rules, to be changed: those of a sheet, or of the tool on the shortcut bar.
     pub fn decon_of(&mut self, id: Option<usize>) -> &mut Decon { let l = &mut self.s.player.plans; match id.and_then(|i| l.shelf.get_mut(&i)).map(|s| &mut s.what) { Some(What::Decon(d)) => d, _ => &mut l.decon_rules } }
@@ -131,7 +161,7 @@ impl Game {
         let list = |v: &Vec<String>| v.iter().enumerate().map(|(k, n)| json!({ "name": n, "index": k + 1 })).collect::<Vec<_>>();
         match &s.what {
             What::Print(p) => { let mut v = self.print_json(p); if !s.notes.is_empty() { v["description"] = json!(s.notes); } json!({ "blueprint": v }) }
-            What::Decon(d) => json!({ "deconstruction_planner": head("deconstruction-planner", json!({ "settings": { "entity_filters": list(&d.only.iter().map(|e| ent(*e)).chain((0..SORTS.len()).filter(|k| d.sorts >> k & 1 == 1).map(|k| SORTS[k].1.to_string())).collect()), "entity_filter_mode": d.except as u8, "trees_and_rocks_only": d.wild, "tile_filters": list(&d.tiles.iter().map(|i| item(*i)).collect()), "tile_filter_mode": d.tiles_except as u8, "tile_selection_mode": d.mode } })) }),
+            What::Decon(d) => json!({ "deconstruction_planner": head("deconstruction-planner", json!({ "settings": { "entity_filters": list(&d.only.iter().map(|e| ent(*e)).chain(d.cars.iter().map(|i| item(*i))).chain((0..SORTS.len()).filter(|k| d.sorts >> k & 1 == 1).map(|k| SORTS[k].1.to_string())).collect()), "entity_filter_mode": d.except as u8, "trees_and_rocks_only": d.wild, "tile_filters": list(&d.tiles.iter().map(|i| item(*i)).collect()), "tile_filter_mode": d.tiles_except as u8, "tile_selection_mode": d.mode } })) }),
             What::Upgrade(l) => json!({ "upgrade_planner": head("upgrade-planner", json!({ "settings": { "mappers": l.iter().enumerate().map(|(k, (a, b))| { let one = |i: Id| json!({ "type": if self.p.items[i as usize].module.is_some() { "item" } else { "entity" }, "name": item(i) }); let mut v = json!({ "index": k, "from": one(*a) }); if let Some(b) = b { v["to"] = one(*b); } v }).collect::<Vec<_>>() } })) }),
             What::Book(open) => { let ids = l.sheets_in(Some(id)); let v: Vec<Value> = ids.iter().enumerate().map(|(k, i)| { let mut v = self.sheet_json(*i); v["index"] = json!(k); v }).collect(); json!({ "blueprint_book": head("blueprint-book", json!({ "blueprints": v, "active_index": open.and_then(|o| ids.iter().position(|i| *i == o)).unwrap_or(0) })) }) }
         }
@@ -143,40 +173,52 @@ impl Game {
             let (w, h) = World::dims(&self.p, g.p, g.dir);
             let half = |n: i32| if n % 2 == 0 { json!(n / 2) } else { json!(n as f64 / 2.0) };
             let mut v = json!({ "entity_number": k + 1, "name": q.id, "position": { "x": half(2 * g.x + w), "y": half(2 * g.y + h) } });
+            // Tracks and their signals have more ways to lie than there are directions.
+            if matches!(q.kind, Kind::Rail | Kind::Signal | Kind::ChainSignal) { v["millwright-lie"] = json!(g.dir); }
+            let n = g.set.setup.nudge;
+            if n != (0, 0) { v["position"] = json!({ "x": g.x as f64 + 0.5 + n.0 as f64 / T as f64, "y": g.y as f64 + 0.5 + n.1 as f64 / T as f64 }); }
             // An inserter of the real game faces what it takes from.
             let d = if q.kind == Kind::Inserter { (g.dir + 2) % 4 } else { g.dir };
             if d > 0 { v["direction"] = json!(d * 4); }
             if q.kind == Kind::Underground { v["type"] = json!(if g.entrance { "input" } else { "output" }); }
             if g.flip { v["mirror"] = json!(true); }
             if let Some(r) = g.set.recipe { v["recipe"] = json!(self.p.recipes[r as usize].id); }
+            if !g.set.setup.targets.is_empty() { v["priority-list"] = json!(g.set.setup.targets.iter().enumerate().map(|(k, q)| json!({ "index": k + 1, "name": match q { crate::aims::Prey::Worm(_) => format!("{}-turret", q.id(&self.p)), _ => q.id(&self.p).to_string() } })).collect::<Vec<_>>()); }
+            if g.set.setup.only_targets { v["ignore-unprioritised"] = json!(true); }
             if !g.set.setup.plain() { v["millwright"] = json!(self.setup_names(&g.set.setup)); }
             if !g.mods.is_empty() { let mut at: Vec<(Id, Vec<usize>)> = vec![]; for (n, m) in g.mods.iter().enumerate() { match at.iter_mut().find(|a| a.0 == *m) { Some(a) => a.1.push(n), None => at.push((*m, vec![n])) } } v["items"] = json!(at.iter().map(|(i, l)| json!({ "id": { "name": self.p.items[*i as usize].id }, "items": { "in_inventory": l.iter().map(|n| json!({ "inventory": 4, "stack": n })).collect::<Vec<_>>() } })).collect::<Vec<_>>()); }
             v
         }).collect();
+        let ents: Vec<Value> = ents.into_iter().chain(p.cars.iter().enumerate().map(|(k, c)| self.car_json(c, p.parts.len() + k + 1))).collect();
+        // Trains the way the real game notes them: a turn is one, and north is nought.
+        let ents: Vec<Value> = ents.into_iter().chain(p.coaches.iter().enumerate().map(|(k, c)| json!({ "entity_number": p.parts.len() + p.cars.len() + k + 1, "name": self.p.items[c.set.item as usize].id, "position": { "x": c.x as f64 / T as f64, "y": c.y as f64 / T as f64 }, "orientation": ((c.way + 16) % 64) as f64 / 64.0, "millwright": self.names_in(json!(c)) }))).collect();
         let mut v = json!({ "item": "blueprint", "label": p.name, "icons": self.icons_json(&p.icons), "entities": ents, "version": VERSION });
+        let wires = wires_out(&self.p, &p.parts); if !wires.is_empty() { v["wires"] = json!(wires); }
+        if p.parts.iter().any(|g| g.strung) { v["millwright-strung"] = json!(true); }
         if !p.tiles.is_empty() { v["tiles"] = json!(p.tiles.iter().map(|(x, y, i)| json!({ "position": { "x": x, "y": y }, "name": self.p.items[*i as usize].id })).collect::<Vec<_>>()); }
         if let Some(g) = &p.grid { v["snap-to-grid"] = json!({ "x": g.w, "y": g.h }); if g.fixed { v["absolute-snapping"] = json!(true); if (g.dx, g.dy) != (0, 0) { v["position-relative-to-grid"] = json!({ "x": g.dx, "y": g.dy }); } } if (g.ox, g.oy) != (0, 0) { v["millwright-offset"] = json!([g.ox, g.oy]); } }
         if !p.params.is_empty() { v["millwright-parameters"] = json!(p.params.iter().map(|q| { let mut v = json!(q); if let Asked::Item(i) = q.what { v["what"] = json!({ "Item": self.p.items[i as usize].id }); } v }).collect::<Vec<_>>()); }
         v
     }
     /// Settings with items by name, since their numbers may change.
-    fn setup_names(&self, s: &Setup) -> Value {
+    fn setup_names(&self, s: &Setup) -> Value { self.names_in(json!(s)) }
+    fn names_in(&self, mut v: Value) -> Value {
         fn walk(g: &Game, v: &mut Value, key: &str) {
             let name = |g: &Game, n: &Value| n.as_u64().and_then(|i| g.p.items.get(i as usize)).map_or(n.clone(), |i| json!(i.id));
             match v {
                 Value::Object(m) => for (k, x) in m.iter_mut() { if k == "item" { *x = name(g, x); } else { walk(g, x, k); } },
-                Value::Array(l) => for x in l { if key == "filters" { *x = name(g, x); } else if matches!(key, "asks" | "caps") && x.is_array() { x[0] = name(g, &x[0].clone()); } else { walk(g, x, ""); } },
+                Value::Array(l) => for x in l { if key == "filters" { *x = name(g, x); } else if key == "targets" { if let Ok(q) = serde_json::from_value::<crate::aims::Prey>(x.clone()) { *x = json!(q.id(&g.p)); } } else if matches!(key, "asks" | "caps") && x.is_array() { x[0] = name(g, &x[0].clone()); } else { walk(g, x, ""); } },
                 _ => {}
             }
         }
-        let mut v = json!(s); walk(self, &mut v, ""); v
+        walk(self, &mut v, ""); v
     }
-    fn setup_ids(&self, v: &Value) -> Setup {
+    fn setup_ids<S: serde::de::DeserializeOwned + Default>(&self, v: &Value) -> S {
         fn walk(g: &Game, v: &mut Value, key: &str) {
             let num = |g: &Game, n: &Value| n.as_str().and_then(|i| g.p.find_item(i)).map_or(n.clone(), |i| json!(i));
             match v {
                 Value::Object(m) => for (k, x) in m.iter_mut() { if k == "item" { *x = num(g, x); } else { walk(g, x, k); } },
-                Value::Array(l) => for x in l { if key == "filters" { *x = num(g, x); } else if matches!(key, "asks" | "caps") && x.is_array() { x[0] = num(g, &x[0].clone()); } else { walk(g, x, ""); } },
+                Value::Array(l) => for x in l { if key == "filters" { *x = num(g, x); } else if key == "targets" { if let Some(q) = x.as_str().and_then(|n| crate::aims::Prey::find(&g.p, n)) { *x = json!(q); } } else if matches!(key, "asks" | "caps") && x.is_array() { x[0] = num(g, &x[0].clone()); } else { walk(g, x, ""); } },
                 _ => {}
             }
         }
@@ -199,7 +241,7 @@ impl Game {
             let q = &b["settings"];
             let names = |v: &Value| v.as_array().map_or(vec![], |l| l.iter().map(|x| x["name"].clone()).collect::<Vec<_>>());
             let sorts = names(&q["entity_filters"]).iter().filter_map(|n| SORTS.iter().position(|s| Some(s.1) == n.as_str())).fold(0, |m, k| m | 1 << k);
-            let d = Decon { sorts, only: names(&q["entity_filters"]).iter().filter_map(|n| ent(n)).filter(|e| p.ents[*e as usize].item.is_some()).collect(), except: q["entity_filter_mode"].as_u64() == Some(1), wild: q["trees_and_rocks_only"].as_bool() == Some(true), tiles: names(&q["tile_filters"]).iter().filter_map(|n| tile_item(&p, n.as_str()?)).collect(), tiles_except: q["tile_filter_mode"].as_u64() == Some(1), mode: q["tile_selection_mode"].as_u64().unwrap_or(0).min(3) as u8 };
+            let d = Decon { cars: names(&q["entity_filters"]).iter().filter_map(|n| item(n)).filter(|i| p.items[*i as usize].vehicle.is_some() || crate::trains::car_kind(&p, *i).is_some()).collect(), sorts, only: names(&q["entity_filters"]).iter().filter_map(|n| ent(n)).filter(|e| p.ents[*e as usize].item.is_some()).collect(), except: q["entity_filter_mode"].as_u64() == Some(1), wild: q["trees_and_rocks_only"].as_bool() == Some(true), tiles: names(&q["tile_filters"]).iter().filter_map(|n| tile_item(&p, n.as_str()?)).collect(), tiles_except: q["tile_filter_mode"].as_u64() == Some(1), mode: q["tile_selection_mode"].as_u64().unwrap_or(0).min(3) as u8 };
             return Some(self.s.player.plans.file(finish(Sheet::new(What::Decon(d), within), b)));
         }
         if let Some(b) = v.get("upgrade_planner") {
@@ -220,39 +262,87 @@ impl Game {
         // Directions came in eighths before version 2, and in sixteenths since.
         let step = if b["version"].as_u64().map_or(true, |v| v >> 48 >= 2) { 4 } else { 2 };
         let mut parts: Vec<Ghost> = vec![];
+        let mut coaches: Vec<crate::train_plans::CoachPlan> = vec![];
         for e in b["entities"].as_array().into_iter().flatten() {
+            let Some(i) = e["name"].as_str().and_then(|n| p.find_item(n)).filter(|i| crate::trains::car_kind(p, *i).is_some()) else { continue };
+            let mut c: crate::train_plans::CoachPlan = self.setup_ids(&e["millwright"]);
+            let place = |v: &Value| (v.as_f64().unwrap_or(0.0).clamp(-100_000.0, 100_000.0) * T as f64).round() as i32;
+            (c.x, c.y, c.way, c.set.item) = (place(&e["position"]["x"]), place(&e["position"]["y"]), ((e["orientation"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 64.0).round() as i32 + 48) % 64, i);
+            coaches.push(c);
+        }
+        let mut number: Vec<Option<u64>> = vec![];
+        let mut cars = vec![];
+        for e in b["entities"].as_array().into_iter().flatten() {
+            if let Some(c) = self.car_from(e) { cars.push(c); continue; }
             let Some(id) = e["name"].as_str().and_then(|n| p.ents.iter().position(|q| q.id == n)).map(|i| i as Id) else { continue };
             let q = &p.ents[id as usize];
             if q.item.is_none() { continue; }
             let d = (e["direction"].as_u64().unwrap_or(0) / step % 4) as u8;
             let dir = if q.kind == Kind::Inserter { (d + 2) % 4 } else { d };
+            let dir = e["millwright-lie"].as_u64().map_or(dir, |k| (k as u8).min(if q.kind == Kind::Rail { crate::rails::shapes().len() as u8 - 1 } else { 15 }));
             let (w, h) = World::dims(p, id, dir);
             let place = |v: &Value, n: i32| ((v.as_f64().unwrap_or(0.0).clamp(-100_000.0, 100_000.0) * 2.0).round() as i32 - n).div_euclid(2);
             let recipe = e["recipe"].as_str().and_then(|n| p.recipes.iter().position(|r| r.id == n)).filter(|r| p.makes(id, *r)).map(|r| r as u16);
             let mut mods = vec![];
             match &e["items"] { Value::Array(l) => for x in l { if let Some(i) = x["id"]["name"].as_str().and_then(|n| p.find_item(n)).filter(|i| p.items[*i as usize].module.is_some()) { for _ in 0..x["items"]["in_inventory"].as_array().map_or(0, |l| l.len()) { mods.push(i); } } }, Value::Object(m) => for (n, k) in m { if let Some(i) = p.find_item(n).filter(|i| p.items[*i as usize].module.is_some()) { for _ in 0..k.as_u64().unwrap_or(0).min(8) { mods.push(i); } } }, _ => {} }
             mods.truncate(q.modules);
-            let mut setup = self.setup_ids(&e["millwright"]);
+            let mut setup: Setup = self.setup_ids(&e["millwright"]);
             // Requests and filters as the real game writes them.
             if e["millwright"].is_null() {
                 for s in e["request_filters"]["sections"].as_array().into_iter().flatten() { for f in s["filters"].as_array().into_iter().flatten() { if let Some(i) = f["name"].as_str().and_then(|n| p.find_item(n)) { setup.asks.push((i, f["count"].as_u64().unwrap_or(0) as u32)); } } }
                 for f in e["request_filters"].as_array().into_iter().flatten() { if let Some(i) = f["name"].as_str().and_then(|n| p.find_item(n)) { setup.asks.push((i, f["count"].as_u64().unwrap_or(0) as u32)); } }
                 for f in e["filters"].as_array().into_iter().flatten() { if let Some(i) = f["name"].as_str().and_then(|n| p.find_item(n)) { setup.filters.push(i); } }
                 setup.except = e["filter_mode"].as_str() == Some("blacklist");
+                for f in e["priority-list"].as_array().into_iter().flatten() { if let Some(q) = f["name"].as_str().and_then(|n| crate::aims::Prey::find(p, n)) { if !setup.targets.contains(&q) { setup.targets.push(q); } } }
+                setup.only_targets = e["ignore-unprioritised"].as_bool() == Some(true);
                 if let Some(n) = e["bar"].as_u64() { setup.limit = Some(n as u16); }
                 for (k, t) in ["input_priority", "output_priority"].iter().enumerate() { setup.prio[k] = match e[*t].as_str() { Some("left") => -1, Some("right") => 1, _ => 0 }; }
             }
-            parts.push(Ghost { p: id, x: place(&e["position"]["x"], w), y: place(&e["position"]["y"], h), dir, entrance: e["type"].as_str() != Some("output"), set: Settings { recipe, setup }, mods, flip: e["mirror"].as_bool() == Some(true), ties: vec![] });
+            number.push(e["entity_number"].as_u64());
+            // Mines lie anywhere: the tile, and where in it.
+            let loose = |v: &Value| { let v = (v.as_f64().unwrap_or(0.0).clamp(-100_000.0, 100_000.0) * T as f64).floor() as i32; (v.div_euclid(T), (v.rem_euclid(T) - T / 2) as i16) };
+            let at = if q.kind == Kind::Mine { let (a, b) = (loose(&e["position"]["x"]), loose(&e["position"]["y"])); setup.nudge = (a.1, b.1); (a.0, b.0) } else { (place(&e["position"]["x"], w), place(&e["position"]["y"], h)) };
+            parts.push(Ghost { p: id, x: at.0, y: at.1, dir, entrance: e["type"].as_str() != Some("output"), set: Settings { recipe, setup }, mods, flip: e["mirror"].as_bool() == Some(true), ties: vec![], strung: false });
         }
+        let strung = wires_in(p, &mut parts, &number, &b["wires"]) || b["millwright-strung"] == json!(true);
+        for g in &mut parts { g.strung = strung && p.ents[g.p as usize].kind == Kind::Pole; }
         let tiles: Vec<(i32, i32, Id)> = b["tiles"].as_array().into_iter().flatten().filter_map(|t| Some((t["position"]["x"].as_f64()? as i32, t["position"]["y"].as_f64()? as i32, tile_item(p, t["name"].as_str()?)?))).collect();
-        if parts.is_empty() && tiles.is_empty() { return None; }
-        let mut d = Print { parts, tiles, ..Default::default() };
+        if parts.is_empty() && tiles.is_empty() && cars.is_empty() && coaches.is_empty() { return None; }
+        let mut d = Print { parts, tiles, cars, coaches, ..Default::default() };
         d.square(p);
         let g = &b["snap-to-grid"];
         if let (Some(w), Some(h)) = (g["x"].as_i64(), g["y"].as_i64()) { let o = &b["position-relative-to-grid"]; let f = &b["millwright-offset"]; d.grid = Some(Grid { w: w.clamp(1, 1000) as i32, h: h.clamp(1, 1000) as i32, fixed: b["absolute-snapping"].as_bool() == Some(true), dx: o["x"].as_i64().unwrap_or(0) as i32, dy: o["y"].as_i64().unwrap_or(0) as i32, ox: f[0].as_i64().unwrap_or(0) as i32, oy: f[1].as_i64().unwrap_or(0) as i32 }); }
-        for q in b["millwright-parameters"].as_array().into_iter().flatten() { let mut q = q.clone(); if let Some(i) = q["what"]["Item"].as_str().and_then(|n| p.find_item(n)) { q["what"] = json!({ "Item": i }); } if let Ok(q) = serde_json::from_value(q) { d.params.push(q); } }
+        for q in b["millwright-parameters"].as_array().into_iter().flatten() { let mut q = q.clone(); if let Some(i) = q["what"]["Item"].as_str().and_then(|n| p.find_item(n)) { q["what"] = json!({ "Item": i }); } if let Ok(q) = serde_json::from_value::<Param>(q) { if !matches!(q.what, Asked::Virt(v) if v as usize >= crate::circuits::VIRTUAL.len()) { d.params.push(q); } } }
         Some(d)
     }
+}
+
+/// The number the real game gives a wire's end: red and green in, red and green out, then copper left and right.
+fn connector(t: &crate::circuits::Tie, k: u8) -> u64 { match t.hue { Hue::Red => 1 + 2 * k as u64, Hue::Green => 2 + 2 * k as u64, Hue::Copper => 5 + k as u64 } }
+/// The wires within a print as the real game lists them: a part and its connector, twice.
+fn wires_out(p: &Protos, parts: &[Ghost]) -> Vec<[u64; 4]> {
+    let mut at = std::collections::BTreeMap::new();
+    for (k, g) in parts.iter().enumerate() { if p.ents[g.p as usize].kind != Kind::Rail { for t in cover(p, g) { at.insert(t, k as u64 + 1); } } }
+    let mut out = std::collections::BTreeSet::new();
+    for (k, g) in parts.iter().enumerate() { for t in &g.ties { if let Some(o) = at.get(&(t.x, t.y)).filter(|_| !t.fixed) { let (a, b) = ((k as u64 + 1, connector(t, t.from)), (*o, connector(t, t.into))); let (a, b) = (a.min(b), a.max(b)); out.insert([a.0, a.1, b.0, b.1]); } } }
+    out.into_iter().collect()
+}
+/// Read them back. Returns whether there were any between poles.
+fn wires_in(p: &Protos, parts: &mut [Ghost], number: &[Option<u64>], v: &Value) -> bool {
+    let mut copper = false;
+    let find: std::collections::BTreeMap<u64, usize> = number.iter().enumerate().filter_map(|(k, n)| Some(((*n)?, k))).collect();
+    for w in v.as_array().into_iter().flatten() {
+        let n: Vec<u64> = w.as_array().into_iter().flatten().filter_map(|n| n.as_u64()).collect();
+        let [a, i, b, j] = n[..] else { continue };
+        let (Some(&a), Some(&b)) = (find.get(&a), find.get(&b)) else { continue };
+        let end = |n: u64| match n { 1 => Some((Hue::Red, 0)), 2 => Some((Hue::Green, 0)), 3 => Some((Hue::Red, 1)), 4 => Some((Hue::Green, 1)), 5 => Some((Hue::Copper, 0)), 6 => Some((Hue::Copper, 1)), _ => None };
+        let (Some((h, from)), Some((k, into))) = (end(i), end(j)) else { continue };
+        if h != k || (a, from) == (b, into) { continue; }
+        let pole = |k: usize| p.ents[parts[k].p as usize].kind == Kind::Pole;
+        copper |= h == Hue::Copper && pole(a) && pole(b);
+        for (a, b, from, into) in [(a, b, from, into), (b, a, into, from)] { let (x, y) = (parts[b].x, parts[b].y); parts[a].ties.push(crate::circuits::Tie { hue: h, from, into, x, y, fixed: false }); }
+    }
+    copper
 }
 
 /// Version 2.0.0.0 in the way the real game packs it.
@@ -261,13 +351,13 @@ const VERSION: u64 = 2 << 48;
 fn tile_item(p: &Protos, n: &str) -> Option<Id> { p.find_item(match n { "stone-path" => "stone-brick", "hazard-concrete-left" | "hazard-concrete-right" => "hazard-concrete", "refined-hazard-concrete-left" | "refined-hazard-concrete-right" => "refined-hazard-concrete", n => n }).filter(|i| { let k = &p.items[*i as usize]; k.floor > 0 || k.fills }) }
 
 const CODE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-fn pack(v: &Value) -> String {
+pub fn pack(v: &Value) -> String {
     let z = miniz_oxide::deflate::compress_to_vec_zlib(v.to_string().as_bytes(), 9);
     let mut s = String::from("0");
     for c in z.chunks(3) { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; for k in 0..4 { s.push(if k <= c.len() { CODE[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' }); } }
     s
 }
-fn unpack(t: &str) -> Result<Value, String> {
+pub fn unpack(t: &str) -> Result<Value, String> {
     let t = t.trim();
     let bad = || "This is not a blueprint string".to_string();
     let rest = t.strip_prefix('0').ok_or_else(bad)?;

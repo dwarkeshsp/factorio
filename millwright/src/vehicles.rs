@@ -37,15 +37,17 @@ pub struct Car {
     /// A spidertron moves any way it likes.
     #[serde(default)] pub vel: (i64, i64),
     pub fuel: Vec<Stack>, /** Joules left of the piece that burns, and how much it speeds up, in percent. */ pub energy: i64, pub burning: i64, pub quick: i64,
-    pub trunk: Vec<Stack>, /** Slots kept for one item. */ #[serde(default)] pub kept: BTreeMap<u16, Id>,
+    pub trunk: Vec<Stack>, /** Slots kept for one item. */ #[serde(default)] pub kept: BTreeMap<u16, Id>, /** The first slot closed to machines and robots. */ #[serde(default)] pub limit: Option<u16>,
     pub guns: Vec<Mount>, pub gun: usize, /** Where the turret points. */ pub turret: i32,
     /// Health lost, in thousandths, and when it was last hurt.
     pub harm: i64, pub hurt_at: u64,
     pub grid: Grid, #[serde(default)] pub aid: Aid, #[serde(default)] pub name: String, #[serde(default)] pub color: u8,
     /// It has braked to a stop: the key must be let go before it sets off the other way.
-    #[serde(default)] held: bool,
+    #[serde(default)] held: bool, /** Ticks it still backs away from what it ran into. */ #[serde(default)] back: u8,
+    /// Acid sticking to it: its harm a second, and until when.
+    #[serde(default)] pub acid: (i64, u64),
     /// Looks for targets by itself while somebody drives, and while nobody does.
-    #[serde(default)] pub auto: [bool; 2], #[serde(default)] pub goals: Vec<Goal>, #[serde(default)] pub feet: Vec<Foot>, #[serde(default)] pub legs_off: bool,
+    #[serde(default)] pub auto: [bool; 2], #[serde(default)] pub goals: Vec<Goal>, #[serde(default)] pub feet: Vec<Foot>, #[serde(default)] pub legs_off: bool, /** Slowed by a capsule until then, to so many hundredths. */ #[serde(default)] pub slowed: (u64, u8),
     /// What it asks robots for, and its trash slots.
     #[serde(default)] pub logi: crate::personal::Logi,
     /// It moved in the last tick, for the picture.
@@ -69,6 +71,16 @@ pub struct Garage {
     pub mining: Option<(u32, i64)>,
     /// Construction robots that belong to a personal roboport, and the last number given out.
     pub squad: Vec<Robot>, pub squad_id: u32,
+    /// Kinds of armors and vehicles that needed another set of stand-ins, in the order they were made.
+    pub more: Vec<Id>,
+    /// Cars and tanks turn and roll towards the side of the screen whose key is pressed, instead of being steered.
+    pub by_heading: bool,
+    /// Remotes in the quickbar: the spidertrons each is connected to.
+    pub remotes: BTreeMap<u32, Vec<u32>>,
+    /// Vehicles that are planned, those to be taken away, and the equipment some still wait for.
+    pub ghosts: BTreeMap<u32, crate::motorpool::CarPlan>, pub last_ghost: u32, pub marked: std::collections::BTreeSet<u32>, pub gaps: BTreeMap<u32, Vec<(Id, u8, u8)>>,
+    /// The vehicle whose settings were copied.
+    pub copied: Option<crate::motorpool::CarPlan>,
 }
 
 /// Sines of a quarter circle in steps of a 256th.
@@ -100,12 +112,17 @@ impl Make {
     /// Percent of the fuel's energy that becomes movement, and what the brakes take, in watts.
     fn engine(self) -> (i64, i64) { match self { Make::Car => (60, 200_000), _ => (90, 800_000) } }
 }
+/// How far off a main direction a vehicle still falls into it: 4 degrees.
+const NEARLY: i32 = 728;
+/// Where the keys point on the screen.
+fn gas_x(k: [bool; 4]) -> i64 { k[1] as i64 - k[3] as i64 }
+fn gas_y(k: [bool; 4]) -> i64 { k[2] as i64 - k[0] as i64 }
 /// How much faster than on coal a vehicle picks up speed, in percent.
 fn spirit(id: &str) -> i64 { match id { "solid-fuel" => 120, "rocket-fuel" => 180, "nuclear-fuel" => 250, _ => 100 } }
 
 /// What a vehicle has run into.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Hit { Ent(u32), Unit(u32), Car(u32), /** Water, cliffs and the edge of the world. */ Wall }
+pub(crate) enum Hit { Ent(u32), Unit(u32), Car(u32), /** Water, cliffs and the edge of the world. */ Wall }
 
 /// Do a turned box around the origin (its way `u`, half width and length) and an upright one meet? `d` is the way from the first to the second.
 fn meet(u: (i64, i64), half: (i64, i64), d: (i64, i64), other: (i64, i64)) -> bool {
@@ -121,11 +138,15 @@ impl Car {
     pub fn at(&self) -> (i32, i32) { (self.x, self.y) }
     fn has_room(&self, i: usize, item: Id) -> bool { self.kept.get(&(i as u16)).map_or(true, |k| *k == item) }
     /// Put things in the trunk; slots kept for the item come first. Returns how many went in.
-    pub fn stow(&mut self, p: &Protos, more: Stack) -> u32 {
+    pub fn stow(&mut self, p: &Protos, more: Stack) -> u32 { let n = self.trunk.len(); self.stow_in(p, more, n) }
+    /// The slots machines and robots may fill.
+    pub fn open(&self) -> usize { self.limit.map_or(self.trunk.len(), |n| (n as usize).min(self.trunk.len())) }
+    /// Into the first `open` slots only.
+    pub fn stow_in(&mut self, p: &Protos, more: Stack, open: usize) -> u32 {
         let Stack { item, n, .. } = more;
         let cap = p.stack(item);
         let mut left = n;
-        for pass in 0..3 { for i in 0..self.trunk.len() {
+        for pass in 0..3 { for i in 0..open {
             if left == 0 { return n; }
             let mine = self.kept.get(&(i as u16)) == Some(&item);
             let s = self.trunk[i];
@@ -134,8 +155,15 @@ impl Car {
         } }
         n - left
     }
-    /// How many more of an item fit in the trunk.
-    pub fn space(&self, p: &Protos, item: Id) -> u32 { let cap = p.stack(item); self.trunk.iter().enumerate().map(|(i, s)| if s.n > 0 { if s.item == item { cap.saturating_sub(s.n) } else { 0 } } else if self.has_room(i, item) { cap } else { 0 }).sum() }
+    /// How many more of an item robots can put in the trunk.
+    pub fn space(&self, p: &Protos, item: Id) -> u32 { let cap = p.stack(item); self.trunk.iter().take(self.open()).enumerate().map(|(i, s)| if s.n > 0 { if s.item == item { cap.saturating_sub(s.n) } else { 0 } } else if self.has_room(i, item) { cap } else { 0 }).sum() }
+    /// Put the trunk in order, as a spidertron does by itself.
+    fn tidy(&mut self) {
+        let key = |s: &Stack| if s.n == 0 { (u16::MAX, 0) } else { (s.item, u32::MAX - s.n) };
+        if self.kept.is_empty() && self.trunk.windows(2).all(|w| key(&w[0]) <= key(&w[1])) { return; }
+        self.trunk.sort_by_key(key);
+        if !self.kept.is_empty() { let only: BTreeMap<usize, Id> = self.kept.iter().map(|k| (*k.0 as usize, *k.1)).collect(); crate::keys::settle(&mut self.trunk, &only); }
+    }
     pub fn count(&self, item: Id) -> u32 { self.trunk.iter().filter(|s| s.n > 0 && s.item == item).map(|s| s.n).sum() }
     pub fn draw(&mut self, item: Id, n: u32) -> Stack { let mut got = Stack::new(item, 0); for s in self.trunk.iter_mut().rev() { if got.n < n && s.n > 0 && s.item == item { let k = (n - got.n).min(s.n); got.pour(*s, k); s.n -= k; } } got }
 }
@@ -176,24 +204,34 @@ impl Game {
     /// Why the vehicle in hand cannot be set down at the pointer.
     pub fn car_problem(&self) -> Option<&'static str> {
         let k = self.make(self.s.player.hand.get()?)?;
-        let (x, y) = self.s.player.aim;
+        let ((x, y), dir, _) = self.car_berth();
         if self.dist_to(x, y) > self.p.character.reach * T { return Some("Too far away to build"); }
         if k == Make::Spider { return if self.footing(x, y) { None } else { Some("Cannot stand on water") }; }
-        match self.hits(x, y, self.car_dir(), k, 0).first() { None => { let (u, s) = (way(self.car_dir()), &self.s.player); if meet(u, k.half(), ((s.x - x) as i64, (s.y - y) as i64), (51, 51)) { Some("You are standing in the way") } else { None } } Some(Hit::Wall) => Some("Cannot build there"), Some(_) => Some("Something is in the way") }
+        match self.hits(x, y, dir, k, 0).first() { None => { let (u, s) = (way(dir), &self.s.player); if meet(u, k.half(), ((s.x - x) as i64, (s.y - y) as i64), (51, 51)) { Some("You are standing in the way") } else { None } } Some(Hit::Wall) => Some("Cannot build there"), Some(_) => Some("Something is in the way") }
     }
     /// Set down the vehicle in hand. True if there was one.
     pub fn place_car(&mut self) -> bool {
         let Some(k) = self.s.player.hand.get().and_then(|i| self.make(i)) else { return false };
         if let Some(why) = self.car_problem() { self.say(why); return true; }
-        let (item, hurt, (x, y), h) = (self.s.player.hand.item, self.s.player.hand.hurt as i64, self.s.player.aim, self.car_dir());
+        let (item, hurt, ((x, y), h, ghost)) = (self.s.player.hand.item, self.s.player.hand.hurt as i64, self.car_berth());
         self.s.player.hand.n -= 1;
         let new = self.add_car(item, x, y, if k == Make::Spider { 0 } else { h });
         self.car_mut(new).unwrap().harm = hurt;
+        if let Some(k) = ghost { self.fill_car_ghost(new, k, true); }
+        self.car_built(item);
+        self.s.player.spent = Some((self.s.player.aim, self.s.world.tick));
+        true
+    }
+    /// Where the vehicle in the hand would stand: at the pointer, or just where a ghost of it is planned there.
+    pub fn car_berth(&self) -> ((i32, i32), i32, Option<u32>) {
+        let (x, y) = self.s.player.aim;
+        let g = self.s.player.hand.get().and_then(|i| self.car_ghost_at(x, y, Some(self.p.base_of(i))));
+        g.map_or(((x, y), self.car_dir(), None), |k| { let c = &self.s.garage.ghosts[&k]; ((c.x, c.y), c.heading, Some(k)) })
+    }
+    pub(crate) fn car_built(&mut self, item: Id) {
         let id = self.p.items[self.p.base_of(item) as usize].id.clone();
         *self.s.stats.built.entry(id.clone()).or_insert(0) += 1;
         self.first(format!("built:{id}"));
-        self.s.player.spent = Some((self.s.player.aim, self.s.world.tick));
-        true
     }
     pub fn add_car(&mut self, item: Id, x: i32, y: i32, heading: i32) -> u32 {
         let kept = self.unkeep(item);
@@ -202,7 +240,7 @@ impl Game {
         let k = self.make(item).unwrap();
         self.s.garage.next += 1;
         let id = self.s.garage.next;
-        let mut c = Car { id, item, x, y, heading, turret: heading, quick: 100, fuel: vec![Stack::default(); q.fuel_slots], trunk: vec![Stack::default(); q.slots], guns: vec![Mount::default(); k.guns().len()], grid: kept.grid, name: kept.name, color: kept.color, logi: kept.logi.unwrap_or_else(|| crate::personal::Logi { trash: vec![Stack::default(); 20], ..Default::default() }), auto: [false, true], ..Default::default() };
+        let mut c = Car { id, item, x, y, heading, turret: heading, quick: 100, fuel: vec![Stack::default(); q.fuel_slots], trunk: vec![Stack::default(); q.slots], guns: vec![Mount::default(); k.guns().len()], grid: kept.grid, name: kept.name, color: kept.color, kept: kept.only, limit: kept.limit, logi: kept.logi.unwrap_or_else(|| crate::personal::Logi { trash: vec![Stack::default(); 20], ..Default::default() }), auto: kept.auto.unwrap_or([false, true]), ..Default::default() };
         if k == Make::Spider { c.feet = (0..8).map(|i| { let a = self.foot_spot(x, y, 0, i, (0, 0)); Foot { from: a, to: a, at: 0 } }).collect(); }
         self.s.garage.cars.push(c);
         id
@@ -221,18 +259,27 @@ impl Game {
         self.s.garage.mining = None;
         let c = self.car(id).unwrap().clone();
         let mut gain = self.car_contents(&c);
-        gain.push(Stack { item: c.item, n: 1, hurt: c.harm.max(0) as u32 });
+        gain.push(Stack::new(c.item, 1));
         let p = self.p.clone();
         if !self.s.player.fits(&p, &gain.iter().map(|s| (s.item, s.n)).collect::<Vec<_>>()) { self.say("Inventory is full"); return true; }
+        let gain = self.take_apart(id);
+        let p = self.p.clone();
+        for s in gain { self.s.player.stow(&p, s); self.gained(s.item, s.n); }
+        self.s.player.right = false;
+        true
+    }
+    /// A vehicle becomes an item again, with what was in it.
+    pub(crate) fn take_apart(&mut self, id: u32) -> Vec<Stack> {
+        let Some(c) = self.car(id).cloned() else { return vec![] };
+        let mut gain = self.car_contents(&c);
+        gain.push(Stack { item: c.item, n: 1, hurt: c.harm.max(0) as u32 });
         self.s.garage.cars.retain(|o| o.id != id);
         self.forget_car(id);
         let logi = c.logi.sections.iter().any(|s| !s.asks.is_empty() || !s.name.is_empty()) || c.logi.rid || !c.logi.on;
         let logi = logi.then(|| crate::personal::Logi { trash: vec![Stack::default(); c.logi.trash.len()], ..c.logi });
-        let item = self.keep(c.item, Kept { grid: c.grid, name: c.name, color: c.color, logi });
+        let item = self.keep(c.item, Kept { grid: c.grid, name: c.name, color: c.color, logi, only: c.kept, limit: c.limit, auto: (c.auto != [false, true]).then_some(c.auto) });
         gain.last_mut().unwrap().item = item;
-        for s in gain { self.s.player.stow(&p, s); self.gained(s.item, s.n); }
-        self.s.player.right = false;
-        true
+        gain
     }
     /// Work it takes to take up a vehicle, in the same measure as `mine_need`.
     pub fn car_mining(&self, id: u32) -> i64 { self.car(id).map_or(1, |c| self.hull(c.item).mine_ms * 60) }
@@ -240,7 +287,8 @@ impl Game {
         let g = &mut self.s.garage;
         if g.pilot == Some(id) { g.pilot = None; }
         if g.riding == Some(id) { g.riding = None; }
-        g.picked.retain(|i| *i != id);
+        g.picked.retain(|i| *i != id); g.marked.remove(&id); g.gaps.remove(&id);
+        for v in g.remotes.values_mut() { v.retain(|i| *i != id); }
         for c in &mut g.cars { c.goals.retain(|o| *o != Goal::Car(id)); }
     }
     /// Enter: into the nearest vehicle, out of the one the character is in, or back from the remote.
@@ -256,7 +304,7 @@ impl Game {
         if self.s.garage.pilot.take().is_some() || self.s.trains.pilot.take().is_some() { return; }
         if self.s.garage.riding.is_some() { self.get_out(false); return; }
         let (x, y) = (self.s.player.x, self.s.player.y);
-        let near = self.s.garage.cars.iter().map(|c| (self.car_gap(c, x, y), c.id)).filter(|k| k.0 <= 3 * T).min();
+        let near = self.s.garage.cars.iter().filter(|c| !self.s.garage.marked.contains(&c.id)).map(|c| (self.car_gap(c, x, y), c.id)).filter(|k| k.0 <= 3 * T).min();
         let Some((_, id)) = near else { self.say("No vehicle close enough to get in"); return };
         self.s.garage.riding = Some(id);
         self.s.player.mining = None;
@@ -297,11 +345,11 @@ impl Game {
         let mut fill = |s: &mut Stack, most: u32| if s.n == 0 || s.item == item { let k = left.min(most.saturating_sub(s.n)); if k > 0 { s.pour(more, k); left -= k; } };
         if fuel { for s in &mut c.fuel { fill(s, if by_hand { cap } else { cap.min(5) }); } }
         for k in fits { fill(&mut c.guns[k].ammo, if by_hand { cap } else { cap.min(10) }); }
-        if left > 0 { left -= c.stow(&p, more.some(left)); }
+        if left > 0 { let open = if by_hand { c.trunk.len() } else { c.open() }; left -= c.stow_in(&p, more.some(left), open); }
         n - left
     }
     /// For an inserter: would a car or tank standing on this tile take the item?
-    pub fn car_wants(&self, x: i32, y: i32, item: Id) -> Option<bool> { let c = self.car(self.car_on(x, y)?)?; let cap = self.p.stack(item); Some(c.trunk.iter().enumerate().any(|(i, s)| (s.n == 0 && c.has_room(i, item)) || (s.n > 0 && s.item == item && s.n < cap))) }
+    pub fn car_wants(&self, x: i32, y: i32, item: Id) -> Option<bool> { let c = self.car(self.car_on(x, y)?)?; let cap = self.p.stack(item); Some(c.trunk.iter().take(c.open()).enumerate().any(|(i, s)| (s.n == 0 && c.has_room(i, item)) || (s.n > 0 && s.item == item && s.n < cap))) }
     pub fn car_put(&mut self, x: i32, y: i32, more: Stack) -> Option<u32> { let id = self.car_on(x, y)?; Some(self.load_car(id, more, false)) }
     pub fn car_take(&mut self, x: i32, y: i32, ok: &dyn Fn(&Game, Id) -> bool) -> Option<Stack> {
         let id = self.car_on(x, y)?;
@@ -330,9 +378,10 @@ impl Game {
         self.s.garage.cars.retain(|o| o.id != id);
         let rode = self.s.garage.riding == Some(id);
         if rode { self.get_out(true); }
+        self.car_remains(&c);
         self.forget_car(id);
         self.s.combat.show(c.x, c.y, t, Show::Burst { r: 2 * T });
-        self.s.combat.show(c.x, c.y, t, Show::Wreck { w: 2 });
+        self.s.combat.ruin(c.x, c.y, 2);
         *self.s.combat.lost.entry(self.p.items[c.item as usize].id.clone()).or_insert(0) += 1;
         self.alarm(c.x, c.y, Alarm::Destroyed);
         let name = self.car_name(&c);
@@ -346,12 +395,28 @@ impl Game {
         let hit: Vec<u32> = self.s.garage.cars.iter().filter(|c| (c.x - x).abs() < r + 2 * T && (c.y - y).abs() < r + 2 * T && self.car_gap(c, x, y) <= r).map(|c| c.id).collect();
         for id in hit { self.hurt_car(id, harm, d); }
     }
+    /// Puddles of acid eat at vehicles and trains that stand in them, driven or not, and go on for two seconds after.
+    pub fn cars_in_acid(&mut self) {
+        let t = self.s.world.tick;
+        if t % 6 != 0 { return; }
+        let pools = &self.s.combat.pools;
+        let mut hit = vec![];
+        for c in &self.s.garage.cars {
+            let worst = pools.iter().filter(|o| (c.x - o.x).abs() < o.r + 2 * T && (c.y - o.y).abs() < o.r + 2 * T && self.car_gap(c, o.x, o.y) <= o.r).map(|o| o.harm).max();
+            let acid = worst.map_or(c.acid, |h| (h, t + 120));
+            if acid.1 > t { hit.push((c.id, acid)); }
+        }
+        for (id, acid) in hit { if let Some(c) = self.car_mut(id) { c.acid = acid; } self.hurt_car(id, Harm::Acid, acid.0 / 10); }
+        if self.s.combat.pools.is_empty() || self.yard.spots.is_empty() { return; }
+        let on: Vec<(u32, i64)> = self.yard.spots.values().flatten().filter_map(|s| self.s.combat.pools.iter().filter(|o| (s.x - o.x).abs() < o.r + 5 * T && (s.y - o.y).abs() < o.r + 5 * T && self.coach_dist(s, o.x, o.y) <= o.r).map(|o| o.harm).max().map(|h| (s.id, h))).collect();
+        for (id, h) in on { self.hurt_coach(id, Harm::Acid, h / 10); }
+    }
     pub fn mend_car(&mut self, id: u32, by: i64) -> i64 { let Some(c) = self.car_mut(id) else { return 0 }; let k = by.min(c.harm); c.harm -= k; k }
 
     // ---- moving ----
 
     /// What a car or tank would run into with its middle here.
-    fn hits(&self, x: i32, y: i32, h: i32, make: Make, me: u32) -> Vec<Hit> {
+    pub(crate) fn hits(&self, x: i32, y: i32, h: i32, make: Make, me: u32) -> Vec<Hit> {
         let (u, half) = (way(h), make.half());
         let r = (half.0 + half.1) as i32;
         let mut v = vec![];
@@ -373,8 +438,12 @@ impl Game {
         for k in &self.s.combat.units { if k.health > 0 && (k.x - x).abs() < r + 2 * T && (k.y - y).abs() < r + 2 * T { let s = (self.p.combat.units[k.kind as usize].scale * T / 260) as i64; if meet(u, half, ((k.x - x) as i64, (k.y - y) as i64), (s, s)) { v.push(Hit::Unit(k.id)); } } }
         v
     }
-    /// Joules out of the tank. False when there is no fuel left.
+    /// Joules out of the tank, which is filled again from the trunk when it is empty. False when there is no fuel left.
     fn burn_fuel(&self, c: &mut Car, j: i64) -> bool {
+        if c.energy < j && c.fuel.iter().all(|s| s.n == 0) {
+            let burns = |i: Id| { let q = &self.p.items[i as usize]; q.fuel_j > 0 && q.fuel_kind.is_empty() };
+            if let (Some(s), Some(to)) = (c.trunk.iter_mut().find(|s| s.n > 0 && burns(s.item)), c.fuel.first_mut()) { *to = std::mem::take(s); }
+        }
         if c.energy < j { if let Some(s) = c.fuel.iter_mut().find(|s| s.n > 0) { let q = &self.p.items[s.item as usize]; s.n -= 1; c.energy += q.fuel_j; c.burning = q.fuel_j; c.quick = spirit(&q.id); } }
         if c.energy < j { return false; }
         c.energy -= j;
@@ -403,6 +472,7 @@ impl Game {
             if !c.grid.gear.is_empty() { let moving = c.speed != 0 || c.vel != (0, 0) || keys.contains(&true); let on = !c.legs_off; c.aid = c.grid.power(&p, sun, moving, sun < 700, on); let (mut g, x, y) = (std::mem::take(&mut c.grid), c.x, c.y); self.grid_lasers(&mut g, x, y); if let Some(c) = self.car_mut(id) { c.grid = g; } } else { c.aid = Aid::default(); }
             for g in &mut self.s.garage.cars[i].guns { if g.wait > 0 { g.wait -= 1000; } }
             if make == Make::Spider { self.stride(id, keys); } else { self.roll(id, make, keys); }
+            if make == Make::Spider && (t + id as u64) % 10 == 0 { if let Some(c) = self.car_mut(id) { c.tidy(); } }
             if make == Make::Spider && (t + id as u64) % 15 == 0 { if let Some(c) = self.car(id) { let (x, y) = (c.x.div_euclid(T), c.y.div_euclid(T)); self.s.world.chart(x, y); } }
             self.car_guard(id, make, driven == Some(id));
         }
@@ -419,7 +489,14 @@ impl Game {
         if idle && (under.is_none() || c.aid.still) { let c = self.car_mut(id).unwrap(); c.rolled = 0; c.held = false; c.vel = (0, 0); return; }
         let q = self.hull(c.item).clone();
         let (gain, brake) = make.engine();
-        let (gas, side) = (k[0] as i64 - k[2] as i64, k[1] as i32 - k[3] as i32);
+        let (mut gas, side) = (k[0] as i64 - k[2] as i64, k[1] as i32 - k[3] as i32);
+        // By heading: the way to turn, and forwards, or backwards for a moment after running into something.
+        let mut veer = None;
+        if self.s.garage.by_heading {
+            gas = 0;
+            if (gas_x(k), gas_y(k)) != (0, 0) { let d = turn(c.heading, heading(gas_x(k), gas_y(k))); veer = Some(d); gas = if c.back > 0 { -1 } else { 1 }; c.held = false; }
+            c.back = c.back.saturating_sub(1);
+        }
         // Energy turned into speed: v² grows by twice the joules for each kilogram, on the game's own scale of 361.5.
         let push = |j: i64| (j as i128 * (F * F) as i128 * 20 / (q.weight * 3615) as i128) as i64;
         if gas == 0 { c.held = false; }
@@ -435,14 +512,19 @@ impl Game {
         // Rolling resistance. Tanks hardly feel the ground, and exoskeletons in their grid take some of it off.
         let drag = self.drag(c.x, c.y);
         let drag = if make == Make::Tank { 100 + (drag - 100) / 5 } else { drag };
+        // In acid it rolls half as badly again.
+        let drag = if c.acid.1 > self.s.world.tick { drag * 3 / 2 } else { drag };
         let legs = 100 + c.aid.legs;
         c.speed -= c.speed * 20 * drag * 10_000 / (legs * legs) / 100_000;
         if gas == 0 && c.speed.abs() < 150 { c.speed = 0; }
-        // The wheel. A car has to roll to turn, a tank turns where it stands.
-        if side != 0 {
+        // The wheel. A car has to roll to turn, a tank turns where it stands. Left alone near one of the eight main directions, they fall into it.
+        let off = turn(c.heading, (c.heading + 4096) & 0xe000);
+        if veer.is_none() && (side == 0 || self.s.garage.by_heading) && off != 0 && off.abs() <= NEARLY && c.speed != 0 { veer = Some(off); }
+        if side != 0 && !self.s.garage.by_heading || veer.map_or(false, |d| d != 0) {
             let by = match make { Make::Tank => { if c.speed != 0 || self.burn_fuel(&mut c, j / 2) { 229 } else { 0 } } _ => (983 * c.speed.abs() / 9830).min(983) as i32 * if c.speed < 0 { -1 } else { 1 } };
-            let h = (c.heading + side * by) & 65535;
-            if by != 0 && (self.hits(c.x, c.y, h, make, id).is_empty() || !self.hits(c.x, c.y, c.heading, make, id).is_empty()) { c.heading = h; c.turret = (c.turret + side * by) & 65535; }
+            let d = veer.map_or(side * by, |d| d.clamp(-by.abs(), by.abs()));
+            let h = (c.heading + d) & 65535;
+            if by != 0 && (self.hits(c.x, c.y, h, make, id).is_empty() || !self.hits(c.x, c.y, c.heading, make, id).is_empty()) { c.heading = h; c.turret = (c.turret + d) & 65535; }
         }
         let u = way(c.heading);
         let (mut dx, mut dy) = (c.speed * u.0 / F, c.speed * u.1 / F);
@@ -458,6 +540,7 @@ impl Game {
         if !go { (go, cost) = self.ram(&mut c, &q, make, hits); }
         if go { (c.x, c.y) = to; c.rest = (nx.rem_euclid(256) as i32, ny.rem_euclid(256) as i32); }
         c.vel = if go { (dx, dy) } else { (0, 0) };
+        if !go && gas > 0 && veer.map_or(false, |d| d.abs() > 2048) { c.back = 40; }
         c.rolled = c.speed;
         c.rest.0 &= 255; c.rest.1 &= 255;
         if let Some(o) = self.car_mut(id) { let (harm, at) = (o.harm, o.hurt_at); *o = c; o.harm = harm; o.hurt_at = at; }
@@ -488,7 +571,7 @@ impl Game {
     /// Where foot `i` would like to stand, a little ahead of a body on its way.
     fn foot_spot(&self, x: i32, y: i32, h: i32, i: usize, vel: (i64, i64)) -> (i32, i32) { let w = way(h + (2 * i as i32 + 1) * 4096); (x + (w.0 * 880 / F) as i32 + (vel.0 / 256 * 9) as i32, y + (w.1 * 880 / F) as i32 + (vel.1 / 256 * 9) as i32) }
     /// Enough dry land for the legs to stand on around here?
-    fn footing(&self, x: i32, y: i32) -> bool {
+    pub(crate) fn footing(&self, x: i32, y: i32) -> bool {
         let dry = |a: i32, b: i32| { let t = (a.div_euclid(T), b.div_euclid(T)); World::ix(t.0, t.1).is_some() && !self.s.world.is_water(t.0, t.1) };
         x > 4 * T && y > 4 * T && x < (SIZE - 4) * T && y < (SIZE - 4) * T && (0..8).filter(|i| { let w = way((2 * i + 1) * 4096); [500, 880, 1300].iter().any(|r| dry(x + (w.0 * r / F) as i32, y + (w.1 * r / F) as i32)) }).count() >= 3
     }
@@ -497,7 +580,7 @@ impl Game {
     fn stride(&mut self, id: u32, k: [bool; 4]) {
         let t = self.s.world.tick;
         let c = self.car(id).unwrap();
-        let top = Self::pace(c);
+        let top = if t < c.slowed.0 { Self::pace(c) * c.slowed.1 as i64 / 100 } else { Self::pace(c) };
         let (mut wx, mut wy) = (k[1] as i64 - k[3] as i64, k[2] as i64 - k[0] as i64);
         let steered = wx != 0 || wy != 0;
         let l = if wx != 0 && wy != 0 { 46341 } else { F };
@@ -634,6 +717,18 @@ impl Game {
         self.s.garage.picked = v;
         self.say(format!("Remote connected to {n} spidertron{}", if n == 1 { "" } else { "s" }));
     }
+    /// Keep the spidertrons the remote in the hand is connected to for one in the quickbar. Returns its number.
+    pub fn store_remote(&mut self) -> u32 {
+        // Those that lie in no quickbar any more are forgotten.
+        let used: Vec<u32> = self.s.player.quick.iter().filter_map(|l| match l { Some(crate::player::Link::Spiders(n)) => Some(*n), _ => None }).collect();
+        let g = &mut self.s.garage;
+        g.remotes.retain(|n, _| used.contains(n));
+        let n = (1..).find(|n| !g.remotes.contains_key(n)).unwrap();
+        g.remotes.insert(n, g.picked.clone());
+        n
+    }
+    /// The spidertrons a remote in the quickbar is connected to.
+    pub fn remote(&self, n: u32) -> Vec<u32> { self.s.garage.remotes.get(&n).cloned().unwrap_or_default() }
     /// Send the connected spidertrons somewhere, or after what is there; with `then` once they are done with where they go already.
     pub fn send_spiders(&mut self, x: i32, y: i32, then: bool) {
         let list = self.s.garage.picked.clone();

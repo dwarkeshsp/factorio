@@ -49,6 +49,7 @@ impl Game {
     /// What walking over a tile costs a creature beyond the distance; None if it never can.
     fn toll(&self, x: i32, y: i32) -> Option<u32> {
         if x < 1 || y < 1 || x >= SIZE - 1 || y >= SIZE - 1 || self.s.world.is_water(x, y) { return None; }
+        if !self.yard.bulk.is_empty() && self.yard.bulk.contains_key(&(x, y)) { return Some(250); }
         let Some(e) = self.s.world.at(x, y) else { return Some(0) };
         match self.p.ents[e.p as usize].kind {
             Kind::Nest | Kind::Worm | Kind::Cliff => None,
@@ -235,7 +236,7 @@ impl Game {
         let dead: Vec<(i32, i32, u8, u8)> = self.s.combat.units.iter().filter(|u| u.health <= 0).map(|u| (u.x, u.y, u.kind, u.face)).collect();
         if dead.is_empty() { return; }
         self.s.combat.units.retain(|u| u.health > 0);
-        for (x, y, k, f) in dead { *self.s.combat.kills.entry(self.p.combat.units[k as usize].id.clone()).or_insert(0) += 1; self.s.combat.show(x, y, t, Show::Body { unit: k, face: f }); }
+        for (x, y, k, f) in dead { *self.s.combat.kills.entry(self.p.combat.units[k as usize].id.clone()).or_insert(0) += 1; self.s.combat.lie(x, y, t, Show::Body { unit: k, face: f }); }
     }
 
     /// Its target is gone: go on with the march, look for the next thing to break, or go home.
@@ -274,6 +275,9 @@ impl Game {
     }
     /// Walk to a tile, and break what stands on it if it is not open ground.
     fn press_on(&mut self, u: &mut Unit, wx: i32, wy: i32, speed: i32) {
+        // The same goes for a train that stands across the way.
+        let car = |g: &Game, x: i32, y: i32| if g.yard.bulk.is_empty() { None } else { g.yard.bulk.get(&(x, y)).copied() };
+        if let Some(i) = car(self, wx, wy) { if self.spot_of(i).map_or(false, |s| self.coach_dist(s, u.x, u.y) <= T * 3 / 4) { self.strike(u, Target::Coach(i)); return; } }
         let e = self.s.world.id_at(wx, wy);
         if e != 0 && self.toll(wx, wy).map_or(false, |t| t > 0) {
             let b = self.s.world.get(e).unwrap();
@@ -284,6 +288,7 @@ impl Game {
         if u.stuck > 30 {
             let near = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (a, b))).map(|(a, b)| self.s.world.id_at(u.x.div_euclid(T) + a, u.y.div_euclid(T) + b)).find(|i| self.s.world.get(*i).map_or(false, |o| self.toll(o.x, o.y).map_or(false, |t| t > 0)));
             if let Some(i) = near { self.strike(u, Target::Ent(i)); }
+            else if let Some(i) = (-1..=1).flat_map(|b| (-1..=1).map(move |a| (a, b))).find_map(|(a, b)| car(self, u.x.div_euclid(T) + a, u.y.div_euclid(T) + b)) { self.strike(u, Target::Coach(i)); }
         }
     }
     fn walk(&mut self, u: &mut Unit, gx: i32, gy: i32, speed: i32) {
@@ -332,7 +337,7 @@ impl Game {
         let pl = &self.s.player;
         let mut to = to;
         if (pl.x, pl.y) == to && pl.walking { let v = pl.speed; to = (to.0 + v.0 * fly as i32, to.1 + v.1 * fly as i32); }
-        self.s.combat.shots.push(Shot { from, to, start: t, land: t + fly, by: Some(by), fuel: 0, what: None, pct: 100, foe: None });
+        self.s.combat.shots.push(Shot { from, to, start: t, land: t + fly, by: Some(by), fuel: 0, what: None, pct: 100, foe: None, dry: false });
     }
 
     pub fn worms_tick(&mut self) {

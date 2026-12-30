@@ -30,6 +30,18 @@ fn areas(cv: &mut Canvas, g: &Game, at: &dyn Fn(i32, i32) -> (i32, i32), half: f
         }
         for o in &list { let r = if pick == 1 { o.3 } else { o.2 }; let q = at(o.0 - r, o.1 - r); let n = (2.0 * r as f32 * half) as i32; cv.frame(q.0, q.1, n, n, 2, a(c, 170)); }
     }
+    // Ports of one network are joined by dashes, as is the one in the hand to those it would join.
+    let ports = &g.layout.robots.ports;
+    for (i, o) in ports.iter().enumerate() {
+        for q in ports[i + 1..].iter().map(|q| (q.cx, q.cy, q.reach)).chain(more.map(|m| (m.0, m.1, m.2))) {
+            if (o.cx - q.0).abs().max((o.cy - q.1).abs()) > o.reach + q.2 { continue; }
+            let (p0, p1) = (at(o.cx, o.cy), at(q.0, q.1));
+            if p0.0.max(p1.0) < 0 || p0.1.max(p1.1) < 0 || p0.0.min(p1.0) > cv.w || p0.1.min(p1.1) > cv.h { continue; }
+            let n = (((p1.0 - p0.0).abs().max((p1.1 - p0.1).abs())) / 16).clamp(1, 400);
+            let on = |k: i32, d: i32| (p0.0 as f32 + (p1.0 - p0.0) as f32 * (k * 2 + d) as f32 / (2 * n) as f32, p0.1 as f32 + (p1.1 - p0.1) as f32 * (k * 2 + d) as f32 / (2 * n) as f32);
+            for k in 0..n { let (a0, b0) = (on(k, 0), on(k, 1)); cv.line(a0.0, a0.1, b0.0, b0.1, 2.0, rgb(0xffd75a)); }
+        }
+    }
 }
 
 /// On the world, under the pointer's outline.
@@ -144,12 +156,23 @@ impl Ui {
             for i in 0..q.slots { let s = &e.slots[at + i]; v.push(Elem::Slot { r: R::new(x + 74 + i as i32 * (S + 2), ly, S, S), item: s.get(), n: s.n, act: Act::Ent(SlotRef::Slot(at + i)), dim: false, mark: false }); }
             ly += S + 6;
         }
+        // How many idle robots it wants to keep, drawn from other ports of the network.
+        for (k, t) in ["Idle logistic robots to keep here", "Idle construction robots to keep here"].into_iter().enumerate() {
+            label(v, x + 14, ly + 5, t);
+            for (j, (t, d)) in [("-10", -10), ("-1", -1), ("+1", 1), ("+10", 10)].into_iter().enumerate() { v.push(Elem::Button { r: R::new(x + [240, 276, 352, 388][j], ly, 34, 24), text: t.into(), act: Act::Berth(k, d), on: true }); }
+            v.push(Elem::Label { x: x + 318, y: ly + 3, size: 13, bold: true, text: e.setup.berths[k].to_string(), c: TEXT });
+            ly += 28;
+        }
+        let on = self.field == Some(Field::Berth);
+        label(v, x + 14, ly + 5, "One name, one set of numbers");
+        v.push(Elem::Field { r: R::new(x + 240, ly, 182, 24), text: if on { self.search.clone() } else { e.setup.berth_name.clone() }, hint: "Name", field: Field::Berth, on, all: self.all && on });
+        ly += 32;
         v.push(Elem::Line { x0: x + 12, y0: ly + 2, x1: x + 420, y1: ly + 2, c: rgb(0x3a444e) });
         let stock = g.layout.robots.port(e.id).map_or(vec![], |o| g.robot_stock(o.net));
         label(v, x + 14, ly + 10, if stock.is_empty() { "Nothing in the network's logistic chests" } else { "In the network's logistic chests" });
         ly += 32;
-        for (k, (i, n)) in stock.iter().take(30).enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + (k as i32 % 10) * (S + 1), ly + k as i32 / 10 * (S + 1), S, S), item: Some(*i), n: *n, act: Act::Panel, dim: false, mark: false }); }
-        ly + (stock.len().min(30) as i32 + 9) / 10 * (S + 1) + 8
+        for (k, (i, n)) in stock.iter().take(20).enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + (k as i32 % 10) * (S + 1), ly + k as i32 / 10 * (S + 1), S, S), item: Some(*i), n: *n, act: Act::Panel, dim: false, mark: false }); }
+        ly + (stock.len().min(20) as i32 + 9) / 10 * (S + 1) + 8
     }
 }
 

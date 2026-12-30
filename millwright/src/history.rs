@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, VecDeque};
 pub const SPANS: [(u64, &str); 9] = [(3, "5s"), (36, "1m"), (360, "10m"), (2160, "1h"), (21_600, "10h"), (108_000, "50h"), (540_000, "250h"), (2_160_000, "1000h"), (0, "all")];
 pub const POINTS: usize = 100;
 /// The longest gap between looks at the counters that still feeds the shortest graph.
-const STEP: u64 = 3;
+pub const STEP: u64 = 3;
 
 type Sums = BTreeMap<Id, i64>;
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -55,6 +55,8 @@ pub struct History {
     #[serde(default)] before: [BTreeMap<Id, i64>; 4],
     /// Joules drawn and supplied by kind of machine, for each network, named by its lowest-numbered pole.
     pub power: BTreeMap<u32, (Series, Series)>,
+    /// Joules held by accumulators, added up over the looks.
+    #[serde(default)] pub held: BTreeMap<u32, Series>,
     pub hand_used: Vec<u64>, pub taken: Vec<u64>, pub placed: Vec<u64>,
     last: [Vec<u64>; 4],
 }
@@ -94,14 +96,14 @@ impl Game {
         let nets = self.layout.nets;
         let mut names = vec![0u32; nets];
         let (mut draw, mut give) = (vec![Sums::new(); nets], vec![Sums::new(); nets]);
-        let mut sun = vec![Sums::new(); nets];
+        let mut sun = vec![Sums::new(); nets]; let mut held = sun.clone();
         for e in self.s.world.iter() {
             let Some(net) = self.layout.net.get(e.id as usize).copied().filter(|n| *n >= 0) else { continue };
             let (net, q) = (net as usize, &self.p.ents[e.p as usize]);
             match q.kind {
                 Kind::Pole => if names[net] == 0 { names[net] = e.id; },
                 // Accumulators count as makers while they give and as users while they fill.
-                Kind::Accumulator => if e.prog != 0 { *if e.prog > 0 { &mut give[net] } else { &mut draw[net] }.entry(e.p).or_insert(0) += e.prog.abs() / 60 * STEP as i64; },
+                Kind::Accumulator => { *held[net].entry(e.p).or_insert(0) += e.energy; if e.prog != 0 { *if e.prog > 0 { &mut give[net] } else { &mut draw[net] }.entry(e.p).or_insert(0) += e.prog.abs() / 60 * STEP as i64; } },
                 Kind::Solar => { *sun[net].entry(e.p).or_insert(0) += e.prog / 60 * STEP as i64; }
                 Kind::Engine | Kind::Turbine => if e.prog > 0 { *give[net].entry(e.p).or_insert(0) += e.prog / 60 * STEP as i64; },
                 _ if q.wired() && (q.power > 0 || q.drain > 0) => {
@@ -117,6 +119,21 @@ impl Game {
         for i in 0..nets { let most: i64 = sun[i].values().sum(); let gap = (draw[i].values().sum::<i64>() - give[i].values().sum::<i64>()).clamp(0, most); for (e, n) in &sun[i] { if gap > 0 { *give[i].entry(*e).or_insert(0) += n * gap / most; } } }
         h.power.retain(|k, _| names.contains(k));
         for i in 0..nets { let s = h.power.entry(names[i]).or_default(); s.0.look(tick, &draw[i].clone().into_iter().collect::<Vec<_>>()); s.1.look(tick, &give[i].clone().into_iter().collect::<Vec<_>>()); }
+        h.held.retain(|k, _| names.contains(k));
+        for i in 0..nets { if !held[i].is_empty() || h.held.contains_key(&names[i]) { h.held.entry(names[i]).or_default().look(tick, &held[i].clone().into_iter().collect::<Vec<_>>()); } }
         self.s.player.history = h;
+    }
+    /// Watts a steam engine or turbine could make with the steam it has.
+    pub fn could_make(&self, e: &crate::world::Ent) -> i64 {
+        let q = &self.p.ents[e.p as usize];
+        let Some(s) = self.layout.seg_of.get(&(e.id, 0)).map(|s| &self.layout.segs[s]).filter(|s| s.fluid == Some(self.p.steam) && !s.long) else { return 0 };
+        let top = if q.kind == Kind::Turbine { crate::heat::HOT_J } else { crate::heat::STEAM_J };
+        // Steam it has just used counts too: the pipe is refilled by the next tick.
+        (s.amount.min(q.power / top) * s.warmth().min(top) * 60).max(e.prog)
+    }
+    /// Watts a network really makes now: what is drawn, as far as there is power, and what goes into accumulators.
+    pub fn made_now(&self, net: i32) -> i64 {
+        let (need, can) = usize::try_from(net).ok().and_then(|n| self.s.power.get(n)).copied().unwrap_or((0, 0));
+        need.min(can) + self.layout.electric.iter().filter(|i| self.layout.net.get(**i as usize) == Some(&net)).filter_map(|i| self.s.world.get(*i)).filter(|e| self.p.ents[e.p as usize].kind == Kind::Accumulator && e.prog < 0).map(|e| -e.prog).sum::<i64>()
     }
 }

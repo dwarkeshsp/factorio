@@ -31,6 +31,8 @@ fn alt_click_opens_the_encyclopedia_on_whatever_is_there() {
     let am = s.g.p.item("assembling-machine-2");
     assert!(s.ui.open == Open::Pedia(Topic::Item(am)) && s.ui.alt == alt, "and the overlay stays as it was");
     show(&mut s, "pedia-machine");
+    let raw = s.g.p.raw_items; let seen: Vec<_> = s.ui.scene(&s.g).into_iter().filter_map(|e| match e { millwright::ui::Elem::Slot { item: Some(i), act: Act::Pedia(_), .. } => Some(i as usize), _ => None }).collect();
+    assert!(seen.len() > 20, "{}", seen.len()); assert!(seen.iter().all(|i| *i < raw), "each thing stands there once");
     let plate = s.g.p.item("steel-plate");
     press(&mut s, |a| a == Act::Pedia(Topic::Item(plate)), false);
     show(&mut s, "pedia-steel");

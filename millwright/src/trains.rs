@@ -1,5 +1,6 @@
 //! Trains: rolling stock, how it moves, burns, is loaded, coupled, driven by hand, and what happens to whatever is in its way.
 //! Where trains go by themselves is in `dispatch`.
+use crate::alerts::Alarm;
 use crate::artillery::Barrel;
 use crate::combat::{Harm, Show};
 use crate::creatures::{Mode, Target};
@@ -52,6 +53,10 @@ pub struct Car {
     #[serde(default)] pub fl: (Id, i64),
     #[serde(default)] pub color: Option<[u8; 3]>,
     #[serde(default)] pub barrel: Barrel, /** An artillery wagon that only fires when told to. */ #[serde(default, skip_serializing_if = "no")] pub held: bool,
+    /// It was painted by hand, and does not take the color of the stop it goes to.
+    #[serde(default, skip_serializing_if = "no")] pub painted: bool,
+    /// The planned train it was built for, until that is complete, and the fuel it is to be given.
+    #[serde(default)] pub crew: u32, #[serde(default, skip_serializing_if = "Vec::is_empty")] pub want: Vec<(Id, u32)>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
@@ -73,6 +78,8 @@ pub struct Train {
     pub since: u64, pub moved: u64,
     /// The signal it last looked for another way at.
     pub tried: Option<Run>,
+    /// It is about to go, so its guns are turned back and fire no more.
+    #[serde(skip)] pub leaves: bool,
 }
 
 /// All the trains.
@@ -84,6 +91,10 @@ pub struct Trains {
     pub interrupts: BTreeMap<String, crate::dispatch::Interrupt>,
     /// The car the player sits in.
     pub rider: Option<u32>,
+    /// What was copied from a car, to be given to others.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub copied: Option<crate::train_plans::CarSet>,
+    /// Cars that are planned, and those that are to be taken away.
+    pub plans: BTreeMap<u32, crate::train_plans::CoachPlan>, pub marked: BTreeSet<u32>,
     /// The car driven from afar.
     #[serde(default)] pub pilot: Option<u32>,
 }
@@ -106,6 +117,8 @@ pub struct Yard {
     pub hoses: BTreeMap<(u32, u8), u32>,
     /// Gates to open for trains.
     pub gates: BTreeSet<u32>,
+    /// Tiles filled by trains that stand, each with its car, and which those are for each train: enemies look for a way around.
+    pub bulk: HashMap<(i32, i32), u32>, lying: BTreeMap<u32, Vec<(i32, i32)>>,
 }
 
 /// What moves a train and what holds it back, per tick.
@@ -124,7 +137,9 @@ impl Train {
     pub fn long(&self) -> i64 { (SPACING * self.cars.len() as i64 - 1) * FX }
     pub fn front(&self) -> i64 { self.tail + self.long() }
     /// Standing where inserters and pumps can reach it: anywhere when driven by hand, only at its station when it runs by itself.
-    pub fn docked(&self) -> bool { self.speed == 0 && !self.cars.is_empty() && (!self.auto || self.doing == Doing::Stop) }
+    pub fn docked(&self) -> bool { self.speed == 0 && !self.cars.is_empty() && (!self.auto || self.doing == Doing::Stop || self.at_stop()) }
+    /// At a station by its schedule. It stays there while there is no way on or no room where it is to go next.
+    pub fn at_stop(&self) -> bool { self.auto && self.speed == 0 && (self.doing == Doing::Stop || self.stop.is_some() && matches!(self.doing, Doing::Full | Doing::NoPath)) }
 }
 
 impl Net {
@@ -155,7 +170,7 @@ impl Game {
     pub fn helm(&self) -> Option<u32> { self.s.trains.pilot.or(self.s.trains.rider) }
     pub fn spot_of(&self, car: u32) -> Option<&Spot> { self.yard.spots.values().flatten().find(|s| s.id == car) }
 
-    fn new_car(&mut self, item: Id) -> Car {
+    pub fn new_car(&mut self, item: Id) -> Car {
         let p = self.p.clone();
         let v = p.items[item as usize].vehicle.as_ref().unwrap();
         let k = car_kind(&p, item).unwrap();
@@ -172,7 +187,19 @@ impl Game {
         id
     }
     /// Work out where a train's cars are after it was changed by hand.
-    pub fn settle_train(&mut self, id: u32) { let v = self.train(id).map(|t| self.spots_of(t)); match v { Some(v) if !v.is_empty() => { self.yard.spots.insert(id, v); } _ => { self.yard.spots.remove(&id); } } self.yard.stale = true; }
+    pub fn settle_train(&mut self, id: u32) { self.clear_way(id); let v = self.train(id).map(|t| self.spots_of(t)); match v { Some(v) if !v.is_empty() => { self.yard.spots.insert(id, v); } _ => { self.yard.spots.remove(&id); } } self.yard.stale = true; }
+
+    fn clear_way(&mut self, id: u32) { for q in self.yard.lying.remove(&id).into_iter().flatten() { self.yard.bulk.remove(&q); } }
+    fn lie_down(&mut self, id: u32) {
+        if self.yard.lying.contains_key(&id) { return; }
+        let mut v = vec![];
+        for s in self.yard.spots.get(&id).into_iter().flatten() {
+            let (tx, ty) = (s.x.div_euclid(T), s.y.div_euclid(T));
+            for y in ty - 4..=ty + 4 { for x in tx - 4..=tx + 4 { let (f, side) = along_across(s, x * T + T / 2, y * T + T / 2); if f.abs() < HALF * T as i64 && side.abs() < T as i64 * 5 / 4 { v.push(((x, y), s.id)); } } }
+        }
+        self.yard.bulk.extend(v.iter().copied());
+        self.yard.lying.insert(id, v.into_iter().map(|q| q.0).collect());
+    }
 
     pub fn spots_of(&self, t: &Train) -> Vec<Spot> { let f = t.front(); (0..t.cars.len()).map(|k| self.spot_at(&t.way, f - (HALF + SPACING * k as i64) * FX, t.cars[k].id)).collect() }
     /// A car whose middle is `d` along a way.
@@ -230,25 +257,37 @@ impl Game {
         self.refresh();
         if self.yard.version != self.net.version { self.check_ways(); self.yard.version = self.net.version; for i in 0..self.s.trains.list.len() { let id = self.s.trains.list[i].id; self.settle_train(id); } }
         self.traffic();
-        if self.s.world.tick % 30 == 0 { self.dispatch_waiting(); }
+        if self.s.world.tick % 30 == 0 { self.dispatch_waiting(); self.crews_tick(); }
         let ids: Vec<u32> = self.s.trains.list.iter().map(|t| t.id).collect();
         for id in ids {
             let Some(mut t) = self.lift(id) else { continue };
             let (was, at) = (t.docked(), (t.tail, t.way.first().copied()));
+            t.leaves = false;
             if t.auto { self.run_train(&mut t); } else { self.drive_train(&mut t); }
-            if t.docked() { self.guns_of(&mut t); }
+            if t.docked() && !t.leaves { self.guns_of(&mut t); }
+            if let Some(color) = t.stop.filter(|_| t.auto && t.cars.iter().any(|c| !c.painted)).and_then(|s| self.halt(s)).map(|h| h.color) { for c in t.cars.iter_mut().filter(|c| !c.painted && car_kind(&self.p, c.item) == Some(CarKind::Loco)) { c.color = color; } }
             if t.docked() != was { self.yard.stale = true; }
-            let moved = at != (t.tail, t.way.first().copied()) || !self.yard.spots.contains_key(&id);
+            let still = at == (t.tail, t.way.first().copied());
+            let moved = !still || !self.yard.spots.contains_key(&id);
             self.put(t);
-            if moved { let stale = self.yard.stale; self.settle_train(id); self.yard.stale = stale; }
+            if moved { let stale = self.yard.stale; self.settle_train(id); self.yard.stale = stale; self.rest_guns(id); }
+            if still { self.lie_down(id); }
         }
         self.s.trains.list.retain(|t| !t.cars.is_empty());
+        let gone: Vec<u32> = self.yard.lying.keys().filter(|i| !self.yard.spots.contains_key(i)).copied().collect();
+        for id in gone { self.clear_way(id); }
         if self.yard.stale { self.list_docks(); }
+        if self.s.world.tick % 60 == 0 { self.train_alarms(); }
         self.gates_for_trains();
         self.run_over();
         self.carry_rider();
         // Whoever drives from afar sees where the train goes.
         if let Some(id) = self.s.trains.pilot { match self.spot_of(id).map(|s| (s.x.div_euclid(T), s.y.div_euclid(T))) { Some((x, y)) => if self.s.world.tick % 15 == 0 { for a in -1..=1 { for b in -1..=1 { self.s.world.chart_one(x / 32 + a, y / 32 + b); } } }, None => self.s.trains.pilot = None } }
+    }
+    /// Signs for trains that cannot go on.
+    fn train_alarms(&mut self) {
+        let bad: Vec<(u32, Alarm)> = self.s.trains.list.iter().filter(|t| t.auto).filter_map(|t| match t.doing { Doing::NoFuel => Some((t.id, Alarm::NoFuel)), Doing::NoPath => Some((t.id, Alarm::NoPath)), _ => None }).collect();
+        for (id, a) in bad { if let Some(s) = self.yard.spots.get(&id).and_then(|v| v.first()).copied() { self.alarm(s.x, s.y, a); } }
     }
     /// Take a train out of the list to work on it, leaving an empty place, and put it back. It may have been wrecked in between.
     fn lift(&mut self, id: u32) -> Option<Train> { self.train_mut(id).map(std::mem::take) }
@@ -273,7 +312,7 @@ impl Game {
         let mut push = if rider.is_some() { k[0] as i32 - k[2] as i32 } else { 0 };
         if rider.map_or(false, |r| t.cars[r].back) { push = -push; }
         if push < 0 && t.speed == 0 { self.flip_train(t); push = 1; }
-        if t.speed == 0 && push == 0 { return; }
+        if t.speed == 0 && (push == 0 || !self.park_guns(t)) { return; }
         let (d, who) = self.drive(t, push > 0);
         let v = if push > 0 { Game::sped(&self.p, t, &d, &who, i64::MAX) } else { let v = (t.speed - d.friction).max(0); let v = v - v * d.air / (d.weight * 10).max(1); if push < 0 { (v - d.brake).max(0) } else { v } };
         self.advance(t, v, if rider.is_some() { k[1] as i32 - k[3] as i32 } else { 0 });
@@ -334,12 +373,15 @@ impl Game {
         let p = self.p.clone();
         let Some(c) = self.coach_mut(id) else { return };
         c.hurt += p.items[c.item as usize].vehicle.as_ref().unwrap().resist.apply(harm, d);
-        if c.hurt < p.items[c.item as usize].vehicle.as_ref().unwrap().health * 1000 { return; }
+        let dead = c.hurt >= p.items[c.item as usize].vehicle.as_ref().unwrap().health * 1000;
+        if let Some((x, y)) = self.spot_of(id).map(|s| (s.x, s.y)) { self.alarm(x, y, if dead { Alarm::Destroyed } else { Alarm::Attacked }); }
+        if !dead { return; }
+        let Some(c) = self.coach(id) else { return };
         let (name, key) = (p.items[c.item as usize].name.to_lowercase(), p.items[c.item as usize].id.clone());
         *self.s.combat.lost.entry(key).or_insert(0) += 1;
         let at = self.yard.spots.values().flatten().find(|s| s.id == id).copied();
         self.take_car(id);
-        if let Some(s) = at { let t = self.s.world.tick; self.s.combat.show(s.x, s.y, t, Show::Burst { r: T * 3 }); self.s.combat.show(s.x, s.y, t, Show::Wreck { w: 3 }); }
+        if let Some(s) = at { let t = self.s.world.tick; self.s.combat.show(s.x, s.y, t, Show::Burst { r: T * 3 }); self.s.combat.ruin(s.x, s.y, 3); }
         self.tell(format!("Destroyed: {name}"));
     }
 
@@ -442,7 +484,7 @@ impl Game {
                 let k = self.new_train(b.cars, b.way, b.tail);
                 let g = self.train_mut(k).unwrap(); g.plan = b.plan; g.group = b.group;
             }
-            if lost > 0 { self.tell(format!("The track under a train was destroyed: {lost} of its cars are lost")); }
+            if lost > 0 { if let Some(q) = nose { self.alarm(q.0, q.1, Alarm::Destroyed); } self.tell(format!("The track under a train was destroyed: {lost} of its cars are lost")); }
         }
     }
 
@@ -496,8 +538,11 @@ impl Game {
     /// Take one item an inserter can use out of a car.
     pub fn unload_car(&mut self, id: u32, ok: &dyn Fn(&Game, Id) -> bool) -> Option<Id> {
         let c = self.coach(id)?;
-        let j = c.slots.iter().position(|s| s.n > 0 && ok(self, s.item))?;
-        let s = &mut self.coach_mut(id)?.slots[j];
+        // A locomotive has nothing but its fuel to give.
+        let burns = !c.fuel.is_empty();
+        let j = (if burns { &c.fuel } else { &c.slots }).iter().position(|s| s.n > 0 && ok(self, s.item))?;
+        let c = self.coach_mut(id)?;
+        let s = &mut (if burns { &mut c.fuel } else { &mut c.slots })[j];
         s.n -= 1;
         let i = s.item;
         self.touch_train(id);
@@ -538,6 +583,27 @@ impl Game {
         Some(true)
     }
 
+    /// Turn the guns of a train that is to go back along their wagons. True once all are.
+    pub fn park_guns(&mut self, t: &mut Train) -> bool {
+        t.leaves = true;
+        let mut all = true;
+        for k in 0..t.cars.len() {
+            if car_kind(&self.p, t.cars[k].item) != Some(CarKind::Gun) { continue; }
+            let Some(s) = self.yard.spots.get(&t.id).and_then(|v| v.get(k)) else { continue };
+            let turn = (rest_way(s, t.cars[k].back) - t.cars[k].barrel.phase).rem_euclid(64);
+            if turn == 0 { continue; }
+            all = false;
+            self.let_go(&mut t.cars[k].barrel);
+            if self.s.world.tick % 3 == 0 { let b = &mut t.cars[k].barrel; b.phase = (b.phase + if turn <= 32 { 1 } else { -1 }).rem_euclid(64); }
+        }
+        all
+    }
+    /// The guns of a train on the move lie along its wagons.
+    fn rest_guns(&mut self, id: u32) {
+        let Some(v) = self.yard.spots.get(&id).cloned() else { return };
+        let p = self.p.clone();
+        if let Some(t) = self.train_mut(id) { for (c, s) in t.cars.iter_mut().zip(&v) { if car_kind(&p, c.item) == Some(CarKind::Gun) { c.barrel.phase = rest_way(s, c.back); } } }
+    }
     /// Artillery wagons of a train that stands still fire by themselves.
     fn guns_of(&mut self, t: &mut Train) {
         if self.p.combat.shell_item.is_none() { return; }
@@ -604,6 +670,10 @@ impl Game {
     pub fn car_place(&self) -> Option<Berth> {
         let item = self.car_in_hand()?;
         let (ax, ay) = self.s.player.aim;
+        // On the plan for one like it, it goes just as planned.
+        if let Some((k, c)) = self.coach_ghost_at(ax, ay).and_then(|k| Some((k, self.s.trains.plans.get(&k)?))).filter(|c| c.1.set.item == item) {
+            if let Some((way, d, back)) = self.berth_of(c) { let s = self.spot_at(&way, d, 0); return Some(Berth { item, spot: s, d, way, back, join: None, plan: k, wrong: if self.dist_to(s.x, s.y) > (self.p.character.reach + 3) * T { Some("Too far away to build") } else { None } }); }
+        }
         // By a train's end it is coupled on.
         let mut best: Option<(i64, Berth)> = None;
         for t in &self.s.trains.list { if t.speed > 0 { continue; } for front in [true, false] {
@@ -613,7 +683,7 @@ impl Game {
             for way in self.reach_out(&o.way, end + SPACING * FX) {
                 let s = self.spot_at(&way, end + (1 + HALF) * FX, 0);
                 let d = ((ax - s.x) as i64).pow(2) + ((ay - s.y) as i64).pow(2);
-                if d < (T as i64 * 3).pow(2) && best.as_ref().map_or(true, |b| d < b.0) { best = Some((d, Berth { item, way: way.clone(), d: end + (1 + HALF) * FX, back: false, join: Some((t.id, front)), spot: s, wrong: None })); }
+                if d < (T as i64 * 3).pow(2) && best.as_ref().map_or(true, |b| d < b.0) { best = Some((d, Berth { item, way: way.clone(), d: end + (1 + HALF) * FX, back: false, join: Some((t.id, front)), spot: s, plan: 0, wrong: None })); }
             }
         } }
         let mut b = match best {
@@ -631,16 +701,22 @@ impl Game {
                 let at = if rev { len - at } else { at };
                 let run = (id, rev);
                 // Track on both sides of it, as straight as there is.
-                let mut way = self.reach_out(&[run], at + HALF * FX).into_iter().min_by_key(|w| w.iter().map(|r| self.net.bear(*r).abs()).sum::<i32>()).unwrap_or(vec![run]);
+                let far = HALF + 3 * SPACING;
+                let mut way = self.reach_out(&[run], at + far * FX).into_iter().min_by_key(|w| w.iter().map(|r| self.net.bear(*r).abs()).sum::<i32>()).unwrap_or(vec![run]);
                 let mut o: Vec<Run> = way.iter().rev().map(|r| (r.0, !r.1)).collect();
                 let tot = self.net.total(&way);
-                o = self.reach_out(&o, tot - at + HALF * FX).into_iter().min_by_key(|w| w.iter().map(|r| self.net.bear(*r).abs()).sum::<i32>()).unwrap_or(o);
+                o = self.reach_out(&o, tot - at + far * FX).into_iter().min_by_key(|w| w.iter().map(|r| self.net.bear(*r).abs()).sum::<i32>()).unwrap_or(o);
                 let new = self.net.total(&o);
                 way = o.iter().rev().map(|r| (r.0, !r.1)).collect();
                 // Moved along to fit on a short bit of track.
                 let mut d = new - tot + at;
                 if new >= 2 * HALF * FX { d = d.clamp(HALF * FX, new - HALF * FX); }
-                Berth { item, spot: self.spot_at(&way, d, 0), d, way, back: false, join: None, wrong: if new < 2 * HALF * FX { Some("There is not enough track here") } else { None } }
+                // By a stop it goes where a car of a train that stops there would stand.
+                if let Some(s) = self.stands_on(&way).into_iter().filter(|s| *s >= HALF * FX && *s <= new - HALF * FX).min_by_key(|s| (s - d).abs()).filter(|s| (s - d).abs() <= 2 * FX) { d = s; }
+                let mut new = new;
+                while way.len() > 1 && self.net.len(way[0].0) <= d - HALF * FX { let l = self.net.len(way.remove(0).0); d -= l; new -= l; }
+                while way.len() > 1 && new - self.net.len(way.last().unwrap().0) >= d + HALF * FX { new -= self.net.len(way.pop().unwrap().0); }
+                Berth { item, spot: self.spot_at(&way, d, 0), d, way, back: false, join: None, plan: 0, wrong: if new < 2 * HALF * FX { Some("There is not enough track here") } else { None } }
             }
         };
         // It faces north or east, whichever end of a train it joins, until it is turned.
@@ -648,10 +724,32 @@ impl Game {
         if b.wrong.is_none() && b.join.is_some() && self.net.total(&b.way) < b.d + HALF * FX { b.wrong = Some("There is not enough track here"); }
         // Room between other cars.
         let s = b.spot;
-        let mine: Vec<(i32, i32)> = (-3..=3).map(|k| (s.x + (s.dir.0 * k * T as i64 / 65536) as i32, s.y + (s.dir.1 * k * T as i64 / 65536) as i32)).collect();
-        if b.wrong.is_none() && self.yard.spots.values().flatten().any(|o| (o.x - s.x).abs() < 8 * T && (o.y - s.y).abs() < 8 * T && mine.iter().any(|m| off_line(*m, o.a, o.b) < (T as i64 * 9 / 10).pow(2))) { b.wrong = Some("Another car is in the way"); }
+        if b.wrong.is_none() && self.car_hits(&s) { b.wrong = Some("Another car is in the way"); }
         if b.wrong.is_none() && self.dist_to(s.x, s.y) > (self.p.character.reach + 3) * T { b.wrong = Some("Too far away to build"); }
         Some(b)
+    }
+    /// Would a car here touch one that is there?
+    pub fn car_hits(&self, s: &Spot) -> bool {
+        let mine: Vec<(i32, i32)> = (-3..=3).map(|k| (s.x + (s.dir.0 * k * T as i64 / 65536) as i32, s.y + (s.dir.1 * k * T as i64 / 65536) as i32)).collect();
+        self.yard.spots.values().flatten().any(|o| (o.x - s.x).abs() < 8 * T && (o.y - s.y).abs() < 8 * T && mine.iter().any(|m| off_line(*m, o.a, o.b) < (T as i64 * 9 / 10).pow(2)))
+    }
+    /// Every stretch of track with room for a car whose middle is `at` along a run, and how far along the stretch that is.
+    pub fn both_ways(&self, run: Run, at: i64) -> Vec<(Vec<Run>, i64)> {
+        let l = self.net.len(run.0);
+        let turned = |w: &[Run]| -> Vec<Run> { w.iter().rev().map(|r| (r.0, !r.1)).collect() };
+        self.reach_out(&[(run.0, !run.1)], l - at + HALF * FX).into_iter().flat_map(|back| { let d = self.net.total(&back) - l + at; self.reach_out(&turned(&back), d + HALF * FX).into_iter().map(move |w| (w, d)) }).collect()
+    }
+    /// Let go of track that no part of a train stands on.
+    pub fn trim_train(&mut self, id: u32) { let Some(mut t) = self.lift(id) else { return }; self.trim(&mut t); self.put(t); self.settle_train(id); }
+    /// Where the middles of the first four cars of a train would be along some track, for every stop beside it.
+    fn stands_on(&self, way: &[Run]) -> Vec<i64> {
+        let (mut d, mut v) = (0, vec![]);
+        for r in way {
+            let l = self.net.len(r.0);
+            for k in 0..4 { let q = (HALF + SPACING * k) * FX; if self.net.stops.contains_key(r) { v.push(d + l - q); } if self.net.stops.contains_key(&(r.0, !r.1)) { v.push(d + q); } }
+            d += l;
+        }
+        v
     }
     /// All ways on from the end of a string of runs until it is at least this long. Those that end sooner are given as far as they go.
     fn reach_out(&self, way: &[Run], long: i64) -> Vec<Vec<Run>> {
@@ -681,7 +779,7 @@ impl Game {
         let mut c = self.new_car(b.item);
         let id = c.id;
         match b.join {
-            None => { self.new_train(vec![c], b.way, b.d - HALF * FX); }
+            None => { c.back = b.back; let t = self.new_train(vec![c], b.way, b.d - HALF * FX); self.trim_train(t); if b.plan != 0 { self.fill_coach_ghost(b.plan, id); } }
             Some((tid, front)) => {
                 let i = self.s.trains.list.iter().position(|t| t.id == tid).unwrap();
                 let mut t = std::mem::take(&mut self.s.trains.list[i]);
@@ -697,8 +795,8 @@ impl Game {
                 self.settle_train(tid);
             }
         }
-        // A color given to one of a train is not passed on, as in the game.
-        let _ = id;
+        // It couples to whatever stands right at its other end as well.
+        if let Some(t) = self.car_at(id).map(|x| x.0.id) { while self.join_up(t, if b.plan != 0 { FX * 3 / 2 } else { FX + FX / 16 }) {} }
         let pl = &mut self.s.player;
         pl.hand.n -= 1;
         let p = self.p.clone();
@@ -740,15 +838,24 @@ impl Game {
         if self.s.trains.rider == Some(id) { self.s.trains.rider = None; }
         t.cars.pop()
     }
-    /// The train that G and V are about: the one ridden in, or under the pointer.
-    fn train_meant(&self) -> Option<u32> { let c = self.helm().or_else(|| self.coach_under(self.s.player.aim.0, self.s.player.aim.1))?; self.car_at(c).map(|x| x.0.id) }
-    /// G: couple the train to one that stands just before or behind it.
+    /// The car that J and K are about: the one under the pointer, if it is in reach and not of another train than the one driven, or else the one driven or ridden in.
+    pub fn coach_meant(&self) -> Option<u32> {
+        let (a, helm) = (self.s.player.aim, self.helm());
+        let mine = |c: u32| match helm { Some(h) => self.car_at(h).map(|x| x.0.id) == self.car_at(c).map(|x| x.0.id), None => self.car_near(c) };
+        self.coach_under(a.0, a.1).filter(|c| self.s.player.aim_world && mine(*c)).or(helm)
+    }
+    /// J: couple the train to one that stands just before or behind it.
     pub fn couple(&mut self) -> bool {
-        let Some(id) = self.train_meant() else { return false };
+        let Some(id) = self.coach_meant().and_then(|c| self.car_at(c)).map(|x| x.0.id) else { return false };
+        if self.train(id).unwrap().speed > 0 { self.say("Stop the train first"); return true; }
+        let ok = self.join_up(id, 4 * FX + FX / 4);
+        self.say(if ok { "Coupled" } else { "Nothing near enough to couple to" });
+        true
+    }
+    /// Couple a standing train to one at either end of it that is no farther off than this.
+    pub fn join_up(&mut self, id: u32, most: i64) -> bool {
         for front in [true, false] {
-            let t = self.train(id).unwrap();
-            if t.speed > 0 { self.say("Stop the train first"); return true; }
-            let mut a = t.clone();
+            let mut a = self.train(id).unwrap().clone();
             if !front { self.flip_train(&mut a); }
             let end = a.front();
             for way in self.reach_out(&a.way, end + 6 * FX) {
@@ -763,7 +870,7 @@ impl Game {
                         let mut sum = 0;
                         let Some(j) = way.iter().position(|r| { let hit = *r == b.way[0]; if !hit { sum += self.net.len(r.0); } hit }) else { continue };
                         let gap = sum + b.tail - end;
-                        if gap < 0 || gap > 4 * FX + FX / 4 || sum > total { continue; }
+                        if gap < 0 || gap > most || sum > total { continue; }
                         // The standing train stays put; this one is drawn up to it.
                         let mut n = a.clone();
                         n.way = way[..j].to_vec(); n.way.extend(&b.way);
@@ -780,26 +887,39 @@ impl Game {
                         *self.train_mut(id).unwrap() = n;
                         self.set_auto(id, false);
                         self.settle_train(id);
-                        self.say("Coupled");
                         return true;
                     }
                 }
             }
         }
-        self.say("Nothing near enough to couple to");
-        true
+        false
     }
-    /// V: uncouple the last car.
+    /// K: take a car off the rest of its train, on both sides. Every piece with a locomotive keeps the schedule.
     pub fn uncouple(&mut self) -> bool {
-        let Some(id) = self.train_meant() else { return false };
-        let t = self.train(id).unwrap();
-        let n = t.cars.len();
+        let Some(car) = self.coach_meant() else { return false };
+        let Some((t, k)) = self.car_at(car) else { return false };
+        let (id, n, plan, group) = (t.id, t.cars.len(), t.plan.clone(), t.group.clone());
         if n < 2 { self.say("There is nothing to uncouple"); return true; }
         if t.speed > 0 { self.say("Stop the train first"); return true; }
-        // The end away from whoever is driving.
-        let k = match self.s.trains.rider.and_then(|r| t.cars.iter().position(|c| c.id == r)) { Some(r) if r == n - 1 || (r > 0 && t.cars[r].back) => 1, _ => n - 1 };
-        self.split_train(id, k);
+        let mut parts = vec![id];
+        if k > 0 { parts.extend(self.split_train(id, k)); }
+        if k + 1 < n { let own = *parts.last().unwrap(); parts.extend(self.split_train(own, 1)); }
+        let p = self.p.clone();
+        let pulls = |t: &Train| t.cars.iter().any(|c| car_kind(&p, c.item) == Some(CarKind::Loco));
+        if parts.iter().any(|i| self.train(*i).map_or(false, pulls)) { for i in parts { if let Some(t) = self.train_mut(i) { (t.plan, t.group) = if pulls(t) { (plan.clone(), group.clone()) } else { Default::default() }; } } }
         self.say("Uncoupled");
+        true
+    }
+    /// R on a car on the track: it faces the other way. False if there is none.
+    pub fn turn_coach(&mut self) -> bool {
+        let Some(id) = self.coach_under(self.s.player.aim.0, self.s.player.aim.1).filter(|_| self.s.player.aim_world) else { return false };
+        if !self.car_near(id) { self.say("Too far away to reach"); return true; }
+        let (t, k) = self.car_at(id).unwrap();
+        if t.speed > 0 { self.say("Stop the train first"); return true; }
+        let (tid, again) = (t.id, t.auto && !t.at_stop());
+        self.train_mut(tid).unwrap().cars[k].back ^= true;
+        self.rest_guns(tid);
+        if again { self.send_again(tid); }
         true
     }
     /// What taking a car away gives back.
@@ -830,7 +950,7 @@ impl Game {
 
 /// A place on the track for a car: see `Game::car_place`.
 #[derive(Clone, Debug)]
-pub struct Berth { pub item: Id, pub way: Vec<Run>, pub d: i64, pub back: bool, pub join: Option<(u32, bool)>, pub spot: Spot, pub wrong: Option<&'static str> }
+pub struct Berth { pub item: Id, pub way: Vec<Run>, pub d: i64, pub back: bool, pub join: Option<(u32, bool)>, pub spot: Spot, /** The plan it carries out, or 0. */ pub plan: u32, pub wrong: Option<&'static str> }
 
 /// How far a point lies ahead of a car's middle, and to its right, in 1/256 tiles.
 pub fn along_across(s: &Spot, x: i32, y: i32) -> (i64, i64) { let (dx, dy) = ((x - s.x) as i64, (y - s.y) as i64); ((dx * s.dir.0 + dy * s.dir.1) / 65536, (dy * s.dir.0 - dx * s.dir.1) / 65536) }
@@ -838,5 +958,8 @@ pub fn along_across(s: &Spot, x: i32, y: i32) -> (i64, i64) { let (dx, dy) = ((x
 pub fn blow(weight: i64, speed: i64) -> i64 { let v = speed / (FX / 4096); weight * 500 * (v * v / 4096) / 4096 }
 /// Marks a robot's task as being about a car of a train, not a building.
 pub const COACH: u32 = 1 << 29;
+pub fn is_coach(id: u32) -> bool { id & COACH != 0 && id & crate::vehicles::CAR == 0 }
+/// The way a wagon's gun points when it is put away, in 64ths of a turn.
+fn rest_way(s: &Spot, back: bool) -> i32 { (crate::artillery::way64(s.dir.0 as i32, s.dir.1 as i32) + if back { 32 } else { 0 }) % 64 }
 /// A train's speed in km/h, as the game shows it.
 pub fn kmh(speed: i64) -> i64 { speed * 216 / FX }

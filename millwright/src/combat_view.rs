@@ -79,9 +79,11 @@ pub fn floor(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         for i in 0..5 { let h = hash(9, o.x + i, o.y); let (a, b) = ((h % 100) as f32 / 100.0 - 0.5, (h / 100 % 100) as f32 / 100.0 - 0.5); disc(cv, x + a * r * 1.1, y + b * r * 0.8, r * (0.42 + (h / 10000 % 20) as f32 / 100.0), [126, 158, 40, k / 2 + 20]); }
         disc(cv, x, y, r * 0.35, [190, 214, 80, k / 2]);
     } }
-    for (x, y, at, s) in &g.s.combat.shows {
+    let ruins: Vec<_> = g.s.combat.ruins.iter().map(|(k, w)| { let q = crate::plans::untile(*k); (q.0 * T + T / 2 * (*w as i32 % 2), q.1 * T + T / 2 * (*w as i32 % 2), t, Show::Wreck { w: *w }) }).collect();
+    let c = &g.s.combat;
+    for (life, (x, y, at, s)) in ruins.iter().map(|s| (1500, s)).chain(c.bodies.iter().map(|s| (crate::combat::LIES, s))).chain(c.shows.iter().map(|s| (1500, s))) {
         let Some((sx, sy)) = on(*x, *y) else { continue };
-        let fade = (1500 - (t - at).min(1500)).min(300) as u32 * 255 / 300;
+        let fade = (life - (t - at).min(life)).min(300) as u32 * 255 / 300;
         match s {
             Show::Body { unit, face } => {
                 let q = &g.p.combat.units[*unit as usize]; let r = q.scale as f32 / 100.0 * u;
@@ -92,9 +94,21 @@ pub fn floor(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
                 cv.blit_a(&pic.0, sx as i32, sy as i32, fade, None);
             }
             Show::Wreck { w } => {
+                // Soot in ragged patches, and bent plates and stumps lying in it.
                 let r = *w as f32 * 0.5 * u;
-                disc(cv, sx, sy, r * 0.95, [24, 20, 18, (fade * 110 / 255) as u8]);
-                for i in 0..4 + *w as i32 * 3 { let h = hash(23, x + i, *y); let (a, b) = (((h % 100) as f32 / 50.0 - 1.0) * r, ((h / 100 % 100) as f32 / 50.0 - 1.0) * r); let c = [rgb(0x6b655c), rgb(0x4a4642), rgb(0x8a7358)][(h / 10000 % 3) as usize]; let l = (0.08 + (h / 30000 % 12) as f32 / 100.0) * u; cv.line(sx + a, sy + b, sx + a + l, sy + b + l * 0.5, 0.09 * u, crate::gfx::a(c, fade as u8)); }
+                let part = |k: i32| { let h = hash(23, x + k, *y); (((h % 100) as f32 / 50.0 - 1.0), ((h / 100 % 100) as f32 / 50.0 - 1.0), h / 10_000) };
+                for i in 0..5 + 3 * *w as i32 { let (a, b, h) = part(100 + i); disc(cv, sx + a * r * 0.7, sy + b * r * 0.6, r * 0.22 + (0.1 + (h % 10) as f32 / 50.0) * u, [26, 22, 19, (fade * 46 / 255) as u8]); }
+                let dim = |c: C, k: u32| [c[0], c[1], c[2], (fade * k / 255) as u8];
+                for i in 0..5 + *w as i32 * 4 {
+                    let (a, b, h) = part(i);
+                    let (px, py) = (sx + a * r * 0.85, sy + b * r * 0.75);
+                    let c = [rgb(0x7d766b), rgb(0x57524c), rgb(0x8a6a48), rgb(0x3f3b37)][(h % 4) as usize];
+                    let turn = (h / 7 % 16) as f32 / 16.0 * std::f32::consts::TAU; let (vx, vy) = (turn.cos(), turn.sin() * 0.7);
+                    let (l, t) = ((0.09 + (h / 5 % 10) as f32 / 90.0) * u, (0.06 + (h / 11 % 5) as f32 / 60.0) * u);
+                    cv.line(px - vx * l + 0.05 * u, py - vy * l + 0.06 * u, px + vx * l + 0.05 * u, py + vy * l + 0.06 * u, t * 1.15, dim(rgb(0x120f0d), 120));
+                    cv.line(px - vx * l, py - vy * l, px + vx * l, py + vy * l, t, dim(c, 255));
+                    cv.line(px - vx * l * 0.8, py - vy * l * 0.8 - t * 0.28, px + vx * l * 0.8, py + vy * l * 0.8 - t * 0.28, t * 0.3, dim(mix(c, rgb(0xffffff), 30), 200));
+                }
             }
             _ => {}
         }
@@ -179,8 +193,8 @@ pub fn above(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     // Where a turret about to be built, or under the pointer, reaches.
     if g.s.player.aim_world {
         let c: C = [255, 214, 120, 190];
-        let mut reach = |k: Kind, x2: i32, y2: i32, dir: u8| {
-            let o = at(x2 * T / 2, y2 * T / 2); let rules = &g.p.combat;
+        let mut reach = |k: Kind, (x, y): (i32, i32), dir: u8| {
+            let o = at(x, y); let rules = &g.p.combat;
             match k {
                 Kind::Turret => ring(cv, o.0, o.1, rules.turret.range as f32 * u, 1.5, c), Kind::Laser => ring(cv, o.0, o.1, rules.laser.range as f32 * u, 1.5, c),
                 Kind::Artillery => { ring(cv, o.0, o.1, rules.artillery.near as f32 * u, 1.5, c); } Kind::Mine => ring(cv, o.0, o.1, rules.mine.reach_x100 as f32 * u / 100.0, 1.5, c),
@@ -193,8 +207,14 @@ pub fn above(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
                 _ => {}
             }
         };
-        if let Some((e, x, y, d)) = g.ghost() { let (w, h) = World::dims(&g.p, e, d); reach(g.p.ents[e as usize].kind, 2 * x + w, 2 * y + h, d); }
-        else if let Some(e) = g.s.world.get(g.entity_under(g.s.player.aim.0, g.s.player.aim.1)) { reach(g.p.ents[e.p as usize].kind, e.cx2(), e.cy2(), e.dir); }
+        // With a turret in hand, those that stand show their reach too.
+        if g.ghost().map_or(false, |k| crate::aims::chooses(g.p.ents[k.0 as usize].kind)) {
+            let m = 40 * T;
+            let (a, b) = (ui.to_world(g, (0, 0)), ui.to_world(g, (ui.w, ui.h)));
+            for id in &g.guns.1 { if let Some(o) = g.s.world.get(*id) { let (x, y) = o.mid(); if x > a.0 - m && y > a.1 - m && x < b.0 + m && y < b.1 + m && g.s.world.is_charted(o.x, o.y) { reach(g.p.ents[o.p as usize].kind, (x, y), o.dir); } } }
+        }
+        if let Some((e, x, y, d)) = g.ghost() { let (w, h) = World::dims(&g.p, e, d); let k = g.p.ents[e as usize].kind; let n = if k == Kind::Mine { g.nudge() } else { (0, 0) }; reach(k, ((2 * x + w) * T / 2 + n.0 as i32, (2 * y + h) * T / 2 + n.1 as i32), d); }
+        else if let Some(e) = g.s.world.get(g.entity_under(g.s.player.aim.0, g.s.player.aim.1)) { reach(g.p.ents[e.p as usize].kind, e.mid(), e.dir); }
         if let Some(c) = g.s.player.hand.get().and_then(|i| g.p.combat.capsule_of[i as usize].as_ref()) {
             let (a, b) = (c.range as f32 * u, c.radius_x100.max(50) as f32 * u / 100.0); let c2 = at(g.s.player.aim.0, g.s.player.aim.1); let ok = g.dist_to(g.s.player.aim.0, g.s.player.aim.1) <= c.range * T;
             ring(cv, ui.w as f32 / 2.0, ui.h as f32 / 2.0, a, 1.5, [255, 214, 120, 130]); ring(cv, c2.0, c2.1, b, 1.5, if ok { [255, 214, 120, 210] } else { [240, 90, 70, 210] });
@@ -226,8 +246,7 @@ pub fn body(g: &Game, at: (i32, i32), x: i32, y: i32, v: &mut Vec<Elem>) {
     let h = (c.items.len() as i32 + 9) / 10 * (crate::ui::S + 1);
     panel(v, R::new(x, y, 432, h + 72), "Your body");
     for (i, s) in c.items.iter().enumerate() { let r = R::new(x + 11 + i as i32 % 10 * (crate::ui::S + 1), y + 40 + i as i32 / 10 * (crate::ui::S + 1), crate::ui::S, crate::ui::S); v.push(Elem::Slot { r, item: s.get(), n: s.n, act: Act::Body(i), dim: false, mark: false }); worn(g, v, r, s); }
-    let left = c.until.saturating_sub(g.s.world.tick) / 60;
-    v.push(Elem::Label { x: x + 14, y: y + h + 48, size: 12, bold: false, text: if c.until > 0 { format!("Shift+click moves a stack.  Gone in {}:{:02}", left / 60, left % 60) } else { "Shift+click moves a stack".into() }, c: SOFT });
+    v.push(Elem::Label { x: x + 14, y: y + h + 48, size: 12, bold: false, text: "Shift+click moves a stack".into(), c: SOFT });
 }
 
 /// The gun rack beside the quickbar, the health bar and the alarms.

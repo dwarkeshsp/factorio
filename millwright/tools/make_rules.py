@@ -56,7 +56,7 @@ it('engine-unit', 'Engine unit', 50, 'engine', '#8a7a5c')
 it('electric-engine-unit', 'Electric engine unit', 50, 'motor', '#6d7f93')
 it('flying-robot-frame', 'Flying robot frame', 50, 'robot', '#b9bfc6')
 it('low-density-structure', 'Low density structure', 50, 'lattice', '#cfa268')
-it('rail', 'Rail', 100, 'rail', '#8c8f92', place='rail')
+it('rail', 'Rail', 100, 'rail', '#8c8f92', 'logistics', place='rail')
 it('rocket-fuel', 'Rocket fuel', 20, 'canister', '#d07a2a', fuel_kj=100000)
 it('rocket-part', 'Rocket part', 5, 'rocket', '#d5d8da')
 it('satellite', 'Satellite', 1, 'satellite', '#d8c070')
@@ -64,7 +64,7 @@ for id, n, c in [('automation', 'Automation', '#e23b35'), ('logistic', 'Logistic
     it(f'{id}-science-pack', f'{n} science pack', 2000 if id == 'space' else 200, 'flask', c)
 things('combat', ('stone-wall', 'Wall', 100), ('gun-turret', 'Gun turret', 50), ('laser-turret', 'Laser turret', 50), ('flamethrower-turret', 'Flamethrower turret', 50), ('radar', 'Radar', 50))
 it('pistol', 'Pistol', 5, 'gun', '#5c5a55', 'combat')
-it('repair-pack', 'Repair pack', 100, 'wrench', '#c9a23c', 'combat')
+it('repair-pack', 'Repair pack', 100, 'wrench', '#c9a23c', 'production')
 it('submachine-gun', 'Submachine gun', 5, 'smg', '#4a4a48', 'combat')
 it('firearm-magazine', 'Firearm magazine', 100, 'bullets', '#d0a040', 'combat')
 it('piercing-rounds-magazine', 'Piercing rounds magazine', 100, 'bullets', '#c04a3a', 'combat')
@@ -154,7 +154,7 @@ e('pumpjack', 'pumpjack', 3, 3, .5, rate=10, power_w=90000, modules=2)
 e('stone-furnace', 'furnace', 2, 2, speed_pm=1000, power_w=90000, burner=True, crafts=['smelt']); e('steel-furnace', 'furnace', 2, 2, speed_pm=2000, power_w=90000, burner=True, crafts=['smelt']); e('electric-furnace', 'furnace', 3, 3, speed_pm=2000, power_w=180000, drain_w=6000, modules=2, crafts=['smelt'])
 e('assembling-machine-1', 'assembler', 3, 3, speed_pm=500, power_w=75000, drain_w=2500, crafts=['craft', 'assemble']); e('assembling-machine-2', 'assembler', 3, 3, speed_pm=750, power_w=150000, drain_w=5000, modules=2, crafts=['craft', 'assemble', 'mix']); e('assembling-machine-3', 'assembler', 3, 3, speed_pm=1250, power_w=375000, drain_w=12500, modules=4, crafts=['craft', 'assemble', 'mix'])
 e('oil-refinery', 'assembler', 5, 5, speed_pm=1000, power_w=420000, drain_w=14000, modules=3, crafts=['oil']); e('chemical-plant', 'assembler', 3, 3, .1, speed_pm=1000, power_w=210000, drain_w=7000, modules=3, crafts=['chem'])
-e('lab', 'lab', 3, 3, speed_pm=1000, power_w=60000, modules=2); e('beacon', 'beacon', 3, 3, .2, power_w=0, drain_w=480000, modules=2, area=9); e('rocket-silo', 'silo', 9, 9, 1, speed_pm=1000, power_w=4000000, drain_w=133000, modules=4, crafts=['rocket']); e('cargo-landing-pad', 'pad', 8, 8, 1, slots=80)
+e('lab', 'lab', 3, 3, speed_pm=1000, power_w=60000, modules=2); e('beacon', 'beacon', 3, 3, .2, power_w=0, drain_w=480000, modules=2, area=9); e('rocket-silo', 'silo', 9, 9, 1, speed_pm=1000, power_w=4000000, drain_w=133000, modules=4, crafts=['rocket']); e('cargo-landing-pad', 'pad', 8, 8, 1, slots=80, logistic='passive')
 e('stone-wall', 'wall', 1, 1); e('gun-turret', 'turret', 2, 2, .5); e('laser-turret', 'laser', 2, 2, .5, power_w=1200000, drain_w=24000, store_kj=801); e('flamethrower-turret', 'flame', 2, 3, .5, fluid=100); e('radar', 'radar', 3, 3, .1, power_w=300000)
 e('tree', 'tree', 1, 1, .55, drops={'wood': 4}); e('rock', 'rock', 2, 2, 2, drops={'stone': 20})
 
@@ -284,6 +284,8 @@ e('roboport', 'roboport', 4, 4, .1, slots=7, supply=50, area=110, power_w=210000
 full_rules.add(it, things, r, e, t, T, I, [(x['id'], x['name'], x['color']) for x in I if x.get('fluid')])
 # `drops_more`: up to so many more of each, different from rock to rock.
 e('dead-tree', 'tree', 1, 1, .5, drops={'wood': 2}); e('huge-rock', 'rock', 3, 3, 3, drops={'stone': 24, 'coal': 24}, drops_more=26)
+# The ship the player came in, and pieces of it: they hold a few things, and mining them gives nothing more.
+e('crash-ship', 'chest', 5, 4, 2, slots=5); e('crash-debris', 'chest', 2, 2, 1, slots=3)
 
 
 def dump(L): return '[\n' + ',\n'.join('  ' + json.dumps(x) for x in L) + '\n ]'

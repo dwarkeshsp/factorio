@@ -74,7 +74,7 @@ impl Game {
     pub fn bound_for(&self, stop: u32) -> usize { self.s.trains.list.iter().filter(|t| t.stop == Some(stop)).count() }
     pub fn stop_full(&self, id: u32) -> bool { self.off(id) || self.stop_limit(id).map_or(false, |k| self.bound_for(id) >= k as usize) }
     /// The train standing at a stop.
-    pub fn train_at(&self, stop: u32) -> Option<&Train> { self.s.trains.list.iter().find(|t| t.stop == Some(stop) && t.doing == Doing::Stop && t.auto) }
+    pub fn train_at(&self, stop: u32) -> Option<&Train> { self.s.trains.list.iter().find(|t| t.stop == Some(stop) && t.at_stop()) }
 
     fn block_free(&self, b: usize, me: u32) -> bool { self.yard.here.get(b).map_or(true, |v| v.iter().all(|i| *i == me)) && self.yard.kept.get(b).map_or(true, |k| *k == 0 || *k == me) }
     pub fn light(&self, id: u32) -> Light { self.light_in(id, &mut vec![]) }
@@ -83,7 +83,8 @@ impl Game {
         if self.told_to(id) { return Light::Red; }
         let b = s.after.unwrap();
         if self.yard.here.get(b).map_or(false, |v| !v.is_empty()) { return Light::Red; }
-        let kept = self.yard.kept.get(b).map_or(false, |k| *k != 0);
+        // Only the signal it will pass turns yellow; the other ways into that block are shut.
+        let kept = match self.yard.kept.get(b) { Some(k) if *k != 0 => { if !self.train(*k).map_or(false, |t| t.route[..t.held.min(t.route.len())].iter().any(|r| self.net.gate(*r).0 == Some(id))) { return Light::Red; } true } _ => false };
         if !s.chain { return if kept { Light::Yellow } else { Light::Green }; }
         if kept { return Light::Yellow; }
         if seen.contains(&id) || seen.len() > 24 { return Light::Green; }
@@ -103,6 +104,8 @@ impl Game {
     pub fn rail_tells(&self, e: &Ent, op: Op, sig: Option<Sig>, o: &mut Signals) {
         let mut tell = |n: i64| if let Some(s) = sig { o.add(s, wrap(n)); };
         match op {
+            // One that the wires hold shut says nothing.
+            Op::Red | Op::Yellow | Op::Green | Op::Blue if self.told_to(e.id) => {}
             Op::Red | Op::Yellow | Op::Green | Op::Blue => { let l = self.light(e.id); if matches!((op, l), (Op::Red, Light::Red) | (Op::Yellow, Light::Yellow) | (Op::Green, Light::Green) | (Op::Blue, Light::Blue)) { tell(1); } }
             Op::TrainCount => tell(self.bound_for(e.id) as i64),
             Op::TrainId => if let Some(t) = self.train_at(e.id) { tell(t.id as i64); },
@@ -206,17 +209,20 @@ impl Game {
     /// A tick of a train that runs by itself.
     pub fn run_train(&mut self, t: &mut Train) {
         let now = self.s.world.tick;
+        // One that is to be taken away comes to a stand and stays.
+        if !self.s.trains.marked.is_empty() && t.cars.iter().any(|c| self.s.trains.marked.contains(&c.id)) { if t.speed > 0 { let (d, _) = self.drive(t, false); let v = (t.speed - d.brake).max(0); self.coast(t, v); } return; }
         match t.doing {
             Doing::Stop => {
                 let ready = match self.order_of(t) { Some(o) => self.holds(t, &o.waits, None, false), None => true };
                 // Leaves at once if the stop it stands at is taken away.
                 let gone = t.stop.map_or(false, |s| self.s.world.get(s).is_none());
-                if (ready && self.guns_parked(t)) || gone { self.depart(t); }
+                if gone || (ready && self.park_guns(t)) { self.depart(t); }
                 return;
             }
-            Doing::NoPath | Doing::Full | Doing::NoOrders | Doing::Idle => { if t.speed > 0 { let (d, _) = self.drive(t, false); let v = (t.speed - d.brake).max(0); self.coast(t, v); } return; }
+            Doing::NoPath | Doing::Full | Doing::NoOrders | Doing::Idle => { if t.stop.map_or(false, |s| self.s.world.get(s).is_none()) { t.stop = None; } if t.speed > 0 { let (d, _) = self.drive(t, false); let v = (t.speed - d.brake).max(0); self.coast(t, v); } return; }
             Doing::Going | Doing::Signal | Doing::NoFuel => {}
         }
+        if t.speed == 0 && !self.park_guns(t) { return; }
         // Is the way still good, and the stop still there?
         let name = match self.order_of(t) { Some(Order { to: Place::Named(n), .. }) => Some(n.clone()), _ => None };
         let lost = match (t.stop, name) { (Some(s), Some(n)) => self.halt(s).map_or(true, |h| h.name != n) || !self.net.stop_at.contains_key(&s), _ => false };
@@ -255,7 +261,6 @@ impl Game {
         let v = Game::sped(&self.p, t, &d, &who, Game::within(left, d.brake)).min(left);
         self.advance(t, v, 0);
     }
-    fn guns_parked(&self, _t: &Train) -> bool { true }
     /// Roll on along what is reserved while braking.
     fn coast(&mut self, t: &mut Train, v: i64) { let left = self.net.total(&t.way) - t.front() + self.net.total(&t.route[..t.held.min(t.route.len())]); let v = v.min(left); self.advance(t, v, 0); }
 
@@ -290,12 +295,14 @@ impl Game {
     fn next_leg(&mut self, t: &mut Train) -> bool {
         let Some(o) = self.order_of(t) else { return false };
         if !o.waits.is_empty() || (t.extra.is_empty() && t.plan.orders.iter().all(|o| o.waits.is_empty()) && t.plan.orders.len() < 2) || t.route.len() > 4000 { return false; }
-        let (at, extra, stop) = (t.at, t.extra.clone(), t.stop.take());
-        self.next_order(t);
-        let Some(o) = self.order_of(t).cloned() else { (t.at, t.extra, t.stop) = (at, extra, stop); return false };
+        let was = (t.at, t.extra.clone(), t.stop, t.cut_in);
+        // Interrupts count here as well.
+        self.turn_over(t, false);
+        t.stop = None;
+        let Some(o) = self.order_of(t).cloned() else { (t.at, t.extra, t.stop, t.cut_in) = was; return false };
         match self.seek(t, &o.to, false) {
             Found::Way { runs, stop, .. } if !runs.is_empty() => { t.route.extend(runs); t.stop = stop; true }
-            _ => { (t.at, t.extra, t.stop) = (at, extra, stop); false }
+            _ => { (t.at, t.extra, t.stop, t.cut_in) = was; false }
         }
     }
     fn arrive(&mut self, t: &mut Train) {
@@ -304,16 +311,14 @@ impl Game {
     }
     fn next_order(&mut self, t: &mut Train) { if !t.extra.is_empty() { t.extra.remove(0); if t.extra.is_empty() { t.cut_in = false; } } else if !t.plan.orders.is_empty() { t.at = (t.at + 1) % t.plan.orders.len(); } }
     /// Leave a station: on to the next order, unless an interrupt comes first.
-    fn depart(&mut self, t: &mut Train) {
+    fn depart(&mut self, t: &mut Train) { self.turn_over(t, true); self.set_out(t); }
+    fn turn_over(&mut self, t: &mut Train, stands: bool) {
         let from = t.stop.and_then(|s| self.halt(s)).map(|h| h.name.clone());
         let signs = t.stop.filter(|s| self.wired(*s) && self.circuit(self.s.world.get(*s).unwrap()).has(Op::SendTrain)).map(|s| self.signals(s)).unwrap_or_default();
         self.next_order(t);
-        let resume = t.stop;
         // Which way it would go now decides whether it is stuck.
-        t.stop = resume;
-        let stuck = t.plan.interrupts.iter().any(|n| self.s.trains.interrupts.get(n).map_or(false, |i| i.when.iter().any(|w| w.what == What::Stuck))) && { let o = self.order_of(t).cloned(); let keep = t.stop.take(); let r = o.map_or(false, |o| !matches!(self.seek(t, &o.to, true), Found::Way { .. })); t.stop = keep; r };
+        let stuck = t.plan.interrupts.iter().any(|n| self.s.trains.interrupts.get(n).map_or(false, |i| i.when.iter().any(|w| w.what == What::Stuck))) && { let o = self.order_of(t).cloned(); let keep = t.stop.take(); let r = o.map_or(false, |o| !matches!(self.seek(t, &o.to, stands), Found::Way { .. })); t.stop = keep; r };
         self.interrupt(t, from.as_deref(), &signs, stuck);
-        self.set_out(t);
     }
     /// Let the first interrupt whose conditions hold break into a train's schedule.
     fn interrupt(&mut self, t: &mut Train, from: Option<&str>, signs: &Signals, stuck: bool) -> bool {
@@ -355,7 +360,9 @@ impl Game {
     pub fn set_out(&mut self, t: &mut Train) {
         let now = self.s.world.tick;
         let was = t.doing;
-        t.stop = None; t.tried = None;
+        // At a station it keeps its place until there is a way on.
+        let here = t.stop.take().filter(|s| t.speed == 0 && matches!(was, Doing::Stop | Doing::Full | Doing::NoPath) && self.net.stop_at.contains_key(s));
+        t.tried = None;
         let Some(o) = self.order_of(t).cloned() else { t.doing = Doing::NoOrders; t.route.clear(); t.held = 0; return };
         let kept = t.route[..t.held.min(t.route.len())].to_vec();
         match self.seek(t, &o.to, t.speed == 0) {
@@ -365,7 +372,7 @@ impl Game {
             }
             f => {
                 let full = matches!(f, Found::Full);
-                t.route.truncate(t.held);
+                t.route.truncate(t.held); t.stop = here;
                 t.doing = if full { Doing::Full } else { Doing::NoPath };
                 if was != t.doing { t.since = now; if !full { let to = match &o.to { Place::Named(n) => format!("has no way to {n}"), _ => "has no way to the spot it was sent to".into() }; self.tell_train(t, &to); } }
             }
@@ -526,12 +533,18 @@ impl Game {
         let Some(old) = self.halt(id).map(|h| h.name.clone()) else { return };
         if old == name || name.is_empty() { return; }
         let ids: Vec<u32> = if all { self.s.world.iter().filter(|e| e.setup.stop.as_ref().map_or(false, |h| h.name == old)).map(|e| e.id).collect() } else { vec![id] };
-        for i in ids { if let Some(h) = self.s.world.get_mut(i).and_then(|e| e.setup.stop.as_mut()) { h.name = name.into(); } }
+        // It takes the color of a stop that has the name already.
+        let like = self.s.world.iter().find_map(|e| e.setup.stop.as_ref().filter(|h| h.name == name).map(|h| h.color));
+        for i in ids { if let Some(h) = self.s.world.get_mut(i).and_then(|e| e.setup.stop.as_mut()) { h.name = name.into(); if let Some(c) = like { h.color = c; } } }
         let left = self.s.world.iter().any(|e| e.setup.stop.as_ref().map_or(false, |h| h.name == old));
         if left { return; }
         let fix = |o: &mut Order| if o.to == Place::Named(old.clone()) { o.to = Place::Named(name.into()); };
         for t in &mut self.s.trains.list { t.plan.orders.iter_mut().for_each(fix); t.extra.iter_mut().for_each(fix); }
         for i in self.s.trains.interrupts.values_mut() { i.orders.iter_mut().for_each(fix); }
+        // Conditions name stations too.
+        let term = |t: &mut Term| if let What::StopFull(n) | What::StopFree(n) | What::At(n) | What::NotAt(n) = &mut t.what { if *n == old { *n = name.into(); } };
+        for t in &mut self.s.trains.list { t.plan.orders.iter_mut().chain(&mut t.extra).flat_map(|o| &mut o.waits).for_each(term); }
+        for i in self.s.trains.interrupts.values_mut() { i.when.iter_mut().chain(i.orders.iter_mut().flat_map(|o| &mut o.waits)).for_each(term); }
     }
     /// What a stop is doing, in words.
     pub fn stop_status(&self, id: u32) -> String {

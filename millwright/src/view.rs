@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 pub type Pic = Rc<(Sprite, Shade)>;
 #[derive(Default)]
-pub struct Sprites { rigs: HashMap<(String, i32), Option<Pic>>, map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, pub cars: HashMap<(String, [u8; 3], i32), Pic>, creatures: HashMap<(u8, u8, u8, i32), Pic>, pub rails: HashMap<(u8, u8, i32), Rc<Sprite>> }
+pub struct Sprites { preys: HashMap<(crate::aims::Prey, i32), Option<Rc<Sprite>>>, rigs: HashMap<(String, i32), Option<Pic>>, map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, pub cars: HashMap<(String, [u8; 3], i32), Pic>, creatures: HashMap<(u8, u8, u8, i32), Pic>, pub rails: HashMap<(u8, u8, i32), Rc<Sprite>> }
 
 impl Sprites {
     pub fn creature(&mut self, q: &crate::combat::UnitP, kind: u8, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((kind, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::creature(q, face, step, z))).clone() }
@@ -28,6 +28,7 @@ impl Sprites {
     /// A robot in the air; None until its picture is baked.
     pub fn flyer(&mut self, item: Id, id: &str, frame: u8, z: i32) -> Option<Pic> { if !pack::has(&format!("{id}/fly/0")) { return None; } Some(self.creatures.entry((210 + (item % 40) as u8, frame, 0, z)).or_insert_with(|| Rc::new(pack::load(&format!("{id}/fly/{frame}"), z).unwrap())).clone()) }
     pub fn icon(&mut self, p: &Protos, i: Id, px: i32) -> Rc<Sprite> { self.icons.entry((i, px)).or_insert_with(|| Rc::new(art::icon(p, i, px))).clone() }
+    pub fn prey(&mut self, p: &Protos, q: crate::aims::Prey, px: i32) -> Option<Rc<Sprite>> { self.preys.entry((q, px)).or_insert_with(|| q.icon(p, px).map(Rc::new)).clone() }
     /// A recipe's picture: its product, marked so that recipes for the same thing can be told apart.
     pub fn recipe(&mut self, p: &Protos, r: usize, px: i32) -> Rc<Sprite> { self.recipes.entry((r, px)).or_insert_with(|| Rc::new(crate::windows::recipe_art(p, r, px))).clone() }
     pub fn entity(&mut self, p: &Protos, id: Id, pose: u8, frame: u8, on: bool, z: i32) -> Pic { self.map.entry((id, pose as u16 | (frame as u16) << 5 | (on as u16) << 10, z)).or_insert_with(|| Rc::new(art::entity(p, id, pose, frame, on, z))).clone() }
@@ -127,14 +128,15 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             Kind::Cliff => crate::terrain::run(w, e) | (hash(3, e.x, e.y) % 2 * 16) as u8,
             // A reactor's lamp shows that it burns, the pipes around it whether they are hot.
             Kind::Reactor => (on != (g.degrees(e) >= heat::WORKS)) as u8,
-            Kind::Tree => (hash(3, e.x, e.y) % if q.id == "tree" { 6 } else { 2 }) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.phase >= Game::PARTS) as u8, Kind::Turret => e.phase as u8, Kind::Laser => ((e.phase + 1) / 2 % 8) as u8, Kind::Gate => e.dir % 2, Kind::Mine => g.armed(e) as u8, Kind::Artillery => (e.phase / 2 % 32) as u8, _ => if e.flip { e.dir + 4 } else { e.dir },
+            Kind::Tree => (hash(3, e.x, e.y) % if q.id == "tree" { 6 } else { 2 }) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Chest if q.id == "crash-debris" => (hash(3, e.x, e.y) % 3) as u8, Kind::Silo => (e.phase >= Game::PARTS) as u8, Kind::Turret => e.phase as u8, Kind::Laser => ((e.phase + 1) / 2 % 8) as u8, Kind::Gate => e.dir % 2, Kind::Mine => g.armed(e) as u8, Kind::Artillery => (e.phase / 2 % 32) as u8, _ => if e.flip { e.dir + 4 } else { e.dir },
         };
         let frame = if q.kind == Kind::Flame { combat_view::sweep(e) } else if q.kind == Kind::Gate { (e.phase * 4 / crate::gates::OPEN).clamp(0, 4) as u8 } else if q.kind.guard() && q.kind != Kind::Laser && q.kind != Kind::Turret { 0 } else if on && q.kind != Kind::Laser { ph } else { 0 };
         let on = if q.kind == Kind::HeatPipe { g.degrees(e) >= heat::WORKS } else { on || q.kind.guard() || q.kind == Kind::Gate };
         (e, if q.kind == Kind::TrainStop { crate::train_view::stop_pic(sp, e, z) } else { sp.entity(p, e.p, pose, frame, on, z) })
     }).collect();
     solid.sort_by_key(|(e, _)| (e.y + e.h, e.x));
-    for (e, s) in &solid { let (sx, sy) = at(e.x, e.y); cv.cast(&s.1, sx, sy); }
+    let lies = |e: &Ent| { let (n, q) = (e.setup.nudge, at(e.x, e.y)); (q.0 + n.0 as i32 * z / T, q.1 + n.1 as i32 * z / T) };
+    for (e, s) in &solid { let (sx, sy) = lies(e); cv.cast(&s.1, sx, sy); }
     // Assembling machines grow a pipe stub at each opening their recipe uses.
     let stubs = |cv: &mut Canvas, e: &Ent, north: bool| if p.ents[e.p as usize].kind == Kind::Assembler && layout_free(p, e.p) || p.ents[e.p as usize].kind == Kind::Drill && !e.fl.is_empty() { for (_, x, y, d) in layout::ports(p, e) { if (d == 0) == north { if let Some(s) = pack::load(&format!("nozzle/{d}/0"), z) { let (sx, sy) = at(x, y); cv.blit(&s.0, sx, sy); } } } };
     let u = z as f32;
@@ -164,7 +166,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let mut next = 0;
     for (e, s) in &solid {
         while next < walkers.len() && (e.y + e.h) * T > walkers[next].0 + T / 4 { let k = &walkers[next]; cv.blit(&k.1 .0, k.2, k.3); next += 1; }
-        let (sx, sy) = at(e.x, e.y);
+        let (sx, sy) = lies(e);
         stubs(cv, e, true);
         match if p.ents[e.p as usize].kind == Kind::Tree { combat_view::withered(g, e) } else { None } { Some(c) => cv.blit_a(&s.0, sx, sy, 255, Some(c)), None => cv.blit(&s.0, sx, sy) }
         stubs(cv, e, false);
@@ -206,7 +208,13 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     crate::robot_view::flying(cv, sp, g, ui);
     let dark = crate::vehicle_view::dark(g, darkness(w.tick));
     if dark > 0 {
-        let mut lights = vec![(ui.w as f32 / 2.0, ui.h as f32 / 2.0, 9.0 * u, 0.75)];
+        // The player's lamp: a glow all around, and a beam the way they look.
+        let mut lights = vec![];
+        if g.s.player.down.is_none() && g.s.garage.pilot.is_none() && g.s.trains.pilot.is_none() {
+            let (sx, sy) = ui.to_screen(g, g.s.player.x, g.s.player.y);
+            let f = [(0.0, -1.0), (0.7, -0.7), (1.0, 0.0), (0.7, 0.7), (0.0, 1.0), (-0.7, 0.7), (-1.0, 0.0), (-0.7, -0.7)][g.s.player.face as usize % 8];
+            for (d, r, k) in [(0.0, 6.0, 0.6), (4.0, 4.0, 0.6), (8.5, 5.5, 0.6)] { lights.push((sx as f32 + f.0 * d * u, sy as f32 + f.1 * d * u, r * u, k)); }
+        }
         crate::vehicle_view::lights(g, ui, &mut lights);
         for e in &list { let q = &p.ents[e.p as usize]; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); let on = e.status == Status::Working || e.status == Status::LowPower;
             let l = match q.kind { Kind::Furnace | Kind::Boiler => (3.2, 0.6), Kind::Lab => (3.6, 0.5), Kind::Reactor => (5.0, 0.8), Kind::Exchanger => (2.6, 0.5), Kind::HeatPipe => (1.3, 0.45), Kind::Lamp => (6.5, 0.95), Kind::Assembler | Kind::Drill | Kind::Pumpjack | Kind::Silo => (2.6, 0.22), _ => continue };
@@ -264,6 +272,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let tint = if bad { rgb(0xff3a2a) } else { rgb(0x58f08a) };
         let (gw, gh) = World::dims(p, e, dir);
         let (sx, sy) = at(x, y);
+        let (sx, sy) = if q.kind == Kind::Mine { let n = g.nudge(); (sx + n.0 as i32 * z / T, sy + n.1 as i32 * z / T) } else { (sx, sy) };
         if q.kind == Kind::Drill { let (ax, ay, a0) = g.drill_area(e, x, y); let (qx, qy) = at(ax, ay); cv.rect(qx, qy, a0 * z, a0 * z, [90, 160, 255, 50]); cv.frame(qx, qy, a0 * z, a0 * z, 1, [150, 200, 255, 200]); }
         // Where power already reaches, for whatever carries or uses it, and the wires a new pole would get.
         if q.kind == Kind::Pole || (q.power > 0 && !q.burner) {
@@ -303,14 +312,14 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         // Corners around whatever is under the pointer.
         let (wx, wy) = g.s.player.aim;
         let id = g.entity_under(wx, wy);
-        let mark = |cv: &mut Canvas, x: i32, y: i32, ew: i32, eh: i32, c: C| { let (sx, sy) = at(x, y); let (pw, phh) = (ew * z, eh * z); let k = (z / 3).max(4); for (cx, cy, dx, dy) in [(sx, sy, 1, 1), (sx + pw, sy, -1, 1), (sx, sy + phh, 1, -1), (sx + pw, sy + phh, -1, -1)] { cv.rect(cx.min(cx + dx * k), cy.min(cy + dy * 2), k, 2, c); cv.rect(cx.min(cx + dx * 2), cy.min(cy + dy * k), 2, k, c); } };
-        if let Some(e) = w.get(id) { mark(cv, e.x, e.y, e.w, e.h, if ui.touch(g, id) { rgb(0xffe27a) } else { rgb(0xff7a6a) });
+        let mark = |cv: &mut Canvas, (sx, sy): (i32, i32), ew: i32, eh: i32, c: C| { let (pw, phh) = (ew * z, eh * z); let k = (z / 3).max(4); for (cx, cy, dx, dy) in [(sx, sy, 1, 1), (sx + pw, sy, -1, 1), (sx, sy + phh, 1, -1), (sx + pw, sy + phh, -1, -1)] { cv.rect(cx.min(cx + dx * k), cy.min(cy + dy * 2), k, 2, c); cv.rect(cx.min(cx + dx * 2), cy.min(cy + dy * k), 2, k, c); } };
+        if let Some(e) = w.get(id) { mark(cv, lies(e), e.w, e.h, if ui.touch(g, id) { rgb(0xffe27a) } else { rgb(0xff7a6a) });
             let q = &p.ents[e.p as usize];
             if q.kind == Kind::Pole { let n = q.supply * z; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); cv.frame(c.0 - n / 2, c.1 - n / 2, n, n, 1, [150, 200, 255, 220]); }
             signs(cv, sp, p, e, &at, z);
             if let Some(t) = g.tunnel(e.p, e.x, e.y, e.dir, e.entrance) { tunnel(cv, at(e.x, e.y), t, z); }
             if q.kind == Kind::Inserter { let o = |k: i32| at(e.x + DX[e.dir as usize] * k, e.y + DY[e.dir as usize] * k); throw(cv, o(-q.range), o(q.range), z); }
-        } else { let (x, y) = (wx.div_euclid(T), wy.div_euclid(T)); if World::ix(x, y).map_or(false, |i| w.ore[i].n > 0) { let near = g.dist_to(x * T + T / 2, y * T + T / 2) * 10 <= p.character.resource_reach_x10 * T; mark(cv, x, y, 1, 1, if near { rgb(0xffe27a) } else { rgb(0xff7a6a) }); } }
+        } else { let (x, y) = (wx.div_euclid(T), wy.div_euclid(T)); if World::ix(x, y).map_or(false, |i| w.ore[i].n > 0) { let near = g.dist_to(x * T + T / 2, y * T + T / 2) * 10 <= p.character.resource_reach_x10 * T; mark(cv, at(x, y), 1, 1, if near { rgb(0xffe27a) } else { rgb(0xff7a6a) }); } }
     }
     if g.s.player.mining.is_some() { let k = (g.s.player.mine_prog * 60 / g.mine_need().max(1)) as i32; let (x, y) = { let q = ui.to_screen(g, g.s.player.x, g.s.player.y); (q.0 - 30, q.1 + z / 2 + 4) }; cv.rect(x - 1, y - 1, 62, 8, EDGE); cv.rect(x, y, k, 6, rgb(0xffe27a)); }
 }

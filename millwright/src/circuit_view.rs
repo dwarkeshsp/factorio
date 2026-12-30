@@ -14,15 +14,15 @@ use serde::{Deserialize, Serialize};
 pub enum At { Main, Stock, Side(u8), Clause(u8), Msg(u8) }
 /// A place in the settings that holds a signal, or a signal or a number.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Spot { Left(At), Right(At), Of(Op), A, B, Out, Send(bool, u8), Const(u8, u8), Index, Count, Time(u8), Part(u8), Packed, Volume, Alert, Icon, MsgIcon(u8) }
+pub enum Spot { Left(At), Right(At), Of(Op), A, B, Out, Send(bool, u8), Const(u8, u8), Index, Count, Time(u8), Part(u8), Packed, Volume, Alert, Icon, MsgIcon(u8), /** A picture to put into the text of a panel: its own, or that of a message. */ Into(Option<u8>) }
 /// A list that drops down from a button.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Menu { Cmp(At), Sum, Index, Way, Instrument, Note }
 /// A text box in one of these windows.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Text { /** The number in the signal window. */ Num, Note, Group(u8), Alert, Panel, Msg(u8), Send(bool, u8), Every, Level(u8), Volume }
+pub enum Text { /** The number in the signal window. */ Num, Note, Group(u8), /** The multiplier of a group. */ Times(u8), Alert, Panel, Msg(u8), Send(bool, u8), Every, Level(u8), Volume }
 impl Text {
-    pub fn number(&self) -> bool { matches!(self, Text::Num | Text::Send(..) | Text::Every | Text::Level(_) | Text::Volume) }
+    pub fn number(&self) -> bool { matches!(self, Text::Num | Text::Send(..) | Text::Every | Text::Level(_) | Text::Volume | Text::Times(_)) }
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Do {
@@ -33,7 +33,7 @@ pub enum Do {
 /// What these windows remember while they are open.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub struct View { pub page: u8, pub want: Option<Spot>, pub chosen: Option<Sig>, pub num: String, pub text: String, pub menu: Option<Menu>, pub top: u8, pub signals: bool }
+pub struct View { pub page: u8, pub want: Option<Spot>, pub chosen: Option<Sig>, pub num: String, pub text: String, pub menu: Option<Menu>, pub top: u8, pub signals: bool, /** Of the signals, those of creatures and the land. */ pub land: bool }
 
 /// What only these windows are made of.
 pub enum Bit {
@@ -115,7 +115,7 @@ impl Spot { /// Can a number stand here instead of a signal?
     fn number(&self) -> bool { matches!(self, Spot::Right(_) | Spot::A | Spot::B | Spot::Index) } }
 
 /// The names of what a speaker plays.
-fn note_name(i: usize, n: usize) -> String {
+pub fn note_name(i: usize, n: usize) -> String {
     match i {
         0 => ["Alarm 1", "Alarm 2", "Buzzer 1", "Buzzer 2", "Buzzer 3", "Siren"][n % 6].into(), 1 => ["Achievement", "New objective", "Research done", "Construction done", "Crafting done"][n % 5].into(),
         2 => ["Kick 1", "Kick 2", "Snare 1", "Snare 2", "Snare 3", "Hat 1", "Hat 2", "Fx", "High Q", "Percussion 1", "Percussion 2", "Crash", "Reverse cymbal", "Clap", "Shaker", "Cowbell", "Triangle"][n % 17].into(),
@@ -152,6 +152,7 @@ impl Sheet<'_> {
     fn text(&mut self, x: i32, y: i32, w: i32, t: Text, now: &str, hint: &'static str) {
         let on = self.field == Some(Field::Circuit(t));
         let mut s = if !on { now.to_string() } else if t == Text::Num { self.view.num.clone() } else { self.view.text.clone() };
+        s = s.replace('\n', " ¶ ");
         // The end of what is being typed stays in sight.
         let most = (w / 8).max(4) as usize; let n = s.chars().count();
         if n > most { s = if on { s.chars().skip(n - most).collect() } else { s.chars().take(most - 1).collect::<String>() + "…" }; }
@@ -196,30 +197,31 @@ impl Ui {
         let k = g.p.ents[e.p as usize].kind;
         if !wirable(k) { return; }
         let page = self.more.circuit.page;
-        v.push(Elem::Glyph { r: R::new(right - 62, y + 4, 28, 26), g: Glyph::Circuit, act: Act::Circuit(Do::Page(1)), on: page == 1, tip: "Circuit network" });
-        if heeds_robots(k) { v.push(Elem::Glyph { r: R::new(right - 92, y + 4, 28, 26), g: Glyph::Robots, act: Act::Circuit(Do::Page(2)), on: page == 2, tip: "Logistic network" }); }
+        v.push(Elem::Glyph { r: R::new(right - 62, y + 4, 28, 26), g: Glyph::Circuit, act: Act::Circuit(Do::Page(1)), on: page > 0, tip: "Circuit network" });
+        if heeds_robots(k) { v.push(Elem::Glyph { r: R::new(right - 92, y + 4, 28, 26), g: Glyph::Robots, act: Act::Circuit(Do::Page(2)), on: page > 0, tip: "Logistic network" }); }
     }
 
     /// How a building is connected: what it does with the signals on its wires, or with what robots have in stock.
     pub fn connection(&self, g: &Game, id: u32, x: i32, y: i32, v: &mut Vec<Elem>) {
         let Some(e) = g.s.world.get(id) else { return };
         let (k, c) = (g.p.ents[e.p as usize].kind, g.circuit(e));
-        panel(v, R::new(x, y, 432, 480), if self.more.circuit.page == 2 { "Logistic network" } else { "Circuit network" });
+        // Conditions on what robots have in stock stand below those on the wires.
+        let robots = heeds_robots(k);
+        let h = if robots { 590.min(self.h - 92 - y) } else { 480 };
+        panel(v, R::new(x, y, 432, h), if robots { "Circuit and logistic network" } else { "Circuit network" });
         let mut b = self.sheet(v);
         let lx = x + 14;
         let mut ly = y + 44;
-        if heeds_robots(k) { b.tab(lx, ly, 150, "Circuit network", Do::Page(1), b.view.page != 2); b.tab(lx + 154, ly, 150, "Logistic network", Do::Page(2), b.view.page == 2); ly += 36; }
-        if b.view.page == 2 && heeds_robots(k) {
-            match g.stock_at(e) { Some(s) => { b.label(lx, ly, SOFT, format!("In a logistic network that holds {} kinds of things", s.0.len())); } None => b.label(lx, ly, BAD, "Not in reach of any logistic network") }
-            ly += 26;
-            b.check(lx, ly, 200, heeds(k).unwrap_or("Enable if"), Do::Robots, c.robots); ly += 32;
-            if c.robots { b.cond(&c, lx + 28, ly, At::Stock); ly += 52; }
-            let _ = ly;
-            b.finish(); return;
-        }
+        let stock = |b: &mut Sheet, y: i32| {
+            b.rule(lx, y, 404); b.head(lx, y + 6, "Logistic network");
+            match g.stock_at(e) { Some(s) => b.label(lx + 150, y + 7, SOFT, format!("robots hold {} kinds of things", s.0.len())), None => b.label(lx + 150, y + 7, BAD, "not in reach of one") }
+            b.check(lx, y + 27, 200, heeds(k).unwrap_or("Enable if"), Do::Robots, c.robots);
+            if c.robots { b.cond(&c, lx + 28, y + 53, At::Stock); }
+        };
         let Some(at) = g.layout.web.at.get(&id) else {
             b.label(lx, ly, BAD, "Not connected"); ly += 22;
             for t in ["Tie a red or a green wire to it: Alt+R or Alt+G takes one in", "hand, then click this and what it should be joined to."] { b.label(lx, ly, SOFT, t); ly += 18; }
+            if robots { stock(&mut b, ly + 10); }
             b.finish(); return;
         };
         let nets: Vec<String> = [(0, "red"), (1, "green")].iter().filter(|n| at[n.0] >= 0).map(|n| format!("{} network {}", n.1, at[n.0] + 1)).collect();
@@ -241,6 +243,7 @@ impl Ui {
             if !on { continue; }
             match r.op {
                 Op::InSides | Op::OutSides => { let n = if r.op == Op::InSides { 0 } else { 2 }; for (i, t) in ["Left if", "Right if"].iter().enumerate() { let cx = lx + 28 + i as i32 * 192; b.label(cx, ly + 12, SOFT, *t); b.cond(&c, cx + 46, ly, At::Side(n + i as u8)); } ly += 48; }
+                Op::OnlyTargets => { b.cond(&c, lx + 28, ly, At::Side(0)); ly += 48; }
                 Op::SetResearch => {
                     b.cond(&c, lx + 28, ly, At::Main);
                     b.button(lx + 200, ly - 4, 190, "Choose the current one", Do::Tech);
@@ -250,9 +253,10 @@ impl Ui {
             }
             if let Some((_, list)) = modes(&g.p, e.p).filter(|m| m.0 == r.op) { let w = 384 / list.len() as i32; for (i, t) in list.iter().enumerate() { b.tab(lx + 28 + i as i32 * (w + 2) - 8, ly, w, t, Do::Mode(i as u8), c.mode == i as u8); } ly += 34; }
         }
+        if robots { stock(&mut b, ly + 2); ly += if c.robots { 98 } else { 56 }; }
         // What is on the wires.
         let (r, n) = g.on_wires(id, 0);
-        let mut sy = (y + 480 - 10 - 40 * ((at[0] >= 0) as i32 + (at[1] >= 0) as i32)).max(ly + 4);
+        let mut sy = (y + h - 10 - 40 * ((at[0] >= 0) as i32 + (at[1] >= 0) as i32)).max(ly + 4);
         for (s, i, h) in [(r, 0, RED), (n, 1, GREEN)] { if at[i] >= 0 { b.strip(g, lx, sy, 404, 1, s, hue_color(h)); sy += 42; } }
         b.finish();
     }
@@ -309,12 +313,12 @@ impl Ui {
             Part::Panel(l) => {
                 b.check(lx, ly, 200, "Always show the text", Do::Always, l.always); b.check(lx + 204, ly, 200, "Show it on the map", Do::OnMap, l.on_map); ly += 32;
                 b.rule(lx, ly, 404); ly += 10;
-                if !wired { b.spot(c, lx, ly, Spot::Icon); b.text(lx + 50, ly + 7, 354, Text::Panel, &l.text, "Text"); ly += 56; b.label(lx, ly, SOFT, "Wired, it shows the first of several messages whose condition holds."); }
+                if !wired { b.spot(c, lx, ly, Spot::Icon); b.text(lx + 50, ly + 7, 296, Text::Panel, &l.text, "Text (Enter: new line)"); b.button(lx + 350, ly + 7, 54, "+ Icon", Do::Spot(Spot::Into(None))); ly += 56; b.label(lx, ly, SOFT, "Wired, it shows the first of several messages whose condition holds."); }
                 else {
                     let top = (b.view.top as usize).min(l.list.len().saturating_sub(1));
                     for (k, m) in l.list.iter().enumerate().skip(top).take(2) {
                         let i = k as u8;
-                        b.spot(c, lx, ly, Spot::MsgIcon(i)); b.text(lx + 50, ly + 7, 354, Text::Msg(i), &m.text, "Text"); ly += 48;
+                        b.spot(c, lx, ly, Spot::MsgIcon(i)); b.text(lx + 50, ly + 7, 296, Text::Msg(i), &m.text, "Text (Enter: new line)"); b.button(lx + 350, ly + 7, 54, "+ Icon", Do::Spot(Spot::Into(Some(i)))); ly += 48;
                         b.label(lx, ly + 12, SOFT, "Shown if"); b.cond(c, lx + 60, ly, At::Msg(i));
                         if k > 0 { b.button(lx + 250, ly + 7, 70, "Up", Do::MsgUp(i)); } b.button(lx + 330, ly + 7, 74, "Remove", Do::DropMsg(i)); ly += 50;
                         b.rule(lx, ly, 404); ly += 8;
@@ -441,7 +445,7 @@ impl Ui {
             // A free slot is always left to fill.
             let rows = ((s.rows.len() as i32 + 10) / 10).clamp(1, 8);
             if ly + 30 + rows * (S + 1) > y + 430 && k > top { break; }
-            b.check(x, ly, 24, "", Do::GroupOn(k as u8), s.on); b.text(x + 30, ly - 1, 280, Text::Group(k as u8), &s.name, "Name of this group");
+            b.check(x, ly, 24, "", Do::GroupOn(k as u8), s.on); b.text(x + 30, ly - 1, 212, Text::Group(k as u8), &s.name, "Name of this group"); b.label(x + 249, ly + 4, SOFT, "×"); b.text(x + 262, ly - 1, 66, Text::Times(k as u8), &crate::personal::times_text(s.times), "1");
             if groups.len() > 1 { b.button(x + 336, ly - 1, 74, "Remove", Do::DropGroup(k as u8)); }
             ly += 30;
             for i in 0..rows * 10 { b.spot(c, x + i % 10 * (S + 1), ly + i / 10 * (S + 1), Spot::Const(k as u8, i as u8)); }
@@ -470,21 +474,24 @@ impl Ui {
         let mut b = self.sheet(v);
         let tabs = TABS.len();
         let on = if b.view.signals { tabs } else { self.tab };
-        for k in 0..=tabs { b.tab(x + 11 + k as i32 * 71, y + 40, 69, if k == tabs { "Signals" } else { ["Logistics", "Machines", "Products", "Combat", "Fluids"][k] }, Do::Tab(k as u8), words.is_empty() && k == on); }
+        let land = b.view.land;
+        for k in 0..=tabs + 1 { let w = if k < 3 { 67 } else { 55 }; b.tab(x + 11 + k as i32 * 56 + (k as i32).min(3) * 12, y + 40, w, if k == tabs { "Signals" } else if k > tabs { "World" } else { ["Logistics", "Machines", "Products", "Combat", "Fluids"][k] }, Do::Tab(k as u8), words.is_empty() && k == on + (on == tabs && land) as usize); }
         b.v.push(Elem::Field { r: R::new(x + 11, y + 72, 200, 24), text: self.search.clone(), hint: "Search (Ctrl+F)", field: Field::Search, on: self.field == Some(Field::Search), all: self.all });
         let now = if fixed { b.view.chosen } else { match c.value(want) { Some(Value::Sig(s)) => Some(s), _ => None } };
         if let Some(s) = now { b.label(x + 224, y + 76, SOFT, format!("Now: {}", s.name(p))); }
         let logic = c.logic(want);
-        let slot = |b: &mut Sheet, s: Sig, xx: i32, yy: i32| b.v.push(Elem::Circuit(Bit::Sign { r: R::new(xx, yy, S, S), sig: Some(s), n: None, act: Act::Circuit(Do::Sig(s)), mark: now == Some(s) }));
+        // There are many signals: their page has smaller slots.
+        let (size, across) = if on == tabs && !land && words.is_empty() { (27, 15) } else { (S, 10) };
+        let slot = |b: &mut Sheet, s: Sig, xx: i32, yy: i32| b.v.push(Elem::Circuit(Bit::Sign { r: R::new(xx, yy, size, size), sig: Some(s), n: None, act: Act::Circuit(Do::Sig(s)), mark: now == Some(s) }));
         let (mut col, mut yy, mut last) = (0, y + 104, None);
         let mut list: Vec<(u32, Sig)> = vec![];
         let hit = |s: Sig| words.is_empty() || s.name(p).to_lowercase().contains(&words);
-        if on == tabs || !words.is_empty() { for k in 0..VIRTUAL.len() { let s = Sig::Virt(k as u8); if s.logic() && !logic.contains(&s) { continue; } if hit(s) { list.push((if s.logic() { 0 } else if k < 13 { 1 } else if k < 39 { 2 } else if k < 48 { 3 } else { 4 }, s)); } } }
-        if on < tabs || !words.is_empty() { let mut m: Vec<(u32, u16, Sig)> = (0..p.items.len()).filter(|i| if words.is_empty() { p.items[*i].tab == TABS[on].0 } else { true }).map(|i| (shelf(p, i as Id), p.order[i], Sig::Item(i as Id))).filter(|x| hit(x.2)).collect(); m.sort_by_key(|x| (x.0, x.1)); list.splice(0..0, m.into_iter().map(|x| (x.0 + 10, x.2))); }
+        if on == tabs || !words.is_empty() { for k in 0..VIRTUAL.len() { let s = Sig::Virt(k as u8); if VIRTUAL[k].0.ends_with("-parameter") || s.logic() && !logic.contains(&s) || words.is_empty() && of_land(k as u8) != land { continue; } if hit(s) { list.push((if s.logic() { 0 } else if k < 13 { 1 } else if k < 39 { 2 } else if k < 48 { 3 } else { 4 }, s)); } } }
+        if on < tabs || !words.is_empty() { let mut m: Vec<(u32, u16, Sig)> = (0..p.raw_items).filter(|i| if words.is_empty() { p.items[*i].tab == TABS[on].0 } else { true }).map(|i| (shelf(p, i as Id), p.order[i], Sig::Item(i as Id))).filter(|x| hit(x.2)).collect(); m.sort_by_key(|x| (x.0, x.1)); list.splice(0..0, m.into_iter().map(|x| (x.0 + 10, x.2))); }
         for (row, s) in list {
-            if col == 10 || (words.is_empty() && last.is_some() && last != Some(row)) { col = 0; yy += S + 1; }
-            if yy + S > y + 470 { break; }
-            slot(&mut b, s, x + 14 + col * (S + 1), yy); col += 1; last = Some(row);
+            if col == across || (words.is_empty() && last.is_some() && last != Some(row)) { col = 0; yy += size + 1; }
+            if yy + size > y + 470 { break; }
+            slot(&mut b, s, x + 14 + col * (size + 1), yy); col += 1; last = Some(row);
         }
         if last.is_none() { b.label(x + 14, yy + 4, SOFT, "Nothing by that name"); }
         if nums {
@@ -523,7 +530,7 @@ impl Ui {
         let (p, ep) = (g.p.clone(), e.p);
         let menu = self.more.circuit.menu.take();
         match d {
-            Do::Page(k) => { let own = own_window(p.ents[ep as usize].kind); let v = &mut self.more.circuit; v.page = if v.page == k && !own { 0 } else { k }; }
+            Do::Page(k) => { let own = own_window(p.ents[ep as usize].kind); let v = &mut self.more.circuit; v.page = if v.page > 0 && !own { 0 } else { k }; }
             Do::Open(m) => if menu != Some(m) { self.more.circuit.menu = Some(m); },
             Do::Choose(m, k) => self.reset(g, |c| { let k = k as usize; match (m, &mut c.part) {
                 (Menu::Cmp(a), _) => if let Some(x) = c.at_mut(a) { x.cmp = Cmp::ALL[k]; }, (Menu::Sum, Part::Arith(a)) => a.sum = Sum::ALL[k], (Menu::Index, Part::Selector(s)) => s.cmp = Cmp::ALL[k],
@@ -531,23 +538,29 @@ impl Ui {
             Do::Spot(s) => {
                 if right { self.reset(g, |c| c.put(s, None)); return; }
                 // Something in the hand is meant to go in.
-                if let Some(i) = g.s.player.hand.get() { self.reset(g, |c| c.put(s, Some(Value::Sig(Sig::Item(i))))); return; }
+                if let (Some(i), false) = (g.s.player.hand.get(), matches!(s, Spot::Into(_))) { if self.twice(g, s, Sig::Item(i)) { return; } self.reset(g, |c| c.put(s, Some(Value::Sig(Sig::Item(i))))); return; }
                 let c = g.circuit(e);
                 let (now, n) = match c.value(s) { Some(Value::Sig(k)) => (Some(k), None), Some(Value::Num(n)) => (None, Some(n)), None => (None, None) };
                 let n = if let (Spot::Const(a, k), Part::Constant { groups, .. }) = (s, &c.part) { Some(groups.get(a as usize).and_then(|x| x.rows.get(k as usize).copied().flatten()).map_or(1, |x| x.1)) } else { n };
                 let v = &mut self.more.circuit;
                 v.want = Some(s); v.chosen = now; v.num = n.map_or(String::new(), |n| n.to_string());
-                match now { Some(Sig::Virt(_)) => v.signals = true, Some(Sig::Item(i)) => { v.signals = false; self.tab = TABS.iter().position(|t| t.0 == p.items[i as usize].tab).unwrap_or(0); } None => {} }
+                match now { Some(Sig::Virt(k)) => { v.signals = true; v.land = of_land(k); } Some(Sig::Item(i)) => { v.signals = false; self.tab = TABS.iter().position(|t| t.0 == p.items[i as usize].tab).unwrap_or(0); } None => {} }
                 self.search.clear();
                 if s.number() || (matches!(s, Spot::Const(..)) && now.is_some()) { self.field = Some(Field::Circuit(Text::Num)); self.all = !self.more.circuit.num.is_empty(); } else { self.field = None; }
             }
             Do::Sig(k) => { let Some(s) = self.more.circuit.want else { return };
+                if let Spot::Into(m) = s {
+                    let t = crate::train_ui::token(&p, k);
+                    self.reset(g, |c| if let Part::Panel(l) = &mut c.part { let to = match m { None => &mut l.text, Some(k) => match l.list.get_mut(k as usize) { Some(m) => &mut m.text, None => return } }; if to.len() + t.len() <= LETTERS { *to += &t; } });
+                    self.circuit_close(); return;
+                }
+                if self.twice(g, s, k) { return; }
                 if matches!(s, Spot::Const(..)) { self.more.circuit.chosen = Some(k); self.field = Some(Field::Circuit(Text::Num)); self.all = true; if right { self.circuit_press(g, Do::Set, false); } return; }
                 self.reset(g, |c| c.put(s, Some(Value::Sig(k)))); self.circuit_close(); }
-            Do::Tab(k) => { self.search.clear(); if self.field == Some(Field::Search) { self.field = None; } let n = TABS.len(); self.more.circuit.signals = k as usize == n; if (k as usize) < n { self.tab = k as usize; } }
+            Do::Tab(k) => { self.search.clear(); if self.field == Some(Field::Search) { self.field = None; } let n = TABS.len(); self.more.circuit.signals = k as usize >= n; self.more.circuit.land = k as usize > n; if (k as usize) < n { self.tab = k as usize; } }
             Do::Set => {
                 let (Some(s), n, k) = (self.more.circuit.want, number(&self.more.circuit.num), self.more.circuit.chosen) else { return };
-                if let Spot::Const(a, i) = s { let Some(k) = k else { g.say("Choose a signal first"); return }; self.reset(g, |c| { c.put(s, Some(Value::Sig(k))); if let Part::Constant { groups, .. } = &mut c.part { if let Some(Some(r)) = groups.get_mut(a as usize).and_then(|x| x.rows.get_mut(i as usize)) { r.1 = n; } } }); }
+                if let Spot::Const(a, i) = s { let Some(k) = k else { g.say("Choose a signal first"); return }; if self.twice(g, s, k) { return; } self.reset(g, |c| { c.put(s, Some(Value::Sig(k))); if let Part::Constant { groups, .. } = &mut c.part { if let Some(Some(r)) = groups.get_mut(a as usize).and_then(|x| x.rows.get_mut(i as usize)) { r.1 = n; } } }); }
                 else { self.reset(g, |c| c.put(s, Some(Value::Num(n)))); }
                 self.circuit_close();
             }
@@ -581,6 +594,14 @@ impl Ui {
             }); }
         }
     }
+    /// A group of constants holds each signal once: say so if this one is already there.
+    fn twice(&self, g: &mut Game, s: Spot, k: Sig) -> bool {
+        let (Spot::Const(a, i), Open::Entity(id)) = (s, self.open) else { return false };
+        let Some(e) = g.s.world.get(id) else { return false };
+        let there = matches!(&g.circuit(e).part, Part::Constant { groups, .. } if groups.get(a as usize).map_or(false, |x| x.rows.iter().enumerate().any(|(j, r)| j != i as usize && r.map_or(false, |r| r.0 == k))));
+        if there { let n = k.name(&g.p); g.say(format!("{n} is already in this group")); }
+        there
+    }
     /// Shut the window in which a signal is chosen.
     pub fn circuit_close(&mut self) { self.more.circuit.want = None; self.more.circuit.menu = None; self.search.clear(); self.field = None; self.all = false; }
     /// Begin typing in one of the text boxes.
@@ -595,7 +616,7 @@ impl Ui {
             (Text::Note, _) => c.note.clone(), (Text::Group(k), Part::Constant { groups, .. }) => groups.get(k as usize).map_or(String::new(), |g| g.name.clone()),
             (Text::Alert, Part::Speaker(s)) => s.text.clone(), (Text::Panel, Part::Panel(l)) => l.text.clone(), (Text::Msg(k), Part::Panel(l)) => l.list.get(k as usize).map_or(String::new(), |m| m.text.clone()),
             (Text::Send(o, k), Part::Decide(d)) => if o { &d.other } else { &d.then }.get(k as usize).map_or(String::new(), |s| s.value.to_string()),
-            (Text::Every, Part::Selector(s)) => s.every.to_string(), (Text::Level(k), Part::Lamp(l)) => l.color[k as usize].to_string(), (Text::Volume, Part::Speaker(s)) => s.volume.to_string(), _ => String::new(),
+            (Text::Every, Part::Selector(s)) => s.every.to_string(), (Text::Level(k), Part::Lamp(l)) => l.color[k as usize].to_string(), (Text::Volume, Part::Speaker(s)) => s.volume.to_string(), (Text::Times(k), Part::Constant { groups, .. }) => groups.get(k as usize).map_or(String::new(), |g| crate::personal::times_text(g.times)), _ => String::new(),
         };
         self.all = t.number() && !self.more.circuit.text.is_empty();
     }
@@ -606,10 +627,11 @@ impl Ui {
         let s = self.more.circuit.text.clone();
         let n = number(&s);
         self.reset(g, |c| match (t, &mut c.part) {
-            (Text::Note, _) => c.note = s, 
+            (Text::Note, _) => c.note = s,
             (Text::Alert, Part::Speaker(k)) => k.text = s, (Text::Panel, Part::Panel(l)) => l.text = s, (Text::Msg(k), Part::Panel(l)) => if let Some(m) = l.list.get_mut(k as usize) { m.text = s; },
             (Text::Send(o, k), Part::Decide(d)) => if let Some(x) = if o { &mut d.other } else { &mut d.then }.get_mut(k as usize) { x.value = n; },
-            (Text::Every, Part::Selector(x)) => x.every = n.max(1), (Text::Level(k), Part::Lamp(l)) => l.color[k as usize] = n.clamp(0, 255) as u8, (Text::Volume, Part::Speaker(k)) => k.volume = n.clamp(0, 100), _ => {}
+            (Text::Every, Part::Selector(x)) => x.every = n.max(1), (Text::Level(k), Part::Lamp(l)) => l.color[k as usize] = n.clamp(0, 255) as u8, (Text::Volume, Part::Speaker(k)) => k.volume = n.clamp(0, 100),
+            (Text::Times(k), Part::Constant { groups, .. }) => if let Some(x) = groups.get_mut(k as usize) { x.times = sum(&s, 1000).map_or(1000, |n| n.clamp(-1_000_000_000, 1_000_000_000) as i32); }, _ => {}
         });
     }
     pub fn circuit_scroll(&mut self, g: &Game, by: i32) -> bool {
@@ -632,8 +654,52 @@ impl Ui {
 }
 impl Game { /// Are red and green wires known yet?
     pub fn has_circuits(&self) -> bool { self.p.techs.iter().position(|t| t.id == "circuit-network").map_or(true, |t| self.s.research.done[t]) } }
-/// A number as typed. The letters k, M and G stand for thousands, millions and billions.
-pub fn number(s: &str) -> i32 {
-    let (s, k) = match s.trim().chars().last() { Some('k' | 'K') => (&s.trim()[..s.trim().len() - 1], 1000), Some('m' | 'M') => (&s.trim()[..s.trim().len() - 1], 1_000_000), Some('g' | 'G') => (&s.trim()[..s.trim().len() - 1], 1_000_000_000), _ => (s.trim(), 1i64) };
-    (s.parse::<i64>().unwrap_or(0).saturating_mul(k)).clamp(i32::MIN as i64, i32::MAX as i64) as i32
+/// A number as typed, or a sum such as 60*5: with + - * / ^ and brackets. The letters k, M and G stand for thousands, millions and billions.
+pub fn number(s: &str) -> i32 { sum(s, 1).unwrap_or(0).clamp(i32::MIN as i64, i32::MAX as i64) as i32 }
+/// What a sum comes to, times `scale`, cut off to a whole number. None if there is nothing to work out. A sign left hanging at the end is passed over.
+pub fn sum(s: &str, scale: i64) -> Option<i64> {
+    // Fractions are kept as such, so that nothing depends on how a machine rounds.
+    type F = (i128, i128);
+    fn tidy(a: Option<i128>, b: Option<i128>) -> Option<F> {
+        let (a, b) = (a?, b?); if b == 0 { return None; }
+        let (mut x, mut y) = (a.unsigned_abs(), b.unsigned_abs()); while y > 0 { (x, y) = (y, x % y); }
+        let g = x.max(1) as i128 * b.signum(); Some((a / g, b / g))
+    }
+    fn suffix(c: &[char], i: &mut usize) -> i128 { let k = match c.get(*i) { Some('k' | 'K') => 1000, Some('m' | 'M') => 1_000_000, Some('g' | 'G') => 1_000_000_000, _ => return 1 }; *i += 1; k }
+    fn atom(c: &[char], i: &mut usize, deep: usize) -> Option<F> {
+        if deep > 20 { return None; }
+        match c.get(*i)? {
+            '-' => { *i += 1; let a = power(c, i, deep + 1)?; Some((-a.0, a.1)) } '+' => { *i += 1; power(c, i, deep + 1) }
+            '(' => { *i += 1; let a = all(c, i, deep + 1)?; if c.get(*i) == Some(&')') { *i += 1; } let k = suffix(c, i); tidy(a.0.checked_mul(k), Some(a.1)) }
+            _ => {
+                let from = *i; let (mut n, mut d, mut dot) = (0i128, 1i128, false);
+                while let Some(ch) = c.get(*i) { if *ch == '.' && !dot { dot = true; } else if let Some(k) = ch.to_digit(10) { if n > 1 << 90 { return None; } n = n * 10 + k as i128; if dot { d *= 10; } } else { break; } *i += 1; }
+                if *i == from { return None; }
+                let k = suffix(c, i);
+                tidy(n.checked_mul(k), Some(d))
+            }
+        }
+    }
+    fn power(c: &[char], i: &mut usize, deep: usize) -> Option<F> {
+        let a = atom(c, i, deep)?;
+        if c.get(*i) != Some(&'^') { return Some(a); }
+        let at = *i; *i += 1;
+        let Some(b) = power(c, i, deep + 1) else { *i = at + 1; return Some(a) };
+        if b.1 != 1 || b.0.abs() > 64 { return None; }
+        let n = b.0.unsigned_abs() as u32; let (x, y) = (a.0.checked_pow(n), a.1.checked_pow(n));
+        if b.0 < 0 { tidy(y, x) } else { tidy(x, y) }
+    }
+    fn terms(c: &[char], i: &mut usize, deep: usize) -> Option<F> {
+        let mut a = power(c, i, deep)?;
+        while let Some(o @ ('*' | '/')) = c.get(*i) { *i += 1; let Some(b) = power(c, i, deep) else { break }; a = if *o == '*' { tidy(a.0.checked_mul(b.0), a.1.checked_mul(b.1))? } else { tidy(a.0.checked_mul(b.1), a.1.checked_mul(b.0))? }; }
+        Some(a)
+    }
+    fn all(c: &[char], i: &mut usize, deep: usize) -> Option<F> {
+        let mut a = terms(c, i, deep)?;
+        while let Some(o @ ('+' | '-')) = c.get(*i) { *i += 1; let Some(b) = terms(c, i, deep) else { break }; let k = if *o == '+' { 1 } else { -1 }; a = tidy(a.0.checked_mul(b.1).and_then(|x| x.checked_add(k * b.0.checked_mul(a.1)?)), a.1.checked_mul(b.1))?; }
+        Some(a)
+    }
+    let c: Vec<char> = s.chars().filter(|c| !c.is_whitespace()).collect();
+    let a = all(&c, &mut 0, 0)?;
+    Some((a.0.checked_mul(scale as i128)? / a.1).clamp(i64::MIN as i128, i64::MAX as i128) as i64)
 }

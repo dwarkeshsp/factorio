@@ -801,7 +801,7 @@ fn a_named_group_of_constants_is_shared_with_requests() {
     let mut s = hands();
     let (a, b, c) = (put(&mut s.g, "constant-combinator", 94, 95, 0), put(&mut s.g, "constant-combinator", 97, 95, 0), put(&mut s.g, "requester-chest", 100, 95, 0));
     let (plate, coal) = (it(&s.g, "iron-plate"), it(&s.g, "coal"));
-    s.g.edit_sections(c, |l| l.push(millwright::personal::Section { name: "Train".into(), on: true, asks: vec![millwright::personal::Ask { item: plate.item().unwrap(), min: 50, max: Some(80) }] }));
+    s.g.edit_sections(c, |l| l.push(millwright::personal::Section { times: 1000, name: "Train".into(), on: true, asks: vec![millwright::personal::Ask { item: plate.item().unwrap(), min: 50, max: Some(80) }] }));
     let group = |s: &Session, id: u32| match set_of(s, id).part { Part::Constant { groups, .. } => groups[0].clone(), _ => unreachable!() };
     // Typing a name that is in use brings what it holds.
     for x in [94, 97] {
@@ -856,4 +856,255 @@ fn pumps_boilers_guns_and_silos_tell_and_heed() {
     let (b, q) = read(&mut g, "artillery-turret", 60, 70, Op::Ammo, None); fill(&mut g, b, "artillery-shell", 7); run(&mut g, 2); assert_eq!(g.signals(q).get(it(&g, "artillery-shell")), 7);
     let (b, q) = read(&mut g, "rocket-silo", 60, 80, Op::Contents, None); fill(&mut g, b, "rocket-fuel", 9); run(&mut g, 2); assert_eq!(g.signals(q).get(it(&g, "rocket-fuel")), 9);
     let (_, q) = read(&mut g, "heat-pipe", 60, 95, Op::Heat, Some(v("T"))); run(&mut g, 2); assert_eq!(g.signals(q).get(v("T")), 15);
+}
+
+// ---- Differences found by a second reading ----
+
+fn drag(s: &mut Session, mods: &[&str], a: (i32, i32), b: (i32, i32)) {
+    let (a, b) = (on(s, a.0, a.1), on(s, b.0, b.1));
+    for m in mods { s.event(&Event::KeyDown { key: m.to_string() }); }
+    s.event(&Event::Move { x: a.0, y: a.1, ticks: 2 }); s.event(&Event::Down { button: "left".into() }); s.run(1);
+    s.event(&Event::Move { x: b.0, y: b.1, ticks: 40 }); s.run(1); s.event(&Event::Up { button: "left".into() }); s.run(1);
+    for m in mods { s.event(&Event::KeyUp { key: m.to_string() }); }
+}
+fn joined(s: &Session, a: (i32, i32), b: (i32, i32)) -> bool { let id = |q: (i32, i32)| s.g.s.world.at(q.0, q.1).map(|e| e.id); let (Some(a), Some(b)) = (id(a), id(b)) else { return false }; s.g.s.world.get(a).unwrap().wires.contains(&b) }
+/// Build every planned pole by hand.
+fn build_poles(s: &mut Session) {
+    let at: Vec<(i32, i32)> = s.g.s.player.plans.ghosts.values().map(|g| (g.x, g.y)).collect();
+    let k = s.g.p.item("small-electric-pole"); s.g.grab(k);
+    for q in at { click(s, q.0, q.1); }
+    key(s, "q");
+}
+
+#[test]
+fn each_with_each_pairs_a_signal_with_its_namesake() {
+    let (a, b, c) = (v("A"), v("B"), v("C"));
+    let (r, g) = (Wires { red: true, green: false }, Wires { red: false, green: true });
+    let work = |sum, out| makes("arithmetic-combinator", Part::Arith(Arith { a: Value::Sig(EACH), a_from: r, sum, b: Value::Sig(EACH), b_from: g, out: Some(out) }), &[(a, 50), (b, 7)], &[(a, 3), (c, 4)]);
+    assert_eq!(work(Sum::Plus, EACH), Signals::of(&[(a, 53), (b, 7), (c, 4)]));
+    assert_eq!(work(Sum::Minus, EACH), Signals::of(&[(a, 47), (b, 7), (c, -4)]));
+    assert_eq!(work(Sum::Times, EACH), Signals::of(&[(a, 150)]));
+    assert_eq!(work(Sum::Plus, v("X")), Signals::of(&[(v("X"), 64)]));
+}
+#[test]
+fn dragging_poles_strings_red_and_green_too() {
+    let mut s = hands();
+    let (a, c) = (put(&mut s.g, "small-electric-pole", 90, 94, 0), put(&mut s.g, "iron-chest", 90, 92, 0));
+    red(&mut s.g, a, c); s.run(1);
+    let k = s.g.p.item("small-electric-pole"); s.g.grab(k);
+    drag(&mut s, &[], (90, 94), (106, 94)); key(&mut s, "q");
+    let mut line: Vec<u32> = s.g.s.world.iter().filter(|e| e.p == s.g.p.ent("small-electric-pole") && e.y == 94).map(|e| e.id).collect();
+    line.sort_by_key(|i| s.g.s.world.get(*i).unwrap().x);
+    assert!(line.len() >= 3 && line[0] == a);
+    for w in line.windows(2) { assert!(tied(&s, w[0], w[1], Hue::Red) && !tied(&s, w[0], w[1], Hue::Green) && s.g.s.world.get(w[0]).unwrap().wires.contains(&w[1])); }
+    // A pole set down by itself takes no red wire, though it is as near.
+    s.g.grab(k); click(&mut s, 94, 97); key(&mut s, "q");
+    let one = s.g.s.world.at(94, 97).unwrap(); assert!(one.cables.is_empty() && !one.wires.is_empty());
+}
+#[test]
+fn dragged_plans_of_poles_carry_the_wires_along() {
+    let mut s = hands();
+    let (a, c) = (put(&mut s.g, "small-electric-pole", 90, 94, 0), put(&mut s.g, "iron-chest", 90, 92, 0));
+    wire(&mut s.g, Hue::Green, (a, 0), (c, 0)); s.run(1);
+    let k = s.g.p.item("small-electric-pole"); s.g.grab(k);
+    drag(&mut s, &["shift"], (94, 94), (99, 94)); key(&mut s, "q");
+    let n = s.g.s.player.plans.ghosts.len(); assert!(n >= 2, "{n}");
+    // The first was not dragged from the one that stands; but copper joins them all.
+    build_poles(&mut s);
+    let mut line: Vec<u32> = s.g.s.world.iter().filter(|e| e.p == s.g.p.ent("small-electric-pole") && e.y == 94).map(|e| e.id).collect();
+    line.sort_by_key(|i| s.g.s.world.get(*i).unwrap().x);
+    for w in line.windows(2) { assert!(s.g.s.world.get(w[0]).unwrap().wires.contains(&w[1])); }
+}
+#[test]
+fn a_print_keeps_copper_as_it_was() {
+    let mut s = hands();
+    // Three poles in a row, the last cut off from the others.
+    for x in [92, 95, 98] { put(&mut s.g, "small-electric-pole", x, 94, 0); }
+    s.g.set_wire((95, 94, 0), (98, 94, 0), Hue::Copper, false); s.run(1);
+    assert!(joined(&s, (92, 94), (95, 94)) && !joined(&s, (95, 94), (98, 94)));
+    key(&mut s, "ctrl+c"); drag(&mut s, &[], (92, 94), (98, 94));
+    let text = s.g.held_print().map(|p| s.g.export_print(p));
+    click(&mut s, 95, 102); key(&mut s, "q");
+    assert_eq!(s.g.s.player.plans.ghosts.len(), 3);
+    build_poles(&mut s);
+    assert!(joined(&s, (92, 102), (95, 102)) && !joined(&s, (95, 102), (98, 102)));
+    // The same through a blueprint string, which lists the wires as the real game does.
+    let id = s.g.import(&text.unwrap(), None).unwrap();
+    let Some(millwright::sheets::What::Print(p)) = s.g.s.player.plans.shelf.get(&id).map(|s| s.what.clone()) else { panic!() };
+    s.g.place_print(&p, 92, 105, 0, "Planned"); s.run(1);
+    build_poles(&mut s);
+    assert!(joined(&s, (92, 105), (95, 105)) && !joined(&s, (95, 105), (98, 105)));
+    // Poles outside the print are joined as ever: the row above is in reach.
+    assert!(joined(&s, (92, 102), (92, 105)));
+}
+#[test]
+fn a_pole_put_in_place_of_another_keeps_its_copper() {
+    let mut s = hands();
+    // The last is out of reach of a small pole and within that of a medium one.
+    for x in [92, 95, 98] { put(&mut s.g, "small-electric-pole", x, 94, 0); }
+    put(&mut s.g, "medium-electric-pole", 95, 86, 0);
+    s.g.set_wire((95, 94, 0), (98, 94, 0), Hue::Copper, false);
+    assert!(!joined(&s, (95, 94), (95, 86)));
+    let k = s.g.p.item("medium-electric-pole"); { let p = s.g.p.clone(); s.g.s.player.add(&p, k, 5); } s.g.grab(k); click(&mut s, 95, 94); key(&mut s, "q");
+    assert_eq!(s.g.p.ents[s.g.s.world.at(95, 94).unwrap().p as usize].id, "medium-electric-pole");
+    assert!(joined(&s, (92, 94), (95, 94)) && !joined(&s, (95, 94), (98, 94)) && joined(&s, (95, 94), (95, 86)));
+}
+#[test]
+fn the_electric_window_tells_what_is_made_and_held() {
+    let mut s = hands();
+    let pole = s.g.s.world.at(100, 100).unwrap().id;
+    let texts = |s: &Session| s.ui.scene(&s.g).iter().filter_map(|e| if let Elem::Label { text, .. } = e { Some(text.clone()) } else { None }).collect::<Vec<String>>();
+    s.ui.show(Open::Power(pole)); s.run(10);
+    assert!(!texts(&s).iter().any(|t| t == "Accumulator charge"), "no accumulators, no third column");
+    let a = put(&mut s.g, "accumulator", 104, 100, 0); s.g.s.world.tick = 60 * 60; s.run(30);
+    // Nothing uses power, so all that the panels give goes into the accumulator.
+    let e = s.g.s.world.get(a).unwrap().clone();
+    let net = s.g.layout.net[pole as usize];
+    assert!(e.prog < 0 && s.g.s.power[net as usize].0 == 0);
+    assert_eq!(s.g.made_now(net), -e.prog);
+    let t = texts(&s);
+    let watts = millwright::windows::watts(-e.prog);
+    assert!(t.iter().any(|x| x.starts_with(&format!("{watts} of "))), "{t:?}");
+    assert_eq!(t.iter().filter(|x| *x == "Accumulator charge").count(), 2, "a bar and a graph");
+    let charge = millwright::windows::joules(e.energy);
+    assert!(t.iter().any(|x| *x == format!("{charge} of 5 MJ")), "{charge} {t:?}");
+    let list = s.g.s.player.history.held.values().next().unwrap().totals(0);
+    assert_eq!(list.len(), 1); assert!(list[0].1 > 0);
+    assert!(s.ui.facts(&s.g, s.g.s.world.get(pole).unwrap(), true).iter().any(|f| f.starts_with(&format!("Production {watts} of "))));
+}
+
+#[test]
+fn number_boxes_take_sums() {
+    use millwright::circuit_view::{number, sum};
+    for (t, n) in [("60*5", 300), ("3*7+7k", 7021), ("(2+3)*4", 20), ("7/2", 3), ("-7/2", -3), ("1.5k", 1500), ("2^10", 1024), ("2*-3", -6), ("10-4-3", 3), ("60*", 60), ("", 0), ("1/0", 0), ("9g", i32::MAX), ("0.1*30", 3), ("1/3*3", 1)] { assert_eq!(number(t), n, "{t}"); }
+    assert_eq!(sum("1.5", 1000), Some(1500));
+    // Typed in a window with the keys as they are.
+    let mut s = hands();
+    let l = put(&mut s.g, "small-lamp", 100, 95, 0); let c = put(&mut s.g, "iron-chest", 96, 95, 0); red(&mut s.g, l, c); s.run(1);
+    click(&mut s, 100, 95); tap(&mut s, Do::Enable);
+    tap(&mut s, Do::Spot(Spot::Right(At::Main)));
+    for k in ["6", "0", "shift+8", "shift+9", "2", "shift+=", "3", "shift+0", "k", "enter"] { key(&mut s, k); }
+    assert_eq!(set_of(&s, l).cond.right, Value::Num(300_000));
+}
+#[test]
+fn sums_and_multipliers_of_requests() {
+    let mut s = hands();
+    let c = put(&mut s.g, "requester-chest", 96, 95, 0); let plate = s.g.p.item("iron-plate"); let gear = s.g.p.item("iron-gear-wheel");
+    let ask = |item, min| millwright::personal::Ask { item, min, max: None };
+    s.g.edit_sections(c, |l| { l.push(millwright::personal::Section { name: "Build".into(), on: true, asks: vec![ask(plate, 40), ask(gear, 3)], times: 1000 }); l.push(millwright::personal::Section { name: "Less".into(), on: true, asks: vec![ask(plate, 30)], times: -1000 }); });
+    s.run(1); click(&mut s, 96, 95);
+    let find = |s: &Session, f: millwright::ui::Field| s.ui.scene(&s.g).iter().find_map(|e| match e { Elem::Field { r, field, .. } if *field == f => Some((r.x + r.w / 2, r.y + r.h / 2)), _ => None }).unwrap();
+    let q = find(&s, millwright::ui::Field::Times(1)); mouse(&mut s, &[], "left", q);
+    for k in ["2", ".", "5", "enter"] { key(&mut s, k); }
+    let want = |s: &Session| { let mut v: Vec<(Id, u32)> = s.g.s.world.get(c).unwrap().setup.wanted().iter().map(|a| (a.item, a.min)).collect(); v.sort(); v };
+    let mut now = vec![(plate, 70), (gear, 7)]; now.sort();
+    assert_eq!(want(&s), now, "2.5 times 40 less 30; 2.5 times 3 cut off");
+    // What two groups of one name hold is the same, the multiplier is each one's own.
+    let d = put(&mut s.g, "requester-chest", 99, 95, 0);
+    s.g.edit_sections(d, |l| l.push(millwright::personal::Section { name: "Build".into(), on: true, asks: vec![ask(plate, 50)], times: 1000 }));
+    assert_eq!(s.g.sections(c)[1].asks, vec![ask(plate, 50)]);
+    assert_eq!((s.g.sections(c)[1].times, s.g.sections(d)[1].times), (2500, 1000));
+}
+#[test]
+fn a_group_of_constants_has_a_multiplier_and_holds_a_signal_once() {
+    let mut s = hands();
+    let (a, b) = (v("A"), v("B"));
+    let c = constant(&mut s.g, 98, 95, &[(a, 5), (b, i32::MAX)]); let p = put(&mut s.g, "small-lamp", 100, 95, 0); red(&mut s.g, c, p); s.run(1);
+    click(&mut s, 98, 95);
+    let q = s.ui.scene(&s.g).iter().find_map(|e| match e { Elem::Field { r, field, .. } if *field == millwright::ui::Field::Circuit(Text::Times(0)) => Some((r.x + 10, r.y + 10)), _ => None }).unwrap();
+    mouse(&mut s, &[], "left", q); text(&mut s, "-2"); key(&mut s, "enter"); s.run(3);
+    assert_eq!(s.g.signals(p), Signals::of(&[(a, -10), (b, 2)]), "values wrap around");
+    // B is there already: a second one is refused.
+    choose(&mut s, Spot::Const(0, 2), "signal b", b); key(&mut s, "enter");
+    assert!(s.g.messages.iter().any(|m| m.0.contains("already in this group")));
+    let Part::Constant { groups, .. } = set_of(&s, c).part else { panic!() };
+    assert_eq!(groups[0].rows.iter().flatten().count(), 2);
+}
+#[test]
+fn guns_tell_of_the_open_magazine_and_flamethrowers_of_their_oil() {
+    let mut g = powered();
+    let (t, q) = (put(&mut g, "gun-turret", 100, 97, 0), probe(&mut g, 104, 97)); red(&mut g, t, q);
+    let m = g.p.item("firearm-magazine");
+    { let e = g.s.world.get_mut(t).unwrap(); e.slots[0] = Stack::new(m, 4); e.held = Stack::new(m, 7); }
+    change(&mut g, t, |c| c.set(Op::Ammo, true, None)); run(&mut g, 2);
+    assert_eq!(g.signals(q), Signals::of(&[(Sig::Item(m), 5)]));
+    let (f, tank, q) = (put(&mut g, "flamethrower-turret", 100, 90, 0), put(&mut g, "storage-tank", 102, 90, 0), probe(&mut g, 106, 93));
+    let _ = tank; red(&mut g, f, q); change(&mut g, f, |c| c.set(Op::Ammo, true, None)); run(&mut g, 1);
+    let oil = g.p.item("crude-oil"); let s = g.layout.seg_of.get(&(f, 0)).unwrap(); g.layout.segs[s].fluid = Some(oil); g.layout.segs[s].amount = g.layout.segs[s].cap / 2; run(&mut g, 2);
+    assert_eq!(g.signals(q).get(Sig::Item(oil)), 50);
+}
+#[test]
+fn both_kinds_of_condition_are_in_one_window() {
+    let mut s = hands();
+    let (i, c) = (put(&mut s.g, "inserter", 98, 95, 1), put(&mut s.g, "iron-chest", 96, 95, 0)); red(&mut s.g, i, c); s.run(1);
+    click(&mut s, 98, 95);
+    let r = s.ui.scene(&s.g).iter().find_map(|e| match e { Elem::Glyph { r, act, .. } if *act == Act::Circuit(Do::Page(1)) => Some(*r), _ => None }).unwrap();
+    mouse(&mut s, &[], "left", (r.x + 5, r.y + 5));
+    tap(&mut s, Do::Enable); tap(&mut s, Do::Robots);
+    number(&mut s, Spot::Right(At::Main), "4"); number(&mut s, Spot::Right(At::Stock), "9");
+    let k = set_of(&s, i);
+    assert!(k.enable && k.robots && k.cond.right == Value::Num(4) && k.stock.right == Value::Num(9));
+}
+#[test]
+fn a_panel_has_pictures_and_several_lines() {
+    let mut s = hands();
+    let p = put(&mut s.g, "display-panel", 98, 95, 0); s.run(1);
+    click(&mut s, 98, 95);
+    let q = s.ui.scene(&s.g).iter().find_map(|e| match e { Elem::Field { r, field, .. } if *field == millwright::ui::Field::Circuit(Text::Panel) => Some((r.x + 10, r.y + 10)), _ => None }).unwrap();
+    mouse(&mut s, &[], "left", q); text(&mut s, "low: "); key(&mut s, "escape");
+    let plate = it(&s.g, "iron-plate"); tap(&mut s, Do::Spot(Spot::Into(None))); tap(&mut s, Do::Tab(2)); key(&mut s, "ctrl+f"); text(&mut s, "iron plate"); tap(&mut s, Do::Sig(plate));
+    mouse(&mut s, &[], "left", q); key(&mut s, "enter"); text(&mut s, "second"); key(&mut s, "escape");
+    let Part::Panel(l) = set_of(&s, p).part else { panic!() };
+    assert_eq!(l.text, "low: [item=iron-plate]\nsecond");
+}
+#[test]
+fn a_steam_engine_tells_what_it_makes_and_could_make() {
+    let mut g = powered();
+    let e = put(&mut g, "steam-engine", 105, 90, 0); put(&mut g, "small-electric-pole", 104, 95, 0); run(&mut g, 1);
+    let s = g.layout.seg_of.get(&(e, 0)).unwrap(); let steam = g.p.steam;
+    { let q = &mut g.layout.segs[s]; q.fluid = Some(steam); q.amount = q.cap; q.hot = q.cap * millwright::heat::STEAM_J; }
+    let ui = millwright::ui::Ui::new(1280, 720);
+    let f = ui.facts(&g, g.s.world.get(e).unwrap(), true);
+    assert!(f.contains(&"Performance 0 kW".to_string()) && f.contains(&"Available performance 900 kW".to_string()), "{f:?}");
+}
+
+#[test]
+fn signals_say_what_a_turret_aims_at() {
+    let mut g = powered();
+    let (t, k) = (put(&mut g, "gun-turret", 100, 97, 0), constant(&mut g, 104, 97, &[])); red(&mut g, t, k);
+    fill(&mut g, t, "firearm-magazine", 10);
+    change(&mut g, t, |c| { c.set(Op::SetTargets, true, None); c.set(Op::OnlyTargets, true, None); c.sides[0] = cond(v("A"), Cmp::More, 0); });
+    let list = |g: &Game| { let s = &g.s.world.get(t).unwrap().setup; (s.targets.iter().map(|q| q.id(&g.p).to_string()).collect::<Vec<_>>(), s.only_targets) };
+    // The largest first, equal ones as listed; what is no enemy or below one does not count.
+    let plate = it(&g, "iron-plate");
+    tell(&mut g, k, &[(v("small-biter"), 2), (v("big-spitter"), 7), (v("medium-biter"), 2), (v("small-worm"), 9), (v("biter-spawner"), 1), (v("big-biter"), -3), (plate, 50)]); run(&mut g, 2);
+    assert_eq!(list(&g), (["small-worm", "big-spitter", "small-biter", "medium-biter", "biter-spawner"].map(String::from).to_vec(), false));
+    // It shoots at the one the signals name, though another is nearer.
+    let stand = |g: &mut Game, id: &str, x: i32| { let u = g.p.combat.units.iter().position(|u| u.id == id).unwrap() as u8; let h = g.hatch(u, x, 97, 0); let l = g.s.combat.units.last_mut().unwrap(); l.stunned = u64::MAX; l.health = 1 << 40; h };
+    let (near, far) = (stand(&mut g, "small-biter", 107), stand(&mut g, "medium-biter", 112));
+    let hurt = |g: &Game, id: u32| (1i64 << 40) - g.s.combat.unit(id).unwrap().health as i64;
+    tell(&mut g, k, &[(v("medium-biter"), 1)]); run(&mut g, 120);
+    assert!(hurt(&g, far) > 0 && hurt(&g, near) == 0);
+    // With nothing of its list there and everything else ignored, it holds its fire.
+    tell(&mut g, k, &[(v("big-biter"), 1), (v("A"), 1)]); run(&mut g, 30);
+    assert_eq!(list(&g), (vec!["big-biter".to_string()], true));
+    let was = (hurt(&g, near), hurt(&g, far)); run(&mut g, 120);
+    assert_eq!((hurt(&g, near), hurt(&g, far)), was);
+    tell(&mut g, k, &[]); run(&mut g, 120);
+    assert_eq!(list(&g), (vec![], false)); assert!(hurt(&g, near) > was.0);
+    assert!(rows(&g.p, g.p.ent("artillery-turret")).iter().all(|r| r.op == Op::Ammo));
+}
+#[test]
+fn a_switch_that_opens_leaves_no_trace_of_the_network_it_joined() {
+    // A lamp in the reach of two poles, which a switch joins and parts again.
+    let mut g = flat();
+    let (a, b) = (put(&mut g, "small-electric-pole", 100, 100, 0), put(&mut g, "small-electric-pole", 104, 100, 0));
+    for q in [a, b] { g.s.world.get_mut(q).unwrap().wires.clear(); }
+    let s = put(&mut g, "power-switch", 101, 103, 0); let l = put(&mut g, "small-lamp", 102, 100, 0);
+    wire(&mut g, Hue::Copper, (a, 0), (s, 0)); wire(&mut g, Hue::Copper, (b, 0), (s, 1)); run(&mut g, 1);
+    assert_eq!(g.layout.nets_of(l).len(), 2);
+    for on in [true, false, true] {
+        part(&mut g, s, Part::Switch { on }); run(&mut g, 2);
+        assert_eq!((g.layout.nets, g.layout.nets_of(l).len()), if on { (1, 1) } else { (2, 2) });
+    }
 }

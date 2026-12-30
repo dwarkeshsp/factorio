@@ -48,6 +48,7 @@ impl Role { /** Has a list of things it asks for. */ pub fn asks(&self) -> bool 
 /// A flying robot: whether it builds or carries, its speed in 1/65536 of a tile a tick, and joules held, used each tick and used for each tile.
 #[derive(Clone, Copy, Debug)]
 pub struct RobotP { pub builds: bool, pub speed: i64, pub battery: i64, pub idle: i64, pub tile: i64 }
+#[derive(Clone)]
 pub struct Item { pub id: String, pub name: String, pub stack: u32, pub icon: String, pub color: [u8; 3], pub fuel_j: i64, pub place: Option<Id>, pub fluid: bool, pub tab: String, pub module: Option<Effect>,
     /// Laid as a floor, the walking speed it gives in percent (0: not a floor); and whether it turns water into land.
     pub floor: i32, pub fills: bool, pub robot: Option<RobotP>,
@@ -83,6 +84,7 @@ impl Kind {
     /// Shoots at enemies by itself.
     pub fn guard(&self) -> bool { matches!(self, Kind::Turret | Kind::Laser | Kind::Flame | Kind::Artillery) }
     pub fn wild(&self) -> bool { matches!(self, Kind::Tree | Kind::Rock | Kind::Nest | Kind::Worm | Kind::Cliff) } }
+#[derive(Clone)]
 pub struct EntP {
     pub id: String, pub name: String, pub kind: Kind, pub w: i32, pub h: i32, pub mine_ticks: i64, pub speed: i32, pub range: i32, pub cycle: i32,
     /// Joules per tick.
@@ -99,6 +101,7 @@ impl EntP {
     /// Makes electricity from steam.
     pub fn turns_steam(&self) -> bool { matches!(self.kind, Kind::Engine | Kind::Turbine) }
 }
+#[derive(Clone)]
 pub struct Tech { pub id: String, pub name: String, pub prereqs: Vec<usize>, /// Recipes, by index.
     pub unlocks: Vec<usize>, pub trigger: Option<(Id, u32)>, pub count: u32, pub unit_ticks: i64, pub packs: Vec<Id>, pub bonus: BTreeMap<String, i64>,
     /// The trigger is a launch into space, not the making of the thing.
@@ -110,12 +113,15 @@ impl Tech {
     pub fn cost(&self, had: u32) -> i64 { match self.grow { Some([a, b, c, d]) => a.saturating_mul(b.saturating_pow(had)).saturating_add(c * had as i64 + d), None => self.count as i64 } }
 }
 
+#[derive(Clone)]
 pub struct Protos {
     pub terms: crate::terms::Terms,
     pub name: String, pub items: Vec<Item>, pub recipes: Vec<Recipe>, pub ents: Vec<EntP>, pub techs: Vec<Tech>, pub character: Character,
     pub start_items: Vec<(Id, u32)>, pub price: Vec<i64>, pub combat: crate::combat::Rules, pub water: Id, pub steam: Id, pub crude: Id, /** Uranium ore, and the acid it takes to mine it. */ pub uranium: Id, pub acid: Id, pub packs: Vec<Id>, /** The place of each item in the game's lists. */ pub order: Vec<u16>, item_ix: HashMap<String, Id>, ent_ix: HashMap<String, Id>,
     /// How many items the rules file has; those after them stand for single armors and vehicles with things in them.
     pub raw_items: usize,
+    /// Where the sheets begin among the items: blueprints, books and planners that lie about as things. See `papers.rs`.
+    pub papers: usize,
 }
 
 fn hex(s: &str) -> [u8; 3] { let v = u32::from_str_radix(&s[1..], 16).expect("colour"); [(v >> 16) as u8, (v >> 8) as u8, v as u8] }
@@ -168,7 +174,7 @@ impl Protos {
                 "rail" => Rail, "train_stop" => TrainStop, "signal" => Signal, "chain_signal" => ChainSignal, "combinator" => Combinator, "switch" => Switch, "speaker" => Speaker, "panel" => Panel, "reactor" => Reactor, "heat_pipe" => HeatPipe, "exchanger" => Exchanger, "turbine" => Turbine, "gate" => Gate, "mine" => Mine, "artillery" => Artillery, "cliff" => Cliff, k => return Err(format!("unknown entity type {k}")),
             };
             let item = items.iter().position(|t| t.place == Some(i as Id)).map(|p| p as Id);
-            let name = item.map(|p| items[p as usize].name.clone()).unwrap_or_else(|| raw.combat.name(&x.id).unwrap_or(match x.id.as_str() { "tree" => "Tree", "dead-tree" => "Dead tree", "cliff" => "Cliff", "huge-rock" => "Huge rock", _ => "Rock" }).into());
+            let name = item.map(|p| items[p as usize].name.clone()).unwrap_or_else(|| raw.combat.name(&x.id).unwrap_or(match x.id.as_str() { "tree" => "Tree", "dead-tree" => "Dead tree", "cliff" => "Cliff", "huge-rock" => "Huge rock", "crash-ship" => "Wreck of the spaceship", "crash-debris" => "Piece of the wreck", _ => "Rock" }).into());
             ents.push(EntP {
                 id: x.id.clone(), name, kind, w: x.w, h: x.h, mine_ticks: x.mine_ms * 60 / 1000, speed: x.speed, range: x.range, cycle: x.cycle,
                 power: x.power_w / 60, drain: x.drain_w / 60, burner: x.burner, slots: x.slots, wire_x10: x.wire_x10, supply: x.supply, fluid: x.fluid,
@@ -193,9 +199,10 @@ impl Protos {
         let (mut combat, mut techs) = (raw.combat, techs); combat.index(&ents, &items)?;
         raw.world.apply(&mut techs, &mut combat);
         let order = crate::circuits::order(&items);
-        let mut p = Protos { terms: raw.world, order, combat, water, steam, crude, uranium, acid, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix, raw_items };
+        let mut p = Protos { terms: raw.world, order, combat, water, steam, crude, uranium, acid, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix, raw_items, papers: 0 };
         p.set_prices();
         p.add_loaded();
+        p.add_papers();
         Ok(p)
     }
 

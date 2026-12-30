@@ -13,7 +13,7 @@ pub struct Job { pub recipe: u16, pub steps: Vec<(u16, u32)>, pub used: Vec<(Id,
 
 /// What a quickbar slot leads to: an item, or a planning tool or blueprint.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Link { Item(Id), Tool(Tool) }
+pub enum Link { Item(Id), Tool(Tool), /** A remote with its own spidertrons, by its number in `Garage::remotes`. */ Spiders(u32) }
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Player {
@@ -113,7 +113,7 @@ impl Player {
 }
 
 /// How far an entity's solid part sits inside its tiles; None if it can be walked over.
-pub fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Rail | Kind::Belt | Kind::Underground | Kind::Splitter | Kind::HeatPipe | Kind::Mine => None, Kind::Pole | Kind::Inserter | Kind::Signal | Kind::ChainSignal => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
+pub fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Rail | Kind::Belt | Kind::Underground | Kind::Splitter | Kind::HeatPipe | Kind::PipeGround | Kind::Mine => None, Kind::Pole | Kind::Inserter | Kind::Signal | Kind::ChainSignal => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
 const HALF: i32 = 51;
 /// Whether the player must move for something to be built, and where to.
 enum Aside { Stay, To(i32, i32), Stuck }
@@ -162,7 +162,8 @@ impl Game {
         let (mut dx, mut dy) = (k[1] as i32 - k[3] as i32, k[2] as i32 - k[0] as i32);
         let at = self.s.player.tile();
         let floor = self.s.world.floor.get(&at).map_or(100, |i| self.p.items[*i as usize].floor.max(100));
-        let sp = self.p.character.walk * self.s.player.slow.0 as i32 / 100 * floor / 100 * (100 + self.s.garage.aid.legs as i32) / 100;
+        let shot = if self.s.player.shot_slow.1 > self.s.world.tick { self.s.player.shot_slow.0 as i32 } else { 100 };
+        let sp = self.p.character.walk * self.s.player.slow.0 as i32 / 100 * shot / 100 * floor / 100 * (100 + self.s.garage.aid.legs as i32) / 100;
         self.s.player.walking = dx != 0 || dy != 0;
         if self.s.player.walking {
             self.s.player.face = [[7, 0, 1], [6, self.s.player.face, 2], [5, 4, 3]][(dy.signum() + 1) as usize][(dx.signum() + 1) as usize];
@@ -198,9 +199,10 @@ impl Game {
         let (tx, ty) = (wx.div_euclid(T), wy.div_euclid(T));
         let id = self.s.world.id_at(tx, ty);
         if id != 0 { return id; }
-        for y in (ty..=ty + 2).rev() { for x in [tx, tx - 1, tx + 1] {
+        for y in (ty - 1..=ty + 2).rev() { for x in [tx, tx - 1, tx + 1] {
             let Some(e) = self.s.world.at(x, y) else { continue };
             let (dx, dy) = (wx - (x * T + T / 2), wy - (y * T + T / 2));
+            if e.setup.nudge != (0, 0) { let m = e.mid(); if (wx - m.0).abs() <= T * 2 / 5 && (wy - m.1).abs() <= T * 2 / 5 { return e.id; } }
             if self.p.ents[e.p as usize].kind == Kind::Tree && dx.abs() <= T * 4 / 5 && (-T * 2..=T / 2).contains(&dy) { return e.id; }
         } }
         self.track_under(wx, wy)
@@ -209,7 +211,7 @@ impl Game {
     /// Is there anything under this point that the right button does something with?
     pub fn minable(&self, wx: i32, wy: i32) -> bool {
         let t = (wx.div_euclid(T), wy.div_euclid(T));
-        self.entity_under(wx, wy) != 0 || self.coach_under(wx, wy).is_some() || self.car_under(wx, wy).is_some() || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.s.player.plans.floors.contains_key(&crate::plans::tile(t.0.clamp(0, SIZE - 1), t.1.clamp(0, SIZE - 1))) || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
+        self.entity_under(wx, wy) != 0 || self.coach_under(wx, wy).is_some() || self.car_under(wx, wy).is_some() || self.coach_ghost_at(wx, wy).is_some() || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.s.player.plans.floors.contains_key(&crate::plans::tile(t.0.clamp(0, SIZE - 1), t.1.clamp(0, SIZE - 1))) || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
             || self.by_hand(t.0, t.1) || self.fish_near(wx, wy, T).is_some()
     }
 
@@ -220,6 +222,7 @@ impl Game {
             if let Some((id, _, _)) = pl.mining.filter(|m| m.0 != 0) { let k = pl.mine_prog * 100 / self.mine_need().max(1); if k >= 20 { if let Some(e) = self.s.world.get(id) { let n = self.p.ents[e.p as usize].name.to_lowercase(); self.say(format!("Stopped mining the {n} at {k}%: hold until it is gone")); } } }
             self.s.player.mining = None; self.s.player.mine_prog = 0; self.s.player.mined = false; self.s.garage.mining = None; return;
         }
+        if self.coach_under(self.s.player.aim.0, self.s.player.aim.1).is_none() && self.unplan_coach(self.s.player.aim.0, self.s.player.aim.1) { self.s.player.right = false; return; }
         if self.mine_coach() || self.mine_car() || self.loot() { return; }
         if self.paving().is_some() { self.unpave(); return; }
         let pl = &self.s.player;
@@ -306,7 +309,11 @@ impl Game {
         let e = self.s.world.get(id).unwrap().clone();
         let q = &p.ents[e.p as usize];
         let gain = self.stacks(&e);
-        if !self.s.player.fits(&p, &self.contents(&e)) { self.say("Inventory is full"); return; }
+        if !self.s.player.fits(&p, &self.contents(&e)) {
+            // What a full chest holds goes into the bag as far as there is room; the chest stays with the rest.
+            if matches!(q.kind, Kind::Chest | Kind::Pad) { for (k, s) in e.slots.iter().enumerate().filter(|(_, s)| s.n > 0) { let n = self.s.player.stow(&p, *s); if n > 0 { self.gained(s.item, n); let o = self.s.world.get_mut(id).unwrap(); o.slots[k].n -= n; if o.slots[k].n == 0 { o.slots[k] = Stack::default(); } } } }
+            self.say("Inventory is full"); return;
+        }
         if !q.drops.is_empty() { for (i, n) in self.drops_of(&e) { self.s.player.add(&p, i, n); self.s.stats.hand_mined[i as usize] += n as u64; self.made(i, n, false); self.gained(i, n); } }
         for s in gain { self.s.player.stow(&p, s); self.gained(s.item, s.n); }
         if q.item.is_some() { let g = self.as_ghost(&e); self.did("Removed", vec![Step::Del(g)]); }
@@ -340,7 +347,18 @@ impl Game {
             let mut e2 = Ent { p: e, x, y, w, h, dir, ..Ent::default() }; e2.fl = vec![(0, 0)];
             return would_mix(&self.s.world, &self.p, &self.layout, &e2).map(|_| "That would join pipes holding different fluids");
         }
+        if self.p.ents[e as usize].kind == Kind::Mine && self.mine_clash(x, y) { return Some("Something is in the way"); }
         self.no_room(e, x, y, dir, self.flip_for(e))
+    }
+    /// Where in its tile a mine set down at the pointer would lie.
+    pub fn nudge(&self) -> (i16, i16) { let (x, y) = self.s.player.aim; ((x.rem_euclid(T) - T / 2) as i16, (y.rem_euclid(T) - T / 2) as i16) }
+    /// Would a mine at the pointer lie on something in one of the tiles around?
+    fn mine_clash(&self, x: i32, y: i32) -> bool {
+        let m = self.s.player.aim;
+        (y - 1..=y + 1).any(|ty| (x - 1..=x + 1).any(|tx| (tx, ty) != (x, y) && self.s.world.at(tx, ty).map_or(false, |o| {
+            let k = self.p.ents[o.p as usize].kind;
+            if k == Kind::Mine { let c = o.mid(); (c.0 - m.0).abs() < T * 4 / 5 && (c.1 - m.1).abs() < T * 4 / 5 } else { k != Kind::Tree && juts(m, (o.x, o.y, o.w, o.h)) }
+        })))
     }
     /// The thing in hand would take the place of what is under the pointer, were it within reach.
     pub fn upgrade_too_far(&self) -> bool {
@@ -453,10 +471,10 @@ impl Game {
         let Some(o) = self.s.world.at(x, y) else { return false };
         let (a, b) = (&self.p.ents[e as usize], &self.p.ents[o.p as usize]);
         let pair = |x: Kind, y: Kind| (a.kind, b.kind) == (x, y) || (a.kind, b.kind) == (y, x);
-        let mixed = pair(Kind::Pipe, Kind::PipeGround) || pair(Kind::Wall, Kind::Gate);
+        let mixed = pair(Kind::Pipe, Kind::PipeGround) || pair(Kind::Wall, Kind::Gate) || pair(Kind::Engine, Kind::Turbine) && (o.w, o.h) == World::dims(&self.p, e, dir);
         if mixed && (o.x, o.y) == (x, y) { return true; }
         let same = a.kind == b.kind || matches!((a.kind, b.kind), (Kind::Signal, Kind::ChainSignal) | (Kind::ChainSignal, Kind::Signal)) || (is_belt(a.kind) && is_belt(b.kind) && a.w == 1 && b.w == 1);
-        same && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Signal | Kind::ChainSignal) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter)))
+        same && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Pole | Kind::Drill | Kind::Signal | Kind::ChainSignal) && (a.kind != Kind::Drill || o.p == e) && (a.kind != Kind::Pole || a.w == 1) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter | Kind::Drill)))
     }
 
     pub fn drag_build(&mut self) { self.build_at_aim(); }
@@ -475,7 +493,7 @@ impl Game {
         if matches!(self.p.ents[e as usize].kind, Kind::Underground | Kind::PipeGround) && self.drag_under(e) { return; }
         let q = &self.p.ents[e as usize];
         // While dragging, poles are spaced as far apart as their wires allow.
-        if q.kind == Kind::Pole { if let Some((lx, ly)) = self.s.player.last_built { let d = ((x - lx).pow(2) + (y - ly).pow(2)) * 100; let step = q.wire_x10 - 5; if d < (step - 10).max(10).pow(2) { return; } } }
+        if q.kind == Kind::Pole { if let Some((lx, ly)) = self.s.player.last_built { let d = ((x - lx).pow(2) + (y - ly).pow(2)) * 100; if d <= (q.wire_x10 - 10).max(0).pow(2) { return; } } }
         self.build(true);
     }
     /// Dragging on with something that runs below ground: each piece goes as far from the last as it reaches, and the next pair starts right behind it. Returns whether there is nothing more to do.
@@ -538,10 +556,13 @@ impl Game {
     pub fn plan_at_aim(&mut self, force: u8) -> bool {
         let Some((e, x, y, dir)) = self.ghost() else { return false };
         if self.s.player.last_built == Some((x, y)) { return false; }
-        self.s.player.last_built = Some((x, y));
+        let from = self.s.player.last_built.replace((x, y));
         if self.p.ents[e as usize].kind == Kind::Belt && self.s.player.line.is_none() { self.s.player.line = Some((x, y)); }
         let entrance = self.goes_down(e, x, y, dir);
-        let done = self.place_ghost(Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip: self.flip_for(e), ties: vec![] }, force);
+        let mut set = Settings::default();
+        if self.p.ents[e as usize].kind == Kind::Mine { set.setup.nudge = self.nudge(); }
+        let done = self.place_ghost(Ghost { p: e, x, y, dir, entrance, set, mods: vec![], flip: self.flip_for(e), ties: vec![], strung: false }, force);
+        if done && self.p.ents[e as usize].kind == Kind::Pole { self.drag_wires(from, (x, y)); }
         // Easily taken for the real thing.
         if let (true, crate::plans::Tool::Ghost(i)) = (done, self.s.player.tool) { let n = self.p.items[i as usize].name.to_lowercase(); self.say(format!("You have no {n}: only planned it, as a ghost")); }
         done
@@ -580,35 +601,50 @@ impl Game {
             let left = self.s.world.at(x, y).map(|o| &self.p.ents[o.p as usize]).filter(|q| matches!(q.kind, Kind::Tree | Kind::Rock)).map(|q| q.name.to_lowercase());
             // A line begun on the last piece of an older one is no mistake.
             let same = self.s.world.at(x, y).map_or(false, |o| o.p == e && (o.x, o.y) == (x, y));
+            // A line of poles may start from one that stands, and goes on with its wires.
+            if same && self.p.ents[e as usize].kind == Kind::Pole { self.s.player.last_built = Some((x, y)); }
             if !quiet { if !same { self.say(why); } } else if let Some(n) = left { self.say(format!("Something is in the way: left a gap at the {n}")); }
             return false;
         }
         let p = self.p.clone();
         let item = self.s.player.hand.item;
         let kind = p.ents[e as usize].kind;
-        let mut steps = vec![];
+        let (mut steps, mut was) = (vec![], None);
         if let Some(belts) = self.belts_under(e, x, y, dir) {
-            for id in belts { let o = self.s.world.get(id).unwrap().clone(); steps.push(Step::Del(self.as_ghost(&o))); for s in self.stacks(&o) { self.s.player.stow(&p, s); } self.s.world.remove(id); }
+            for id in belts { let o = self.s.world.get(id).unwrap().clone(); steps.push(Step::Del(self.as_ghost(&o))); let had = self.stacks(&o); self.s.world.remove(id); for s in had { self.hand_over(s); } }
         }
         if self.s.world.at(x, y).is_some() {
             let old = self.s.world.at(x, y).unwrap().clone();
-            if old.p == e { let o = self.s.world.get_mut(old.id).unwrap(); o.dir = dir; self.s.world.version += 1; self.s.player.last_built = Some((x, y)); return true; }
+            if old.p == e {
+                let from = (old.dir, old.flip, old.entrance);
+                self.s.world.get_mut(old.id).unwrap().dir = dir; self.s.world.version += 1; self.s.player.last_built = Some((x, y));
+                self.did("Turned", vec![Step::Turn { x, y, from, to: (dir, from.1, from.2) }]);
+                return true;
+            }
             let (id, spare) = self.swap_in(old.id, e, dir);
             self.worn(id, self.s.player.hand.hurt);
-            for s in spare { self.s.player.stow(&p, s); }
+            for s in spare { self.hand_over(s); }
+            was = Some(old);
             if kind == Kind::PipeGround { dir = (dir + 2) % 4; self.s.player.hand_dir = dir; }
             if let Some(w) = self.s.player.plans.wants.get(&id) { let m = w.3.clone(); self.ask_modules(id, m, true); }
         } else {
             let entrance = self.goes_down(e, x, y, dir);
             let (id, lying) = self.raise(e, x, y, dir, entrance, self.flip_for(e));
+            if kind == Kind::Mine { let n = self.nudge(); self.s.world.get_mut(id).unwrap().setup.nudge = n; }
             self.worn(id, self.s.player.hand.hurt);
-            for s in lying { self.s.player.add(&p, s.item, s.n); }
+            for s in lying { self.hand_over(s); }
             if kind == Kind::PipeGround { dir = (dir + 2) % 4; self.s.player.hand_dir = dir; }
         }
         if kind == Kind::Belt && self.s.player.line.is_none() { self.s.player.line = Some((x, y)); }
         let id = self.s.world.id_at(x, y);
-        let g = self.as_ghost(self.s.world.get(id).unwrap());
-        self.did(&format!("Built {}", p.ents[e as usize].name), { steps.push(Step::Add(g)); steps });
+        if kind == Kind::Pole { self.drag_wires(self.s.player.last_built, (x, y)); }
+        let now = self.s.world.get(id).unwrap();
+        match was {
+            // Undoing a replacement orders the old thing back.
+            Some(o) if family(&p, o.p, e) => { if o.dir != now.dir { steps.push(Step::Turn { x, y, from: (o.dir, o.flip, o.entrance), to: (now.dir, now.flip, now.entrance) }); } steps.push(Step::Upgrade { x, y, to: e, from: Some(o.p) }); }
+            _ => steps.push(Step::Add(self.as_ghost(now))),
+        }
+        self.did(&format!("Built {}", p.ents[e as usize].name), steps);
         self.fill_ghosts(id, true);
         if let Some(k) = self.s.player.history.placed.get_mut(e as usize) { *k += 1; }
         self.s.player.hand.n -= 1;
@@ -627,11 +663,12 @@ impl Game {
         let p = self.p.clone();
         let (w, h) = World::dims(&p, e, dir);
         let step = self.aside(e, x, y, w, h);
+        self.s.combat.clear_ruins(x, y, w, h);
         let id = self.s.world.place_raw(&p, e, x, y, dir);
         { let n = self.s.world.get_mut(id).unwrap(); n.entrance = entrance; n.flip = flip; }
         if let Aside::To(px, py) = step { self.s.player.x = px; self.s.player.y = py; }
-        if p.ents[e as usize].kind == Kind::Pole { self.s.world.wire_up(&p, id); }
-        (id, cover(&p, &Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip, ties: vec![] }).into_iter().filter_map(|t| self.s.world.ground.remove(&t).map(|i| Stack::new(i, 1))).collect())
+        if p.ents[e as usize].kind == Kind::Pole { self.string_pole(id); }
+        (id, cover(&p, &Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip, ties: vec![], strung: false }).into_iter().filter_map(|t| self.s.world.ground.remove(&t).map(|i| Stack::new(i, 1))).collect())
     }
     /// Put a building in the place of another of its family, with what that held and was set to. Returns it, and what is left over: the old building and whatever no longer fits.
     pub fn swap_in(&mut self, old: u32, e: Id, dir: u8) -> (u32, Vec<Stack>) {
@@ -650,7 +687,11 @@ impl Game {
         if p.ents[old.p as usize].kind == kind { n.entrance = old.entrance; } else if kind == Kind::Underground { n.entrance = down; }
         if kind == Kind::Chest { let k = p.ents[e as usize].slots; spare.extend(n.slots.drain(k.min(n.slots.len())..)); n.slots.resize(k, Stack::default()); }
         n.fl = old.fl; n.flip = old.flip;
+        // Work under way goes on.
+        if kind == p.ents[old.p as usize].kind && old.recipe.map_or(true, |r| p.makes(e, r as usize)) { n.active = old.active; n.prog = old.prog; n.bonus = old.bonus; }
+        if p.ents[e as usize].burner == p.ents[old.p as usize].burner { n.energy = old.energy; n.energy_max = old.energy_max; }
         self.tie_up(id, &ties);
+        if kind == Kind::Pole { self.string_further(id, old.p); }
         let n = self.s.world.get_mut(id).unwrap();
         // Modules move across as far as there are slots; a recipe the new machine cannot make is dropped.
         let mut mods = old.mods; let k = n.mods.len().min(mods.len()); for (i, m) in mods.drain(..k).enumerate() { n.mods[i] = m; }
@@ -666,7 +707,7 @@ impl Game {
         let Some(e) = self.s.world.get_mut(id) else { return };
         let q = &p.ents[e.p as usize];
         let piped = e.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid());
-        if !matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Drill | Kind::Pumpjack | Kind::Tank | Kind::Mover | Kind::PipeGround | Kind::Combinator) && !(q.kind == Kind::Assembler && (piped || !layout_free(&p, e.p))) { return; }
+        if !matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Drill | Kind::Pumpjack | Kind::Tank | Kind::Mover | Kind::PipeGround | Kind::Boiler | Kind::Exchanger | Kind::Combinator) && !(q.kind == Kind::Assembler && (piped || !layout_free(&p, e.p))) { return; }
         if !e.fl.is_empty() {
             // What a pipe held stays behind in the pipes it leaves.
             let mut to = e.clone();
@@ -678,7 +719,11 @@ impl Game {
             e.fl = to.fl;
         }
         let e = self.s.world.get_mut(id).unwrap();
-        if q.kind == Kind::Underground { e.entrance = !e.entrance; e.dir = (e.dir + 2) % 4; } else { let by = if q.w != q.h { 2 } else if back { 3 } else { 1 }; e.dir = (e.dir + by) % 4; }
+        if q.kind == Kind::Underground {
+            // Both ends of a tunnel turn together, so that it runs the other way.
+            let pair = e.pair;
+            for k in [id, pair] { if let Some(e) = self.s.world.get_mut(k).filter(|_| k != 0) { e.entrance = !e.entrance; e.dir = (e.dir + 2) % 4; } }
+        } else { let by = if q.w != q.h { 2 } else if back { 3 } else { 1 }; e.dir = (e.dir + by) % 4; }
         self.s.world.version += 1;
     }
 
@@ -726,7 +771,7 @@ impl Game {
     pub fn pick_ground(&mut self) {
         let (x, y) = self.s.player.tile();
         let p = self.p.clone();
-        for ty in y - 2..=y + 2 { for tx in x - 2..=x + 2 {
+        for ty in y - 1..=y + 1 { for tx in x - 1..=x + 1 {
             if let Some(i) = self.s.world.ground.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 1 { self.s.world.ground.remove(&(tx, ty)); self.gained(i, 1); } }
             let id = self.s.world.id_at(tx, ty);
             if id != 0 && is_belt(p.ents[self.s.world.get(id).unwrap().p as usize].kind) {
@@ -798,10 +843,29 @@ impl Game {
             self.say(format!("Not enough ingredients to craft {}{lack}", p.recipes[r].name)); }
         done
     }
+    /// Into the inventory; what has no room there falls on the ground.
+    pub fn hand_over(&mut self, s: Stack) {
+        let left = s.n - self.s.player.stow(&self.p.clone(), s);
+        if left == 0 { return; }
+        self.say(format!("Inventory is full: {left} {} on the ground", self.p.items[s.item as usize].name.to_lowercase()));
+        let at = (self.s.player.x.div_euclid(T), self.s.player.y.div_euclid(T), 1, 1);
+        self.spill(at, s.item, left, false);
+    }
+    /// Lay things on the free ground around a box, one to a tile, for robots to fetch if `mark` says so.
+    pub fn spill(&mut self, (x, y, w, h): (i32, i32, i32, i32), item: Id, n: u32, mark: bool) {
+        let mut left = n;
+        for r in 1..SIZE { for ty in y - r..y + h + r { for tx in x - r..x + w + r {
+            if left == 0 { return; }
+            let edge = ty == y - r || ty == y + h + r - 1 || tx == x - r || tx == x + w + r - 1;
+            if !edge || World::ix(tx, ty).is_none() || self.s.world.id_at(tx, ty) != 0 || self.s.world.is_water(tx, ty) || self.s.world.ground.contains_key(&(tx, ty)) { continue; }
+            self.s.world.ground.insert((tx, ty), item); left -= 1;
+            if mark { self.s.player.plans.litter.insert(tile(tx, ty)); }
+        } } }
+    }
     pub fn cancel_job(&mut self, i: usize) {
         if i >= self.s.player.jobs.len() { return; }
         let j = self.s.player.jobs.remove(i);
-        for (k, n) in self.refund(&j) { self.s.player.add(&self.p.clone(), k, n); }
+        for (k, n) in self.refund(&j) { self.hand_over(Stack::new(k, n)); }
     }
     pub fn job_ticks(&self, j: &Job) -> i64 { j.steps.iter().map(|(r, n)| self.p.recipes[*r as usize].ticks * *n as i64).sum() }
     fn craft_tick(&mut self) {
@@ -814,7 +878,7 @@ impl Game {
         self.s.player.jobs.remove(0);
         self.s.player.add(&p, rec.item, rec.count);
         self.gained(rec.item, rec.count);
-        for (i, n) in &j.spare { self.s.player.add(&p, *i, *n); }
+        for (i, n) in &j.spare { self.hand_over(Stack::new(*i, *n)); }
         for (r, n) in &j.steps { let q = &p.recipes[*r as usize]; self.made(q.item, q.count * n, false); for (i, k) in &q.ingr { if let Some(u) = self.s.player.history.hand_used.get_mut(*i as usize) { *u += (k * n) as u64; } } }
     }
 }

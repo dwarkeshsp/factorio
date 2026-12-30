@@ -78,7 +78,7 @@ pub fn belt(dir: u8, bend: Option<u8>, frame: u8, tier: usize, part: u8, z: i32)
 }
 
 /// The baked picture for an entity: `pose` is its direction or variant, `frame` 0..16 its moving parts, `on` whether it runs (or, for an underground belt, goes down).
-fn key(id: &str, pose: u8, frame: u8, on: bool) -> String {
+pub fn key(id: &str, pose: u8, frame: u8, on: bool) -> String {
     let st = if on { "" } else if id.ends_with("underground-belt") { "up" } else { "off" };
     let fs = if on { [frame, frame % 8, frame % 8 / 2 * 2, 0] } else { [0; 4] };
     for s in [st, ""] { for d in [pose, pose % 4, pose % 2, 0] { for f in fs { let k = format!("{id}/{d}/{f}{s}"); if pack::has(&k) { return k; } } } }
@@ -89,6 +89,7 @@ pub fn inserter_color(name: &str) -> C { match name { "burner-inserter" => rgb(0
 
 /// An item's picture on a square of `px` pixels.
 pub fn icon(p: &Protos, item: Id, px: i32) -> Sprite {
+    if let Some(k) = p.paper_kind(item) { return crate::papers::picture(k, px); }
     let it = &p.items[p.base_of(item) as usize];
     if let Some(s) = pack::fit(&format!("item:{}", it.id), px) { return s; }
     let k = match it.place { Some(e) => { let q = &p.ents[e as usize]; key(&q.id, if q.kind == Kind::Pipe { 10 } else { 0 }, 0, true) } None => "item:iron-plate".into() };
