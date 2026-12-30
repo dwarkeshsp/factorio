@@ -243,6 +243,7 @@ impl Ui {
             if !on { continue; }
             match r.op {
                 Op::InSides | Op::OutSides => { let n = if r.op == Op::InSides { 0 } else { 2 }; for (i, t) in ["Left if", "Right if"].iter().enumerate() { let cx = lx + 28 + i as i32 * 192; b.label(cx, ly + 12, SOFT, *t); b.cond(&c, cx + 46, ly, At::Side(n + i as u8)); } ly += 48; }
+                Op::OnlyTargets => { b.cond(&c, lx + 28, ly, At::Side(0)); ly += 48; }
                 Op::SetResearch => {
                     b.cond(&c, lx + 28, ly, At::Main);
                     b.button(lx + 200, ly - 4, 190, "Choose the current one", Do::Tech);

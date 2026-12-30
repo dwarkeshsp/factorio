@@ -54,7 +54,8 @@ impl Ui {
     /// The part of a turret's window that says what it aims at. Gives where the next part goes.
     pub fn aims_window(&self, g: &Game, e: &Ent, x: i32, mut y: i32, v: &mut Vec<Elem>) -> i32 {
         let word = |v: &mut Vec<Elem>, x: i32, y: i32, t: &str| v.push(Elem::Label { x, y, size: 12, bold: false, text: t.into(), c: rgb(0xb9b2a4) });
-        word(v, x, y, "Aims first at, from left to right:");
+        let told = |op| g.wired(e.id) && e.setup.circuit.as_ref().map_or(false, |c| c.has(op));
+        word(v, x, y, if told(crate::circuits::Op::SetTargets) { "Aims first at, as signals say, from left to right:" } else { "Aims first at, from left to right:" });
         y += 20;
         let n = e.setup.targets.len();
         for k in 0..(n / 10 * 10 + 10).min(LIST) { v.push(Elem::Prey { r: R::new(x + k as i32 % 10 * (S + 1), y + k as i32 / 10 * (S + 1), S, S), prey: e.setup.targets.get(k).copied(), name: e.setup.targets.get(k).map_or("Choose a kind of enemy".into(), |q| format!("{}. {}  (drag to move, right-click to remove)", k + 1, q.name(&g.p))), act: Act::Aim(k) }); }

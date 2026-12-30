@@ -1,6 +1,6 @@
 //! A small yard for trying circuit networks by hand: power, a chest, belts, and one of everything that belongs to them.
 //!     cargo run --release --example circuits -- DIR     then     python -m millwright.hand DIR '[...]'
-use millwright::{proto::*, session::*, world::*};
+use millwright::{circuits::*, proto::*, session::*, world::*};
 fn main() {
     let dir = std::env::args().nth(1).unwrap();
     let mut s = Session::new(include_str!("../data/base.json"), 1).unwrap();
@@ -23,7 +23,15 @@ fn main() {
     put("small-lamp", -7, -2, 0); put("small-lamp", -5, -2, 0); put("constant-combinator", -7, 0, 0);
     put("arithmetic-combinator", 3, -2, 1); put("decider-combinator", 6, -2, 1); put("selector-combinator", 3, 0, 1);
     put("programmable-speaker", 6, 0, 0); put("display-panel", 8, 0, 0); put("power-switch", 3, 3, 0); put("assembling-machine-2", -3, 4, 0);
+    let (t, k) = (put("gun-turret", -9, -3, 0), put("constant-combinator", -9, 0, 0));
     let i = p.item("iron-plate"); g.insert(c, i, 250, true);
+    // A turret whose list comes from signals.
+    let mut set = |id: u32, f: &dyn Fn(&mut Circuit)| { let mut c = g.circuit(g.s.world.get(id).unwrap()); f(&mut c); g.s.world.get_mut(id).unwrap().setup.circuit = Some(Box::new(c)); g.circuits_changed(id); };
+    let v = Sig::virt;
+    set(k, &|c| c.part = Part::Constant { on: true, groups: vec![Group { rows: vec![Some((v("medium-worm"), 9)), Some((v("big-spitter"), 5)), Some((v("small-biter"), 1))], ..Default::default() }] });
+    set(t, &|c| { c.set(Op::SetTargets, true, None); c.set(Op::OnlyTargets, true, None); });
+    let i = p.item("firearm-magazine"); g.insert(t, i, 10, true);
+    g.set_wire((cx - 9, cy - 3, 0), (cx - 9, cy, 0), Hue::Red, true);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(format!("{dir}/save.json"), s.save()).unwrap();
 }

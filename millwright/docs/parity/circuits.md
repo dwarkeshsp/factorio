@@ -69,7 +69,8 @@ Each row is something the real base game (2.0 and 2.1, no Space Age) does, the w
 | Roboport: contents or unmet requests, robots, ports | Roboport | same | roboports_tell_the_network_and_its_robots |
 | Accumulator: charge in percent | Accumulator | same | tanks_accumulators_drills_and_labs_tell |
 | Walls and gates: open if, sensor; yellow box | Gate | same | gates_open_when_told_and_tell_who_comes |
-| Turrets: enable, ammunition, for flamethrowers the oil in them | Gun turret | missing: priorities by signal, since turrets have no priority list here | turrets_tell_their_ammunition_and_can_be_switched_off, guns_tell_of_the_open_magazine_and_flamethrowers_of_their_oil |
+| Turrets: enable, ammunition, for flamethrowers the oil in them | Gun turret | same | turrets_tell_their_ammunition_and_can_be_switched_off, guns_tell_of_the_open_magazine_and_flamethrowers_of_their_oil |
+| Turrets: priority list from signals; ignoring everything else on a condition | LuaTurretControlBehavior in the game's API pages, since the wiki names neither | same; that a larger signal stands higher is my reading, no page says | signals_say_what_a_turret_aims_at |
 | Artillery turret: enable, ammunition | Artillery turret | same | pumps_boilers_guns_and_silos_tell_and_heed |
 | Land mine: goes off when told, and then not when stepped on | Land mine | same. The table on the page Circuit network leaves the logistic condition out; the page Land mine says it has one, and so it is here | a_mine_goes_off_when_told |
 | Rocket silo: contents | Rocket silo | same | pumps_boilers_guns_and_silos_tell_and_heed |

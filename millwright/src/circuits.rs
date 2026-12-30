@@ -201,7 +201,7 @@ pub fn wire_reach(p: &Protos, e: Id, hue: Hue) -> Option<i32> {
 pub enum Op {
     Contents, Crafting, Fuel, Ingredients, Finished, Working, Empty, Charge, Heat, FluidHeat, Player, Ammo, Ore, Cost, Level,
     FreeCarriers, Carriers, FreeBuilders, Builders, Ports, Red, Yellow, Green, Blue, TrainLoad, TrainId, TrainCount,
-    SetRecipe, SetFilters, SetHand, SetRequests, SetFilter, InSides, OutSides, SetResearch, SendTrain, SetLimit, SetPriority, SetTargets,
+    SetRecipe, SetFilters, SetHand, SetRequests, SetFilter, InSides, OutSides, SetResearch, SendTrain, SetLimit, SetPriority, SetTargets, OnlyTargets,
 }
 /// One line of a building's circuit settings: what it does, in words, the signal it starts with if it takes one, and whether it starts switched on.
 pub struct Row { pub op: Op, pub text: &'static str, pub sig: Option<&'static str>, pub on: bool }
@@ -232,7 +232,8 @@ pub fn rows(p: &Protos, e: Id) -> &'static [Row] {
         Kind::HeatPipe => const { &[start(with(Heat, "Read temperature", "T"))] },
         Kind::Drill | Kind::Pumpjack => const { &[row(Ore, "Read expected resources")] },
         Kind::Lab => const { &[row(SetResearch, "Set research"), row(Contents, "Read contents"), row(Cost, "Read technology cost"), with(Level, "Read technology level", "L")] },
-        Kind::Turret | Kind::Laser | Kind::Flame | Kind::Artillery => const { &[row(Ammo, "Read ammunition")] },
+        Kind::Turret | Kind::Laser | Kind::Flame => const { &[row(SetTargets, "Set priority list"), row(OnlyTargets, "Ignore everything else if"), row(Ammo, "Read ammunition")] },
+        Kind::Artillery => const { &[row(Ammo, "Read ammunition")] },
         Kind::Roboport => PORT,
         Kind::Accumulator => const { &[start(with(Charge, "Read charge", "A"))] },
         Kind::Wall => const { &[with(Player, "Read sensor", "G")] },
@@ -559,6 +560,14 @@ impl Game {
                 if c.has(Op::InSides) { set.prio[0] = side(&c.sides[0], &c.sides[1]); }
                 if c.has(Op::OutSides) { set.prio[1] = side(&c.sides[2], &c.sides[3]); }
                 if c.has(Op::SetFilter) { set.filters = if c.has(Op::OutSides) && set.prio[1] != 0 { items(false, 1) } else { vec![] }; }
+            }
+            Kind::Turret | Kind::Laser | Kind::Flame => {
+                // The larger the signal of a kind of enemy, the higher it stands; equal ones as the game lists them.
+                if c.has(Op::SetTargets) {
+                    let mut v: Vec<(Sig, i32)> = sig.listed(&p); v.retain(|x| x.1 > 0); v.sort_by_key(|x| -(x.1 as i64));
+                    set.targets = v.iter().filter_map(|x| if let Sig::Virt(n) = x.0 { crate::aims::Prey::find(&p, VIRTUAL[n as usize].0) } else { None }).take(crate::aims::LIST).collect();
+                }
+                if c.has(Op::OnlyTargets) { set.only_targets = c.sides[0].test(sig); }
             }
             Kind::Assembler if c.has(Op::SetRecipe) => {
                 // A craft that has begun is finished first. The first signal that names something this machine can make wins.
