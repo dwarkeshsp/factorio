@@ -33,6 +33,8 @@ def read(out):
 
 def at_usd(row, usd):
     """The score when the game had cost this much. A game that ended for less keeps its last one."""
+    if usd >= row["usd"]:
+        return row["score"]
     minute = max((m for _, m, u in row["by_usd"] if u <= usd), default=0)
     k = min(int(minute), len(row["points"]))
     return row["points"][k - 1] if k else 0
