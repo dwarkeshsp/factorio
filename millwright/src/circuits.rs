@@ -894,7 +894,7 @@ mod tests {
         let it = |s: &str| Sig::Item(p.item(s));
         let s = Signals::of(&[(sig("A"), 1), (it("water"), 1), (it("iron-plate"), 1), (it("wooden-chest"), 1), (it("rail"), 1)]);
         assert_eq!(s.listed(&p).iter().map(|x| x.0).collect::<Vec<_>>(), [it("wooden-chest"), it("rail"), it("iron-plate"), it("water"), sig("A")]);
-        for i in &p.items { assert!(ORDER.split_whitespace().any(|s| s == i.id), "{} has no place", i.id); }
+        for i in p.items.iter().filter(|i| i.like.is_none()) { assert!(ORDER.split_whitespace().any(|s| s == i.id), "{} has no place", i.id); }
         assert!(Cond::new(ANYTHING, Cmp::More, Value::Num(0)).first(&p, &s, &s) == Some(it("wooden-chest")));
     }
 }

@@ -1,5 +1,6 @@
 //! The windows that are not about one machine: quickbars and shortcuts, technologies, graphs, blueprints, planners, item selection and help.
 use crate::gfx::*;
+use crate::combat::{BEASTS, POND, SOIL};
 use crate::history::{Series, POINTS, SPANS};
 use crate::plans::*;
 use crate::player::Link;
@@ -87,17 +88,19 @@ impl Ui {
     fn graphs<'a>(&self, g: &'a Game) -> [Option<&'a Series>; 2] {
         let h = &g.s.player.history;
         match self.open {
-            Open::Stats if self.stat_tab == 0 => [Some(&h.made), Some(&h.used)], Open::Stats if self.stat_tab == 2 => [Some(&h.killed), Some(&h.lost)], Open::Stats => [Some(&h.built), Some(&h.removed)],
+            Open::Stats => match self.stat_tab { 0 | 1 => [Some(&h.made), Some(&h.used)], 2 => [Some(&h.built), Some(&h.removed)], 3 => [Some(&h.smoked), Some(&h.soaked)], _ => [Some(&h.killed), Some(&h.lost)] },
             Open::Power(id) => { let s = g.net_name(g.layout.net.get(id as usize).copied().unwrap_or(-1)).and_then(|n| h.power.get(&n)); [s.map(|s| &s.0), s.map(|s| &s.1)] }
             _ => [None, None],
         }
     }
+    /// Totals of one side in the open graph window: items and fluids have a page each.
+    fn sums(&self, g: &Game, s: &Series) -> Vec<(Id, i64)> { let mut v = s.totals(self.span); if self.open == Open::Stats && self.stat_tab < 2 { v.retain(|q| g.p.fluid(q.0) == (self.stat_tab == 1)); } v }
     /// Scroll the list on one side of a graph window by rows of two.
-    pub fn move_list(&mut self, g: &Game, side: usize, by: i32) { let n = self.graphs(g)[side].map_or(0, |s| s.totals(self.span).len() as i32); self.rows[side] = (self.rows[side] + by).clamp(0, ((n + 1) / 2 - ROWS).max(0)); }
+    pub fn move_list(&mut self, g: &Game, side: usize, by: i32) { let n = self.graphs(g)[side].map_or(0, |s| self.sums(g, s).len() as i32); self.rows[side] = (self.rows[side] + by).clamp(0, ((n + 1) / 2 - ROWS).max(0)); }
     /// The side of a graph window the pointer is on.
     pub fn list_side(&self) -> usize { (self.mouse.0 >= self.place(890, 590).0 + 448) as usize }
     /// A press on a list's scroll bar brings that part of the list up.
-    pub fn jump_list(&mut self, g: &Game, side: usize) { let y = self.place(890, 590).1 + 284; let n = self.graphs(g)[side].map_or(0, |s| s.totals(self.span).len() as i32); let to = (self.mouse.1 - y) * ((n + 1) / 2) / (ROWS * 34) - ROWS / 2; self.rows[side] = 0; self.move_list(g, side, to); }
+    pub fn jump_list(&mut self, g: &Game, side: usize) { let y = self.place(890, 590).1 + 284; let n = self.graphs(g)[side].map_or(0, |s| self.sums(g, s).len() as i32); let to = (self.mouse.1 - y) * ((n + 1) / 2) / (ROWS * 34) - ROWS / 2; self.rows[side] = 0; self.move_list(g, side, to); }
     fn tech_view(&self) -> (i32, i32) { (self.w - 40 - 319 - 16, self.h - 112 - 35 - 56) }
     /// Move the tree, keeping some of it in view.
     pub fn move_tree(&mut self, p: &Protos, dx: i32, dy: i32) { let (a, v) = (tech_size(p), self.tech_view()); self.tech_pan = ((self.tech_pan.0 + dx).clamp((v.0 - a.0).min(0), 0), (self.tech_pan.1 + dy).clamp((v.1 - a.1).min(0), 0)); }
@@ -137,14 +140,17 @@ impl Ui {
         let sx = qx + 10 * (S + 2) + 14;
         v.push(Elem::Area { r: R::new(sx - 4, qy - 6, 5 * (S + 2) + 6, 2 * (S + 2) + 12), act: Act::Panel });
         let t = pl.tool;
+        // Clear of the line about the tool in hand.
+        let lift = if t == Tool::None { 0 } else { 30 };
         let l = &pl.plans;
         for (k, (gl, on, tip)) in [(Glyph::Undo, !l.undo.is_empty(), "Undo  Ctrl+Z"), (Glyph::Redo, !l.redo.is_empty(), "Redo  Ctrl+Y"), (Glyph::Copy, t == Tool::Copy, "Copy an area  Ctrl+C"), (Glyph::Cut, t == Tool::Cut, "Cut an area  Ctrl+X"), (Glyph::Paste, t == Tool::Paste, "Paste  Ctrl+V"),
             (Glyph::Info, self.alt, "Show what machines make  Alt"), (Glyph::Print, t == Tool::NewPrint, "New blueprint  Alt+B"), (Glyph::Decon, t == Tool::Decon, "Mark for removal  Alt+D  (right-click: settings)"), (Glyph::Upgrade, t == Tool::Upgrade, "Mark for upgrade  Alt+U  (right-click: settings)"), (Glyph::Library, self.open == Open::Library, "Blueprint library  B"), (Glyph::Artillery, t == Tool::Artillery, "Artillery remote  Alt+T")].into_iter().enumerate() {
             // The remote shows once there is artillery, above the rest.
             if gl == Glyph::Artillery && !g.has_artillery() { continue; }
             let row = if k < 10 { k as i32 / 5 } else { -1 };
-            v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + row * (S + 2) - if row < 0 { 28 } else { 0 }, S, S), g: gl, act: Act::Do(gl), on, tip });
+            v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + row * (S + 2) - if row < 0 { 6 + lift } else { 0 }, S, S), g: gl, act: Act::Do(gl), on, tip });
         }
+        for (k, (gl, on, tip)) in self.vehicle_buttons(g).into_iter().enumerate() { let k = k as i32 + 1; v.push(Elem::Glyph { r: R::new(sx + k % 5 * (S + 2), qy - (S + 2) - 6 - lift - k / 5 * (S + 2), S, S), g: gl, act: Act::Do(gl), on, tip }); }
         // What the buttons do with the tool in hand.
         let paged = matches!(t, Tool::Print(i) if pl.plans.shelf.get(&i).map_or(false, |s| s.kind() == 3));
         let hint = match g.tool() {
@@ -157,6 +163,8 @@ impl Ui {
             Tool::Decon => "Mark for removal: drag over things.  Shift or right button: take marks off.  Q: stop", Tool::Upgrade => "Mark for upgrade: drag over things.  Right button: the way back.  Shift: take marks off.  Q: stop",
             Tool::Wire(_) => "Wire: click one thing, then the next.  The same again takes the wire off.  Q: stop",
             Tool::Artillery => "Artillery remote: click a spot, here or on the map (M), for one shell.  Q or right button: stop",
+            Tool::Spider => "Spidertron remote: drag over spidertrons, right-click where to go.  Shift: add a stop.  Q: stop",
+            Tool::Zap => "Discharge defense remote: right-click to set it off.  Q: stop",
             Tool::Ghost(_) => "You have none, so this places a ghost to fill in later.  R: turn.  Q: stop",
         };
         if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, qy - 34, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, qy - 31, 12, false, TEXT, hint); }
@@ -183,8 +191,8 @@ impl Ui {
     /// Top right: small map, buttons for the big windows, and the research under way.
     pub fn corner(&self, g: &Game, v: &mut Vec<Elem>) {
         let x = self.w - 214;
-        v.push(Elem::Area { r: R::new(x, 6, 206, 206), act: Act::Do(Glyph::Map) });
-        for (k, (gl, tip)) in [(Glyph::Tech, "Technologies  T"), (Glyph::Stats, "Production  P"), (Glyph::Map, "Map  M or Tab"), (Glyph::Library, "Blueprint library  B"), (Glyph::Help, "All controls  Esc")].into_iter().enumerate() { v.push(Elem::Glyph { r: R::new(x + k as i32 * 41 + 1, 215, 40, 30), g: gl, act: Act::Do(gl), on: false, tip }); }
+        if !self.more.chart { v.push(Elem::Area { r: R::new(x, 6, 206, 206), act: Act::Small }); }
+        for (k, (gl, tip)) in [(Glyph::Tech, "Technologies  T"), (Glyph::Stats, "Production  P"), (Glyph::Map, "Map  M or Tab"), (Glyph::Library, "Blueprint library  B"), (Glyph::Alerts, "Which alerts to show"), (Glyph::Help, "All controls  Esc")].into_iter().enumerate() { v.push(Elem::Glyph { r: R::new(x + k as i32 * 34 + 1, 215, 33, 30), g: gl, act: Act::Do(gl), on: false, tip }); }
         let b = R::new(x, 248, 206, 46);
         v.push(Elem::Area { r: b, act: Act::OpenTech });
         match g.s.research.current {
@@ -196,7 +204,7 @@ impl Ui {
             None => { label(v, b.x + 8, b.y + 5, 12, true, SOFT, "No research selected"); label(v, b.x + 8, b.y + 24, 11, false, SOFT, "Press T for technologies"); }
         }
         // For someone who has read nothing.
-        if g.s.world.tick < 36_000 && self.open == Open::None { label(v, 12, 8, 13, true, rgb(0xffe9b0), "Esc: list of all controls"); }
+        if g.s.world.tick < 36_000 && self.open == Open::None && !self.afar() { label(v, 12, 8, 13, true, rgb(0xffe9b0), "Esc: list of all controls"); }
     }
 
     pub fn techs(&self, g: &Game, v: &mut Vec<Elem>) {
@@ -299,22 +307,22 @@ impl Ui {
         v.push(close(x + w - 4, y));
     }
 
-    fn spans(&self, v: &mut Vec<Elem>, x: i32, y: i32) { for (k, (_, name)) in SPANS.iter().enumerate() { v.push(Elem::Tab { r: R::new(x + k as i32 * 50, y, 48, 24), text: name.to_string(), act: Act::Span(k), on: k == self.span }); } }
+    fn spans(&self, v: &mut Vec<Elem>, x: i32, y: i32) { for (k, (_, name)) in SPANS.iter().enumerate() { v.push(Elem::Tab { r: R::new(x + k as i32 * 47, y, 46, 24), text: name.to_string(), act: Act::Span(k), on: k == self.span }); } }
 
     /// One side of a graph window: the graph, then a row for each line in it.
-    fn side(&self, v: &mut Vec<Elem>, x: i32, y: i32, title: &str, s: Option<&Series>, name: &dyn Fn(Id) -> (Option<Id>, String), show: &dyn Fn(i64) -> String, scale: i64) {
+    fn side(&self, g: &Game, v: &mut Vec<Elem>, x: i32, y: i32, title: &str, s: Option<&Series>, name: &dyn Fn(Id) -> (Option<Id>, String), show: &dyn Fn(i64) -> String, scale: i64) {
         label(v, x, y, 13, true, TEXT, title);
-        let all = s.map_or(vec![], |s| s.totals(self.span));
+        let all = s.map_or(vec![], |s| self.sums(g, s));
         let ticks = s.map_or(1, |s| s.ticks(self.span));
         let on = |i: &Id| self.only.is_empty() || self.only.contains(i);
         let color = |k: usize| rgb(LINES[k % LINES.len()]);
         let shown: Vec<(usize, Id)> = all.iter().enumerate().filter(|(_, t)| on(&t.0)).map(|(k, t)| (k, t.0)).take(10).collect();
-        let step = SPANS[self.span].0 as i64;
+        let step = s.map_or(1, |s| s.step(self.span)) as i64;
         let lines: Vec<(C, Vec<i64>)> = shown.iter().map(|(k, i)| (color(*k), smooth(s.unwrap().points(self.span).map(|p| p.iter().find(|q| q.0 == *i).map_or(0, |q| q.1) * scale / step).collect()))).collect();
         let top = lines.iter().flat_map(|l| l.1.iter().copied()).max().unwrap_or(0);
         v.push(Elem::Graph { r: R::new(x, y + 24, 420, 170), lines, top, unit: show(top) });
         let most = all.first().map_or(1, |t| t.1).max(1);
-        let side = (title == "Consumption" && matches!(self.open, Open::Stats) || title == "Removed" || title == "Lost" || title == "Production" && matches!(self.open, Open::Power(_))) as usize;
+        let side = (x > self.place(890, 590).0 + 400) as usize;
         let total = (all.len() as i32 + 1) / 2;
         let from = self.rows[side].clamp(0, (total - ROWS).max(0));
         for (k, (i, n)) in all.iter().enumerate().skip(from as usize * 2).take(ROWS as usize * 2) {
@@ -340,26 +348,23 @@ impl Ui {
     pub fn stats(&self, g: &Game, v: &mut Vec<Elem>) {
         let (x, y) = self.place(890, 590);
         panel(v, R::new(x, y, 890, 590), "Production");
-        for (k, t) in ["Items", "Buildings", "Kills"].iter().enumerate() { v.push(Elem::Tab { r: R::new(x + 14 + k as i32 * 112, y + 42, 110, 26), text: t.to_string(), act: Act::Tab(k), on: k == self.stat_tab }); }
-        self.spans(v, x + 574, y + 43);
-        if !self.only.is_empty() { v.push(Elem::Button { r: R::new(x + 450, y + 43, 100, 24), text: "Show all".into(), act: Act::AllLines, on: true }); }
+        for (k, t) in ["Items", "Fluids", "Buildings", "Pollution", "Kills"].iter().enumerate() { v.push(Elem::Tab { r: R::new(x + 14 + k as i32 * 86, y + 42, 84, 26), text: t.to_string(), act: Act::Tab(k), on: k == self.stat_tab }); }
+        self.spans(v, x + 456, y + 43);
+        if !self.only.is_empty() { v.push(Elem::Button { r: R::new(x + 776, y + 562, 100, 24), text: "Show all".into(), act: Act::AllLines, on: true }); }
         let h = &g.s.player.history;
         let p = &g.p;
         // Counts a tick, shown as thousandths a minute.
-        if self.stat_tab == 0 {
-            let name = |i: Id| (Some(i), p.items[i as usize].name.clone());
-            self.side(v, x + 14, y + 80, "Production", Some(&h.made), &name, &rate, 3_600_000); self.side(v, x + 456, y + 80, "Consumption", Some(&h.used), &name, &rate, 3_600_000);
-        } else if self.stat_tab == 2 {
-            let n = p.combat.units.len();
-            let name = |i: Id| match (i as usize).checked_sub(n) { None => (None, p.combat.units[i as usize].name.clone()), Some(e) => (p.ents[e].item, p.ents[e].name.clone()) };
-            let lost = |i: Id| (p.ents[i as usize].item, p.ents[i as usize].name.clone());
-            self.side(v, x + 14, y + 80, "Killed", Some(&h.killed), &name, &rate, 3_600_000); self.side(v, x + 456, y + 80, "Lost", Some(&h.lost), &lost, &rate, 3_600_000);
+        let thing = |i: Id| match i { SOIL => (None, "Ground".into()), POND => (None, "Water".into()), i if i >= BEASTS => (None, p.combat.units[(i - BEASTS) as usize].name.clone()), i => (p.ents[i as usize].item, p.ents[i as usize].name.clone()) };
+        let (names, scale) = match self.stat_tab { 0 | 1 => (["Production", "Consumption"], 3_600_000), 2 => (["Built", "Removed"], 3_600_000), 3 => (["Pollution made", "Pollution taken up"], 3_600_000), _ => (["Killed", "Lost"], 3_600_000) };
+        let item = |i: Id| (Some(i), p.items[i as usize].name.clone());
+        let name: &dyn Fn(Id) -> (Option<Id>, String) = if self.stat_tab < 2 { &item } else { &thing };
+        // Pollution is kept in thousandths.
+        let show: &dyn Fn(i64) -> String = if self.stat_tab == 3 { &|n| rate(n / 1000) } else { &rate };
+        let _ = h; let l = self.graphs(g);
+        for (k, t) in names.iter().enumerate() { self.side(g, v, x + 14 + k as i32 * 442, y + 80, t, l[k], name, show, scale); }
+        if self.stat_tab == 4 {
             let c = &g.s.combat; let all = c.evo.iter().map(|v| *v as i128).sum::<i128>().max(1); let pct = |k: usize| c.evo[k] as i128 * 100 / all;
-            let e = c.evolution();
-            label(v, x + 456, y + 570, 11, false, SOFT, format!("Evolution of enemies 0.{e:03}: time {}%, pollution {}%, nests destroyed {}%", pct(0), pct(1), pct(2)));
-        } else {
-            let name = |i: Id| (p.ents[i as usize].item, p.ents[i as usize].name.clone());
-            self.side(v, x + 14, y + 80, "Built", Some(&h.built), &name, &rate, 3_600_000); self.side(v, x + 456, y + 80, "Removed", Some(&h.removed), &name, &rate, 3_600_000);
+            label(v, x + 456, y + 570, 11, false, SOFT, format!("Evolution of enemies 0.{:03}: time {}%, pollution {}%, nests destroyed {}%", c.evolution(), pct(0), pct(1), pct(2)));
         }
         label(v, x + 14, y + 570, 11, false, SOFT, format!("The graphs cover up to {} points each. Click an item to see only its line.", POINTS));
         v.push(close(x + 886, y));
@@ -378,17 +383,17 @@ impl Ui {
         for e in g.s.world.iter() { let q = &g.p.ents[e.p as usize]; if q.kind == Kind::Accumulator && net >= 0 && g.layout.net.get(e.id as usize) == Some(&net) { held += e.energy; room += q.store; } }
         if room > 0 { bars.push(("Stored", held, room, rgb(0x6fc7ff))); }
         for (k, (name, n, of, c)) in bars.into_iter().enumerate() {
-            let bx = x + 14 + k as i32 * 186;
+            let bx = x + 14 + k as i32 * 146;
             label(v, bx, y + 38, 12, true, SOFT, name);
-            v.push(Elem::Bar { r: R::new(bx, y + 57, 172, 8), k: if of > 0 { (n * 100 / of) as i32 } else { 0 }, c });
+            v.push(Elem::Bar { r: R::new(bx, y + 57, 136, 8), k: if of > 0 { (n * 100 / of) as i32 } else { 0 }, c });
             let t = if k == 2 { format!("{} of {} MJ", n / 1_000_000, of / 1_000_000) } else { format!("{} of {}", watts(n), watts(of)) };
             label(v, bx, y + 66, 10, false, TEXT, t);
         }
-        self.spans(v, x + 574, y + 43);
+        self.spans(v, x + 456, y + 43);
         let s = g.net_name(net).and_then(|n| g.s.player.history.power.get(&n));
         let name = |i: Id| (g.p.ents[i as usize].item, g.p.ents[i as usize].name.clone());
         // Joules a tick, shown as watts.
-        self.side(v, x + 14, y + 84, "Consumption", s.map(|s| &s.0), &name, &watts, 60); self.side(v, x + 456, y + 84, "Production", s.map(|s| &s.1), &name, &watts, 60);
+        self.side(g, v, x + 14, y + 84, "Consumption", s.map(|s| &s.0), &name, &watts, 60); self.side(g, v, x + 456, y + 84, "Production", s.map(|s| &s.1), &name, &watts, 60);
     }
 
     /// The first half of a pair of the upgrade planner that is open.
@@ -397,10 +402,10 @@ impl Ui {
     pub fn picker(&self, g: &Game, v: &mut Vec<Elem>) {
         let p = &g.p;
         let (x, y) = ((self.w - 432) / 2, 130);
-        let title = match self.pick { Some(Pick::To(_)) => "What it becomes", Some(Pick::From(_)) => "What to change", Some(Pick::Only(_)) => "What to mark", Some(Pick::Set(_)) => "What to filter", Some(Pick::Ask) => "What to ask for", _ => "Choose an item" };
+        let title = match self.pick { Some(Pick::To(_)) => "What it becomes", Some(Pick::From(_)) => "What to change", Some(Pick::Only(_)) => "What to mark", Some(Pick::Set(_)) => "What to filter", Some(Pick::Ask) => "What to ask for", Some(Pick::Trunk(_)) => "What to keep the slot for", _ => "Choose an item" };
         v.push(Elem::Area { r: R::new(0, 0, self.w, self.h), act: Act::Panel });
         v.push(Elem::Panel { r: R::new(x, y, 432, 440), title: title.into() });
-        let list: Vec<(Id, usize)> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; match self.pick {
+        let list: Vec<(Id, usize)> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; p.items[*i as usize].like.is_none() && match self.pick {
             Some(Pick::Only(k)) if k >= 100 => p.items[*i as usize].floor > 0 || p.items[*i as usize].fills, Some(Pick::Only(_)) => e.is_some(), Some(Pick::From(_)) => e.is_some() || p.items[*i as usize].module.is_some(),
             Some(Pick::To(k)) => match self.pair(g, k) { Some(r) => *i != r && match (e, p.items[r as usize].place) { (Some(e), Some(r)) => family(p, r, e), _ => p.items[r as usize].module.is_some() && p.items[*i as usize].module.is_some() }, None => false }, Some(Pick::Set(_) | Pick::Ask) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
         self.shelves(g, x + 11, y + 40, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));

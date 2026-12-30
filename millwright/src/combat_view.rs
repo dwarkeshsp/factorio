@@ -214,13 +214,9 @@ pub fn haze(g: &Game, x: i32, y: i32, c: C) -> C { let s = g.s.combat.smog(x, y)
 pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm => rgb(0xff2a1e), Kind::Turret => rgb(0xd6b02a), Kind::Laser => rgb(0xe05a4a), Kind::Flame => rgb(0xe08a2a), Kind::Artillery => rgb(0xd68a2a), Kind::Gate => rgb(0x9aa89a), Kind::Mine => rgb(0xa8a04a), Kind::Pad => rgb(0x60b2e8), Kind::Wall => rgb(0xd2dcd0), Kind::Radar => rgb(0x2f8fc0), _ => return None }) }
 /// Creatures in sight of the player or a radar, bodies with things in them, and flashing alarms, as (tile, colour, size).
 pub fn dots(g: &Game) -> Vec<((i32, i32), C, i32)> {
-    let (px, py) = g.s.player.tile();
-    let mut v = vec![];
-    let radars: Vec<(i32, i32)> = g.arms.radars.iter().filter_map(|i| g.s.world.get(*i)).filter(|e| matches!(e.status, Status::Working | Status::LowPower)).map(|e| (e.x, e.y)).collect();
-    for u in &g.s.combat.units { let (x, y) = (u.x / T, u.y / T); let near = |a: i32, b: i32, d: i32| (a - x).abs() < d && (b - y).abs() < d; if g.s.world.is_charted(x, y) && (near(px, py, 80) || radars.iter().any(|r| near(r.0, r.1, 112))) { v.push(((x, y), rgb(0xff5a48), 2)); } }
+    let mut v = crate::vehicle_view::dots(g);
+    for u in &g.s.combat.units { let (x, y) = (u.x / T, u.y / T); if g.s.world.in_sight(x, y) { v.push(((x, y), rgb(0xff5a48), 2)); } }
     for c in &g.s.combat.corpses { v.push(((c.x / T, c.y / T), rgb(0xffffff), 5)); }
-    let t = g.s.world.tick;
-    for a in &g.s.combat.alarms { if t - a.2 < 600 && t / 20 % 2 == 0 { v.push(((a.0 / T, a.1 / T), if a.3 == Alarm::NoAmmo { rgb(0xffc832) } else { rgb(0xff3020) }, 7)); } }
     v
 }
 
@@ -242,8 +238,9 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
     // To the right of the quickbars and the shortcut bar.
     let (x, y) = (ui.w / 2 + 10 * (S + 2) + 32, ui.h - 2 * (S + 2) - 6);
     v.push(Elem::Area { r: R::new(x - 6, y - 6, 4 * (S + 2) + 14, 2 * (S + 2) + 12), act: Act::Rack });
-    v.push(Elem::Slot { r: R::new(x + 3 * (S + 2) + 4, y + (S + 2) / 2, S, S), item: pl.armor.get(), n: 0, act: Act::Armor, dim: false, mark: false });
-    for i in 0..3 {
+    let driving = crate::vehicle_view::rack(g, x, y, v);
+    if !driving { v.push(Elem::Slot { r: R::new(x + 3 * (S + 2) + 4, y + (S + 2) / 2, S, S), item: pl.armor.get(), n: 0, act: Act::Armor, dim: false, mark: false }); }
+    for i in 0..if driving { 0 } else { 3 } {
         let r = |k: i32| R::new(x + i as i32 * (S + 2), y + k * (S + 2), S, S);
         v.push(Elem::Slot { r: r(0), item: pl.guns[i].get(), n: 0, act: Act::Gun(i), dim: false, mark: i == pl.gun && pl.guns[i].n > 0 });
         v.push(Elem::Slot { r: r(1), item: pl.ammo[i].get().or(pl.open_mag[i].get()), n: pl.ammo[i].n, act: Act::Ammo(i), dim: pl.ammo[i].n == 0, mark: false });
@@ -251,10 +248,9 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
     }
     // Robots that follow the player, counted above the rack.
     if let Some(item) = g.s.combat.helpers.iter().filter(|h| g.p.combat.helpers[h.kind as usize].follows).last().and_then(|h| (0..g.p.items.len()).find(|i| g.p.combat.capsule_of[*i].as_ref().map_or(false, |c| c.helper == g.p.combat.helpers[h.kind as usize].id))) {
-        v.push(Elem::Slot { r: R::new(x + 3 * (S + 2) + 4, y - S - 14, S, S), item: Some(item as Id), n: g.followers() as u32, act: Act::Followers, dim: false, mark: false });
+        v.push(Elem::Slot { r: R::new(x + 3 * (S + 2) + 4, y - 2 * S - 20, S, S), item: Some(item as Id), n: g.followers() as u32, act: Act::Followers, dim: false, mark: false });
     }
-    let (now, most) = g.player_health();
-    if now < most { let k = (now * 100 / most) as i32; v.push(Elem::Bar { r: R::new(ui.w / 2 - 210, if pl.tool == crate::plans::Tool::None { y - 18 } else { y - 46 }, 420, 9), k, c: if k > 50 { rgb(0x4fc25a) } else if k > 25 { rgb(0xe0b036) } else { RED } }); }
+    crate::vehicle_view::bars(g, ui.w / 2 - 210, if pl.tool == crate::plans::Tool::None { y - 18 } else { y - 46 }, v);
     let t = g.s.world.tick;
     let mut row = 0;
     // Said once, for two minutes: from here on there will be attacks.
@@ -265,21 +261,8 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
         v.push(Elem::Label { x: 42, y: 36, size: 13, bold: true, text: format!("Smog has reached a nest{side}: expect attacks"), c: rgb(0xffd75a) });
         row = 1;
     }
-    for (a, one, many) in [(Alarm::Destroyed, "Building destroyed", "Buildings destroyed"), (Alarm::Attacked, "Building under attack", "Buildings under attack"), (Alarm::NoAmmo, "Turret is empty", "Turrets are empty")] {
-        let mut sides: Vec<&str> = vec![];
-        let mut n = 0;
-        for x in g.s.combat.alarms.iter().filter(|x| x.3 == a && t - x.2 < 600) {
-            n += 1;
-            let (dx, dy) = ((x.0 - pl.x) / T, (x.1 - pl.y) / T);
-            let s = if dx.abs().max(dy.abs()) < 12 { "close by" } else { heading(dx, dy).trim_start_matches(" to the ") };
-            if !sides.contains(&s) { sides.push(s); }
-        }
-        if n == 0 { continue; }
-        let text = if n > 1 { format!("{many}, {n} places: {}", sides.join(", ")) } else if sides[0] == "close by" { format!("{one} close by") } else { format!("{one} to the {}", sides[0]) };
-        v.push(Elem::Area { r: R::new(10, 32 + row * 30, 46 + 8 * text.len() as i32, 26), act: Act::Alarm });
-        v.push(Elem::Label { x: 42, y: 36 + row * 30, size: 13, bold: true, text, c: if a == Alarm::NoAmmo { rgb(0xffd75a) } else { rgb(0xffb4a4) } });
-        row += 1;
-    }
+    let _ = row;
+    ui.alert_row(g, v);
 }
 /// Which way something lies, in eight directions.
 fn heading(dx: i32, dy: i32) -> &'static str {
@@ -301,6 +284,7 @@ pub fn backs(cv: &mut Canvas, g: &Game, e: &Elem) {
 
 /// Lines for the hover panel: a creature or a body under the pointer.
 pub fn describe(g: &Game, x: i32, y: i32) -> Option<(String, Vec<(Option<Id>, String, C)>)> {
+    if let Some(d) = crate::vehicle_view::describe(g, x, y) { return Some(d); }
     let p = &g.p;
     if let Some(crate::weapons::Foe::Unit(id)) = g.foe_under(x, y) {
         let u = g.s.combat.unit(id)?; let q = &p.combat.units[u.kind as usize];

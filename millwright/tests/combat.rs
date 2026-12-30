@@ -72,7 +72,7 @@ fn a_turret_without_ammunition_falls_and_leaves_an_alarm() {
     assert_eq!(g.s.combat.lost["gun-turret"], 1);
     let said = g.messages.iter().find(|m| m.0.starts_with("Destroyed: gun turret")).map(|m| m.0.clone()).expect("the loss is told");
     assert!(said.ends_with(" of you"), "the message says where: {said}");
-    assert!(g.s.combat.alarms.iter().any(|a| a.3 == Alarm::Destroyed));
+    assert!(g.s.alerts.count(Alarm::Destroyed) > 0);
 }
 
 #[test]

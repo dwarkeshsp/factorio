@@ -2800,7 +2800,22 @@
     "weight": 700,
     "power_w": 150000,
     "slots": 80,
-    "fuel_slots": 1
+    "fuel_slots": 1,
+    "mine_ms": 400,
+    "resist": {
+     "acid": [
+      0,
+      20
+     ],
+     "fire": [
+      0,
+      50
+     ],
+     "impact": [
+      50,
+      30
+     ]
+    }
    }
   },
   {
@@ -2820,7 +2835,30 @@
     "grid": [
      6,
      8
-    ]
+    ],
+    "mine_ms": 500,
+    "resist": {
+     "acid": [
+      0,
+      70
+     ],
+     "explosion": [
+      15,
+      70
+     ],
+     "fire": [
+      15,
+      60
+     ],
+     "impact": [
+      50,
+      80
+     ],
+     "physical": [
+      15,
+      60
+     ]
+    }
    }
   },
   {
@@ -2838,7 +2876,38 @@
     "grid": [
      10,
      6
-    ]
+    ],
+    "mine_ms": 1000,
+    "resist": {
+     "acid": [
+      0,
+      70
+     ],
+     "electric": [
+      0,
+      70
+     ],
+     "explosion": [
+      20,
+      75
+     ],
+     "fire": [
+      15,
+      60
+     ],
+     "impact": [
+      50,
+      80
+     ],
+     "laser": [
+      0,
+      70
+     ],
+     "physical": [
+      15,
+      60
+     ]
+    }
    }
   },
   {
@@ -3353,6 +3422,7 @@
     "h": 4,
     "type": "legs",
     "use_w": 200000,
+    "store_kj": 56,
     "walk_pct": 30
    }
   },
