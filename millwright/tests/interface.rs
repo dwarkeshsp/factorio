@@ -772,3 +772,14 @@ fn an_underground_belt_pairs_when_both_ends_replace_belts() {
     let (a, b) = (at(&s, 2, -1).unwrap(), at(&s, 2, 2).unwrap());
     assert_eq!((a.entrance, b.entrance, a.pair, b.pair), (true, false, b.id, a.id));
 }
+
+#[test]
+fn a_full_inventory_is_the_reason_given_for_taking_nothing() {
+    let mut s = field();
+    let c = put(&mut s, "wooden-chest", 2, 0, 0);
+    let (w, i) = (s.g.p.item("wood"), s.g.p.item("iron-gear-wheel"));
+    s.g.s.world.get_mut(c).unwrap().slots[0] = millwright::world::Stack::new(i, 5);
+    for k in s.g.s.player.inv.iter_mut() { *k = millwright::world::Stack::new(w, 100); }
+    click(&mut s, &["ctrl"], "left", 2, 0);
+    assert!(s.g.messages.iter().any(|m| m.0 == "Inventory is full: nothing taken from the wooden chest"));
+}

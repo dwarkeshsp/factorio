@@ -630,7 +630,7 @@ impl Game {
             return match self.s.world.at(e.x + DX[d] * r, e.y + DY[d] * r) {
                 None => "Nothing stands where it drops, and an item lies there already".into(),
                 Some(b) if is_belt(p.ents[b.p as usize].kind) => format!("Waiting for room on the {}", p.ents[b.p as usize].name.to_lowercase()),
-                Some(b) => format!("Waiting: the {} takes no more of this", p.ents[b.p as usize].name.to_lowercase()),
+                Some(b) => format!("Waiting: the {} takes no more {}", p.ents[b.p as usize].name.to_lowercase(), if e.held.n > 0 { p.items[e.held.item as usize].name.to_lowercase() } else { "of this".into() }),
             };
         }
         let t = e.status.text();

@@ -646,7 +646,11 @@ impl Ui {
         // What burns fuel and makes nothing to hold gives up its fuel instead, as a pair of coal drills feeding each other.
         let q = &p.ents[e.p as usize];
         if got.is_empty() && e.fuel.n > 0 && matches!(q.kind, Kind::Drill | Kind::Boiler | Kind::Inserter) { let i = e.fuel.item; let n = if half { (e.fuel.n + 1) / 2 } else { e.fuel.n }; let k = g.s.player.add(&p, i, n); e.fuel.n -= k; if k > 0 { got.push((i, k)); } }
-        if got.is_empty() { let n = q.name.to_lowercase(); g.say(format!("Nothing to take from the {n}")); return; }
+        if got.is_empty() {
+            let n = q.name.to_lowercase();
+            let some = if e.out.is_empty() { &e.slots } else { &e.out }.iter().any(|s| s.n > 0);
+            g.say(if some { format!("Inventory is full: nothing taken from the {n}") } else { format!("Nothing to take from the {n}") }); return;
+        }
         let have = g.stock();
         g.say(format!("Took {}", got.iter().map(|(i, k)| format!("{k} {} (now {})", p.items[*i as usize].name.to_lowercase(), have[*i as usize])).collect::<Vec<_>>().join(", ")));
     }
