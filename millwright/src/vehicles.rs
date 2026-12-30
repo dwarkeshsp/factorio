@@ -46,6 +46,8 @@ pub struct Car {
     #[serde(default)] held: bool,
     /// Looks for targets by itself while somebody drives, and while nobody does.
     #[serde(default)] pub auto: [bool; 2], #[serde(default)] pub goals: Vec<Goal>, #[serde(default)] pub feet: Vec<Foot>, #[serde(default)] pub legs_off: bool,
+    /// What it asks robots for, and its trash slots.
+    #[serde(default)] pub logi: crate::personal::Logi,
     /// It moved in the last tick, for the picture.
     #[serde(default)] pub rolled: i64,
 }
@@ -132,6 +134,8 @@ impl Car {
         } }
         n - left
     }
+    /// How many more of an item fit in the trunk.
+    pub fn space(&self, p: &Protos, item: Id) -> u32 { let cap = p.stack(item); self.trunk.iter().enumerate().map(|(i, s)| if s.n > 0 { if s.item == item { cap.saturating_sub(s.n) } else { 0 } } else if self.has_room(i, item) { cap } else { 0 }).sum() }
     pub fn count(&self, item: Id) -> u32 { self.trunk.iter().filter(|s| s.n > 0 && s.item == item).map(|s| s.n).sum() }
     pub fn draw(&mut self, item: Id, n: u32) -> Stack { let mut got = Stack::new(item, 0); for s in self.trunk.iter_mut().rev() { if got.n < n && s.n > 0 && s.item == item { let k = (n - got.n).min(s.n); got.pour(*s, k); s.n -= k; } } got }
 }
@@ -198,13 +202,13 @@ impl Game {
         let k = self.make(item).unwrap();
         self.s.garage.next += 1;
         let id = self.s.garage.next;
-        let mut c = Car { id, item, x, y, heading, turret: heading, quick: 100, fuel: vec![Stack::default(); q.fuel_slots], trunk: vec![Stack::default(); q.slots], guns: vec![Mount::default(); k.guns().len()], grid: kept.grid, name: kept.name, color: kept.color, auto: [false, true], ..Default::default() };
+        let mut c = Car { id, item, x, y, heading, turret: heading, quick: 100, fuel: vec![Stack::default(); q.fuel_slots], trunk: vec![Stack::default(); q.slots], guns: vec![Mount::default(); k.guns().len()], grid: kept.grid, name: kept.name, color: kept.color, logi: kept.logi.unwrap_or_else(|| crate::personal::Logi { trash: vec![Stack::default(); 20], ..Default::default() }), auto: [false, true], ..Default::default() };
         if k == Make::Spider { c.feet = (0..8).map(|i| { let a = self.foot_spot(x, y, 0, i, (0, 0)); Foot { from: a, to: a, at: 0 } }).collect(); }
         self.s.garage.cars.push(c);
         id
     }
     /// Everything in a vehicle.
-    fn car_contents(&self, c: &Car) -> Vec<Stack> { c.trunk.iter().chain(&c.fuel).chain(c.guns.iter().map(|g| &g.ammo)).filter(|s| s.n > 0).copied().collect() }
+    fn car_contents(&self, c: &Car) -> Vec<Stack> { c.trunk.iter().chain(&c.logi.trash).chain(&c.fuel).chain(c.guns.iter().map(|g| &g.ammo)).filter(|s| s.n > 0).copied().collect() }
     /// Hold the right button on a vehicle to take it up with everything in it. True if that is what the button is doing.
     pub fn mine_car(&mut self) -> bool {
         let (ax, ay) = self.s.player.aim;
@@ -222,7 +226,9 @@ impl Game {
         if !self.s.player.fits(&p, &gain.iter().map(|s| (s.item, s.n)).collect::<Vec<_>>()) { self.say("Inventory is full"); return true; }
         self.s.garage.cars.retain(|o| o.id != id);
         self.forget_car(id);
-        let item = self.keep(c.item, Kept { grid: c.grid, name: c.name, color: c.color });
+        let logi = c.logi.sections.iter().any(|s| !s.asks.is_empty() || !s.name.is_empty()) || c.logi.rid || !c.logi.on;
+        let logi = logi.then(|| crate::personal::Logi { trash: vec![Stack::default(); c.logi.trash.len()], ..c.logi });
+        let item = self.keep(c.item, Kept { grid: c.grid, name: c.name, color: c.color, logi });
         gain.last_mut().unwrap().item = item;
         for s in gain { self.s.player.stow(&p, s); self.gained(s.item, s.n); }
         self.s.player.right = false;
@@ -494,13 +500,16 @@ impl Game {
                 Some((x, y)) => { let (dx, dy) = ((x - c.x) as i64, (y - c.y) as i64); let d = isqrt(dx * dx + dy * dy); if d <= (off + 24) as i64 { arrived = off == 0; } else { let v = top.min((d - off as i64) * 256 / 14 + 600); wx = dx * v / d; wy = dy * v / d; } }
             }
         } }
-        if !steered && wx == 0 && wy == 0 && c.vel == (0, 0) && !arrived { return; }
+        // Feet that stand on belts are carried along, and the body with them.
+        let mut drift = (0i64, 0i64);
+        if !c.aid.still { for f in &c.feet { if let Some(e) = self.s.world.at(f.to.0.div_euclid(T), f.to.1.div_euclid(T)) { let q = &self.p.ents[e.p as usize]; if is_belt(q.kind) { drift.0 += DX[e.dir as usize] as i64 * q.speed as i64 * 32; drift.1 += DY[e.dir as usize] as i64 * q.speed as i64 * 32; } } } }
+        if !steered && wx == 0 && wy == 0 && c.vel == (0, 0) && !arrived && drift == (0, 0) { return; }
         let mut c = c.clone();
         if steered { c.goals.clear(); }
         if arrived { c.goals.remove(0); }
         let ease = (top / 24).max(1);
         c.vel.0 += (wx - c.vel.0).clamp(-ease, ease); c.vel.1 += (wy - c.vel.1).clamp(-ease, ease);
-        let (nx, ny) = (c.x as i64 * 256 + c.rest.0 as i64 + c.vel.0, c.y as i64 * 256 + c.rest.1 as i64 + c.vel.1);
+        let (nx, ny) = (c.x as i64 * 256 + c.rest.0 as i64 + c.vel.0 + drift.0, c.y as i64 * 256 + c.rest.1 as i64 + c.vel.1 + drift.1);
         let to = (nx.div_euclid(256) as i32, ny.div_euclid(256) as i32);
         if self.footing(to.0, to.1) || !self.footing(c.x, c.y) { (c.x, c.y) = to; c.rest = (nx.rem_euclid(256) as i32, ny.rem_euclid(256) as i32); }
         else if self.footing(to.0, c.y) { c.x = to.0; c.vel.1 = 0; } else if self.footing(c.x, to.1) { c.y = to.1; c.vel.0 = 0; }

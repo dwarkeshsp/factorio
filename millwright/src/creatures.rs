@@ -133,7 +133,7 @@ impl Game {
                     for c in self.s.garage.cars.iter().filter(|c| self.s.garage.riding != Some(c.id)) { let d = self.car_gap(c, u.x, u.y); if d < sight && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Car(c.id))); } }
                     for h in &self.s.combat.helpers { let d = crate::ordnance::dist((u.x, u.y), (h.x, h.y)) as i32; if d < sight && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Helper(h.id))); } }
                     // Robots at work draw nobody, but those already fighting go for them too.
-                    if u.mode == Mode::Hunt { for r in self.s.robots.list.iter().filter(|r| p.items[r.item as usize].robot.map_or(false, |q| q.builds)) { let d = crate::ordnance::dist((u.x, u.y), (r.x / 256, r.y / 256)) as i32; if d < 12 * T && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Robot(r.id))); } } }
+                    if u.mode == Mode::Hunt { for r in self.s.robots.list.iter().chain(&self.s.garage.squad).filter(|r| p.items[r.item as usize].robot.map_or(false, |q| q.builds)) { let d = crate::ordnance::dist((u.x, u.y), (r.x / 256, r.y / 256)) as i32; if d < 12 * T && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Robot(r.id))); } } }
                     if let Some(b) = best { u.target = b.1; u.mode = Mode::Hunt; u.path.clear(); u.step = 0; }
                 }
             }
@@ -305,7 +305,7 @@ impl Game {
     }
 
     /// Where a flying robot is.
-    fn flier(&self, k: Target) -> Option<(i32, i32)> { match k { Target::Helper(id) => self.helper(id).map(|h| (h.x, h.y)), Target::Robot(id) => self.s.robots.list.iter().find(|r| r.id == id).map(|r| (r.x / 256, r.y / 256)), Target::Car(id) => self.car(id).map(|c| c.at()), _ => None } }
+    fn flier(&self, k: Target) -> Option<(i32, i32)> { match k { Target::Helper(id) => self.helper(id).map(|h| (h.x, h.y)), Target::Robot(id) => self.s.robots.list.iter().chain(&self.s.garage.squad).find(|r| r.id == id).map(|r| (r.x / 256, r.y / 256)), Target::Car(id) => self.car(id).map(|c| c.at()), _ => None } }
     fn hurt_flier(&mut self, k: Target, harm: Harm, d: i64) {
         let p = self.p.clone();
         match k { Target::Helper(id) => if let Some(h) = self.s.combat.helpers.iter_mut().find(|h| h.id == id) { h.health -= p.combat.helpers[h.kind as usize].resist.apply(harm, d); }, Target::Robot(id) => self.hurt_robot(id, harm, d), Target::Car(id) => self.hurt_car(id, harm, d), _ => {} }

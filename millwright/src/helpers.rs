@@ -89,13 +89,16 @@ impl Game {
     /// A builder or carrier robot is hit. What it carried is lost with it.
     pub fn hurt_robot(&mut self, id: u32, harm: Harm, d: i64) {
         let p = self.p.clone();
-        let Some(i) = self.s.robots.list.iter().position(|r| r.id == id) else { return };
-        let r = &mut self.s.robots.list[i];
+        // One of a roboport's, or of a personal roboport's.
+        let own = self.s.garage.squad.iter().any(|r| r.id == id);
+        let list = if own { &mut self.s.garage.squad } else { &mut self.s.robots.list };
+        let Some(i) = list.iter().position(|r| r.id == id) else { return };
+        let r = &mut list[i];
         let q = &p.items[r.item as usize];
         r.hurt += p.combat.resist_of(&q.id).apply(harm, d);
         if r.hurt < p.combat.health_of(&q.id) { return; }
         let (x, y) = (r.x / 256, r.y / 256);
-        self.s.robots.list.remove(i);
+        list.remove(i);
         let t = self.s.world.tick;
         self.s.combat.show(x, y, t, Show::Burst { r: T / 2 });
         *self.s.combat.lost.entry(q.id.clone()).or_insert(0) += 1;

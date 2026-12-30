@@ -94,6 +94,8 @@ pub enum Mouse { Left, Right, Middle }
 pub struct More {
     /// The page of the character window: crafting, logistics, abilities.
     pub page: u8,
+    /// The vehicle whose window shows its logistics instead of its trunk.
+    pub car_page: Option<u32>,
     /// The group of requests the chosen request is in, and the group for which the list of names is open.
     pub section: usize, pub names: Option<usize>,
     /// The book that is open in the library, the planner that is open, and the sheet that a second click throws away.
@@ -531,7 +533,7 @@ impl Ui {
         if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
         else if let Some(most) = self.shelf_here(g) { self.more.shelf = (self.more.shelf.min(most) - n).clamp(0, most); }
         else if self.open == Open::Library && self.pick.is_none() { let n0 = g.s.player.plans.sheets_in(self.more.folder).len() as i32; self.rows[0] = (self.rows[0] - n).clamp(0, ((n0 + 6) / 7 - 3).max(0)); }
-        else if self.pick.is_none() && self.under(g).is_some() && match self.open { Open::Character => self.more.page == 1, Open::Entity(id) => g.s.world.get(id).and_then(|e| g.p.ents[e.p as usize].role).map_or(false, |r| r.asks()), _ => false } { self.move_groups(g, -n); }
+        else if self.pick.is_none() && self.under(g).is_some() && match self.open { Open::Character => self.more.page == 1, Open::Car(_) => self.asker().is_some(), Open::Entity(id) => g.s.world.get(id).and_then(|e| g.p.ents[e.p as usize].role).map_or(false, |r| r.asks()), _ => false } { self.move_groups(g, -n); }
         else if self.shift && self.alt_down && self.under(g) == Some(Act::Small) { self.alt_used = true; self.more.small = (self.more.small + n).clamp(-1, 2); }
         else if matches!(self.open, Open::Pedia(_)) && self.pick.is_none() && self.under(g).is_some() { self.pedia_scroll(g, -n); }
         else if matches!(self.open, Open::Stats | Open::Power(_)) { let i = self.list_side(); self.move_list(g, i, -n); }

@@ -68,3 +68,35 @@ fn groups_of_one_name_are_the_same_everywhere() {
     show(&mut s, "groups");
     let again = Session::load(&s.save()).unwrap(); assert_eq!(again.g.sections(a), s.g.sections(a));
 }
+
+#[test]
+fn robots_supply_a_tank_and_take_its_trash() {
+    let mut s = field();
+    let port = put(&mut s, "roboport", 4, -6, 0); power(&mut s, port);
+    let store = put(&mut s, "storage-chest", 8, 0, 0); let from = put(&mut s, "passive-provider-chest", -8, 5, 0);
+    let (shell, coal, tank) = (s.g.p.item("cannon-shell"), s.g.p.item("coal"), s.g.p.item("tank"));
+    let bot = s.g.p.item("logistic-robot"); s.g.insert(port, bot, 10, true); s.g.insert(from, shell, 200, true);
+    let id = s.g.add_car(tank, (C + 3) * T, (C + 1) * T, 0);
+    s.g.load_car(id, Stack::new(coal, 160), true);
+    s.run(1); s.ui.show(Open::Car(id));
+    let car = |p| Act::Car(p);
+    use millwright::vehicle_view::Part;
+    press(&mut s, |a| a == car(Part::Page(true)), false);
+    press(&mut s, |a| a == Act::Ask(0, 0), false); choose(&mut s, shell);
+    word(&mut s, "30"); press(&mut s, |a| a == Act::Focus(Field::Most), false); word(&mut s, "40"); show(&mut s, "tank-logistics");
+    assert_eq!(s.g.car(id).unwrap().logi.sections[0].asks, vec![Ask { item: shell, min: 30, max: Some(40) }]);
+    key(&mut s, "enter"); s.run(3000);
+    let has = |s: &Session, i| s.g.rover_has(id | millwright::vehicles::CAR, i);
+    assert!((30..=40).contains(&has(&s, shell)), "{} shells", has(&s, shell));
+    assert_eq!(s.g.s.player.count(shell), 0);
+    // The rest goes: coal in the trunk, but not what is in the burner.
+    let burner = s.g.car(id).unwrap().fuel.iter().map(|s| s.n).sum::<u32>();
+    press(&mut s, |a| a == Act::Own(Own::RidAll), false); s.run(6000);
+    assert_eq!(s.g.car(id).unwrap().count(coal), 0); assert_eq!(s.g.car(id).unwrap().fuel.iter().map(|s| s.n).sum::<u32>(), burner);
+    assert_eq!(held(&s, store, coal) + burner, 160);
+    // Taken up and set down again it asks for the same.
+    let i = { let c = s.g.car(id).unwrap().clone(); s.g.s.player.aim = c.at(); s.g.s.player.aim_world = true; for _ in 0..200 { if s.g.car(id).is_some() { s.g.mine_car(); } } s.g.s.player.inv.iter().find(|k| k.n > 0 && s.g.p.base_of(k.item) == tank).unwrap().item };
+    let id = s.g.add_car(i, (C + 5) * T, (C + 1) * T, 0);
+    assert_eq!(s.g.car(id).unwrap().logi.sections[0].asks, vec![Ask { item: shell, min: 30, max: Some(40) }]);
+    assert!(s.g.car(id).unwrap().logi.rid);
+}
