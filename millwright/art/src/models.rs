@@ -3,15 +3,15 @@ use crate::solid::*;
 use std::f32::consts::{PI, TAU};
 
 pub struct Job { pub key: String, pub w: f32, pub h: f32, pub top: f32, pub s: Solid, pub shadow: bool, pub scale: f32 }
-type Jobs = Vec<Job>;
+pub(crate) type Jobs = Vec<Job>;
 const F: u32 = 8;
 
-fn put(j: &mut Jobs, key: String, w: f32, h: f32, top: f32, s: Solid) { j.push(Job { key, w, h, top, s, shadow: true, scale: 1.0 }); }
+pub(crate) fn put(j: &mut Jobs, key: String, w: f32, h: f32, top: f32, s: Solid) { j.push(Job { key, w, h, top, s, shadow: true, scale: 1.0 }); }
 fn turned(j: &mut Jobs, name: &str, w: f32, h: f32, top: f32, dirs: u8, f: u32, state: &str, s: &Solid) {
     for d in 0..dirs { let (tw, th) = if d % 2 == 1 { (h, w) } else { (w, h) }; put(j, format!("{name}/{d}/{f}{state}"), tw, th, top, s.quarter(w, h, d)); }
 }
-struct Pal { iron: Mat, dark: Mat, black: Mat, bright: Mat, copper: Mat, yellow: Mat, rubber: Mat, brass: Mat, glass: Mat, fire: Mat, ember: Mat }
-fn pal() -> Pal { Pal { iron: mat(0x8a8d8c, 0.7), dark: mat(0x4a4a48, 0.55), black: mat(0x1d1c1b, 0.2), bright: mat(0x9a9d9b, 0.75), copper: mat(0xb8713f, 0.8), yellow: mat(0xd9a02b, 0.3), rubber: mat(0x2b2a29, 0.05), brass: mat(0xb39a55, 0.8), glass: mat(0x3d86a8, 0.6).clean(), fire: mat(0xff7a14, 0.0).clean().glow(1.3), ember: mat(0x2a1712, 0.0) } }
+pub(crate) struct Pal { pub iron: Mat, pub dark: Mat, pub black: Mat, pub bright: Mat, pub copper: Mat, pub yellow: Mat, pub rubber: Mat, pub brass: Mat, pub glass: Mat, pub fire: Mat, pub ember: Mat }
+pub(crate) fn pal() -> Pal { Pal { iron: mat(0x8a8d8c, 0.7), dark: mat(0x4a4a48, 0.55), black: mat(0x1d1c1b, 0.2), bright: mat(0x9a9d9b, 0.75), copper: mat(0xb8713f, 0.8), yellow: mat(0xd9a02b, 0.3), rubber: mat(0x2b2a29, 0.05), brass: mat(0xb39a55, 0.8), glass: mat(0x3d86a8, 0.6).clean(), fire: mat(0xff7a14, 0.0).clean().glow(1.3), ember: mat(0x2a1712, 0.0) } }
 
 fn flange(s: &mut Solid, x: f32, y: f32, d: u8, p: &Pal) {
     // A pipe stub leaving the edge of a machine: (x, y) is the middle of the edge tile's outer side.
@@ -652,6 +652,7 @@ pub fn all(icons: &[(String, String, u32)]) -> Jobs {
         for f in 0..4 { beast(format!("worm/{d}/{f}"), 2.0, 1.4, worm(d, f)); } }
     for (t, n) in ["small", "medium", "big", "behemoth"].iter().enumerate() { beast(format!("{n}-dead"), [1.0, 1.0, 1.8, 2.5][t], 0.4, dead(t)); } beast("fallen".into(), 1.0, 0.5, fallen());
     for k in 0..8 { put(&mut j, format!("decal:{k}"), 1.0, 1.0, 0.6, decal(k)); }
-    for (id, kind, c) in icons { if let Some(s) = item(kind, *c) { j.push(Job { key: format!("item:{id}"), w: 1.0, h: 1.0, top: 1.0, s, shadow: false, scale: 1.0 }); } }
+    crate::vehicles::all(&mut j);
+    for (id, kind, c) in icons { if crate::vehicles::ICONS.contains(&id.as_str()) { continue; } if let Some(s) = item(kind, *c) { j.push(Job { key: format!("item:{id}"), w: 1.0, h: 1.0, top: 1.0, s, shadow: false, scale: 1.0 }); } }
     j
 }
