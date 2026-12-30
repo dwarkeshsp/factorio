@@ -3,7 +3,10 @@ use crate::proto::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const SIZE: i32 = 1024;
+pub const SIZE: i32 = 2048;
+/// Maps were once this wide. The middle of a map is still made as it was then, for the plans and starts that lie on it.
+pub const OLD: i32 = 1024;
+const RIM: i32 = (SIZE - OLD) / 2;
 /// A day is this many ticks; a game begins at noon.
 pub const DAY: u64 = 25_200;
 /// How bright the sun is, 0 to 1000: full for half the day, dark for a tenth of it, with a fifth each for dusk and dawn.
@@ -139,7 +142,16 @@ impl From<World> for Saved {
     }
 }
 impl From<Saved> for World {
-    fn from(s: Saved) -> World {
+    fn from(mut s: Saved) -> World {
+        // A map from before maps grew keeps its place in the corner; beyond its edges lies water.
+        if s.water.iter().map(|x| x.0 as i64).sum::<i64>() == (OLD as i64).pow(2) {
+            fn widen<T: Copy>(v: Vec<T>, from: usize, to: usize, fill: T) -> Vec<T> { let mut o = vec![fill; to * to]; for y in 0..from { o[y * to..y * to + from].copy_from_slice(&v[y * from..(y + 1) * from]); } o }
+            let (a, b) = (OLD as usize, SIZE as usize);
+            s.water = runs(&widen(unrun(&s.water), a, b, true));
+            let ore: Vec<(Id, u32)> = s.ore.iter().flat_map(|x| std::iter::repeat((x.1, x.2)).take(x.0 as usize)).collect();
+            s.ore = runs(&widen(ore, a, b, (0, 0))).into_iter().map(|x| (x.0, x.1 .0, x.1 .1)).collect();
+            s.charted = runs(&widen(unrun(&s.charted), a / 32, b / 32, false));
+        }
         let mut w = World { seed: s.seed, tick: s.tick, water: unrun(&s.water), ore: s.ore.iter().flat_map(|x| std::iter::repeat(Ore { item: x.1, n: x.2 }).take(x.0 as usize)).collect(), grid: vec![0; (SIZE * SIZE) as usize], ents: vec![None; s.count as usize], free: s.free,
             ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect(), touched: vec![], hurt: s.hurt,
             floor: s.floor.iter().map(|x| ((x.0, x.1), x.2)).collect(), wells: s.wells.iter().map(|x| ((x.0, x.1), x.2)).collect() };
@@ -203,33 +215,44 @@ impl World {
         let lake = spot(0, 58);
         for y in 0..SIZE { for x in 0..SIZE {
             let i = (y * SIZE + x) as usize;
+            let (ax, ay) = (x - RIM, y - RIM);
             let far = isqrt(((x - c) as i64).pow(2) + ((y - c) as i64).pow(2)) as i32;
             let l = isqrt(((x - lake.0) as i64).pow(2) + ((y - lake.1) as i64).pow(2)) as i32;
-            let wob = noise(seed ^ 11, x, y, 9) * 8 / 1024;
-            w.water[i] = l + wob < 21 || (far > 95 && noise(seed ^ 5, x, y, 38) + noise(seed ^ 6, x, y, 13) / 4 > 1010);
+            let wob = noise(seed ^ 11, ax, ay, 9) * 8 / 1024;
+            w.water[i] = l + wob < 21 || (far > 95 && noise(seed ^ 5, ax, ay, 38) + noise(seed ^ 6, ax, ay, 13) / 4 > 1010);
         } }
         let ores = [(p.item("iron-ore"), 1, 34, 14, 420u32), (p.item("copper-ore"), 2, 40, 12, 380), (p.item("coal"), 3, 38, 12, 380), (p.item("stone"), 4, 44, 9, 300)];
         let mut fields: Vec<(Id, i32, i32, i32, u32)> = ores.iter().map(|&(it, k, r, rad, rich)| { let s = spot(k, r); (it, s.0, s.1, rad, rich) }).collect();
         // Fields further out are larger and richer.
-        for k in 0..150 {
-            let (x, y) = ((hash(seed ^ 21, k, 0) % SIZE as u32) as i32, (hash(seed ^ 21, k, 1) % SIZE as u32) as i32);
+        for k in 0..600 {
+            let wide = if k < 150 { OLD } else { SIZE };
+            let (x, y) = ((hash(seed ^ 21, k, 0) % wide as u32) as i32 + (SIZE - wide) / 2, (hash(seed ^ 21, k, 1) % wide as u32) as i32 + (SIZE - wide) / 2);
+            if k >= 150 && (x - c).abs().max((y - c).abs()) < OLD / 2 + 40 { continue; }
             let far = (x - c).abs().max((y - c).abs());
             if far < 95 { continue; }
             fields.push((ores[[0usize, 0, 1, 2, 3][k as usize % 5]].0, x, y, 11 + (hash(seed ^ 21, k, 2) % 9) as i32 + far / 80, (900 + hash(seed ^ 21, k, 3) % 1200) * (100 + far as u32) / 200));
         }
+        // Uranium: a few small rich fields, none near the start.
+        if let Some(u) = p.find_item("uranium-ore") { for k in 0..60 {
+            let (x, y) = ((hash(seed ^ 23, k, 0) % SIZE as u32) as i32, (hash(seed ^ 23, k, 1) % SIZE as u32) as i32);
+            let far = (x - c).abs().max((y - c).abs());
+            if far < 180 || k >= 4 && hash(seed ^ 23, k, 2) % 100 < 60 { continue; }
+            fields.push((u, x, y, 7 + (hash(seed ^ 23, k, 3) % 5) as i32 + far / 200, (500 + hash(seed ^ 23, k, 4) % 700) * (100 + far as u32) / 300));
+        } }
         for (it, fx, fy, rad, rich) in fields {
             for y in fy - rad - 4..fy + rad + 5 { for x in fx - rad - 4..fx + rad + 5 {
                 if let Some(i) = World::ix(x, y) {
-                    let d = isqrt(((x - fx) as i64).pow(2) + ((y - fy) as i64).pow(2)) as i32 + noise(seed ^ it as u64, x, y, 5) * 5 / 1024 - 2;
-                    if d < rad && !w.water[i] && w.ore[i].n == 0 { w.ore[i] = Ore { item: it, n: rich * (rad - d + 3) as u32 / rad as u32 + hash(seed, x, y) % 40 }; }
+                    let d = isqrt(((x - fx) as i64).pow(2) + ((y - fy) as i64).pow(2)) as i32 + noise(seed ^ it as u64, x - RIM, y - RIM, 5) * 5 / 1024 - 2;
+                    if d < rad && !w.water[i] && w.ore[i].n == 0 { w.ore[i] = Ore { item: it, n: rich * (rad - d + 3) as u32 / rad as u32 + hash(seed, x - RIM, y - RIM) % 40 }; }
                 }
             } }
         }
         // Oil: groups of wells, the nearest a walk away from the start. A well's number is its yield, 300 to the percent.
-        if p.crude != Id::MAX { for k in 0..14 {
-            let (mut ox, mut oy) = ((hash(seed ^ 41, k, 0) % (SIZE as u32 - 60)) as i32 + 30, (hash(seed ^ 41, k, 1) % (SIZE as u32 - 60)) as i32 + 30);
+        if p.crude != Id::MAX { for k in 0..56 {
+            let wide = if k < 14 { OLD } else { SIZE };
+            let (mut ox, mut oy) = ((hash(seed ^ 41, k, 0) % (wide as u32 - 60)) as i32 + 30 + (SIZE - wide) / 2, (hash(seed ^ 41, k, 1) % (wide as u32 - 60)) as i32 + 30 + (SIZE - wide) / 2);
             if k < 2 { let d = DIRS[hash(seed ^ 41, k, 2) as usize % 8]; let r = 135 + k * 70; ox = c + d.0 * r / 10; oy = c + d.1 * r / 10; }
-            else if (ox - c).abs().max((oy - c).abs()) < 150 { continue; }
+            else if (ox - c).abs().max((oy - c).abs()) < if k < 14 { 150 } else { OLD / 2 + 20 } { continue; }
             let mut wells: Vec<(i32, i32)> = vec![];
             for j in 0..60 {
                 if wells.len() >= 4 + (hash(seed ^ 42, k, 0) % 4) as usize { break; }
@@ -246,8 +269,8 @@ impl World {
             if w.water[i] || w.grid[i] != 0 || (-1..=1).any(|dy| (-1..=1).any(|dx| { let o = w.ore[World::ix(x + dx, y + dy).unwrap()]; o.n > 0 && (o.item == p.crude || (dx, dy) == (0, 0)) })) { continue; }
             let near = (x - c).abs().max((y - c).abs());
             if near < 7 { continue; }
-            let f = noise(seed ^ 31, x, y, 24);
-            let h = hash(seed ^ 32, x, y) % 1000;
+            let f = noise(seed ^ 31, x - RIM, y - RIM, 24);
+            let h = hash(seed ^ 32, x - RIM, y - RIM) % 1000;
             if f > 640 && h < ((f - 600) as u32).min(260) { w.place_raw(p, p.ent("tree"), x, y, 0); }
             else if h == 999 && !w.water[i + 1] && !w.is_water(x, y + 1) && !w.is_water(x + 1, y + 1) && w.id_at(x + 1, y) == 0 && w.id_at(x, y + 1) == 0 && w.id_at(x + 1, y + 1) == 0 { w.place_raw(p, p.ent("rock"), x, y, 0); }
         } }

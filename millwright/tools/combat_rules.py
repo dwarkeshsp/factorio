@@ -61,6 +61,8 @@ HEALTH = {
     "assembling-machine-1": 300, "assembling-machine-2": 350, "assembling-machine-3": 400,
     "chemical-plant": 300, "oil-refinery": 350, "lab": 150, "beacon": 200, "rocket-silo": 5000, "cargo-landing-pad": 1000,
     "gun-turret": 400, "laser-turret": 1000, "flamethrower-turret": 1400, "stone-wall": 350, "radar": 250, "roboport": 500, **{k + "-chest": 350 for k in ("passive-provider", "active-provider", "storage", "buffer", "requester")}, "tree": 50, "rock": 500,
+    "arithmetic-combinator": 150, "decider-combinator": 150, "selector-combinator": 150, "constant-combinator": 120, "power-switch": 200, "programmable-speaker": 150, "display-panel": 50, "train-stop": 250, "rail-signal": 100, "rail-chain-signal": 100, "rail": 100,
+    "centrifuge": 350, "nuclear-reactor": 500, "heat-pipe": 200, "heat-exchanger": 200, "steam-turbine": 300, "gate": 350, "land-mine": 15, "artillery-turret": 2000,
 }
 _fire = lambda p: {"fire": [0, p]}
 RESIST = {
@@ -70,10 +72,16 @@ RESIST = {
     "offshore-pump": _fire(70), "rocket-silo": _fire(60), "iron-chest": _fire(80), "steel-chest": _fire(90), "medium-electric-pole": _fire(100), "big-electric-pole": _fire(100), "substation": _fire(90),
     "pipe": _fire(80), "pipe-to-ground": _fire(80), "pump": _fire(80), "boiler": {"fire": [0, 90], "explosion": [0, 30]}, "steam-engine": _fire(70), "stone-furnace": {"fire": [0, 90], "explosion": [0, 30]}, "steel-furnace": _fire(100), "electric-furnace": _fire(80),
     "assembling-machine-1": _fire(70), "assembling-machine-2": _fire(70), "assembling-machine-3": _fire(70),
+    "centrifuge": _fire(70), "steam-turbine": _fire(70), "flamethrower-turret": _fire(100), "heat-pipe": {"explosion": [0, 30], "fire": [0, 90]}, "heat-exchanger": {"explosion": [0, 30], "fire": [0, 90]},
+    "gate": {"physical": [3, 20], "explosion": [10, 30], "fire": [0, 100], "acid": [0, 80], "laser": [0, 70]}, "artillery-turret": {"physical": [15, 30], "explosion": [15, 30], "fire": [15, 50], "acid": [3, 20]},
 }
+# Being run into by a car, tank or train.
+for _ids, _r in [("active-provider-chest buffer-chest passive-provider-chest requester-chest storage-chest steel-chest rocket-silo", [0, 60]), ("pipe-to-ground", [0, 40]), ("artillery-turret", [50, 50]), ("gate stone-wall", [45, 60]),
+                 ("boiler underground-belt fast-underground-belt express-underground-belt heat-exchanger heat-pipe iron-chest offshore-pump pipe pump radar roboport steam-engine stone-furnace", [0, 30])]:
+    for _i in _ids.split(): RESIST[_i]["impact"] = _r
 POLLUTION = {  # units a minute while working
     "stone-furnace": 2, "steel-furnace": 4, "electric-furnace": 1, "burner-mining-drill": 12, "electric-mining-drill": 10, "pumpjack": 10,
-    "assembling-machine-1": 4, "assembling-machine-2": 3, "assembling-machine-3": 2, "boiler": 30, "oil-refinery": 6, "chemical-plant": 4,
+    "assembling-machine-1": 4, "assembling-machine-2": 3, "assembling-machine-3": 2, "boiler": 30, "oil-refinery": 6, "chemical-plant": 4, "centrifuge": 4,
 }
 
 

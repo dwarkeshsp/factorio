@@ -20,15 +20,15 @@ const EVO: i128 = 1_000_000_000_000;
 
 fn milli<'de, D: serde::Deserializer<'de>>(d: D) -> Result<i64, D::Error> { Ok((f64::deserialize(d)? * 1000.0).round() as i64) }
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Harm { Physical, Explosion, Acid, Fire, Laser }
+pub enum Harm { Physical, Explosion, Acid, Fire, Laser, Impact, Electric, Poison }
 /// What is taken off each kind of harm: a flat amount in thousandths, then a percentage.
 #[derive(Clone, Copy, Default)]
-pub struct Resist(pub [(i64, i64); 5]);
+pub struct Resist(pub [(i64, i64); 8]);
 impl<'de> Deserialize<'de> for Resist {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Resist, D::Error> {
         let m = BTreeMap::<String, (f64, i64)>::deserialize(d)?;
         let mut r = Resist::default();
-        for (k, (flat, pct)) in m { let i = ["physical", "explosion", "acid", "fire", "laser"].iter().position(|n| *n == k).ok_or(serde::de::Error::custom(format!("unknown damage type {k}")))?; r.0[i] = ((flat * 1000.0).round() as i64, pct); }
+        for (k, (flat, pct)) in m { let i = ["physical", "explosion", "acid", "fire", "laser", "impact", "electric", "poison"].iter().position(|n| *n == k).ok_or(serde::de::Error::custom(format!("unknown damage type {k}")))?; r.0[i] = ((flat * 1000.0).round() as i64, pct); }
         Ok(r)
     }
 }
@@ -208,7 +208,7 @@ pub fn place_nests(w: &mut World, p: &Protos) {
     // One base around a point: nests first, then worms. `key` tells bases apart. Gives the number of nests that found room.
     let base = |w: &mut World, bx: i32, by: i32, key: (i32, i32)| {
         let far = away(bx, by);
-        let grow = ((far - r.map.clear) * 100 / (SIZE / 2)).clamp(0, 100);
+        let grow = ((far - r.map.clear) * 100 / (OLD / 2)).clamp(0, 100);
         let most = r.map.nests.0 + (r.map.nests.1 - r.map.nests.0) * grow / 100;
         let n = 1 + (hash(seed, key.0 + 3, key.1) % most.max(1) as u32) as i32;
         let worms = 1 + (hash(seed, key.0 + 4, key.1) % (n as u32 + 1)) as i32;
@@ -240,12 +240,13 @@ pub fn place_nests(w: &mut World, p: &Protos) {
         if base(w, sx + dx, sy + dy, (-1000 * tries, -1)) > 0 { stand += 1; first = Some((dx, dy)); }
     }
     for cy in 0..SIZE / cell { for cx in 0..SIZE / cell {
-        let h = |k: i32| hash(seed, cx * 1000 + k, cy);
+        let rim = (SIZE - OLD) / 2 / cell; // the middle of the map keeps the bases it always had
+        let h = |k: i32| hash(seed, (cx - rim) * 1000 + k, cy - rim);
         let (bx, by) = (cx * cell + (h(1) % cell as u32) as i32, cy * cell + (h(2) % cell as u32) as i32);
         let far = away(bx, by);
         if far < edge.max(r.map.clear - 30) + 30 { continue; }
         let odds = (r.map.bases.0 + r.map.bases.1 * far as i64 / 100) * (cell as i64 * cell as i64) / 1000;
-        if h(0) as i64 % 10_000 < odds { base(w, bx, by, (cx * 1000, cy)); }
+        if h(0) as i64 % 10_000 < odds { base(w, bx, by, ((cx - rim) * 1000, cy - rim)); }
     } }
 }
 /// Stand a nest or worm somewhere, clearing trees and rocks. Returns 0 if it does not fit.

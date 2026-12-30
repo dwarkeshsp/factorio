@@ -5,15 +5,24 @@ use std::collections::{BTreeMap, HashMap};
 pub type Id = u16;
 
 #[derive(Deserialize)]
-struct RawItem { id: String, name: String, stack: u32, icon: String, color: String, #[serde(default)] fuel_kj: i64, #[serde(default)] place: Option<String>, #[serde(default)] fluid: bool, #[serde(default)] tab: String, #[serde(default)] tile: i32, #[serde(default)] fills: bool, #[serde(default)] robot: Option<RawRobot> }
+struct RawItem { id: String, name: String, stack: u32, icon: String, color: String, #[serde(default)] fuel_kj: i64, #[serde(default)] place: Option<String>, #[serde(default)] fluid: bool, #[serde(default)] tab: String, #[serde(default)] tile: i32, #[serde(default)] fills: bool, #[serde(default)] robot: Option<RawRobot>,
+    /// Which burners take it ("nuclear"; ordinary fuel has no kind), and what is left of it once burnt.
+    #[serde(default)] fuel: String, #[serde(default)] burnt: Option<String>, #[serde(default)] equip: Option<EquipP>, #[serde(default)] vehicle: Option<VehicleP>, #[serde(default)] grid: Option<(usize, usize)>, #[serde(default)] inventory: usize }
+/// A piece of equipment for the grid of an armor or vehicle: its size there and what it does, in watts and kilojoules.
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct EquipP { pub w: usize, pub h: usize, #[serde(rename = "type")] pub kind: String, #[serde(default)] pub makes_w: i64, #[serde(default)] pub use_w: i64, #[serde(default)] pub store_kj: i64, #[serde(default)] pub walk_pct: i64,
+    #[serde(default)] pub robots: u32, #[serde(default)] pub chargers: u32, #[serde(default)] pub area: i32, #[serde(default)] pub shield: i64, #[serde(default)] pub point_j: i64, #[serde(default)] pub damage: i64, #[serde(default)] pub range: i32, #[serde(default)] pub per_minute: i64, #[serde(default)] pub shot_kj: i64 }
+/// Something that is driven, or coupled into a train. Vehicles are not entities on the grid.
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct VehicleP { #[serde(rename = "type")] pub kind: String, pub health: i64, pub weight: i64, #[serde(default)] pub power_w: i64, #[serde(default)] pub slots: usize, #[serde(default)] pub fuel_slots: usize, #[serde(default)] pub fluid: i64, #[serde(default)] pub grid: Option<(usize, usize)> }
 #[derive(Deserialize, Clone, Copy)]
 struct RawRobot { builds: bool, speed: i64, battery_kj: i64, idle_w: i64, tile_j: i64 }
 #[derive(Deserialize)]
-struct RawRecipe { id: String, time_ms: i64, ingredients: BTreeMap<String, u32>, products: BTreeMap<String, u32>, category: String, enabled: bool, #[serde(default)] name: Option<String>, #[serde(default)] boxes: BTreeMap<String, usize>, #[serde(default)] productivity: bool }
+struct RawRecipe { id: String, time_ms: i64, ingredients: BTreeMap<String, u32>, products: BTreeMap<String, u32>, category: String, enabled: bool, #[serde(default)] name: Option<String>, #[serde(default)] boxes: BTreeMap<String, usize>, #[serde(default)] productivity: bool, #[serde(default)] chances: BTreeMap<String, u32>, #[serde(default)] main: Option<String> }
 #[derive(Deserialize)]
-struct RawTrigger { item: String, count: u32 }
+struct RawTrigger { item: String, count: u32, #[serde(default)] launched: bool }
 #[derive(Deserialize)]
-struct RawTech { id: String, name: String, prereqs: Vec<String>, unlocks: Vec<String>, trigger: Option<RawTrigger>, count: u32, unit_ms: i64, packs: Vec<String>, bonus: BTreeMap<String, i64> }
+struct RawTech { id: String, name: String, prereqs: Vec<String>, unlocks: Vec<String>, trigger: Option<RawTrigger>, count: u32, unit_ms: i64, packs: Vec<String>, bonus: BTreeMap<String, i64>, #[serde(default)] level: Option<u32>, #[serde(default)] grow: Option<[i64; 4]> }
 #[derive(Deserialize)]
 struct RawEnt {
     id: String, #[serde(rename = "type")] kind: String, w: i32, h: i32, mine_ms: i64,
@@ -40,7 +49,8 @@ impl Role { /** Has a list of things it asks for. */ pub fn asks(&self) -> bool 
 pub struct RobotP { pub builds: bool, pub speed: i64, pub battery: i64, pub idle: i64, pub tile: i64 }
 pub struct Item { pub id: String, pub name: String, pub stack: u32, pub icon: String, pub color: [u8; 3], pub fuel_j: i64, pub place: Option<Id>, pub fluid: bool, pub tab: String, pub module: Option<Effect>,
     /// Laid as a floor, the walking speed it gives in percent (0: not a floor); and whether it turns water into land.
-    pub floor: i32, pub fills: bool, pub robot: Option<RobotP> }
+    pub floor: i32, pub fills: bool, pub robot: Option<RobotP>,
+    pub fuel_kind: String, pub burnt: Option<Id>, pub equip: Option<EquipP>, pub vehicle: Option<VehicleP>, /** An armor's grid for equipment, and the inventory slots it adds. */ pub grid: Option<(usize, usize)>, pub inventory: usize }
 #[derive(Clone)]
 pub struct Recipe {
     pub id: String, pub name: String,
@@ -53,6 +63,8 @@ pub struct Recipe {
     /// Ingredients and products as a machine keeps them: `solid[i]` in slot i and `made[i]` in output slot i;
     /// fluids as (pipe opening, fluid, amount), inputs first, in the order of the machine's fluid boxes.
     pub solid: Vec<(Id, u32)>, pub made: Vec<(Id, u32)>, pub fluid_in: Vec<(usize, Id, u32)>, pub fluid_out: Vec<(usize, Id, u32)>,
+    /// How often each of `made` comes out, in ten-thousandths; empty when always.
+    pub chances: Vec<u32>,
 }
 impl Recipe {
     /// The slot that holds an ingredient.
@@ -60,11 +72,12 @@ impl Recipe {
     pub fn has_fluid(&self) -> bool { !self.fluid_in.is_empty() || !self.fluid_out.is_empty() }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Tank, Mover, Pump, Boiler, Engine, Solar, Accumulator, Lamp, Drill, Pumpjack, Furnace, Assembler, Lab, Beacon, Silo, Pad, Wall, Turret, Laser, Flame, Radar, Roboport, Tree, Rock, Nest, Worm }
+pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Tank, Mover, Pump, Boiler, Engine, Solar, Accumulator, Lamp, Drill, Pumpjack, Furnace, Assembler, Lab, Beacon, Silo, Pad, Wall, Turret, Laser, Flame, Radar, Roboport, Tree, Rock, Nest, Worm,
+    TrainStop, Signal, ChainSignal, Combinator, Switch, Speaker, Panel, Reactor, HeatPipe, Exchanger, Turbine, Gate, Mine, Artillery, Cliff }
 impl Kind {
     /// Shoots at enemies by itself.
     pub fn guard(&self) -> bool { matches!(self, Kind::Turret | Kind::Laser | Kind::Flame) }
-    pub fn wild(&self) -> bool { matches!(self, Kind::Tree | Kind::Rock | Kind::Nest | Kind::Worm) } }
+    pub fn wild(&self) -> bool { matches!(self, Kind::Tree | Kind::Rock | Kind::Nest | Kind::Worm | Kind::Cliff) } }
 pub struct EntP {
     pub id: String, pub name: String, pub kind: Kind, pub w: i32, pub h: i32, pub mine_ticks: i64, pub speed: i32, pub range: i32, pub cycle: i32,
     /// Joules per tick.
@@ -74,7 +87,15 @@ pub struct EntP {
     pub hand: u32, pub modules: usize, pub crafts: Vec<String>, pub store: i64, pub role: Option<Role>,
 }
 pub struct Tech { pub id: String, pub name: String, pub prereqs: Vec<usize>, /// Recipes, by index.
-    pub unlocks: Vec<usize>, pub trigger: Option<(Id, u32)>, pub count: u32, pub unit_ticks: i64, pub packs: Vec<Id>, pub bonus: BTreeMap<String, i64> }
+    pub unlocks: Vec<usize>, pub trigger: Option<(Id, u32)>, pub count: u32, pub unit_ticks: i64, pub packs: Vec<Id>, pub bonus: BTreeMap<String, i64>,
+    /// The trigger is a launch into space, not the making of the thing.
+    pub launched: bool,
+    /// The first level of a technology without a last one, and [a, b, c, d] of its cost: a * b^k + c * k + d units for the k-th level after the first.
+    pub level: Option<u32>, pub grow: Option<[i64; 4]> }
+impl Tech {
+    /// Units needed when `had` levels of it are done already.
+    pub fn cost(&self, had: u32) -> i64 { match self.grow { Some([a, b, c, d]) => a.saturating_mul(b.saturating_pow(had)).saturating_add(c * had as i64 + d), None => self.count as i64 } }
+}
 
 pub struct Protos {
     pub name: String, pub items: Vec<Item>, pub recipes: Vec<Recipe>, pub ents: Vec<EntP>, pub techs: Vec<Tech>, pub character: Character,
@@ -96,14 +117,15 @@ impl Protos {
         let mut items = vec![];
         for x in &raw.items {
             let place = match &x.place { Some(p) => Some(*ent_ix.get(p).ok_or(format!("unknown entity {p}"))?), None => None };
-            items.push(Item { id: x.id.clone(), name: x.name.clone(), stack: x.stack, icon: x.icon.clone(), color: hex(&x.color), fuel_j: x.fuel_kj * 1000, place, fluid: x.fluid, tab: x.tab.clone(), floor: x.tile, fills: x.fills, robot: x.robot.map(|r| RobotP { builds: r.builds, speed: r.speed * 65536 / 60_000, battery: r.battery_kj * 1000, idle: r.idle_w / 60, tile: r.tile_j }), module: raw.modules.get(&x.id).copied() });
+            items.push(Item { id: x.id.clone(), name: x.name.clone(), stack: x.stack, icon: x.icon.clone(), color: hex(&x.color), fuel_j: x.fuel_kj * 1000, place, fluid: x.fluid, tab: x.tab.clone(), floor: x.tile, fills: x.fills, fuel_kind: x.fuel.clone(), burnt: None, equip: x.equip.clone(), vehicle: x.vehicle.clone(), grid: x.grid, inventory: x.inventory, robot: x.robot.map(|r| RobotP { builds: r.builds, speed: r.speed * 65536 / 60_000, battery: r.battery_kj * 1000, idle: r.idle_w / 60, tile: r.tile_j }), module: raw.modules.get(&x.id).copied() });
         }
+        for (i, x) in raw.items.iter().enumerate() { if let Some(b) = &x.burnt { items[i].burnt = Some(it(b)?); } }
         let mut recipes = vec![];
         for x in &raw.recipes {
             // The product named like the recipe comes first; otherwise the last one listed does.
             let mut products = list(&x.products)?;
             if products.is_empty() { return Err(format!("recipe {} makes nothing", x.id)); }
-            let main = products.iter().position(|q| items[q.0 as usize].id == x.id).unwrap_or(products.len() - 1);
+            let main = products.iter().position(|q| items[q.0 as usize].id == *x.main.as_ref().unwrap_or(&x.id)).unwrap_or(products.len() - 1);
             products.swap(0, main);
             let ingr = list(&x.ingredients)?;
             let split = |v: &Vec<(Id, u32)>| -> (Vec<(Id, u32)>, Vec<(usize, Id, u32)>) {
@@ -112,10 +134,11 @@ impl Protos {
                 b.sort(); (a, b)
             };
             let ((solid, fluid_in), (made, fluid_out)) = (split(&ingr), split(&products));
+            let chances = if x.chances.is_empty() { vec![] } else { made.iter().map(|m| x.chances.get(&items[m.0 as usize].id).copied().unwrap_or(10_000)).collect() };
             let main = products[0];
             recipes.push(Recipe {
                 id: x.id.clone(), name: x.name.clone().unwrap_or(items[main.0 as usize].name.clone()), item: main.0, count: main.1, ticks: x.time_ms * 60 / 1000, cat: x.category.clone(), smelt: x.category == "smelt", enabled: x.enabled,
-                productivity: x.productivity, hand: x.category == "craft" && fluid_in.is_empty() && fluid_out.is_empty(), ingr, products, solid, made, fluid_in, fluid_out,
+                productivity: x.productivity, hand: x.category == "craft" && fluid_in.is_empty() && fluid_out.is_empty(), ingr, products, solid, made, fluid_in, fluid_out, chances,
             });
         }
         let mut ents = vec![];
@@ -125,10 +148,11 @@ impl Protos {
                 "belt" => Belt, "underground" => Underground, "splitter" => Splitter, "inserter" => Inserter, "chest" => Chest, "pole" => Pole,
                 "pipe" => Pipe, "pipe_ground" => PipeGround, "pump" => Pump, "boiler" => Boiler, "engine" => Engine, "drill" => Drill,
                 "furnace" => Furnace, "assembler" => Assembler, "lab" => Lab, "tank" => Tank, "mover" => Mover, "solar" => Solar, "accumulator" => Accumulator, "lamp" => Lamp, "pumpjack" => Pumpjack, "beacon" => Beacon, "silo" => Silo, "pad" => Pad,
-                "wall" => Wall, "turret" => Turret, "laser" => Laser, "flame" => Flame, "radar" => Radar, "roboport" => Roboport, "tree" => Tree, "rock" => Rock, "nest" => Nest, "worm" => Worm, k => return Err(format!("unknown entity type {k}")),
+                "wall" => Wall, "turret" => Turret, "laser" => Laser, "flame" => Flame, "radar" => Radar, "roboport" => Roboport, "tree" => Tree, "rock" => Rock, "nest" => Nest, "worm" => Worm,
+                "train_stop" => TrainStop, "signal" => Signal, "chain_signal" => ChainSignal, "combinator" => Combinator, "switch" => Switch, "speaker" => Speaker, "panel" => Panel, "reactor" => Reactor, "heat_pipe" => HeatPipe, "exchanger" => Exchanger, "turbine" => Turbine, "gate" => Gate, "mine" => Mine, "artillery" => Artillery, "cliff" => Cliff, k => return Err(format!("unknown entity type {k}")),
             };
             let item = items.iter().position(|t| t.place == Some(i as Id)).map(|p| p as Id);
-            let name = item.map(|p| items[p as usize].name.clone()).unwrap_or_else(|| raw.combat.name(&x.id).unwrap_or(if kind == Tree { "Tree" } else { "Rock" }).into());
+            let name = item.map(|p| items[p as usize].name.clone()).unwrap_or_else(|| raw.combat.name(&x.id).unwrap_or(match kind { Tree => "Tree", Cliff => "Cliff", _ => "Rock" }).into());
             ents.push(EntP {
                 id: x.id.clone(), name, kind, w: x.w, h: x.h, mine_ticks: x.mine_ms * 60 / 1000, speed: x.speed, range: x.range, cycle: x.cycle,
                 power: x.power_w / 60, drain: x.drain_w / 60, burner: x.burner, slots: x.slots, wire_x10: x.wire_x10, supply: x.supply, fluid: x.fluid,
@@ -141,7 +165,7 @@ impl Protos {
             techs.push(Tech {
                 id: x.id.clone(), name: x.name.clone(), count: x.count, unit_ticks: x.unit_ms * 60 / 1000, bonus: x.bonus.clone(), unlocks: x.unlocks.iter().map(|u| recipes.iter().position(|r| r.id == *u).ok_or(format!("unknown recipe {u}"))).collect::<Result<_, _>>()?, packs: ids(&x.packs)?,
                 prereqs: x.prereqs.iter().map(|s| tech_ix.get(s).copied().ok_or(format!("unknown technology {s}"))).collect::<Result<_, _>>()?,
-                trigger: match &x.trigger { Some(t) => Some((it(&t.item)?, t.count)), None => None },
+                trigger: match &x.trigger { Some(t) => Some((it(&t.item)?, t.count)), None => None }, launched: x.trigger.as_ref().map_or(false, |t| t.launched), level: x.level, grow: x.grow,
             });
         }
         let start_items = list(&raw.start_items)?;
@@ -158,7 +182,7 @@ impl Protos {
     /// and each second of crafting adds 0.2. Products made together share the cost evenly by amount.
     fn set_prices(&mut self) {
         let mut price: Vec<Option<i64>> = vec![None; self.items.len()];
-        for (i, t) in self.items.iter().enumerate() { if !self.recipes.iter().any(|r| r.products.iter().any(|x| x.0 == i as Id)) { price[i] = Some(if i as Id == self.crude { 100 } else if t.fluid { 0 } else { 1000 }); } }
+        for (i, t) in self.items.iter().enumerate() { if [self.water, self.steam, self.crude].contains(&(i as Id)) || !self.recipes.iter().any(|r| r.products.iter().any(|x| x.0 == i as Id)) { price[i] = Some(if i as Id == self.crude { 100 } else if t.fluid { 0 } else { 1000 }); } }
         for _ in 0..self.recipes.len() {
             for r in &self.recipes {
                 if r.products.iter().all(|x| price[x.0 as usize].is_some()) { continue; }

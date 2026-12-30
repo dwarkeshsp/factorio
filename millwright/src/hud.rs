@@ -43,7 +43,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 if let Some(i) = ic { let s = sp.icon(p, i, 34); cv.blit(&s, r.x + 6, r.y + 30); }
                 // Names that do not fit on one line go onto two.
                 let (mut a0, mut b0) = (String::new(), String::new());
-                for word in tech.name.split(' ') { if b0.is_empty() && cv.text_width(&format!("{a0} {word}"), 11, true) < r.w - 12 { if !a0.is_empty() { a0.push(' '); } a0 += word; } else { if !b0.is_empty() { b0.push(' '); } b0 += word; } }
+                for word in g.tech_name(*t).split(' ') { if b0.is_empty() && cv.text_width(&format!("{a0} {word}"), 11, true) < r.w - 12 { if !a0.is_empty() { a0.push(' '); } a0 += word; } else { if !b0.is_empty() { b0.push(' '); } b0 += word; } }
                 cv.text(r.x + 6, r.y + 2, &a0, 11, true, TEXT); cv.text(r.x + 6, r.y + 15, &b0, 11, true, TEXT);
                 let st = if g.s.research.done[*t] { "Researched" } else if g.s.research.current == Some(*t) { "In progress" } else if g.s.player.plans.queue.contains(t) { "Queued" } else if tech.trigger.is_some() { "Make items" } else if g.can_research(*t) { "Available" } else if g.can_queue(*t) { "After the queue" } else { "Locked" };
                 cv.text(r.x + 48, r.y + 32, st, 11, false, SOFT);
@@ -178,7 +178,7 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     if it.module.map_or(false, |m| m.productivity > 0) { lines.push((None, "Only for intermediate products, and not in beacons".into(), SOFT)); }
     if let Some(a) = p.combat.ammo_of[item as usize] { lines.push((None, if a.pellets > 1 { format!("{} shots of {} pellets, {} damage each", a.shots, a.pellets, a.damage / 1000) } else { format!("{} shots of {} damage", a.shots, a.damage / 1000) }, SOFT)); }
     if let Some(a) = p.combat.gun_of[item as usize] { lines.push((None, format!("Range {}, {} shots a second", a.range, crate::combat_view::tenths(a.per_second)), SOFT)); }
-    if let Some(a) = p.combat.armor_of[item as usize] { for (k, n) in ["physical", "explosion", "acid", "fire", "laser"].iter().enumerate() { let (flat, pct) = a.0[k]; if flat + pct > 0 { lines.push((None, if flat > 0 { format!("{n}: {} less, then {pct}% less", flat / 1000) } else { format!("{n}: {pct}% less") }, SOFT)); } } }
+    if let Some(a) = p.combat.armor_of[item as usize] { for (k, n) in ["physical", "explosion", "acid", "fire", "laser", "impact", "electric", "poison"].iter().enumerate() { let (flat, pct) = a.0[k]; if flat + pct > 0 { lines.push((None, if flat > 0 { format!("{n}: {} less, then {pct}% less", flat / 1000) } else { format!("{n}: {pct}% less") }, SOFT)); } } }
     if Some(item) == p.combat.grenade_item { let q = &p.combat.grenade; lines.push((None, format!("Hold it and click to throw, up to {} tiles", q.range), SOFT)); lines.push((None, format!("{} damage to everything within {}.{} tiles", q.damage / 1000, q.radius_x100 / 100, q.radius_x100 % 100 / 10), SOFT)); }
     if Some(item) == p.combat.repair_item { lines.push((None, "Hold left click on a damaged building to mend it".into(), SOFT)); }
     if let Some(q) = it.robot {

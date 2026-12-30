@@ -78,8 +78,10 @@ impl Session {
     }
     pub fn load(text: &str) -> Result<Session, String> {
         let s: Save = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        let p = Protos::parse(&s.rules)?;
-        Ok(Session { g: Game::from_state(p, s.state), ui: s.ui, cv: Canvas::new(W, H), sp: Sprites::default(), rules: s.rules, shifts: s.shifts, score: s.score, start: s.start })
+        let (mut p, mut rules) = (Protos::parse(&s.rules)?, s.rules);
+        // A normal game saved before the rules grew goes on under the rules of today: what was there has kept its place in the lists.
+        if p.name == "base" { let now = Protos::base(); if now.items.len() > p.items.len() && p.items.iter().zip(&now.items).all(|(a, b)| a.id == b.id) && p.ents.iter().zip(&now.ents).all(|(a, b)| a.id == b.id) && p.recipes.iter().zip(&now.recipes).all(|(a, b)| a.id == b.id) && p.techs.iter().zip(&now.techs).all(|(a, b)| a.id == b.id) { p = now; rules = include_str!("../data/base.json").to_string(); } }
+        Ok(Session { g: Game::from_state(p, s.state), ui: s.ui, cv: Canvas::new(W, H), sp: Sprites::default(), rules, shifts: s.shifts, score: s.score, start: s.start })
     }
     /// What a harness records and a player never sees.
     pub fn report(&self) -> serde_json::Value {
@@ -88,7 +90,7 @@ impl Session {
         serde_json::json!({ "tick": self.now(), "minutes": self.now() as f64 / 3600.0, "machine_value": st.value as f64 / 1000.0, "machine_value_by_minute": st.value_by_minute.iter().map(|v| *v as f64 / 1000.0).collect::<Vec<_>>(),
             "machine_made": named(&st.machine_made), "hand_made": named(&st.hand_made), "hand_mined": named(&st.hand_mined), "science_used": named(&st.science_used), "built": st.built, "firsts": st.firsts,
             "technologies": g.p.techs.iter().enumerate().filter(|(i, _)| g.s.research.done[*i]).map(|(_, t)| t.id.clone()).collect::<Vec<_>>(), "power": g.s.power,
-            "research": g.p.techs.iter().enumerate().filter(|(i, _)| g.s.research.progress[*i] > 0).map(|(i, t)| (t.id.clone(), g.s.research.progress[i] as f64 / (t.count as i64 * t.unit_ticks * 1000) as f64)).collect::<std::collections::BTreeMap<_, _>>(),
+            "research": g.p.techs.iter().enumerate().filter(|(i, _)| g.s.research.progress[*i] > 0).map(|(i, t)| (t.id.clone(), g.s.research.progress[i] as f64 / (g.cost(i) * t.unit_ticks * 1000) as f64)).collect::<std::collections::BTreeMap<_, _>>(),
             "shifts": self.shifts, "score": self.score.now(g), "score_by_minute": self.score.by_minute, "rockets": st.rockets, "combat": g.combat_report() })
     }
 }

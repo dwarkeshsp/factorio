@@ -181,8 +181,8 @@ impl Ui {
         v.push(Elem::Area { r: b, act: Act::OpenTech });
         match g.s.research.current {
             Some(t) => {
-                let k = g.s.research.progress[t] * 100 / (g.p.techs[t].count as i64 * g.p.techs[t].unit_ticks * 1000).max(1);
-                let mut name = g.p.techs[t].name.clone(); if name.len() > 24 { name.truncate(22); name += "..."; }
+                let k = g.s.research.progress[t] * 100 / (g.cost(t) * g.p.techs[t].unit_ticks * 1000).max(1);
+                let mut name = g.tech_name(t); if name.len() > 24 { name.truncate(22); name += "..."; }
                 label(v, b.x + 8, b.y + 5, 12, true, TEXT, name); label(v, b.x + 172, b.y + 22, 12, false, TEXT, format!("{k}%")); v.push(Elem::Bar { r: R::new(b.x + 8, b.y + 28, 156, 9), k: k as i32, c: ACCENT });
             }
             None => { label(v, b.x + 8, b.y + 5, 12, true, SOFT, "No research selected"); label(v, b.x + 8, b.y + 24, 11, false, SOFT, "Press T for technologies"); }
@@ -204,23 +204,23 @@ impl Ui {
         let t = &p.techs[self.tech];
         let mut ly = y + 118;
         let mut put = |v: &mut Vec<Elem>, size: u8, bold: bool, c: C, t: String| { for s in wrap(&t, if size > 14 { 27 } else { 42 }) { label(v, lx, ly, size, bold, c, s); ly += size as i32 + 7; } ly };
-        put(v, 16, true, TEXT, t.name.clone());
+        put(v, 16, true, TEXT, g.tech_name(self.tech));
         let done = g.s.research.done[self.tech];
         if done { put(v, 13, true, GOOD, "Researched".into()); }
         match t.trigger {
             Some((i, n)) => { put(v, 12, false, SOFT, "Found by making things, not in a lab:".into()); let have = (g.s.stats.machine_made[i as usize] + g.s.stats.hand_made[i as usize]).min(n as u64); ly = put(v, 12, true, TEXT, if done { format!("Make {} {}", n, p.items[i as usize].name.to_lowercase()) } else { format!("Make {} {} ({} so far)", n, p.items[i as usize].name.to_lowercase(), have) }); }
             None => {
-                ly = put(v, 12, false, SOFT, format!("{} units, {} s each in one lab", t.count, t.unit_ticks / 60));
+                ly = put(v, 12, false, SOFT, format!("{} units, {} s each in one lab", g.cost(self.tech), t.unit_ticks / 60));
                 // Every science pack by name; one that cannot be made yet says what unlocks it.
                 for i in &t.packs {
                     let lock = (!done).then(|| lock_on(g, *i)).flatten();
                     v.push(Elem::Slot { r: R::new(lx, ly, 26, 26), item: Some(*i), n: 0, act: Act::Panel, dim: false, mark: false });
-                    label(v, lx + 34, ly + if lock.is_some() { -2 } else { 5 }, 12, true, TEXT, format!("{} {}", t.count, p.items[*i as usize].name.to_lowercase()));
+                    label(v, lx + 34, ly + if lock.is_some() { -2 } else { 5 }, 12, true, TEXT, format!("{} {}", g.cost(self.tech), p.items[*i as usize].name.to_lowercase()));
                     if let Some(l) = lock { label(v, lx + 34, ly + 13, 11, false, BAD, trim(&l, 42)); }
                     ly += 30;
                 }
                 ly += 8;
-                let k = g.s.research.progress[self.tech] * 100 / (t.count as i64 * t.unit_ticks * 1000).max(1);
+                let k = g.s.research.progress[self.tech] * 100 / (g.cost(self.tech) * t.unit_ticks * 1000).max(1);
                 if !done { v.push(Elem::Bar { r: R::new(lx, ly, 200, 9), k: k as i32, c: ACCENT }); label(v, lx + 210, ly - 4, 12, false, SOFT, format!("{k}%")); ly += 20; }
             }
         }

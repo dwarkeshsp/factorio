@@ -450,7 +450,7 @@ fn every_technology_can_be_reached_and_every_part_made() {
     let p = Protos::base();
     let mut known: Vec<bool> = p.recipes.iter().map(|r| r.enabled).collect();
     let mut done = vec![false; p.techs.len()];
-    let mut have: Vec<bool> = p.items.iter().map(|i| ["wood", "coal", "stone", "iron-ore", "copper-ore", "crude-oil", "water", "steam"].contains(&i.id.as_str())).collect();
+    let mut have: Vec<bool> = p.items.iter().map(|i| ["wood", "coal", "stone", "iron-ore", "copper-ore", "crude-oil", "water", "steam", "uranium-ore", "raw-fish"].contains(&i.id.as_str())).collect();
     loop {
         let mut more = false;
         for (i, r) in p.recipes.iter().enumerate() {
@@ -460,6 +460,8 @@ fn every_technology_can_be_reached_and_every_part_made() {
         }
         // Space science comes back from a rocket with a satellite.
         if ["rocket-silo", "rocket-part", "satellite", "cargo-landing-pad"].iter().all(|i| have[p.item(i) as usize]) { let k = p.item("space-science-pack") as usize; more |= !have[k]; have[k] = true; }
+        // A reactor leaves its fuel cells behind.
+        if have[p.item("uranium-fuel-cell") as usize] && have[p.item("nuclear-reactor") as usize] { let k = p.item("depleted-uranium-fuel-cell") as usize; more |= !have[k]; have[k] = true; }
         let lab = have[p.item("lab") as usize];
         for (i, t) in p.techs.iter().enumerate() {
             let paid = match t.trigger { Some((k, _)) => have[k as usize], None => lab && t.packs.iter().all(|k| have[*k as usize]) };

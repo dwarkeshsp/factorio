@@ -27,13 +27,35 @@ pub struct Stats {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Research { pub done: Vec<bool>, pub progress: Vec<i64>, pub current: Option<usize>, pub enabled: Vec<bool>, pub lab_speed_pct: i64,
     /// Extra items in an inserter's hand, ordinary and bulk, and free ore from drills and pumpjacks, in percent.
-    pub hand: i64, pub bulk_hand: i64, pub drill_productivity_pct: i64 }
+    pub hand: i64, pub bulk_hand: i64, pub drill_productivity_pct: i64,
+    /// Levels done of the technologies without a last level, by technology; and what everything done so far adds up to for the bonuses that have no field of their own.
+    #[serde(default)] pub levels: Vec<u32>, #[serde(default)] pub bonus: BTreeMap<String, i64> }
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub research: Research, pub power: Vec<(i64, i64)>, #[serde(default)] pub combat: crate::combat::Combat,
     /// Machines without any power, and all machines that need it, when last counted.
     #[serde(default)] pub dark: (u32, u32),
     #[serde(default)] pub robots: crate::robots::Robots }
+
+/// Make a game saved before something was added to the rules fit the rules as they are now.
+fn catch_up(p: &Protos, s: &mut State) {
+    let (n, t) = (p.items.len(), p.techs.len());
+    // The areas of a map from before maps grew.
+    let (old, now) = ((OLD / 32) as usize, (SIZE / 32) as usize);
+    if s.combat.areas.len() == old * old { let mut v = vec![Default::default(); now * now]; for y in 0..old { v[y * now..y * now + old].copy_from_slice(&s.combat.areas[y * old..(y + 1) * old]); } s.combat.areas = v; }
+    let st = &mut s.stats;
+    for v in [&mut st.machine_made, &mut st.machine_used, &mut st.hand_made, &mut st.hand_mined, &mut st.science_used] { v.resize(n, 0); }
+    for v in &mut st.made_by_minute { v.resize(n, 0); }
+    let r = &mut s.research;
+    let was = r.done.len();
+    r.done.resize(t, false); r.progress.resize(t, 0); r.levels.resize(t, 0);
+    for x in r.enabled.len()..p.recipes.len() { r.enabled.push(p.recipes[x].enabled); }
+    if was == t { return; }
+    // Technologies done before they gave as much as they do now.
+    for (i, x) in p.techs.iter().enumerate() { if r.done[i] { for u in &x.unlocks { r.enabled[*u] = true; } for (k, v) in &x.bonus { if ADDED.contains(&k.as_str()) { *r.bonus.entry(k.clone()).or_insert(0) += v; } } } }
+}
+/// Bonuses that came with the rest of the game and are kept in `Research::bonus`.
+const ADDED: [&str; 11] = ["shotgun_damage_pct", "cannon_damage_pct", "shotgun_speed_pct", "rocket_speed_pct", "cannon_speed_pct", "mine_damage_pct", "rocket_damage_pct", "braking_pct", "followers", "artillery_range_pct", "artillery_speed_pct"];
 
 enum SlotAt { Slot(usize), Fuel }
 
@@ -46,13 +68,13 @@ impl Game {
         let n = p.items.len();
         let player = Player::new(&p, world.start);
         let stats = Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
-        let research = Research { done: vec![false; p.techs.len()], progress: vec![0; p.techs.len()], current: None, enabled: p.recipes.iter().map(|r| r.enabled).collect(), lab_speed_pct: 100, hand: 0, bulk_hand: 0, drill_productivity_pct: 0 };
+        let research = Research { done: vec![false; p.techs.len()], progress: vec![0; p.techs.len()], current: None, enabled: p.recipes.iter().map(|r| r.enabled).collect(), lab_speed_pct: 100, hand: 0, bulk_hand: 0, drill_productivity_pct: 0, levels: vec![0; p.techs.len()], bonus: Default::default() };
         let combat = crate::combat::Combat::new(&p, &world);
         let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, dark: (0, 0), robots: Default::default() }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default() };
         g.load_up();
         g
     }
-    pub fn from_state(p: Protos, s: State) -> Game { Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default() } }
+    pub fn from_state(p: Protos, mut s: State) -> Game { catch_up(&p, &mut s); Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default() } }
     /// Say something that should not be missed.
     pub fn tell(&mut self, m: impl Into<String>) { let t = self.s.world.tick; let m = m.into(); self.news.retain(|x| x.0 != m && t - x.1 < 3600); self.news.push((m.clone(), t)); self.say(m); }
     /// Something new in the inventory, made or mined by hand.
@@ -70,7 +92,7 @@ impl Game {
         let p = self.p.clone();
         self.first(format!("made:{}", p.items[i].id));
         for (t, tech) in p.techs.iter().enumerate() {
-            if let Some((it, need)) = tech.trigger {
+            if let Some((it, need)) = tech.trigger.filter(|_| !tech.launched) {
                 if it != item || self.s.research.done[t] || !tech.prereqs.iter().all(|q| self.s.research.done[*q]) { continue; }
                 if self.s.stats.machine_made[i] + self.s.stats.hand_made[i] >= need as u64 { self.finish_tech(t); }
             }
@@ -94,18 +116,26 @@ impl Game {
                 "robot_speed_pct" => self.s.robots.speed_pct += v, "robot_cargo" => self.s.robots.cargo += *v as u32, "leave_plans" => self.s.robots.leaves = true,
                 "bullet_damage_pct" => self.s.combat.bullet_pct += v, "turret_damage_pct" => self.s.combat.turret_pct += v, "shooting_speed_pct" => self.s.combat.rate_pct += v,
                 "laser_damage_pct" => self.s.combat.laser_pct += v, "laser_speed_pct" => self.s.combat.laser_rate_pct += v, "fire_damage_pct" => self.s.combat.fire_pct += v, "grenade_damage_pct" => self.s.combat.grenade_pct += v,
-                _ => {}
+                _ => *self.s.research.bonus.entry(k.clone()).or_insert(0) += v,
             }
         }
+        if tech.grow.is_some() { self.s.research.levels[t] += 1; self.s.research.done[t] = false; self.s.research.progress[t] = 0; }
         self.first(format!("tech:{}", tech.id));
-        self.tell(format!("Research finished: {}", tech.name));
+        self.tell(format!("Research finished: {}", if tech.grow.is_some() { format!("{} {}", tech.name, self.level(t) - 1) } else { tech.name.clone() }));
         // A trigger already met by earlier production counts as soon as its prerequisites are done.
         for (u, x) in p.techs.iter().enumerate() {
-            if let Some((it, need)) = x.trigger {
+            if let Some((it, need)) = x.trigger.filter(|_| !x.launched) {
                 if !self.s.research.done[u] && x.prereqs.iter().all(|q| self.s.research.done[*q]) && self.s.stats.machine_made[it as usize] + self.s.stats.hand_made[it as usize] >= need as u64 { self.finish_tech(u); }
             }
         }
     }
+    /// The level of an endless technology that comes next, and the units the next step of any technology takes.
+    pub fn level(&self, t: usize) -> u32 { self.p.techs[t].level.unwrap_or(1) + self.s.research.levels[t] }
+    pub fn cost(&self, t: usize) -> i64 { self.p.techs[t].cost(self.s.research.levels[t]) }
+    /// A technology's name, with the level that comes next if it has no last one.
+    pub fn tech_name(&self, t: usize) -> String { let x = &self.p.techs[t]; if x.grow.is_some() { format!("{} {}", x.name, self.level(t)) } else { x.name.clone() } }
+    /// What research adds up to for a bonus without a field of its own, such as "braking_pct".
+    pub fn bonus_of(&self, key: &str) -> i64 { self.s.research.bonus.get(key).copied().unwrap_or(0) }
     pub fn can_research(&self, t: usize) -> bool { !self.s.research.done[t] && self.p.techs[t].trigger.is_none() && self.p.techs[t].prereqs.iter().all(|q| self.s.research.done[*q]) }
 
     pub fn smelts(&self, item: Id) -> Option<usize> { self.p.recipes.iter().position(|r| r.smelt && r.solid[0].0 == item) }
@@ -593,6 +623,15 @@ impl Game {
         let k = 1 + self.bonus(id, self.fx(id).productivity);
         let e = self.s.world.get_mut(id).unwrap();
         if p.ents[e.p as usize].kind == Kind::Silo { for x in &rec.products { self.made(x.0, x.1 * k, true); } return k; }
+        if !rec.chances.is_empty() {
+            // Products that come out only now and then: each roll hangs on the machine and the moment, so a game replays the same.
+            let (tick, seed) = (self.s.world.tick, self.s.world.seed);
+            for (i, x) in rec.made.iter().enumerate() {
+                let n: u32 = (0..k).map(|j| if hash(seed ^ tick, id as i32 * 8 + i as i32, j as i32) % 10_000 < rec.chances[i] { x.1 } else { 0 }).sum();
+                if n > 0 { let e = self.s.world.get_mut(id).unwrap(); e.out[i] = Stack::new(x.0, e.out[i].n + n); self.made(x.0, n, true); }
+            }
+            return k;
+        }
         for (i, x) in rec.made.iter().enumerate() { e.out[i] = Stack::new(x.0, e.out[i].n + x.1 * k); }
         for (i, x) in rec.fluid_out.iter().enumerate() { let b = &mut e.fl[rec.fluid_in.len() + i]; *b = (x.1, b.1 + (x.2 * k) as i64 * 1000); }
         for x in &rec.products { self.made(x.0, x.1 * k, true); }
@@ -794,6 +833,7 @@ impl Game {
         let i = e.slots.len() - 1;
         e.slots[i] = Stack::default();
         self.s.stats.rockets += 1;
+        for t in 0..self.p.techs.len() { if self.p.techs[t].launched && !self.s.research.done[t] && self.p.techs[t].prereqs.iter().all(|q| self.s.research.done[*q]) { self.finish_tech(t); } }
         let first = self.first("rocket".into());
         self.say(if first { "The rocket is away. You have finished the game, and can play on" } else { "The rocket is away" });
         true
@@ -849,7 +889,7 @@ impl Game {
         let k = speed.min(e.prog);
         e.prog -= k;
         self.s.research.progress[t] += k * (100 + fx.productivity) / 100;
-        if self.s.research.progress[t] >= tech.count as i64 * tech.unit_ticks * 1000 { self.finish_tech(t); }
+        if self.s.research.progress[t] >= self.cost(t) * tech.unit_ticks * 1000 { self.finish_tech(t); }
     }
 
     /// How many items an inserter carries at once.

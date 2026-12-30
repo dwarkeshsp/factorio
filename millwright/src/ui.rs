@@ -686,7 +686,7 @@ impl Ui {
         // What does not fit is left for later: the first of what has to come before it is queued.
         let room = 7usize.saturating_sub(g.s.player.plans.queue.len());
         if room == 0 { g.say("The research queue is full: it holds 7"); return; }
-        if list.len() > room { let n = &g.p.techs[t].name; let m = format!("Queued the first {room} of {} on the way to {n}: the queue holds 7", list.len()); g.say(m); }
+        if list.len() > room { let n = &g.tech_name(t); let m = format!("Queued the first {room} of {} on the way to {n}: the queue holds 7", list.len()); g.say(m); }
         g.s.player.plans.queue.extend(list.into_iter().take(room));
     }
     /// Research a technology next, after whatever it still needs. The rest of the queue moves back.
@@ -694,7 +694,7 @@ impl Ui {
         let old = std::mem::take(&mut g.s.player.plans.queue);
         let mut q = g.needed(t);
         if q.is_empty() || q.iter().any(|k| g.p.techs[*k].trigger.is_some()) { g.s.player.plans.queue = old; self.enqueue(g, t); return; }
-        let name = &g.p.techs[t].name;
+        let name = &g.tech_name(t);
         let mut m = if q.len() > 1 { format!("{name} comes first now, after the {} it needs", q.len() - 1) } else { format!("{name} comes first now") };
         q.extend(old.into_iter().filter(|k| !q.contains(k)).collect::<Vec<_>>());
         if q.len() > 7 { m += &format!(". The queue holds 7: {} dropped off its end", q.len() - 7); q.truncate(7); }

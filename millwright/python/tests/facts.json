@@ -1,0 +1,5906 @@
+{
+"items": {
+"Accumulator": {
+"health": 150.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Accumulator": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Battery": 5.0,
+"Iron plate": 2.0
+}
+},
+"size": [
+2,
+2
+],
+"stack": 50.0
+},
+"Active provider chest": {
+"health": 350.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Active provider chest": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Advanced circuit": 1.0,
+"Electronic circuit": 3.0,
+"Steel chest": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+90.0
+],
+"impact": [
+0.0,
+60.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Advanced circuit": {
+"recipe": {
+"gives": {
+"Advanced circuit": 1.0
+},
+"seconds": 6.0,
+"takes": {
+"Copper cable": 4.0,
+"Electronic circuit": 2.0,
+"Plastic bar": 2.0
+}
+},
+"stack": 200.0
+},
+"Arithmetic combinator": {
+"health": 150.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Arithmetic combinator": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Copper cable": 5.0,
+"Electronic circuit": 5.0
+}
+},
+"stack": 50.0
+},
+"Artillery shell": {
+"recipe": {
+"gives": {
+"Artillery shell": 1.0
+},
+"seconds": 15.0,
+"takes": {
+"Explosive cannon shell": 4.0,
+"Explosives": 8.0,
+"Radar": 1.0
+}
+},
+"stack": 1.0
+},
+"Artillery turret": {
+"health": 2000.0,
+"mining": 0.5,
+"recipe": {
+"gives": {
+"Artillery turret": 1.0
+},
+"seconds": 40.0,
+"takes": {
+"Advanced circuit": 20.0,
+"Concrete": 60.0,
+"Iron gear wheel": 40.0,
+"Steel plate": 60.0
+}
+},
+"resist": {
+"acid": [
+3.0,
+20.0
+],
+"explosion": [
+15.0,
+30.0
+],
+"fire": [
+15.0,
+50.0
+],
+"impact": [
+50.0,
+50.0
+],
+"physical": [
+15.0,
+30.0
+]
+},
+"size": [
+3,
+3
+],
+"stack": 10.0
+},
+"Artillery wagon": {
+"health": 600.0,
+"mining": 0.5,
+"recipe": {
+"gives": {
+"Artillery wagon": 1.0
+},
+"seconds": 4.0,
+"takes": {
+"Advanced circuit": 20.0,
+"Engine unit": 64.0,
+"Iron gear wheel": 10.0,
+"Pipe": 16.0,
+"Steel plate": 40.0
+}
+},
+"resist": {
+"acid": [
+3.0,
+20.0
+],
+"explosion": [
+15.0,
+30.0
+],
+"fire": [
+15.0,
+50.0
+],
+"impact": [
+50.0,
+50.0
+],
+"physical": [
+15.0,
+30.0
+]
+},
+"size": [
+2,
+6
+],
+"stack": 5.0
+},
+"Assembling machine 1": {
+"health": 300.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Assembling machine 1": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Electronic circuit": 3.0,
+"Iron gear wheel": 5.0,
+"Iron plate": 9.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+70.0
+]
+},
+"size": [
+3,
+3
+],
+"stack": 50.0
+},
+"Assembling machine 2": {
+"health": 350.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Assembling machine 2": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Assembling machine 1": 1.0,
+"Electronic circuit": 3.0,
+"Iron gear wheel": 5.0,
+"Steel plate": 2.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+70.0
+]
+},
+"size": [
+3,
+3
+],
+"stack": 50.0
+},
+"Assembling machine 3": {
+"health": 400.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Assembling machine 3": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Assembling machine 2": 2.0,
+"Speed module": 4.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+70.0
+]
+},
+"size": [
+3,
+3
+],
+"stack": 50.0
+},
+"Atomic bomb": {
+"recipe": {
+"gives": {
+"Atomic bomb": 1.0
+},
+"seconds": 50.0,
+"takes": {
+"Explosives": 10.0,
+"Processing unit": 10.0,
+"Uranium-235": 30.0
+}
+},
+"stack": 10.0
+},
+"Automation science pack": {
+"recipe": {
+"gives": {
+"Automation science pack": 1.0
+},
+"seconds": 5.0,
+"takes": {
+"Copper plate": 1.0,
+"Iron gear wheel": 1.0
+}
+},
+"stack": 200.0
+},
+"Battery": {
+"recipe": {
+"gives": {
+"Battery": 1.0
+},
+"seconds": 4.0,
+"takes": {
+"Copper plate": 1.0,
+"Iron plate": 1.0,
+"Sulfuric acid": 20.0
+}
+},
+"stack": 200.0
+},
+"Beacon": {
+"health": 200.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Beacon": 1.0
+},
+"seconds": 15.0,
+"takes": {
+"Advanced circuit": 20.0,
+"Copper cable": 10.0,
+"Electronic circuit": 20.0,
+"Steel plate": 10.0
+}
+},
+"size": [
+3,
+3
+],
+"stack": 20.0
+},
+"Belt immunity equipment": {
+"recipe": {
+"gives": {
+"Belt immunity equipment": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Advanced circuit": 5.0,
+"Steel plate": 10.0
+}
+},
+"size": [
+1,
+1
+],
+"stack": 20.0
+},
+"Big electric pole": {
+"health": 150.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Big electric pole": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Copper cable": 4.0,
+"Iron stick": 8.0,
+"Steel plate": 5.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+100.0
+]
+},
+"size": [
+2,
+2
+],
+"stack": 50.0
+},
+"Boiler": {
+"health": 200.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Boiler": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Pipe": 4.0,
+"Stone furnace": 1.0
+}
+},
+"resist": {
+"explosion": [
+0.0,
+30.0
+],
+"fire": [
+0.0,
+90.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+2,
+3
+],
+"stack": 50.0
+},
+"Buffer chest": {
+"health": 350.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Buffer chest": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Advanced circuit": 1.0,
+"Electronic circuit": 3.0,
+"Steel chest": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+90.0
+],
+"impact": [
+0.0,
+60.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Bulk inserter": {
+"health": 160.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Bulk inserter": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Advanced circuit": 1.0,
+"Electronic circuit": 15.0,
+"Fast inserter": 1.0,
+"Iron gear wheel": 15.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+90.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Burner inserter": {
+"health": 100.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Burner inserter": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Iron gear wheel": 1.0,
+"Iron plate": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+90.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Burner mining drill": {
+"health": 150.0,
+"mining": 0.3,
+"recipe": {
+"gives": {
+"Burner mining drill": 1.0
+},
+"seconds": 2.0,
+"takes": {
+"Iron gear wheel": 3.0,
+"Iron plate": 3.0,
+"Stone furnace": 1.0
+}
+},
+"size": [
+2,
+2
+],
+"stack": 50.0
+},
+"Cannon shell": {
+"recipe": {
+"gives": {
+"Cannon shell": 1.0
+},
+"seconds": 8.0,
+"takes": {
+"Explosives": 1.0,
+"Plastic bar": 2.0,
+"Steel plate": 2.0
+}
+},
+"stack": 100.0
+},
+"Car": {
+"health": 450.0,
+"mining": 0.4,
+"recipe": {
+"gives": {
+"Car": 1.0
+},
+"seconds": 2.0,
+"takes": {
+"Engine unit": 8.0,
+"Iron plate": 20.0,
+"Steel plate": 5.0
+}
+},
+"resist": {
+"acid": [
+0.0,
+20.0
+],
+"fire": [
+0.0,
+50.0
+],
+"impact": [
+50.0,
+30.0
+]
+},
+"stack": 1.0
+},
+"Cargo landing pad": {
+"health": 1000.0,
+"mining": 1.0,
+"recipe": {
+"gives": {
+"Cargo landing pad": 1.0
+},
+"seconds": 30.0,
+"takes": {
+"Concrete": 200.0,
+"Processing unit": 10.0,
+"Steel plate": 25.0
+}
+},
+"size": [
+8,
+8
+],
+"stack": 1.0
+},
+"Cargo wagon": {
+"health": 600.0,
+"mining": 0.5,
+"recipe": {
+"gives": {
+"Cargo wagon": 1.0
+},
+"seconds": 1.0,
+"takes": {
+"Iron gear wheel": 10.0,
+"Iron plate": 20.0,
+"Steel plate": 20.0
+}
+},
+"resist": {
+"acid": [
+3.0,
+20.0
+],
+"explosion": [
+15.0,
+30.0
+],
+"fire": [
+15.0,
+50.0
+],
+"impact": [
+50.0,
+60.0
+],
+"physical": [
+15.0,
+30.0
+]
+},
+"size": [
+2,
+6
+],
+"stack": 5.0
+},
+"Centrifuge": {
+"health": 350.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Centrifuge": 1.0
+},
+"seconds": 4.0,
+"takes": {
+"Advanced circuit": 100.0,
+"Concrete": 100.0,
+"Iron gear wheel": 100.0,
+"Steel plate": 50.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+70.0
+]
+},
+"size": [
+3,
+3
+],
+"stack": 10.0
+},
+"Chemical plant": {
+"health": 300.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Chemical plant": 1.0
+},
+"seconds": 5.0,
+"takes": {
+"Electronic circuit": 5.0,
+"Iron gear wheel": 5.0,
+"Pipe": 5.0,
+"Steel plate": 5.0
+}
+},
+"size": [
+3,
+3
+],
+"stack": 10.0
+},
+"Chemical science pack": {
+"recipe": {
+"gives": {
+"Chemical science pack": 2.0
+},
+"seconds": 24.0,
+"takes": {
+"Advanced circuit": 3.0,
+"Engine unit": 2.0,
+"Sulfur": 1.0
+}
+},
+"stack": 200.0
+},
+"Cliff explosives": {
+"recipe": {
+"gives": {
+"Cliff explosives": 1.0
+},
+"seconds": 8.0,
+"takes": {
+"Barrel": 1.0,
+"Explosives": 10.0,
+"Grenade": 1.0
+}
+},
+"stack": 20.0
+},
+"Cluster grenade": {
+"recipe": {
+"gives": {
+"Cluster grenade": 1.0
+},
+"seconds": 8.0,
+"takes": {
+"Explosives": 5.0,
+"Grenade": 7.0,
+"Steel plate": 5.0
+}
+},
+"stack": 100.0
+},
+"Coal": {
+"mining": 1.0,
+"stack": 50.0
+},
+"Combat shotgun": {
+"recipe": {
+"gives": {
+"Combat shotgun": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Copper plate": 10.0,
+"Iron gear wheel": 5.0,
+"Steel plate": 15.0,
+"Wood": 10.0
+}
+},
+"stack": 5.0
+},
+"Concrete": {
+"recipe": {
+"gives": {
+"Concrete": 10.0
+},
+"seconds": 10.0,
+"takes": {
+"Iron ore": 1.0,
+"Stone brick": 5.0,
+"Water": 100.0
+}
+},
+"stack": 100.0
+},
+"Constant combinator": {
+"health": 120.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Constant combinator": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Copper cable": 5.0,
+"Electronic circuit": 2.0
+}
+},
+"stack": 50.0
+},
+"Construction robot": {
+"health": 100.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Construction robot": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Electronic circuit": 2.0,
+"Flying robot frame": 1.0
+}
+},
+"resist": {
+"electric": [
+0.0,
+50.0
+],
+"fire": [
+0.0,
+85.0
+]
+},
+"stack": 50.0
+},
+"Copper cable": {
+"recipe": {
+"gives": {
+"Copper cable": 2.0
+},
+"seconds": 0.5,
+"takes": {
+"Copper plate": 1.0
+}
+},
+"stack": 200.0
+},
+"Copper ore": {
+"mining": 1.0,
+"stack": 50.0
+},
+"Copper plate": {
+"recipe": {
+"gives": {
+"Copper plate": 1.0
+},
+"seconds": 3.2,
+"takes": {
+"Copper ore": 1.0
+}
+},
+"stack": 100.0
+},
+"Crude oil": {
+"mining": 1.0
+},
+"Decider combinator": {
+"health": 150.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Decider combinator": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Copper cable": 5.0,
+"Electronic circuit": 5.0
+}
+},
+"stack": 50.0
+},
+"Defender capsule": {
+"health": 60.0,
+"recipe": {
+"gives": {
+"Defender capsule": 1.0
+},
+"seconds": 8.0,
+"takes": {
+"Electronic circuit": 3.0,
+"Iron gear wheel": 3.0,
+"Piercing rounds magazine": 3.0
+}
+},
+"resist": {
+"acid": [
+0.0,
+80.0
+],
+"fire": [
+0.0,
+95.0
+]
+},
+"stack": 100.0
+},
+"Depleted uranium fuel cell": {
+"recipe": {
+"gives": {
+"Depleted uranium fuel cell": 1.0
+},
+"seconds": 200.0,
+"takes": {
+"Uranium fuel cell": 1.0
+}
+},
+"stack": 50.0
+},
+"Destroyer capsule": {
+"health": 60.0,
+"recipe": {
+"gives": {
+"Destroyer capsule": 1.0
+},
+"seconds": 15.0,
+"takes": {
+"Distractor capsule": 4.0,
+"Speed module": 1.0
+}
+},
+"resist": {
+"acid": [
+0.0,
+90.0
+],
+"fire": [
+0.0,
+95.0
+]
+},
+"stack": 100.0
+},
+"Discharge defense": {
+"recipe": {
+"gives": {
+"Discharge defense": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Laser turret": 10.0,
+"Processing unit": 5.0,
+"Steel plate": 20.0
+}
+},
+"size": [
+2,
+2
+],
+"stack": 20.0
+},
+"Display panel": {
+"health": 50.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Display panel": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Electronic circuit": 1.0,
+"Iron plate": 1.0
+}
+},
+"stack": 10.0
+},
+"Distractor capsule": {
+"health": 180.0,
+"recipe": {
+"gives": {
+"Distractor capsule": 1.0
+},
+"seconds": 15.0,
+"takes": {
+"Advanced circuit": 3.0,
+"Defender capsule": 4.0
+}
+},
+"resist": {
+"acid": [
+0.0,
+85.0
+],
+"fire": [
+0.0,
+95.0
+]
+},
+"stack": 100.0
+},
+"Efficiency module": {
+"recipe": {
+"gives": {
+"Efficiency module": 1.0
+},
+"seconds": 15.0,
+"takes": {
+"Advanced circuit": 5.0,
+"Electronic circuit": 5.0
+}
+},
+"stack": 50.0
+},
+"Efficiency module 2": {
+"recipe": {
+"gives": {
+"Efficiency module 2": 1.0
+},
+"seconds": 30.0,
+"takes": {
+"Advanced circuit": 5.0,
+"Efficiency module": 4.0,
+"Processing unit": 5.0
+}
+},
+"stack": 50.0
+},
+"Efficiency module 3": {
+"recipe": {
+"gives": {
+"Efficiency module 3": 1.0
+},
+"seconds": 60.0,
+"takes": {
+"Advanced circuit": 5.0,
+"Efficiency module 2": 4.0,
+"Processing unit": 5.0
+}
+},
+"stack": 50.0
+},
+"Electric engine unit": {
+"recipe": {
+"gives": {
+"Electric engine unit": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Electronic circuit": 2.0,
+"Engine unit": 1.0,
+"Lubricant": 15.0
+}
+},
+"stack": 50.0
+},
+"Electric furnace": {
+"health": 350.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Electric furnace": 1.0
+},
+"seconds": 5.0,
+"takes": {
+"Advanced circuit": 5.0,
+"Steel plate": 10.0,
+"Stone brick": 10.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+80.0
+]
+},
+"size": [
+3,
+3
+],
+"stack": 50.0
+},
+"Electric mining drill": {
+"health": 300.0,
+"mining": 0.3,
+"recipe": {
+"gives": {
+"Electric mining drill": 1.0
+},
+"seconds": 2.0,
+"takes": {
+"Electronic circuit": 3.0,
+"Iron gear wheel": 5.0,
+"Iron plate": 10.0
+}
+},
+"size": [
+3,
+3
+],
+"stack": 50.0
+},
+"Electronic circuit": {
+"recipe": {
+"gives": {
+"Electronic circuit": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Copper cable": 3.0,
+"Iron plate": 1.0
+}
+},
+"stack": 200.0
+},
+"Energy shield": {
+"recipe": {
+"gives": {
+"Energy shield": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Advanced circuit": 5.0,
+"Steel plate": 10.0
+}
+},
+"size": [
+2,
+2
+],
+"stack": 20.0
+},
+"Energy shield MK2": {
+"recipe": {
+"gives": {
+"Energy shield MK2": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Energy shield": 10.0,
+"Low density structure": 5.0,
+"Processing unit": 5.0
+}
+},
+"size": [
+2,
+2
+],
+"stack": 20.0
+},
+"Engine unit": {
+"recipe": {
+"gives": {
+"Engine unit": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Iron gear wheel": 1.0,
+"Pipe": 2.0,
+"Steel plate": 1.0
+}
+},
+"stack": 50.0
+},
+"Exoskeleton": {
+"recipe": {
+"gives": {
+"Exoskeleton": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Electric engine unit": 30.0,
+"Processing unit": 10.0,
+"Steel plate": 20.0
+}
+},
+"size": [
+2,
+4
+],
+"stack": 20.0
+},
+"Explosive cannon shell": {
+"recipe": {
+"gives": {
+"Explosive cannon shell": 1.0
+},
+"seconds": 8.0,
+"takes": {
+"Explosives": 2.0,
+"Plastic bar": 2.0,
+"Steel plate": 2.0
+}
+},
+"stack": 100.0
+},
+"Explosive rocket": {
+"recipe": {
+"gives": {
+"Explosive rocket": 1.0
+},
+"seconds": 8.0,
+"takes": {
+"Explosives": 2.0,
+"Rocket": 1.0
+}
+},
+"stack": 100.0
+},
+"Explosive uranium cannon shell": {
+"recipe": {
+"gives": {
+"Explosive uranium cannon shell": 1.0
+},
+"seconds": 12.0,
+"takes": {
+"Explosive cannon shell": 1.0,
+"Uranium-238": 1.0
+}
+},
+"stack": 100.0
+},
+"Explosives": {
+"recipe": {
+"gives": {
+"Explosives": 2.0
+},
+"seconds": 4.0,
+"takes": {
+"Coal": 1.0,
+"Sulfur": 1.0,
+"Water": 10.0
+}
+},
+"stack": 50.0
+},
+"Express splitter": {
+"health": 190.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Express splitter": 1.0
+},
+"seconds": 2.0,
+"takes": {
+"Advanced circuit": 10.0,
+"Fast splitter": 1.0,
+"Iron gear wheel": 10.0,
+"Lubricant": 80.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+60.0
+]
+},
+"size": [
+1,
+2
+],
+"stack": 50.0
+},
+"Express transport belt": {
+"health": 170.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Express transport belt": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Fast transport belt": 1.0,
+"Iron gear wheel": 10.0,
+"Lubricant": 20.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+50.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 100.0
+},
+"Express underground belt": {
+"health": 170.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Express underground belt": 2.0
+},
+"seconds": 2.0,
+"takes": {
+"Fast underground belt": 2.0,
+"Iron gear wheel": 80.0,
+"Lubricant": 40.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+60.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Fast inserter": {
+"health": 150.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Fast inserter": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Electronic circuit": 2.0,
+"Inserter": 1.0,
+"Iron plate": 2.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+90.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Fast splitter": {
+"health": 180.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Fast splitter": 1.0
+},
+"seconds": 2.0,
+"takes": {
+"Electronic circuit": 10.0,
+"Iron gear wheel": 10.0,
+"Splitter": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+60.0
+]
+},
+"size": [
+1,
+2
+],
+"stack": 50.0
+},
+"Fast transport belt": {
+"health": 160.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Fast transport belt": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Iron gear wheel": 5.0,
+"Transport belt": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+50.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 100.0
+},
+"Fast underground belt": {
+"health": 160.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Fast underground belt": 2.0
+},
+"seconds": 2.0,
+"takes": {
+"Iron gear wheel": 40.0,
+"Underground belt": 2.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+60.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Firearm magazine": {
+"recipe": {
+"gives": {
+"Firearm magazine": 1.0
+},
+"seconds": 1.0,
+"takes": {
+"Iron plate": 4.0
+}
+},
+"stack": 100.0
+},
+"Flamethrower": {
+"recipe": {
+"gives": {
+"Flamethrower": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Iron gear wheel": 10.0,
+"Steel plate": 5.0
+}
+},
+"stack": 5.0
+},
+"Flamethrower ammo": {
+"recipe": {
+"gives": {
+"Flamethrower ammo": 1.0
+},
+"seconds": 6.0,
+"takes": {
+"Crude oil": 100.0,
+"Steel plate": 5.0
+}
+},
+"stack": 100.0
+},
+"Flamethrower turret": {
+"health": 1400.0,
+"mining": 0.5,
+"recipe": {
+"gives": {
+"Flamethrower turret": 1.0
+},
+"seconds": 20.0,
+"takes": {
+"Engine unit": 5.0,
+"Iron gear wheel": 15.0,
+"Pipe": 10.0,
+"Steel plate": 30.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+100.0
+]
+},
+"size": [
+2,
+3
+],
+"stack": 50.0
+},
+"Fluid wagon": {
+"health": 600.0,
+"mining": 0.5,
+"recipe": {
+"gives": {
+"Fluid wagon": 1.0
+},
+"seconds": 1.5,
+"takes": {
+"Iron gear wheel": 10.0,
+"Pipe": 8.0,
+"Steel plate": 16.0,
+"Storage tank": 1.0
+}
+},
+"resist": {
+"acid": [
+3.0,
+20.0
+],
+"explosion": [
+15.0,
+30.0
+],
+"fire": [
+15.0,
+50.0
+],
+"impact": [
+50.0,
+60.0
+],
+"physical": [
+15.0,
+30.0
+]
+},
+"size": [
+2,
+6
+],
+"stack": 5.0
+},
+"Flying robot frame": {
+"recipe": {
+"gives": {
+"Flying robot frame": 1.0
+},
+"seconds": 20.0,
+"takes": {
+"Battery": 2.0,
+"Electric engine unit": 1.0,
+"Electronic circuit": 3.0,
+"Steel plate": 1.0
+}
+},
+"stack": 50.0
+},
+"Gate": {
+"health": 350.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Gate": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Electronic circuit": 2.0,
+"Steel plate": 2.0,
+"Wall": 1.0
+}
+},
+"resist": {
+"acid": [
+0.0,
+80.0
+],
+"explosion": [
+10.0,
+30.0
+],
+"fire": [
+0.0,
+100.0
+],
+"impact": [
+45.0,
+60.0
+],
+"laser": [
+0.0,
+70.0
+],
+"physical": [
+3.0,
+20.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Grenade": {
+"recipe": {
+"gives": {
+"Grenade": 1.0
+},
+"seconds": 8.0,
+"takes": {
+"Coal": 10.0,
+"Iron plate": 5.0
+}
+},
+"stack": 100.0
+},
+"Gun turret": {
+"health": 400.0,
+"mining": 0.5,
+"recipe": {
+"gives": {
+"Gun turret": 1.0
+},
+"seconds": 8.0,
+"takes": {
+"Copper plate": 10.0,
+"Iron gear wheel": 10.0,
+"Iron plate": 20.0
+}
+},
+"size": [
+2,
+2
+],
+"stack": 50.0
+},
+"Hazard concrete": {
+"recipe": {
+"gives": {
+"Hazard concrete": 10.0
+},
+"seconds": 0.25,
+"takes": {
+"Concrete": 10.0
+}
+},
+"stack": 100.0
+},
+"Heat exchanger": {
+"health": 200.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Heat exchanger": 1.0
+},
+"seconds": 3.0,
+"takes": {
+"Copper plate": 100.0,
+"Pipe": 10.0,
+"Steel plate": 10.0
+}
+},
+"resist": {
+"explosion": [
+0.0,
+30.0
+],
+"fire": [
+0.0,
+90.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+2,
+3
+],
+"stack": 50.0
+},
+"Heat pipe": {
+"health": 200.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Heat pipe": 1.0
+},
+"seconds": 1.0,
+"takes": {
+"Copper plate": 20.0,
+"Steel plate": 10.0
+}
+},
+"resist": {
+"explosion": [
+0.0,
+30.0
+],
+"fire": [
+0.0,
+90.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Heavy armor": {
+"recipe": {
+"gives": {
+"Heavy armor": 1.0
+},
+"seconds": 8.0,
+"takes": {
+"Copper plate": 100.0,
+"Steel plate": 50.0
+}
+},
+"resist": {
+"acid": [
+0.0,
+40.0
+],
+"explosion": [
+20.0,
+30.0
+],
+"fire": [
+0.0,
+30.0
+],
+"physical": [
+6.0,
+30.0
+]
+},
+"stack": 1.0
+},
+"Heavy oil": {},
+"Inserter": {
+"health": 150.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Inserter": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Electronic circuit": 1.0,
+"Iron gear wheel": 1.0,
+"Iron plate": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+90.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Iron chest": {
+"health": 200.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Iron chest": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Iron plate": 8.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+80.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Iron gear wheel": {
+"recipe": {
+"gives": {
+"Iron gear wheel": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Iron plate": 2.0
+}
+},
+"stack": 100.0
+},
+"Iron ore": {
+"mining": 1.0,
+"stack": 50.0
+},
+"Iron plate": {
+"recipe": {
+"gives": {
+"Iron plate": 1.0
+},
+"seconds": 3.2,
+"takes": {
+"Iron ore": 1.0
+}
+},
+"stack": 100.0
+},
+"Iron stick": {
+"recipe": {
+"gives": {
+"Iron stick": 2.0
+},
+"seconds": 0.5,
+"takes": {
+"Iron plate": 1.0
+}
+},
+"stack": 100.0
+},
+"Kovarex enrichment process": {
+"recipe": {
+"gives": {
+"Uranium-235": 41.0,
+"Uranium-238": 2.0
+},
+"seconds": 60.0,
+"takes": {
+"Uranium-235": 40.0,
+"Uranium-238": 5.0
+}
+}
+},
+"Lab": {
+"health": 150.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Lab": 1.0
+},
+"seconds": 2.0,
+"takes": {
+"Electronic circuit": 10.0,
+"Iron gear wheel": 10.0,
+"Transport belt": 4.0
+}
+},
+"size": [
+3,
+3
+],
+"stack": 10.0
+},
+"Lamp": {
+"health": 100.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Lamp": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Copper cable": 3.0,
+"Electronic circuit": 1.0,
+"Iron plate": 1.0
+}
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Land mine": {
+"health": 15.0,
+"mining": 0.5,
+"recipe": {
+"gives": {
+"Land mine": 4.0
+},
+"seconds": 5.0,
+"takes": {
+"Explosives": 2.0,
+"Steel plate": 1.0
+}
+},
+"stack": 100.0
+},
+"Landfill": {
+"recipe": {
+"gives": {
+"Landfill": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Stone": 50.0
+}
+},
+"stack": 100.0
+},
+"Laser turret": {
+"health": 1000.0,
+"mining": 0.5,
+"recipe": {
+"gives": {
+"Laser turret": 1.0
+},
+"seconds": 20.0,
+"takes": {
+"Battery": 12.0,
+"Electronic circuit": 20.0,
+"Steel plate": 20.0
+}
+},
+"size": [
+2,
+2
+],
+"stack": 50.0
+},
+"Light armor": {
+"recipe": {
+"gives": {
+"Light armor": 1.0
+},
+"seconds": 3.0,
+"takes": {
+"Iron plate": 40.0
+}
+},
+"resist": {
+"acid": [
+0.0,
+20.0
+],
+"explosion": [
+2.0,
+20.0
+],
+"fire": [
+0.0,
+10.0
+],
+"physical": [
+3.0,
+20.0
+]
+},
+"stack": 1.0
+},
+"Light oil": {},
+"Locomotive": {
+"health": 1000.0,
+"mining": 0.5,
+"recipe": {
+"gives": {
+"Locomotive": 1.0
+},
+"seconds": 4.0,
+"takes": {
+"Electronic circuit": 10.0,
+"Engine unit": 20.0,
+"Steel plate": 30.0
+}
+},
+"resist": {
+"acid": [
+3.0,
+20.0
+],
+"explosion": [
+15.0,
+30.0
+],
+"fire": [
+15.0,
+50.0
+],
+"impact": [
+50.0,
+60.0
+],
+"physical": [
+15.0,
+30.0
+]
+},
+"size": [
+2,
+6
+],
+"stack": 5.0
+},
+"Logistic robot": {
+"health": 100.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Logistic robot": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Advanced circuit": 2.0,
+"Flying robot frame": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+85.0
+]
+},
+"stack": 50.0
+},
+"Logistic science pack": {
+"recipe": {
+"gives": {
+"Logistic science pack": 1.0
+},
+"seconds": 6.0,
+"takes": {
+"Inserter": 1.0,
+"Transport belt": 1.0
+}
+},
+"stack": 200.0
+},
+"Long-handed inserter": {
+"health": 160.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Long-handed inserter": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Inserter": 1.0,
+"Iron gear wheel": 1.0,
+"Iron plate": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+90.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Low density structure": {
+"recipe": {
+"gives": {
+"Low density structure": 1.0
+},
+"seconds": 15.0,
+"takes": {
+"Copper plate": 20.0,
+"Plastic bar": 5.0,
+"Steel plate": 2.0
+}
+},
+"stack": 50.0
+},
+"Lubricant": {
+"recipe": {
+"gives": {
+"Lubricant": 10.0
+},
+"seconds": 1.0,
+"takes": {
+"Heavy oil": 10.0
+}
+}
+},
+"Medium electric pole": {
+"health": 100.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Medium electric pole": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Copper cable": 2.0,
+"Iron stick": 4.0,
+"Steel plate": 2.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+100.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Military science pack": {
+"recipe": {
+"gives": {
+"Military science pack": 2.0
+},
+"seconds": 10.0,
+"takes": {
+"Grenade": 1.0,
+"Piercing rounds magazine": 1.0,
+"Wall": 2.0
+}
+},
+"stack": 200.0
+},
+"Modular armor": {
+"recipe": {
+"gives": {
+"Modular armor": 1.0
+},
+"seconds": 15.0,
+"takes": {
+"Advanced circuit": 30.0,
+"Steel plate": 50.0
+}
+},
+"resist": {
+"acid": [
+0.0,
+50.0
+],
+"explosion": [
+30.0,
+35.0
+],
+"fire": [
+0.0,
+40.0
+],
+"physical": [
+6.0,
+30.0
+]
+},
+"stack": 1.0
+},
+"Nightvision": {
+"recipe": {
+"gives": {
+"Nightvision": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Advanced circuit": 5.0,
+"Steel plate": 10.0
+}
+},
+"size": [
+2,
+2
+],
+"stack": 20.0
+},
+"Nuclear fuel": {
+"recipe": {
+"gives": {
+"Nuclear fuel": 1.0
+},
+"seconds": 90.0,
+"takes": {
+"Rocket fuel": 1.0,
+"Uranium-235": 1.0
+}
+},
+"stack": 1.0
+},
+"Nuclear fuel reprocessing": {
+"recipe": {
+"gives": {
+"Uranium-238": 3.0
+},
+"seconds": 60.0,
+"takes": {
+"Depleted uranium fuel cell": 5.0
+}
+}
+},
+"Nuclear reactor": {
+"health": 500.0,
+"mining": 0.5,
+"recipe": {
+"gives": {
+"Nuclear reactor": 1.0
+},
+"seconds": 8.0,
+"takes": {
+"Advanced circuit": 500.0,
+"Concrete": 500.0,
+"Copper plate": 500.0,
+"Steel plate": 500.0
+}
+},
+"size": [
+5,
+5
+],
+"stack": 10.0
+},
+"Offshore pump": {
+"health": 150.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Offshore pump": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Iron gear wheel": 2.0,
+"Pipe": 3.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+70.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+1,
+2
+],
+"stack": 20.0
+},
+"Oil refinery": {
+"health": 350.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Oil refinery": 1.0
+},
+"seconds": 8.0,
+"takes": {
+"Electronic circuit": 10.0,
+"Iron gear wheel": 10.0,
+"Pipe": 10.0,
+"Steel plate": 15.0,
+"Stone brick": 10.0
+}
+},
+"size": [
+5,
+5
+],
+"stack": 10.0
+},
+"Passive provider chest": {
+"health": 350.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Passive provider chest": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Advanced circuit": 1.0,
+"Electronic circuit": 3.0,
+"Steel chest": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+90.0
+],
+"impact": [
+0.0,
+60.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Personal battery": {
+"recipe": {
+"gives": {
+"Personal battery": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Battery": 5.0,
+"Steel plate": 10.0
+}
+},
+"size": [
+1,
+2
+],
+"stack": 20.0
+},
+"Personal battery MK2": {
+"recipe": {
+"gives": {
+"Personal battery MK2": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Low density structure": 5.0,
+"Personal battery": 10.0,
+"Processing unit": 15.0
+}
+},
+"size": [
+1,
+2
+],
+"stack": 20.0
+},
+"Personal laser defense": {
+"recipe": {
+"gives": {
+"Personal laser defense": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Laser turret": 5.0,
+"Low density structure": 5.0,
+"Processing unit": 20.0
+}
+},
+"size": [
+2,
+2
+],
+"stack": 20.0
+},
+"Personal roboport": {
+"recipe": {
+"gives": {
+"Personal roboport": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Advanced circuit": 10.0,
+"Battery": 45.0,
+"Iron gear wheel": 40.0,
+"Steel plate": 20.0
+}
+},
+"size": [
+2,
+2
+],
+"stack": 20.0
+},
+"Personal roboport MK2": {
+"recipe": {
+"gives": {
+"Personal roboport MK2": 1.0
+},
+"seconds": 20.0,
+"takes": {
+"Low density structure": 20.0,
+"Personal roboport": 5.0,
+"Processing unit": 100.0
+}
+},
+"size": [
+2,
+2
+],
+"stack": 20.0
+},
+"Petroleum gas": {},
+"Piercing rounds magazine": {
+"recipe": {
+"gives": {
+"Piercing rounds magazine": 2.0
+},
+"seconds": 6.0,
+"takes": {
+"Copper plate": 2.0,
+"Firearm magazine": 2.0,
+"Steel plate": 1.0
+}
+},
+"stack": 100.0
+},
+"Piercing shotgun shells": {
+"recipe": {
+"gives": {
+"Piercing shotgun shells": 2.0
+},
+"seconds": 8.0,
+"takes": {
+"Copper plate": 2.0,
+"Shotgun shells": 2.0,
+"Steel plate": 1.0
+}
+},
+"stack": 100.0
+},
+"Pipe": {
+"health": 100.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Pipe": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Iron plate": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+80.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 100.0
+},
+"Pipe to ground": {
+"health": 150.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Pipe to ground": 2.0
+},
+"seconds": 0.5,
+"takes": {
+"Iron plate": 5.0,
+"Pipe": 10.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+80.0
+],
+"impact": [
+0.0,
+40.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Pistol": {
+"stack": 5.0
+},
+"Plastic bar": {
+"recipe": {
+"gives": {
+"Plastic bar": 2.0
+},
+"seconds": 1.0,
+"takes": {
+"Coal": 1.0,
+"Petroleum gas": 20.0
+}
+},
+"stack": 100.0
+},
+"Poison capsule": {
+"recipe": {
+"gives": {
+"Poison capsule": 1.0
+},
+"seconds": 8.0,
+"takes": {
+"Coal": 10.0,
+"Electronic circuit": 3.0,
+"Steel plate": 3.0
+}
+},
+"stack": 100.0
+},
+"Portable fission reactor": {
+"recipe": {
+"gives": {
+"Portable fission reactor": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Low density structure": 50.0,
+"Processing unit": 200.0,
+"Uranium fuel cell": 4.0
+}
+},
+"size": [
+4,
+4
+],
+"stack": 20.0
+},
+"Portable solar panel": {
+"recipe": {
+"gives": {
+"Portable solar panel": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Advanced circuit": 2.0,
+"Solar panel": 1.0,
+"Steel plate": 5.0
+}
+},
+"size": [
+1,
+1
+],
+"stack": 20.0
+},
+"Power armor": {
+"recipe": {
+"gives": {
+"Power armor": 1.0
+},
+"seconds": 20.0,
+"takes": {
+"Electric engine unit": 20.0,
+"Processing unit": 40.0,
+"Steel plate": 40.0
+}
+},
+"resist": {
+"acid": [
+0.0,
+60.0
+],
+"explosion": [
+40.0,
+40.0
+],
+"fire": [
+0.0,
+60.0
+],
+"physical": [
+8.0,
+30.0
+]
+},
+"stack": 1.0
+},
+"Power armor MK2": {
+"recipe": {
+"gives": {
+"Power armor MK2": 1.0
+},
+"seconds": 25.0,
+"takes": {
+"Efficiency module 2": 25.0,
+"Electric engine unit": 40.0,
+"Low density structure": 30.0,
+"Processing unit": 60.0,
+"Speed module 2": 25.0
+}
+},
+"resist": {
+"acid": [
+0.0,
+70.0
+],
+"explosion": [
+60.0,
+50.0
+],
+"fire": [
+0.0,
+70.0
+],
+"physical": [
+10.0,
+40.0
+]
+},
+"stack": 1.0
+},
+"Power switch": {
+"health": 200.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Power switch": 1.0
+},
+"seconds": 2.0,
+"takes": {
+"Copper cable": 5.0,
+"Electronic circuit": 2.0,
+"Iron plate": 5.0
+}
+},
+"stack": 10.0
+},
+"Processing unit": {
+"recipe": {
+"gives": {
+"Processing unit": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Advanced circuit": 2.0,
+"Electronic circuit": 20.0,
+"Sulfuric acid": 5.0
+}
+},
+"stack": 100.0
+},
+"Production science pack": {
+"recipe": {
+"gives": {
+"Production science pack": 3.0
+},
+"seconds": 21.0,
+"takes": {
+"Electric furnace": 1.0,
+"Productivity module": 1.0,
+"Rail": 30.0
+}
+},
+"stack": 200.0
+},
+"Productivity module": {
+"recipe": {
+"gives": {
+"Productivity module": 1.0
+},
+"seconds": 15.0,
+"takes": {
+"Advanced circuit": 5.0,
+"Electronic circuit": 5.0
+}
+},
+"stack": 50.0
+},
+"Productivity module 2": {
+"recipe": {
+"gives": {
+"Productivity module 2": 1.0
+},
+"seconds": 30.0,
+"takes": {
+"Advanced circuit": 5.0,
+"Processing unit": 5.0,
+"Productivity module": 4.0
+}
+},
+"stack": 50.0
+},
+"Productivity module 3": {
+"recipe": {
+"gives": {
+"Productivity module 3": 1.0
+},
+"seconds": 60.0,
+"takes": {
+"Advanced circuit": 5.0,
+"Processing unit": 5.0,
+"Productivity module 2": 4.0
+}
+},
+"stack": 50.0
+},
+"Programmable speaker": {
+"health": 150.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Programmable speaker": 1.0
+},
+"seconds": 2.0,
+"takes": {
+"Copper cable": 5.0,
+"Electronic circuit": 4.0,
+"Iron plate": 3.0,
+"Iron stick": 4.0
+}
+},
+"stack": 10.0
+},
+"Pump": {
+"health": 180.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Pump": 1.0
+},
+"seconds": 2.0,
+"takes": {
+"Engine unit": 1.0,
+"Pipe": 1.0,
+"Steel plate": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+80.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+1,
+2
+],
+"stack": 50.0
+},
+"Pumpjack": {
+"health": 200.0,
+"mining": 0.5,
+"recipe": {
+"gives": {
+"Pumpjack": 1.0
+},
+"seconds": 5.0,
+"takes": {
+"Electronic circuit": 5.0,
+"Iron gear wheel": 10.0,
+"Pipe": 10.0,
+"Steel plate": 5.0
+}
+},
+"size": [
+3,
+3
+],
+"stack": 20.0
+},
+"Radar": {
+"health": 250.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Radar": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Electronic circuit": 5.0,
+"Iron gear wheel": 5.0,
+"Iron plate": 10.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+70.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+3,
+3
+],
+"stack": 50.0
+},
+"Rail": {
+"health": 200.0,
+"recipe": {
+"gives": {
+"Rail": 2.0
+},
+"seconds": 0.5,
+"takes": {
+"Iron stick": 1.0,
+"Steel plate": 1.0,
+"Stone": 1.0
+}
+},
+"stack": 100.0
+},
+"Rail chain signal": {
+"health": 100.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Rail chain signal": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Electronic circuit": 1.0,
+"Iron plate": 5.0
+}
+},
+"stack": 50.0
+},
+"Rail signal": {
+"health": 100.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Rail signal": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Electronic circuit": 1.0,
+"Iron plate": 5.0
+}
+},
+"stack": 50.0
+},
+"Refined concrete": {
+"recipe": {
+"gives": {
+"Refined concrete": 10.0
+},
+"seconds": 15.0,
+"takes": {
+"Concrete": 20.0,
+"Iron stick": 8.0,
+"Steel plate": 1.0,
+"Water": 100.0
+}
+},
+"stack": 100.0
+},
+"Refined hazard concrete": {
+"recipe": {
+"gives": {
+"Refined hazard concrete": 10.0
+},
+"seconds": 0.25,
+"takes": {
+"Refined concrete": 10.0
+}
+},
+"stack": 100.0
+},
+"Repair pack": {
+"recipe": {
+"gives": {
+"Repair pack": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Electronic circuit": 2.0,
+"Iron gear wheel": 2.0
+}
+},
+"stack": 100.0
+},
+"Requester chest": {
+"health": 350.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Requester chest": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Advanced circuit": 1.0,
+"Electronic circuit": 3.0,
+"Steel chest": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+90.0
+],
+"impact": [
+0.0,
+60.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Roboport": {
+"health": 500.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Roboport": 1.0
+},
+"seconds": 5.0,
+"takes": {
+"Advanced circuit": 45.0,
+"Iron gear wheel": 45.0,
+"Steel plate": 45.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+60.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+4,
+4
+],
+"stack": 10.0
+},
+"Rocket": {
+"recipe": {
+"gives": {
+"Rocket": 1.0
+},
+"seconds": 4.0,
+"takes": {
+"Explosives": 1.0,
+"Iron plate": 2.0
+}
+},
+"stack": 100.0
+},
+"Rocket fuel": {
+"recipe": {
+"gives": {
+"Rocket fuel": 1.0
+},
+"seconds": 15.0,
+"takes": {
+"Light oil": 10.0,
+"Solid fuel": 10.0
+}
+},
+"stack": 20.0
+},
+"Rocket launcher": {
+"recipe": {
+"gives": {
+"Rocket launcher": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Electronic circuit": 5.0,
+"Iron gear wheel": 5.0,
+"Iron plate": 5.0
+}
+},
+"stack": 5.0
+},
+"Rocket part": {
+"recipe": {
+"gives": {
+"Rocket part": 1.0
+},
+"seconds": 3.0,
+"takes": {
+"Low density structure": 10.0,
+"Processing unit": 10.0,
+"Rocket fuel": 10.0
+}
+},
+"stack": 5.0
+},
+"Rocket silo": {
+"health": 5000.0,
+"mining": 1.0,
+"recipe": {
+"gives": {
+"Rocket silo": 1.0
+},
+"seconds": 30.0,
+"takes": {
+"Concrete": 1000.0,
+"Electric engine unit": 200.0,
+"Pipe": 100.0,
+"Processing unit": 200.0,
+"Steel plate": 1000.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+60.0
+],
+"impact": [
+0.0,
+60.0
+]
+},
+"size": [
+9,
+9
+],
+"stack": 1.0
+},
+"Satellite": {
+"recipe": {
+"gives": {
+"Satellite": 1.0
+},
+"seconds": 5.0,
+"takes": {
+"Accumulator": 100.0,
+"Low density structure": 100.0,
+"Processing unit": 100.0,
+"Radar": 5.0,
+"Rocket fuel": 50.0,
+"Solar panel": 100.0
+}
+},
+"stack": 1.0
+},
+"Selector combinator": {
+"health": 150.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Selector combinator": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Advanced circuit": 2.0,
+"Decider combinator": 5.0
+}
+},
+"stack": 50.0
+},
+"Shotgun": {
+"recipe": {
+"gives": {
+"Shotgun": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Copper plate": 10.0,
+"Iron gear wheel": 5.0,
+"Iron plate": 15.0,
+"Wood": 5.0
+}
+},
+"stack": 5.0
+},
+"Shotgun shells": {
+"recipe": {
+"gives": {
+"Shotgun shells": 1.0
+},
+"seconds": 3.0,
+"takes": {
+"Copper plate": 2.0,
+"Iron plate": 2.0
+}
+},
+"stack": 100.0
+},
+"Slowdown capsule": {
+"recipe": {
+"gives": {
+"Slowdown capsule": 1.0
+},
+"seconds": 8.0,
+"takes": {
+"Coal": 5.0,
+"Electronic circuit": 2.0,
+"Steel plate": 2.0
+}
+},
+"stack": 100.0
+},
+"Small electric pole": {
+"health": 100.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Small electric pole": 2.0
+},
+"seconds": 0.5,
+"takes": {
+"Copper cable": 2.0,
+"Wood": 1.0
+}
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Solar panel": {
+"health": 200.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Solar panel": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Copper plate": 5.0,
+"Electronic circuit": 15.0,
+"Steel plate": 5.0
+}
+},
+"size": [
+3,
+3
+],
+"stack": 50.0
+},
+"Solid fuel": {
+"stack": 50.0
+},
+"Space science pack": {
+"stack": 2000.0
+},
+"Speed module": {
+"recipe": {
+"gives": {
+"Speed module": 1.0
+},
+"seconds": 15.0,
+"takes": {
+"Advanced circuit": 5.0,
+"Electronic circuit": 5.0
+}
+},
+"stack": 50.0
+},
+"Speed module 2": {
+"recipe": {
+"gives": {
+"Speed module 2": 1.0
+},
+"seconds": 30.0,
+"takes": {
+"Advanced circuit": 5.0,
+"Processing unit": 5.0,
+"Speed module": 4.0
+}
+},
+"stack": 50.0
+},
+"Speed module 3": {
+"recipe": {
+"gives": {
+"Speed module 3": 1.0
+},
+"seconds": 60.0,
+"takes": {
+"Advanced circuit": 5.0,
+"Processing unit": 5.0,
+"Speed module 2": 4.0
+}
+},
+"stack": 50.0
+},
+"Spidertron": {
+"health": 3000.0,
+"mining": 1.0,
+"recipe": {
+"gives": {
+"Spidertron": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Efficiency module 3": 2.0,
+"Exoskeleton": 4.0,
+"Low density structure": 150.0,
+"Portable fission reactor": 2.0,
+"Processing unit": 16.0,
+"Radar": 2.0,
+"Raw fish": 1.0,
+"Rocket launcher": 4.0
+}
+},
+"resist": {
+"acid": [
+0.0,
+70.0
+],
+"electric": [
+0.0,
+70.0
+],
+"explosion": [
+20.0,
+75.0
+],
+"fire": [
+15.0,
+60.0
+],
+"impact": [
+50.0,
+80.0
+],
+"laser": [
+0.0,
+70.0
+],
+"physical": [
+15.0,
+60.0
+]
+},
+"stack": 1.0
+},
+"Splitter": {
+"health": 170.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Splitter": 1.0
+},
+"seconds": 1.0,
+"takes": {
+"Electronic circuit": 5.0,
+"Iron plate": 5.0,
+"Transport belt": 4.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+60.0
+]
+},
+"size": [
+1,
+2
+],
+"stack": 50.0
+},
+"Steam": {},
+"Steam engine": {
+"health": 400.0,
+"mining": 0.3,
+"recipe": {
+"gives": {
+"Steam engine": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Iron gear wheel": 8.0,
+"Iron plate": 10.0,
+"Pipe": 5.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+70.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+3,
+5
+],
+"stack": 10.0
+},
+"Steam turbine": {
+"health": 300.0,
+"mining": 0.3,
+"recipe": {
+"gives": {
+"Steam turbine": 1.0
+},
+"seconds": 3.0,
+"takes": {
+"Copper plate": 50.0,
+"Iron gear wheel": 50.0,
+"Pipe": 20.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+70.0
+]
+},
+"size": [
+3,
+5
+],
+"stack": 10.0
+},
+"Steel chest": {
+"health": 350.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Steel chest": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Steel plate": 8.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+90.0
+],
+"impact": [
+0.0,
+60.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Steel furnace": {
+"health": 300.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Steel furnace": 1.0
+},
+"seconds": 3.0,
+"takes": {
+"Steel plate": 6.0,
+"Stone brick": 10.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+100.0
+]
+},
+"size": [
+2,
+2
+],
+"stack": 50.0
+},
+"Steel plate": {
+"recipe": {
+"gives": {
+"Steel plate": 1.0
+},
+"seconds": 16.0,
+"takes": {
+"Iron plate": 5.0
+}
+},
+"stack": 100.0
+},
+"Stone": {
+"mining": 1.0,
+"stack": 50.0
+},
+"Stone brick": {
+"recipe": {
+"gives": {
+"Stone brick": 1.0
+},
+"seconds": 3.2,
+"takes": {
+"Stone": 2.0
+}
+},
+"stack": 100.0
+},
+"Stone furnace": {
+"health": 200.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Stone furnace": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Stone": 5.0
+}
+},
+"resist": {
+"explosion": [
+0.0,
+30.0
+],
+"fire": [
+0.0,
+90.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+2,
+2
+],
+"stack": 50.0
+},
+"Storage chest": {
+"health": 350.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Storage chest": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Advanced circuit": 1.0,
+"Electronic circuit": 3.0,
+"Steel chest": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+90.0
+],
+"impact": [
+0.0,
+60.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Storage tank": {
+"health": 500.0,
+"mining": 0.5,
+"recipe": {
+"gives": {
+"Storage tank": 1.0
+},
+"seconds": 3.0,
+"takes": {
+"Iron plate": 20.0,
+"Steel plate": 5.0
+}
+},
+"size": [
+3,
+3
+],
+"stack": 50.0
+},
+"Submachine gun": {
+"recipe": {
+"gives": {
+"Submachine gun": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Copper plate": 5.0,
+"Iron gear wheel": 10.0,
+"Iron plate": 10.0
+}
+},
+"stack": 5.0
+},
+"Substation": {
+"health": 200.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Substation": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Advanced circuit": 5.0,
+"Copper cable": 6.0,
+"Steel plate": 10.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+90.0
+]
+},
+"size": [
+2,
+2
+],
+"stack": 50.0
+},
+"Sulfur": {
+"recipe": {
+"gives": {
+"Sulfur": 2.0
+},
+"seconds": 1.0,
+"takes": {
+"Petroleum gas": 30.0,
+"Water": 30.0
+}
+},
+"stack": 50.0
+},
+"Sulfuric acid": {
+"recipe": {
+"gives": {
+"Sulfuric acid": 50.0
+},
+"seconds": 1.0,
+"takes": {
+"Iron plate": 1.0,
+"Sulfur": 5.0,
+"Water": 100.0
+}
+}
+},
+"Tank": {
+"health": 2000.0,
+"mining": 0.5,
+"recipe": {
+"gives": {
+"Tank": 1.0
+},
+"seconds": 5.0,
+"takes": {
+"Advanced circuit": 10.0,
+"Engine unit": 32.0,
+"Iron gear wheel": 15.0,
+"Steel plate": 50.0
+}
+},
+"resist": {
+"acid": [
+0.0,
+70.0
+],
+"explosion": [
+15.0,
+70.0
+],
+"fire": [
+15.0,
+60.0
+],
+"impact": [
+50.0,
+80.0
+],
+"physical": [
+15.0,
+60.0
+]
+},
+"stack": 1.0
+},
+"Train stop": {
+"health": 250.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Train stop": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Electronic circuit": 5.0,
+"Iron plate": 6.0,
+"Iron stick": 6.0,
+"Steel plate": 3.0
+}
+},
+"size": [
+2,
+2
+],
+"stack": 10.0
+},
+"Transport belt": {
+"health": 150.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Transport belt": 2.0
+},
+"seconds": 0.5,
+"takes": {
+"Iron gear wheel": 1.0,
+"Iron plate": 1.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+90.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 100.0
+},
+"Underground belt": {
+"health": 150.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Underground belt": 2.0
+},
+"seconds": 1.0,
+"takes": {
+"Iron plate": 10.0,
+"Transport belt": 5.0
+}
+},
+"resist": {
+"fire": [
+0.0,
+60.0
+],
+"impact": [
+0.0,
+30.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+},
+"Uranium cannon shell": {
+"recipe": {
+"gives": {
+"Uranium cannon shell": 1.0
+},
+"seconds": 12.0,
+"takes": {
+"Cannon shell": 1.0,
+"Uranium-238": 1.0
+}
+},
+"stack": 100.0
+},
+"Uranium fuel cell": {
+"recipe": {
+"gives": {
+"Uranium fuel cell": 10.0
+},
+"seconds": 10.0,
+"takes": {
+"Iron plate": 10.0,
+"Uranium-235": 1.0,
+"Uranium-238": 19.0
+}
+},
+"stack": 50.0
+},
+"Uranium processing": {
+"recipe": {
+"gives": {
+"Uranium-235": 0.007,
+"Uranium-238": 0.993
+},
+"seconds": 12.0,
+"takes": {
+"Uranium ore": 10.0
+}
+}
+},
+"Uranium rounds magazine": {
+"recipe": {
+"gives": {
+"Uranium rounds magazine": 1.0
+},
+"seconds": 10.0,
+"takes": {
+"Piercing rounds magazine": 1.0,
+"Uranium-238": 1.0
+}
+},
+"stack": 100.0
+},
+"Uranium-235": {
+"recipe": {
+"gives": {
+"Uranium-235": 0.007,
+"Uranium-238": 0.993
+},
+"seconds": 12.0,
+"takes": {
+"Uranium ore": 10.0
+}
+},
+"stack": 100.0
+},
+"Uranium-238": {
+"recipe": {
+"gives": {
+"Uranium-235": 0.007,
+"Uranium-238": 0.993
+},
+"seconds": 12.0,
+"takes": {
+"Uranium ore": 10.0
+}
+},
+"stack": 100.0
+},
+"Utility science pack": {
+"recipe": {
+"gives": {
+"Utility science pack": 3.0
+},
+"seconds": 21.0,
+"takes": {
+"Flying robot frame": 1.0,
+"Low density structure": 3.0,
+"Processing unit": 2.0
+}
+},
+"stack": 200.0
+},
+"Wall": {
+"health": 350.0,
+"mining": 0.2,
+"recipe": {
+"gives": {
+"Wall": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Stone brick": 5.0
+}
+},
+"resist": {
+"acid": [
+0.0,
+80.0
+],
+"explosion": [
+10.0,
+30.0
+],
+"fire": [
+0.0,
+100.0
+],
+"impact": [
+45.0,
+60.0
+],
+"laser": [
+0.0,
+70.0
+],
+"physical": [
+3.0,
+20.0
+]
+},
+"size": [
+1,
+1
+],
+"stack": 100.0
+},
+"Water": {},
+"Wood": {
+"mining": 0.5,
+"stack": 100.0
+},
+"Wooden chest": {
+"health": 100.0,
+"mining": 0.1,
+"recipe": {
+"gives": {
+"Wooden chest": 1.0
+},
+"seconds": 0.5,
+"takes": {
+"Wood": 2.0
+}
+},
+"size": [
+1,
+1
+],
+"stack": 50.0
+}
+},
+"technologies": {
+"Advanced circuit": {
+"count": 200.0,
+"needs": [
+"Plastics"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Advanced circuit"
+]
+},
+"Advanced combinators": {
+"count": 50.0,
+"needs": [
+"Chemical science pack",
+"Circuit network"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Selector combinator"
+]
+},
+"Advanced material processing": {
+"count": 75.0,
+"needs": [
+"Logistic science pack",
+"Steel processing"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Steel furnace"
+]
+},
+"Advanced material processing 2": {
+"count": 250.0,
+"needs": [
+"Advanced material processing",
+"Chemical science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Electric furnace"
+]
+},
+"Advanced oil processing": {
+"count": 75.0,
+"needs": [
+"Chemical science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Advanced oil processing",
+"Heavy oil cracking",
+"Light oil cracking",
+"Solid fuel from heavy oil",
+"Solid fuel from light oil"
+]
+},
+"Artillery": {
+"count": 2000.0,
+"needs": [
+"Concrete",
+"Military 4",
+"Radar",
+"Tank"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack",
+"Utility science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Artillery shell",
+"Artillery turret",
+"Artillery wagon"
+]
+},
+"Artillery shell range": {
+"count": 2000.0,
+"needs": [
+"Artillery",
+"Space science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack",
+"Space science pack",
+"Utility science pack"
+],
+"seconds": 60.0,
+"trigger": "",
+"unlocks": []
+},
+"Artillery shell shooting speed": {
+"count": 2000.0,
+"needs": [
+"Artillery",
+"Space science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack",
+"Space science pack",
+"Utility science pack"
+],
+"seconds": 60.0,
+"trigger": "",
+"unlocks": []
+},
+"Atomic bomb": {
+"count": 5000.0,
+"needs": [
+"Kovarex enrichment process",
+"Military 4",
+"Rocketry"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack",
+"Production science pack",
+"Utility science pack"
+],
+"seconds": 45.0,
+"trigger": "",
+"unlocks": [
+"Atomic bomb"
+]
+},
+"Automated rail transportation": {
+"count": 200.0,
+"needs": [
+"Railway"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Rail chain signal",
+"Rail signal",
+"Train stop"
+]
+},
+"Automation": {
+"count": 10.0,
+"needs": [
+"Automation science pack"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 10.0,
+"trigger": "",
+"unlocks": [
+"Assembling machine 1",
+"Long-handed inserter"
+]
+},
+"Automation 2": {
+"count": 40.0,
+"needs": [
+"Automation",
+"Logistic science pack",
+"Steel processing"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Assembling machine 2"
+]
+},
+"Automation 3": {
+"count": 150.0,
+"needs": [
+"Electric engine",
+"Production science pack",
+"Speed module"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Production science pack"
+],
+"seconds": 60.0,
+"trigger": "",
+"unlocks": [
+"Assembling machine 3"
+]
+},
+"Automation science pack": {
+"count": 0,
+"needs": [
+"Electronics",
+"Steam power"
+],
+"packs": [],
+"seconds": 0,
+"trigger": "craft-item: Lab, 1",
+"unlocks": [
+"Automation science pack"
+]
+},
+"Automobilism": {
+"count": 100.0,
+"needs": [
+"Engine",
+"Logistics 2"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Car"
+]
+},
+"Battery": {
+"count": 150.0,
+"needs": [
+"Sulfur processing"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Battery"
+]
+},
+"Belt immunity equipment": {
+"count": 50.0,
+"needs": [
+"Portable solar panel"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Belt immunity equipment"
+]
+},
+"Braking force": {
+"count": 100.0,
+"needs": [
+"Chemical science pack",
+"Railway"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Bulk inserter": {
+"count": 150.0,
+"needs": [
+"Advanced circuit",
+"Fast inserter",
+"Logistics 2"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Bulk inserter"
+]
+},
+"Chemical science pack": {
+"count": 75.0,
+"needs": [
+"Advanced circuit",
+"Sulfur processing"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 10.0,
+"trigger": "",
+"unlocks": [
+"Chemical science pack"
+]
+},
+"Circuit network": {
+"count": 100.0,
+"needs": [
+"Logistic science pack"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Arithmetic combinator",
+"Constant combinator",
+"Decider combinator",
+"Display panel",
+"Iron stick",
+"Power switch",
+"Programmable speaker"
+]
+},
+"Cliff explosives": {
+"count": 200.0,
+"needs": [
+"Explosives",
+"Military 2"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Cliff explosives"
+]
+},
+"Coal liquefaction": {
+"count": 200.0,
+"needs": [
+"Advanced oil processing",
+"Production science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Production science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Coal liquefaction"
+]
+},
+"Concrete": {
+"count": 250.0,
+"needs": [
+"Advanced material processing",
+"Automation 2"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Concrete",
+"Hazard concrete",
+"Iron stick",
+"Refined concrete",
+"Refined hazard concrete"
+]
+},
+"Construction robotics": {
+"count": 100.0,
+"needs": [
+"Robotics"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Construction robot",
+"Passive provider chest",
+"Roboport",
+"Storage chest"
+]
+},
+"Defender": {
+"count": 100.0,
+"needs": [
+"Military science pack"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Defender capsule"
+]
+},
+"Destroyer": {
+"count": 300.0,
+"needs": [
+"Distractor",
+"Military 4",
+"Speed module"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack",
+"Utility science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Destroyer capsule"
+]
+},
+"Discharge defense": {
+"count": 100.0,
+"needs": [
+"Laser turret",
+"Military 3",
+"Portable solar panel",
+"Power armor"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Distractor": {
+"count": 200.0,
+"needs": [
+"Defender",
+"Laser",
+"Military 3"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Distractor capsule"
+]
+},
+"Effect transmission": {
+"count": 75.0,
+"needs": [
+"Processing unit",
+"Production science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Production science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Efficiency module": {
+"count": 50.0,
+"needs": [
+"Modules"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Efficiency module"
+]
+},
+"Efficiency module 2": {
+"count": 75.0,
+"needs": [
+"Efficiency module",
+"Processing unit"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Efficiency module 2"
+]
+},
+"Efficiency module 3": {
+"count": 300.0,
+"needs": [
+"Efficiency module 2",
+"Production science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Production science pack"
+],
+"seconds": 60.0,
+"trigger": "",
+"unlocks": [
+"Efficiency module 3"
+]
+},
+"Electric energy accumulators": {
+"count": 150.0,
+"needs": [
+"Battery",
+"Electric energy distribution 1"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Accumulator"
+]
+},
+"Electric energy distribution 1": {
+"count": 120.0,
+"needs": [
+"Logistic science pack",
+"Steel processing"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Big electric pole",
+"Iron stick",
+"Medium electric pole"
+]
+},
+"Electric energy distribution 2": {
+"count": 100.0,
+"needs": [
+"Chemical science pack",
+"Electric energy distribution 1"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 45.0,
+"trigger": "",
+"unlocks": []
+},
+"Electric engine": {
+"count": 50.0,
+"needs": [
+"Lubricant"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Electric engine unit"
+]
+},
+"Electric mining drill": {
+"count": 25.0,
+"needs": [
+"Automation science pack"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 10.0,
+"trigger": "",
+"unlocks": [
+"Electric mining drill"
+]
+},
+"Electronics": {
+"count": 0,
+"needs": [],
+"packs": [],
+"seconds": 0,
+"trigger": "craft-item: Copper plate, 10",
+"unlocks": [
+"Copper cable",
+"Electronic circuit",
+"Inserter",
+"Lab",
+"Small electric pole"
+]
+},
+"Energy shield MK2 equipment": {
+"count": 200.0,
+"needs": [
+"Energy shield equipment",
+"Low density structure",
+"Military 3",
+"Power armor"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Energy shield MK2"
+]
+},
+"Energy shield equipment": {
+"count": 150.0,
+"needs": [
+"Military science pack",
+"Portable solar panel"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Energy shield"
+]
+},
+"Engine": {
+"count": 100.0,
+"needs": [
+"Logistic science pack",
+"Steel processing"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Engine unit"
+]
+},
+"Exoskeleton equipment": {
+"count": 50.0,
+"needs": [
+"Electric engine",
+"Portable solar panel",
+"Processing unit"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Explosive rocketry": {
+"count": 100.0,
+"needs": [
+"Military 3",
+"Rocketry"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Explosives": {
+"count": 100.0,
+"needs": [
+"Sulfur processing"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Explosives"
+]
+},
+"Fast inserter": {
+"count": 30.0,
+"needs": [
+"Automation science pack"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Fast inserter"
+]
+},
+"Flamethrower": {
+"count": 50.0,
+"needs": [
+"Flammables",
+"Military science pack"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Flamethrower",
+"Flamethrower ammo",
+"Flamethrower turret"
+]
+},
+"Flammables": {
+"count": 50.0,
+"needs": [
+"Oil processing"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Fluid handling": {
+"count": 50.0,
+"needs": [
+"Automation 2",
+"Engine"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Barrel",
+"Empty crude oil barrel",
+"Empty heavy oil barrel",
+"Empty light oil barrel",
+"Empty lubricant barrel",
+"Empty petroleum gas barrel",
+"Empty sulfuric acid barrel",
+"Empty water barrel",
+"Fill crude oil barrel",
+"Fill heavy oil barrel",
+"Fill light oil barrel",
+"Fill lubricant barrel",
+"Fill petroleum gas barrel",
+"Fill sulfuric acid barrel",
+"Fill water barrel",
+"Pump",
+"Storage tank"
+]
+},
+"Fluid wagon": {
+"count": 200.0,
+"needs": [
+"Fluid handling",
+"Railway"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Fluid wagon"
+]
+},
+"Follower robot count": {
+"count": 100.0,
+"needs": [
+"Defender"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Gate": {
+"count": 100.0,
+"needs": [
+"Military 2",
+"Stone wall"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Gun turret": {
+"count": 10.0,
+"needs": [
+"Automation science pack"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 10.0,
+"trigger": "",
+"unlocks": []
+},
+"Heavy armor": {
+"count": 30.0,
+"needs": [
+"Military",
+"Steel processing"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Heavy armor"
+]
+},
+"Inserter capacity bonus": {
+"count": 200.0,
+"needs": [
+"Bulk inserter"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Kovarex enrichment process": {
+"count": 1500.0,
+"needs": [
+"Production science pack",
+"Rocket fuel",
+"Uranium processing"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Production science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Kovarex enrichment process",
+"Nuclear fuel"
+]
+},
+"Lab research speed": {
+"count": 100.0,
+"needs": [
+"Automation 2"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Lamp": {
+"count": 10.0,
+"needs": [
+"Automation science pack"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Lamp"
+]
+},
+"Land mines": {
+"count": 100.0,
+"needs": [
+"Explosives",
+"Military science pack"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Landfill": {
+"count": 50.0,
+"needs": [
+"Logistic science pack"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Landfill"
+]
+},
+"Laser": {
+"count": 100.0,
+"needs": [
+"Battery",
+"Chemical science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Laser shooting speed": {
+"count": 50.0,
+"needs": [
+"Laser",
+"Military science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Laser turret": {
+"count": 150.0,
+"needs": [
+"Laser",
+"Military science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Laser turret"
+]
+},
+"Logistic robotics": {
+"count": 250.0,
+"needs": [
+"Robotics"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Logistic robot",
+"Passive provider chest",
+"Roboport",
+"Storage chest"
+]
+},
+"Logistic science pack": {
+"count": 75.0,
+"needs": [
+"Automation science pack"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 5.0,
+"trigger": "",
+"unlocks": [
+"Logistic science pack"
+]
+},
+"Logistic system": {
+"count": 500.0,
+"needs": [
+"Logistic robotics",
+"Utility science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Utility science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Active provider chest",
+"Buffer chest",
+"Requester chest"
+]
+},
+"Logistics": {
+"count": 20.0,
+"needs": [
+"Automation science pack"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Splitter",
+"Underground belt"
+]
+},
+"Logistics 2": {
+"count": 200.0,
+"needs": [
+"Logistic science pack",
+"Logistics"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Fast splitter",
+"Fast transport belt",
+"Fast underground belt"
+]
+},
+"Logistics 3": {
+"count": 300.0,
+"needs": [
+"Lubricant",
+"Production science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Production science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Express splitter",
+"Express transport belt",
+"Express underground belt"
+]
+},
+"Low density structure": {
+"count": 300.0,
+"needs": [
+"Advanced material processing",
+"Chemical science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 45.0,
+"trigger": "",
+"unlocks": [
+"Low density structure"
+]
+},
+"Lubricant": {
+"count": 50.0,
+"needs": [
+"Advanced oil processing"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Lubricant"
+]
+},
+"Military": {
+"count": 10.0,
+"needs": [
+"Automation science pack"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Shotgun",
+"Shotgun shells",
+"Submachine gun"
+]
+},
+"Military 2": {
+"count": 20.0,
+"needs": [
+"Logistic science pack",
+"Military",
+"Steel processing"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Grenade",
+"Piercing rounds magazine"
+]
+},
+"Military 3": {
+"count": 100.0,
+"needs": [
+"Chemical science pack",
+"Military science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Piercing shotgun shells",
+"Poison capsule",
+"Slowdown capsule"
+]
+},
+"Military 4": {
+"count": 150.0,
+"needs": [
+"Explosives",
+"Military 3",
+"Utility science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack",
+"Utility science pack"
+],
+"seconds": 45.0,
+"trigger": "",
+"unlocks": [
+"Cluster grenade",
+"Combat shotgun"
+]
+},
+"Military science pack": {
+"count": 30.0,
+"needs": [
+"Military 2",
+"Stone wall"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Military science pack"
+]
+},
+"Mining productivity": {
+"count": 250.0,
+"needs": [
+"Advanced circuit"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 60.0,
+"trigger": "",
+"unlocks": []
+},
+"Modular armor": {
+"count": 100.0,
+"needs": [
+"Advanced circuit",
+"Heavy armor"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Modular armor"
+]
+},
+"Modules": {
+"count": 100.0,
+"needs": [
+"Advanced circuit"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Nightvision equipment": {
+"count": 50.0,
+"needs": [
+"Portable solar panel"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Nightvision"
+]
+},
+"Nuclear fuel reprocessing": {
+"count": 50.0,
+"needs": [
+"Nuclear power",
+"Production science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Production science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Nuclear fuel reprocessing"
+]
+},
+"Nuclear power": {
+"count": 800.0,
+"needs": [
+"Uranium processing"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Heat exchanger",
+"Heat pipe",
+"Nuclear reactor",
+"Steam turbine",
+"Uranium fuel cell"
+]
+},
+"Oil gathering": {
+"count": 100.0,
+"needs": [
+"Fluid handling"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Pumpjack"
+]
+},
+"Oil processing": {
+"count": 0,
+"needs": [
+"Oil gathering"
+],
+"packs": [],
+"seconds": 0,
+"trigger": "mine-entity: Crude oil, 1",
+"unlocks": [
+"Basic oil processing",
+"Chemical plant",
+"Oil refinery",
+"Solid fuel from petroleum gas"
+]
+},
+"Personal battery": {
+"count": 50.0,
+"needs": [
+"Battery",
+"Portable solar panel"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Personal battery"
+]
+},
+"Personal battery MK2": {
+"count": 100.0,
+"needs": [
+"Low density structure",
+"Personal battery",
+"Power armor"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Personal battery MK2"
+]
+},
+"Personal laser defense": {
+"count": 100.0,
+"needs": [
+"Laser turret",
+"Low density structure",
+"Military 3",
+"Portable solar panel",
+"Power armor"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Personal roboport": {
+"count": 50.0,
+"needs": [
+"Construction robotics",
+"Portable solar panel"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Personal roboport"
+]
+},
+"Personal roboport MK2": {
+"count": 250.0,
+"needs": [
+"Personal roboport",
+"Utility science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Utility science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Personal roboport MK2"
+]
+},
+"Physical projectile damage": {
+"count": 100.0,
+"needs": [
+"Military"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Plastics": {
+"count": 200.0,
+"needs": [
+"Oil processing"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Plastic bar"
+]
+},
+"Portable fission reactor": {
+"count": 200.0,
+"needs": [
+"Military science pack",
+"Nuclear power",
+"Power armor",
+"Utility science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack",
+"Utility science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Portable fission reactor"
+]
+},
+"Portable solar panel": {
+"count": 100.0,
+"needs": [
+"Modular armor",
+"Solar energy"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Portable solar panel"
+]
+},
+"Power armor": {
+"count": 200.0,
+"needs": [
+"Electric engine",
+"Modular armor",
+"Processing unit"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Power armor"
+]
+},
+"Power armor MK2": {
+"count": 400.0,
+"needs": [
+"Efficiency module 2",
+"Military 4",
+"Power armor",
+"Speed module 2"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack",
+"Utility science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Power armor MK2"
+]
+},
+"Processing unit": {
+"count": 300.0,
+"needs": [
+"Chemical science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Processing unit"
+]
+},
+"Production science pack": {
+"count": 100.0,
+"needs": [
+"Advanced material processing 2",
+"Productivity module",
+"Railway"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Production science pack"
+]
+},
+"Productivity module": {
+"count": 50.0,
+"needs": [
+"Modules"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Productivity module"
+]
+},
+"Productivity module 2": {
+"count": 75.0,
+"needs": [
+"Processing unit",
+"Productivity module"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Productivity module 2"
+]
+},
+"Productivity module 3": {
+"count": 300.0,
+"needs": [
+"Production science pack",
+"Productivity module 2"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Production science pack"
+],
+"seconds": 60.0,
+"trigger": "",
+"unlocks": [
+"Productivity module 3"
+]
+},
+"Radar": {
+"count": 20.0,
+"needs": [
+"Automation science pack"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 10.0,
+"trigger": "",
+"unlocks": [
+"Radar"
+]
+},
+"Railway": {
+"count": 75.0,
+"needs": [
+"Engine",
+"Logistics 2"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Cargo wagon",
+"Iron stick",
+"Locomotive",
+"Rail"
+]
+},
+"Refined flammables": {
+"count": 100.0,
+"needs": [
+"Flamethrower"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Repair pack": {
+"count": 25.0,
+"needs": [
+"Automation science pack"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 10.0,
+"trigger": "",
+"unlocks": [
+"Repair pack"
+]
+},
+"Robotics": {
+"count": 75.0,
+"needs": [
+"Battery",
+"Electric engine"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Flying robot frame"
+]
+},
+"Rocket fuel": {
+"count": 300.0,
+"needs": [
+"Advanced oil processing",
+"Flammables"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 45.0,
+"trigger": "",
+"unlocks": [
+"Rocket fuel"
+]
+},
+"Rocket silo": {
+"count": 1000.0,
+"needs": [
+"Concrete",
+"Electric energy accumulators",
+"Productivity module 3",
+"Radar",
+"Rocket fuel",
+"Solar energy",
+"Speed module 3",
+"Utility science pack"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Production science pack",
+"Utility science pack"
+],
+"seconds": 60.0,
+"trigger": "",
+"unlocks": [
+"Cargo landing pad",
+"Rocket part",
+"Rocket silo",
+"Satellite"
+]
+},
+"Rocketry": {
+"count": 120.0,
+"needs": [
+"Explosives",
+"Flammables",
+"Military science pack"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 15.0,
+"trigger": "",
+"unlocks": [
+"Rocket",
+"Rocket launcher"
+]
+},
+"Solar energy": {
+"count": 250.0,
+"needs": [
+"Logistic science pack",
+"Steel processing"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Solar panel"
+]
+},
+"Space science pack": {
+"count": 0,
+"needs": [
+"Rocket silo"
+],
+"packs": [],
+"seconds": 0,
+"trigger": "send-item-to-orbit: Satellite, 1",
+"unlocks": []
+},
+"Speed module": {
+"count": 50.0,
+"needs": [
+"Modules"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Speed module"
+]
+},
+"Speed module 2": {
+"count": 75.0,
+"needs": [
+"Processing unit",
+"Speed module"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Speed module 2"
+]
+},
+"Speed module 3": {
+"count": 300.0,
+"needs": [
+"Production science pack",
+"Speed module 2"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Production science pack"
+],
+"seconds": 60.0,
+"trigger": "",
+"unlocks": [
+"Speed module 3"
+]
+},
+"Spidertron": {
+"count": 2500.0,
+"needs": [
+"Efficiency module 3",
+"Exoskeleton equipment",
+"Military 4",
+"Portable fission reactor",
+"Radar",
+"Rocketry"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack",
+"Production science pack",
+"Utility science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Spidertron"
+]
+},
+"Steam power": {
+"count": 0,
+"needs": [],
+"packs": [],
+"seconds": 0,
+"trigger": "craft-item: Iron plate, 50",
+"unlocks": [
+"Boiler",
+"Offshore pump",
+"Pipe",
+"Pipe to ground",
+"Steam engine"
+]
+},
+"Steel axe": {
+"count": 0,
+"needs": [
+"Steel processing"
+],
+"packs": [],
+"seconds": 0,
+"trigger": "craft-item: Steel plate, 50",
+"unlocks": []
+},
+"Steel processing": {
+"count": 50.0,
+"needs": [
+"Automation science pack"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 5.0,
+"trigger": "",
+"unlocks": [
+"Steel chest",
+"Steel plate"
+]
+},
+"Stone wall": {
+"count": 10.0,
+"needs": [
+"Automation science pack"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 10.0,
+"trigger": "",
+"unlocks": [
+"Wall"
+]
+},
+"Stronger explosives": {
+"count": 100.0,
+"needs": [
+"Military 2"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Sulfur processing": {
+"count": 150.0,
+"needs": [
+"Oil processing"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Sulfur",
+"Sulfuric acid"
+]
+},
+"Tank": {
+"count": 250.0,
+"needs": [
+"Automobilism",
+"Explosives",
+"Military 3"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Cannon shell",
+"Explosive cannon shell",
+"Tank"
+]
+},
+"Toolbelt": {
+"count": 100.0,
+"needs": [
+"Logistic science pack"
+],
+"packs": [
+"Automation science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Uranium ammo": {
+"count": 1000.0,
+"needs": [
+"Military 4",
+"Tank",
+"Uranium processing"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack",
+"Military science pack",
+"Utility science pack"
+],
+"seconds": 45.0,
+"trigger": "",
+"unlocks": [
+"Explosive uranium cannon shell",
+"Uranium cannon shell",
+"Uranium rounds magazine"
+]
+},
+"Uranium mining": {
+"count": 100.0,
+"needs": [
+"Chemical science pack",
+"Concrete"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Uranium processing": {
+"count": 0,
+"needs": [
+"Uranium mining"
+],
+"packs": [],
+"seconds": 0,
+"trigger": "mine-entity: Uranium ore, 1",
+"unlocks": [
+"Centrifuge",
+"Uranium processing"
+]
+},
+"Utility science pack": {
+"count": 100.0,
+"needs": [
+"Low density structure",
+"Processing unit",
+"Robotics"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": [
+"Utility science pack"
+]
+},
+"Weapon shooting speed": {
+"count": 100.0,
+"needs": [
+"Military"
+],
+"packs": [
+"Automation science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Worker robot cargo size": {
+"count": 200.0,
+"needs": [
+"Robotics"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+},
+"Worker robot speed": {
+"count": 50.0,
+"needs": [
+"Robotics"
+],
+"packs": [
+"Automation science pack",
+"Chemical science pack",
+"Logistic science pack"
+],
+"seconds": 30.0,
+"trigger": "",
+"unlocks": []
+}
+}
+}

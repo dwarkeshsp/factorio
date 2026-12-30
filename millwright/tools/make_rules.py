@@ -6,6 +6,7 @@ import json
 import sys
 
 import combat_rules
+import full_rules
 
 # ---- items: id, name, stack, icon, colour, tab in the crafting window ----
 I = []
@@ -82,9 +83,9 @@ it('logistic-robot', 'Logistic robot', 50, 'carrier', '#4a90c8', 'logistics', ro
 
 # ---- recipes. Categories: craft (hand or any assembler), assemble (assemblers only), mix (assemblers with a pipe), smelt, chem, oil, rocket ----
 R = []
-def r(id, t, ing, out=1, cat='craft', start=False, name=None, boxes=None, prod=False):
+def r(id, t, ing, out=1, cat='craft', start=False, name=None, boxes=None, prod=False, chances=None, main=None):
     """`out` is a count of the item with this id, or a dict of products, main one first. `boxes` fixes which pipe opening a fluid uses. `prod`: productivity modules allowed."""
-    R.append(dict(id=id, time_ms=round(t * 1000), ingredients=ing, products=out if isinstance(out, dict) else {id: out}, category=cat, enabled=start, **({'name': name} if name else {}), **({'boxes': boxes} if boxes else {}), **({'productivity': True} if prod else {})))
+    R.append(dict(id=id, time_ms=round(t * 1000), ingredients=ing, products=out if isinstance(out, dict) else {id: out}, category=cat, enabled=start, **({'name': name} if name else {}), **({'boxes': boxes} if boxes else {}), **({'productivity': True} if prod else {}), **({'chances': chances} if chances else {}), **({'main': main} if main else {})))
 S = True
 P = dict(prod=True)
 r('iron-plate', 3.2, {'iron-ore': 1}, cat='smelt', start=S, **P); r('copper-plate', 3.2, {'copper-ore': 1}, cat='smelt', start=S, **P)
@@ -279,6 +280,8 @@ for id, type, n in combat_rules.BODIES: e(id, type, n, n)
 # ---- robots' buildings: `supply` and `area` are the sides of a roboport's logistic and construction areas, `rate` what each of its four chargers gives, `slots` for robots and as many again for repair packs ----
 for id, _, k in CHESTS: e(id, 'chest', 1, 1, .1, slots=48, logistic=k)
 e('roboport', 'roboport', 4, 4, .1, slots=7, supply=50, area=110, power_w=2100000, drain_w=50000, rate=500000, store_kj=100000)
+
+full_rules.add(it, things, r, e, t, T, I, [(x['id'], x['name'], x['color']) for x in I if x.get('fluid')])
 
 
 def dump(L): return '[\n' + ',\n'.join('  ' + json.dumps(x) for x in L) + '\n ]'
