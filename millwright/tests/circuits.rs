@@ -1094,3 +1094,17 @@ fn signals_say_what_a_turret_aims_at() {
     assert_eq!(list(&g), (vec![], false)); assert!(hurt(&g, near) > was.0);
     assert!(rows(&g.p, g.p.ent("artillery-turret")).iter().all(|r| r.op == Op::Ammo));
 }
+#[test]
+fn a_switch_that_opens_leaves_no_trace_of_the_network_it_joined() {
+    // A lamp in the reach of two poles, which a switch joins and parts again.
+    let mut g = flat();
+    let (a, b) = (put(&mut g, "small-electric-pole", 100, 100, 0), put(&mut g, "small-electric-pole", 104, 100, 0));
+    for q in [a, b] { g.s.world.get_mut(q).unwrap().wires.clear(); }
+    let s = put(&mut g, "power-switch", 101, 103, 0); let l = put(&mut g, "small-lamp", 102, 100, 0);
+    wire(&mut g, Hue::Copper, (a, 0), (s, 0)); wire(&mut g, Hue::Copper, (b, 0), (s, 1)); run(&mut g, 1);
+    assert_eq!(g.layout.nets_of(l).len(), 2);
+    for on in [true, false, true] {
+        part(&mut g, s, Part::Switch { on }); run(&mut g, 2);
+        assert_eq!((g.layout.nets, g.layout.nets_of(l).len()), if on { (1, 1) } else { (2, 2) });
+    }
+}

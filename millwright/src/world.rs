@@ -392,6 +392,8 @@ impl World {
         };
         let boxes = match q.kind { Kind::Boiler | Kind::Exchanger => 2, Kind::Drill if self.needs_acid(p, e, x, y) => 1, Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Engine | Kind::Turbine | Kind::Tank | Kind::Mover | Kind::Pumpjack | Kind::Flame => 1, _ => 0 };
         let mut ent = Ent { id, p: e, x, y, w, h, dir, slots: vec![Stack::default(); slots], out: vec![Stack::default(); out], tracks: vec![Track::default(); tracks], entrance: true, fl: vec![(0, 0); boxes], mods: vec![Stack::default(); q.modules], ..Ent::default() };
+        // A burner inserter comes with enough in it to fetch its first fuel.
+        if q.kind == Kind::Inserter && q.burner { ent.energy = 500_000; ent.energy_max = 500_000; }
         // A silo makes one thing only, and has a slot more for what the rocket carries.
         if q.kind == Kind::Silo { if let Some(r) = (0..p.recipes.len()).find(|r| p.makes(e, *r)) { ent.recipe = Some(r as u16); ent.slots = vec![Stack::default(); p.recipes[r].solid.len() + 1]; } }
         if q.kind == Kind::TrainStop { ent.setup.stop = Some(Box::new(crate::dispatch::Halt::fresh(hash(self.seed ^ self.tick, x, y)))); }

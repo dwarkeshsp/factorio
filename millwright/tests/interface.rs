@@ -897,7 +897,7 @@ fn a_grenade_goes_with_the_right_button_and_a_body_opens_with_the_left() {
     s.g.put_hand_away();
     let iron = s.g.p.item("iron-plate");
     let (x, y) = (s.g.s.player.x + 2 * T, s.g.s.player.y);
-    s.g.s.combat.corpses.push(millwright::combat::Corpse { x, y, items: vec![Stack::new(iron, 40)] });
+    s.g.s.combat.corpses.push(millwright::combat::Corpse { x, y, items: vec![Stack::new(iron, 40)], asked: false });
     let q = (2, 0);
     click(&mut s, &[], "left", q.0, q.1);
     assert!(matches!(s.ui.open, Open::Body(..)), "{:?}", s.ui.open);

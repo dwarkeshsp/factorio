@@ -193,7 +193,7 @@ pub struct Fire { pub x: i32, pub y: i32, pub heat: i64, pub fed: u64, pub until
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Pool { pub x: i32, pub y: i32, pub r: i32, pub until: u64, pub harm: i64, pub slow: i64 }
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Corpse { pub x: i32, pub y: i32, pub items: Vec<Stack> }
+pub struct Corpse { pub x: i32, pub y: i32, pub items: Vec<Stack>, /** The requests to the robots were on, and are again once the body is empty. */ #[serde(default)] pub asked: bool }
 /// Things only drawn: shots, bursts and bodies.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Show { Tracer { x: i32, y: i32 }, Beam { x: i32, y: i32 }, Burst { r: i32 }, Body { unit: u8, face: u8 }, /** Smoke from a cannon. */ Puff, Slime { r: i32 }, Nuke, Spark { x: i32, y: i32 }, /** An artillery gun has fired, pointing one of 64 ways. */ Muzzle { way: u8 }, Wreck { w: u8 }, Bite }
