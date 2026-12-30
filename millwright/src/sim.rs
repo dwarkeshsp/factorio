@@ -227,6 +227,17 @@ impl Game {
             let len = self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[i].len[lane]);
             return belts::drop_on(&mut self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane], item, len) as u32;
         }
+        // An inserter looks for room before it picks up. If another has filled it by the time this one arrives, it puts its things in all the same,
+        // up to a whole stack: otherwise two inserters at one laboratory could leave a hand holding a pack for good.
+        if !near { if let Some((at, cap)) = self.place_for(e, item).filter(|x| x.1 > 1) {
+            let stack = self.p.stack(item).max(cap);
+            let e = self.s.world.get_mut(id).unwrap();
+            let s = match at { SlotAt::Slot(i) => &mut e.slots[i], SlotAt::Fuel => &mut e.fuel };
+            if s.n > 0 && s.item != item { return 0; }
+            let k = if s.n < cap { n } else { n.min(stack.saturating_sub(s.n)) };
+            if k > 0 { *s = Stack::new(item, s.n + k); }
+            return k;
+        } }
         self.insert(id, item, n, false)
     }
 
@@ -587,7 +598,6 @@ impl Game {
         for x in &rec.products { self.made(x.0, x.1 * k, true); }
         k
     }
-    /// What a machine is doing, naming what it waits for or what is in its way.
     /// Why an inserter with an empty hand stands still, as far as its two ends tell.
     fn idle_text(&self, e: &Ent) -> String {
         let p = &self.p;
@@ -614,11 +624,29 @@ impl Game {
         if m < 3 { return None; }
         Some(format!("No {} started for {m} minutes", self.p.recipes[e.recipe? as usize].name.to_lowercase()))
     }
+    /// Boilers that feed the engines of a power network: how many are out of fuel, and how many there are.
+    fn cold_boilers(&self, net: i32) -> (usize, usize) {
+        let kind = |id: u32| self.s.world.get(id).map(|e| (self.p.ents[e.p as usize].kind, e.status));
+        let steam: std::collections::BTreeSet<usize> = self.layout.electric.iter().filter(|i| self.layout.net[**i as usize] == net && matches!(kind(**i), Some((Kind::Engine, _)))).filter_map(|i| self.layout.seg_of.get(&(*i, 0))).collect();
+        let all: Vec<Status> = self.layout.works.iter().filter_map(|i| kind(*i).filter(|k| k.0 == Kind::Boiler && self.layout.seg_of.get(&(*i, 1)).map_or(false, |s| steam.contains(&s))).map(|k| k.1)).collect();
+        (all.iter().filter(|s| **s == Status::NoFuel).count(), all.len())
+    }
+    fn generates(&self, net: i32) -> bool { self.layout.electric.iter().any(|i| self.layout.net[*i as usize] == net && self.s.world.get(*i).map_or(false, |e| matches!(self.p.ents[e.p as usize].kind, Kind::Engine | Kind::Solar | Kind::Accumulator))) }
+    /// What a machine is doing, naming what it waits for or what is in its way.
     pub fn status_text(&self, e: &Ent) -> String {
         let p = &self.p;
         let net = self.layout.net.get(e.id as usize).copied().unwrap_or(-1);
-        if e.status == Status::LowPower && net >= 0 && self.s.power.get(net as usize).map_or(false, |x| x.1 == 0) { return "No power: its poles reach no generator".into(); }
-        if e.status == Status::LowPower { if let Some((need, can)) = self.s.power.get(net.max(0) as usize).filter(|x| net >= 0 && x.0 > x.1) { return format!("Low power: {}% of what is asked for", can * 100 / need); } }
+        if e.status == Status::LowPower && net >= 0 {
+            if let Some((need, can)) = self.s.power.get(net as usize) {
+                let (cold, all) = self.cold_boilers(net);
+                let why = match cold { 0 => String::new(), 1 if all == 1 => ". The boiler is out of fuel".into(), n if n == all => format!(". All {n} boilers are out of fuel"), n => format!(". {n} of {all} boilers {} out of fuel", if n == 1 { "is" } else { "are" }) };
+                if *can == 0 { return if cold > 0 { format!("No power{why}") } else if self.generates(net) { "No power: its generators stand still".into() } else { "No power: its poles reach no generator".into() }; }
+                if need > can { return format!("Low power: {}% of what is asked for{why}", can * 100 / need); }
+            }
+        }
+        if p.ents[e.p as usize].kind == Kind::Silo && e.phase >= Self::PARTS && matches!(e.status, Status::Ready | Status::Working) {
+            return if e.phase < 2 * Self::PARTS { "Rocket ready to launch. Also building the next one" } else { "Rocket ready to launch, and the next one is finished" }.into();
+        }
         if p.ents[e.p as usize].kind == Kind::Pad { return if e.slots.iter().all(|s| s.n == 0) { "Nothing has landed yet" } else { "Holds what landed" }.into(); }
         let kind = p.ents[e.p as usize].kind;
         let open = |b: usize| !crate::layout::joined(&self.s.world, p, e, b);
