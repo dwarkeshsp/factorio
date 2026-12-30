@@ -283,20 +283,21 @@ impl World {
     /// Is every track on this tile straight, along the grid, and across the way a gate of this direction runs?
     pub fn level_crossing(&self, x: i32, y: i32, dir: u8) -> bool { self.rails_on(x, y).iter().all(|i| { let s = shape(self.get(*i).unwrap().dir); s.straight && s.ends[0].2 % 4 == 0 && (s.ends[0].2 / 4) % 2 == dir % 2 }) }
     /// Why a track cannot lie here.
-    pub fn rail_blocked(&self, p: &Protos, s: u8, x: i32, y: i32, over: Over) -> Option<&'static str> {
+    pub fn rail_blocked(&self, p: &Protos, s: u8, x: i32, y: i32, over: Over) -> Option<&'static str> { self.rail_blocked_but(p, s, x, y, over, &|_| false) }
+    pub fn rail_blocked_but(&self, p: &Protos, s: u8, x: i32, y: i32, over: Over, gone: &dyn Fn(u32) -> bool) -> Option<&'static str> {
         let q = shape(s);
         if (x.rem_euclid(2), y.rem_euclid(2)) != q.odd { return Some("Tracks keep to a grid two tiles wide"); }
         for t in &q.tiles {
             let (tx, ty) = (x + t.0, y + t.1);
             if World::ix(tx, ty).is_none() { return Some("Outside the map"); }
             if self.is_water(tx, ty) && (over == Over::Free || !self.landfill) { return Some("Cannot build on water"); }
-            if let Some(e) = self.at(tx, ty) {
+            if let Some(e) = self.at(tx, ty).filter(|e| !gone(e.id)) {
                 let k = p.ents[e.p as usize].kind;
                 let pass = match over { Over::Free => false, Over::Wild => matches!(k, Kind::Tree | Kind::Rock | Kind::Cliff), Over::All => !matches!(k, Kind::Nest | Kind::Worm) };
                 if !pass && !(k == Kind::Gate && q.straight && q.w == 2 && q.h == 2) { return Some("Something is in the way"); }
             }
         }
-        if self.rail_at(s, x, y).is_some() { return Some("There is a track here already"); }
+        if self.rail_at(s, x, y).map_or(false, |i| !gone(i)) { return Some("There is a track here already"); }
         None
     }
 }
@@ -512,7 +513,8 @@ impl Game {
         let wet = shape(g.dir).tiles.iter().any(|t| w.is_water(g.x + t.0, g.y + t.1));
         if w.rail_at(g.dir, g.x, g.y).map_or(false, |i| !self.s.player.plans.decon.contains_key(&i)) { return Fit::Same; }
         if shape(g.dir).tiles.iter().any(|t| !w.is_charted(g.x + t.0, g.y + t.1)) { return Fit::Blocked; }
-        if w.rail_blocked(p, g.dir, g.x, g.y, Over::Free).is_none() { Fit::Free } else if w.rail_blocked(p, g.dir, g.x, g.y, Over::Wild).is_none() { if wet { Fit::Fill } else { Fit::Wild } } else { Fit::Blocked }
+        let gone = |i: u32| self.s.player.plans.decon.contains_key(&i);
+        if w.rail_blocked_but(p, g.dir, g.x, g.y, Over::Free, &gone).is_none() { Fit::Free } else if w.rail_blocked_but(p, g.dir, g.x, g.y, Over::Wild, &gone).is_none() { if wet { Fit::Fill } else { Fit::Wild } } else { Fit::Blocked }
     }
     /// The free places for signals around a point.
     pub fn signal_places(&self, ax: i32, ay: i32, near: i32) -> Vec<(i32, i32)> {

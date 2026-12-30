@@ -88,7 +88,7 @@ pub fn chart(cv: &mut Canvas, g: &Game, ui: &Ui) {
     else if let Some(pr) = g.held_print() {
         let (x, y) = match ui.sweep { Some(Sweep::Stamp { first, .. }) => g.next_corner(pr, first), _ => g.print_corner(pr) };
         for t in &pr.tiles { let q = at(t.0 + x, t.1 + y); cv.rect(q.0, q.1, z, z, [110, 160, 220, 130]); }
-        for o in &pr.parts { let o = Ghost { x: o.x + x, y: o.y + y, ..o.clone() }; part(cv, o.p, o.x, o.y, o.dir, fit(g.fit(&o))); }
+        for o in &pr.parts { let o = Ghost { x: o.x + x, y: o.y + y, ..o.clone() }; part(cv, o.p, o.x, o.y, o.dir, fit(g.fit_plan(&o, (ui.shift && ui.ctrl) as u8 * 2))); }
     } else if let Some((e, x, y, d)) = g.ghost() { part(cv, e, x, y, d, [88, 240, 138, 200]); }
 }
 

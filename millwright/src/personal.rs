@@ -281,7 +281,7 @@ impl Ui {
             Own::NoMax => if let (Some(w), Some(k)) = (who, self.asking) { let n = self.more.section; g.edit_sections(w, |l| if let Some(a) = l.get_mut(n).and_then(|s| s.asks.get_mut(k)) { a.max = None; }); self.field = None; },
             Own::Switch(k) => if let Some(w) = who { g.edit_sections(w, |l| if let Some(s) = l.get_mut(k) { s.on = !s.on; }); },
             Own::Drop(k) => if let Some(w) = who { g.edit_sections(w, |l| { if k < l.len() { l.remove(k); } if l.is_empty() { l.push(Section::new()); } }); self.asking = None; self.more.section = 0; },
-            Own::Add => if let Some(w) = who { g.edit_sections(w, |l| if l.len() < 20 { l.push(Section::new()) }); self.move_groups(g, 99); },
+            Own::Add => if let Some(w) = who { if g.sections(w).len() >= 20 { g.say("There is room for 20 groups"); return; } g.edit_sections(w, |l| l.push(Section::new())); self.move_groups(g, 99); },
             Own::Names(k) => self.more.names = if self.more.names == Some(k) { None } else { Some(k) },
             Own::Known(i) => if let (Some(w), Some(k), Some((name, asks))) = (who, self.more.names.take(), g.groups().into_iter().nth(i)) { g.edit_sections(w, |l| if let Some(s) = l.get_mut(k) { s.name = name; s.asks = asks; }); self.asking = None; },
         }
@@ -319,6 +319,7 @@ impl Ui {
         self.pick = None;
         let Some(who) = self.asker() else { return };
         let (k, n) = (self.more.section, g.p.stack(i));
+        if g.sections(who).get(k).map_or(false, |s| s.asks.len() >= 39 && !s.asks.iter().any(|a| a.item == i)) { g.say("This group is full, with 39 requests: add another group"); return; }
         g.edit_sections(who, |l| if let Some(s) = l.get_mut(k) { if !s.asks.iter().any(|a| a.item == i) && s.asks.len() < 39 { s.asks.push(Ask { item: i, min: n, max: None }); } });
         if let Some(j) = g.sections(who).get(k).and_then(|s| s.asks.iter().position(|a| a.item == i)) { self.ask_click(g, k, j, false); }
     }

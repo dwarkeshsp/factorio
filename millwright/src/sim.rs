@@ -234,6 +234,23 @@ impl Game {
         0
     }
 
+    /// Hand a stack to a building the quick way: better modules also take the place of lesser ones of their kind, which come back. Returns how many went in.
+    pub fn hand_in(&mut self, id: u32, more: Stack) -> u32 {
+        let mut k = self.insert_worn(id, more, true);
+        // A machine that uses modules as an ingredient, or a chest, takes them as such.
+        let p = self.p.clone();
+        let rank = |i: Id| { let s = p.items[i as usize].id.as_str(); p.items[i as usize].module.map(|_| match s.rsplit_once('-') { Some((a, n)) if n.parse::<u32>().is_ok() => (a, n.parse::<u32>().unwrap()), _ => (s, 1) }) };
+        let (Some(new), true) = (rank(more.item), self.s.world.get(id).is_some()) else { return k };
+        if !self.module_fits(id, more.item) || self.place_for(self.s.world.get(id).unwrap(), more.item).is_some() { return k; }
+        for j in 0..self.s.world.get(id).unwrap().mods.len() {
+            if k >= more.n { break; }
+            let old = self.s.world.get(id).unwrap().mods[j];
+            if old.n == 0 || !rank(old.item).map_or(false, |o| o.0 == new.0 && o.1 < new.1) || self.s.player.stow(&p, old) == 0 { continue; }
+            self.s.world.get_mut(id).unwrap().mods[j] = Stack::new(more.item, 1); self.s.world.version += 1; k += 1;
+        }
+        k
+    }
+
     /// Why nothing of this item could be put in by hand.
     pub fn why_not(&self, id: u32, item: Id) -> String {
         let p = &self.p;

@@ -148,7 +148,7 @@ pub fn plans(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     // A blueprint in the hand: green where it fits, blue where it stands already, yellow for a tree to clear, red where it cannot go.
     if let (Some(pr), true) = (g.held_print(), g.s.player.aim_world) {
         let (x, y) = match ui.sweep { Some(Sweep::Stamp { first, .. }) => g.next_corner(pr, first), _ => g.print_corner(pr) };
-        let looks: Vec<C> = pr.parts.iter().map(|q| match g.fit(&q.moved(x, y)) { Fit::Free => rgb(0x58f08a), Fit::Same => rgb(0x58a0ff), Fit::Swap => rgb(0xffd75a), Fit::Wild | Fit::Fill if ui.shift => rgb(0xffd75a), Fit::Turn | Fit::Blocked if ui.shift && ui.ctrl => rgb(0xffa03a), _ => rgb(0xff3a2a) }).collect();
+        let looks: Vec<C> = pr.parts.iter().map(|q| match g.fit_plan(&q.moved(x, y), (ui.shift && ui.ctrl) as u8 * 2) { Fit::Free => rgb(0x58f08a), Fit::Same => rgb(0x58a0ff), Fit::Swap => rgb(0xffd75a), Fit::Wild | Fit::Fill if ui.shift => rgb(0xffd75a), Fit::Turn | Fit::Blocked if ui.shift && ui.ctrl => rgb(0xffa03a), _ => rgb(0xff3a2a) }).collect();
         let s = at(x, y);
         for t in &pr.tiles { let c = match g.fit_floor(t.2, t.0 + x, t.1 + y) { Fit::Same => rgb(0x58a0ff), Fit::Blocked => rgb(0xff3a2a), _ => rgb(0x58f08a) }; floors(cv, sp, p, &[*t], s.0, s.1, z, 170, Some(c)); }
         if let Some(q) = pr.grid { cv.frame(s.0 - q.ox * z, s.1 - q.oy * z, q.w * z, q.h * z, 1, rgb(0xffd75a)); }

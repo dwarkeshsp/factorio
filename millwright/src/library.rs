@@ -25,6 +25,8 @@ pub enum Lib {
 }
 /// Rows of the list of parameters on screen.
 const PARAMS: usize = 7;
+/// Questions on screen at a time when a blueprint is placed.
+const ASKED: usize = 9;
 /// A blueprint waiting for its answers, and where it is to go.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Asking { pub print: Print, pub at: (i32, i32), pub force: u8, pub said: Vec<Asked> }
@@ -45,7 +47,7 @@ pub fn formula(t: &str, names: &BTreeMap<String, i64>) -> Option<i64> {
         match c.get(*i)? {
             '(' => { *i += 1; let v = sum(c, i, n, d + 1)?; if c.get(*i) != Some(&')') { return None; } *i += 1; Some(v) }
             '-' => { *i += 1; Some(-one(c, i, n, d + 1)?) }
-            _ => { let s = *i; while c.get(*i).map_or(false, |k| k.is_alphanumeric() || *k == '_') { *i += 1; } let w: String = c[s..*i].iter().collect(); if w.is_empty() { None } else { w.parse().ok().or_else(|| n.get(&w.to_lowercase()).copied()) } }
+            _ => { let s = *i; while c.get(*i).map_or(false, |k| k.is_alphanumeric() || *k == '_') { *i += 1; } let w: String = c[s..*i].iter().collect(); if w.is_empty() { None } else { w.parse().ok().or_else(|| { let (n, k) = w.split_at(w.len() - w.chars().last()?.len_utf8()); n.parse::<i64>().ok()?.checked_mul(match k { "k" | "K" => 1000, "m" | "M" => 1_000_000, "g" | "G" => 1_000_000_000, _ => return None }) }).or_else(|| n.get(&w.to_lowercase()).copied()) } }
         }
     }
     let mut i = 0;
@@ -57,7 +59,7 @@ fn follow(p: &Protos, a: &mut Asking) {
     let mut names: BTreeMap<String, i64> = BTreeMap::new();
     for k in 0..a.print.params.len() {
         let q = a.print.params[k].clone();
-        if let (Asked::Item(_), Some((of, n))) = (q.what, q.of) { if of < k { if let Asked::Item(i) = a.said[of] { if let Some(j) = p.recipe_for(i).and_then(|r| p.recipes[r].ingr.get(n)) { a.said[k] = Asked::Item(j.0); } } } }
+        if let (Asked::Item(_), Some((of, n))) = (q.what, q.of) { if of < k { a.said[k] = match a.said[of] { Asked::Item(i) => p.recipe_for(i).and_then(|r| p.recipes[r].ingr.get(n)).map_or(Asked::Nothing, |j| Asked::Item(j.0)), _ => Asked::Nothing }; } }
         if !q.formula.is_empty() { if let Some(v) = formula(&q.formula, &names) { a.said[k] = Asked::Count(v.clamp(i32::MIN as i64, u32::MAX as i64)); } }
         match a.said[k] { Asked::Item(i) => { names.insert(format!("p{k}_s"), p.stack(i) as i64); } Asked::Count(n) => if !q.var.is_empty() { names.insert(q.var.to_lowercase(), n); } _ => {} }
     }
@@ -165,7 +167,7 @@ impl Ui {
     }
     /// What the blueprint is to ask for each time it is placed.
     fn params(&self, g: &Game, d: &Print, x: i32, y: i32, v: &mut Vec<Elem>) {
-        label(v, x + 14, y + 126, true, SOFT, "Asked for each time it is placed");
+        label(v, x + 14, y + 126, true, SOFT, "Asked for when placed");
         let found = d.asks(&g.p);
         let all: Vec<Asked> = found.keys().copied().collect();
         if all.is_empty() { label(v, x + 14, y + 150, false, SOFT, "It has no recipes, filters, signals or numbers to ask for"); }
@@ -177,7 +179,7 @@ impl Ui {
             let yy = y + 148 + (k - from) as i32 * 44;
             let q = d.params.get(k);
             v.push(Elem::Tab { r: R::new(x + 14, yy + 6, 34, 26), text: if q.is_some() { format!("{k}") } else { "-".into() }, act: Act::Lib(Lib::Param(k)), on: q.is_some() });
-            match a { Asked::Item(i) => v.push(Elem::Slot { r: R::new(x + 54, yy, S - 2, S - 2), item: Some(i), n: 0, act: Act::Panel, dim: false, mark: false }), Asked::Count(n) => label(v, x + 54, yy + 10, true, TEXT, n.to_string()),
+            match a { Asked::Item(i) => v.push(Elem::Slot { r: R::new(x + 54, yy, S - 2, S - 2), item: Some(i), n: 0, act: Act::Panel, dim: false, mark: false }), Asked::Count(n) => label(v, x + 54, yy + 10, true, TEXT, n.to_string()), Asked::Nothing => {}
                 Asked::Virt(s) => v.push(Elem::Circuit(crate::circuit_view::Bit::Sign { r: R::new(x + 54, yy, S - 2, S - 2), sig: Some(crate::circuits::Sig::Virt(s)), n: None, act: Act::Panel, mark: false })) }
             let at = found.get(&a).map_or("no longer there".to_string(), |(at, n)| if *n > 1 { format!("in {at}, {n} places") } else { format!("in {at}") });
             v.push(Elem::Label { x: x + 98, y: yy + if q.is_some() { 32 } else { 12 }, size: if q.is_some() { 10 } else { 12 }, bold: false, text: short(&at, 40), c: SOFT });
@@ -185,7 +187,7 @@ impl Ui {
             let field = |v: &mut Vec<Elem>, x: i32, w: i32, f: Field, t: &str, hint: &'static str| { let on = self.field == Some(f); v.push(Elem::Field { r: R::new(x, yy + 6, w, 26), text: if on { self.search.clone() } else { t.into() }, hint, field: f, on, all: self.all }); };
             field(v, x + 98, 84, Field::ParamName(k), &q.name, "Name");
             match a {
-                Asked::Virt(_) => {}
+                Asked::Virt(_) | Asked::Nothing => {}
                 Asked::Item(_) => { let t = q.of.map_or("Ask".into(), |(o, n)| format!("Part {} of {o}", n + 1)); if k > 0 { v.push(Elem::Tab { r: R::new(x + 186, yy + 6, 90, 26), text: t, act: Act::Lib(Lib::Of(k)), on: q.of.is_some() }); } }
                 Asked::Count(_) => { field(v, x + 186, 34, Field::ParamVar(k), &q.var, "x"); field(v, x + 224, 62, Field::ParamRule(k), &q.formula, "rule"); }
             }
@@ -195,17 +197,20 @@ impl Ui {
     /// The questions of a blueprint that is being placed.
     pub fn answers(&self, g: &Game, v: &mut Vec<Elem>) {
         let Some(a) = &self.more.asking else { return };
-        let h = 130 + a.said.len() as i32 * 46;
+        let (all, from) = (a.said.len(), self.answer_row());
+        let h = 130 + all.min(ASKED) as i32 * 46;
         let (x, y) = self.place(400, h);
         panel(v, R::new(x, y, 400, h), "Set the parameters");
         v.push(close(x + 396, y));
-        for (k, (q, s)) in a.print.params.iter().zip(&a.said).enumerate() {
-            let yy = y + 44 + k as i32 * 46;
+        if all > ASKED { label(v, x + 14, y + h - 38, false, SOFT, format!("{} to {} of {all}.  Scroll for more", from + 1, (from + ASKED).min(all))); }
+        for (k, (q, s)) in a.print.params.iter().zip(&a.said).enumerate().skip(from).take(ASKED) {
+            let yy = y + 44 + (k - from) as i32 * 46;
             let fixed = q.of.is_some() || !q.formula.is_empty();
             label(v, x + 14, yy + 12, true, TEXT, if q.name.is_empty() { format!("Parameter {k}") } else { short(&q.name, 20) });
             match s {
                 Asked::Virt(s) => { v.push(Elem::Circuit(crate::circuit_view::Bit::Sign { r: R::new(x + 180, yy, S, S), sig: Some(crate::circuits::Sig::Virt(*s)), n: None, act: Act::Lib(Lib::Answer(k)), mark: false })); label(v, x + 228, yy + 12, false, SOFT, crate::circuits::VIRTUAL[*s as usize].1); }
                 Asked::Item(i) => { v.push(Elem::Slot { r: R::new(x + 180, yy, S, S), item: Some(*i), n: 0, act: Act::Lib(Lib::Answer(k)), dim: fixed, mark: false }); label(v, x + 228, yy + 12, false, SOFT, short(&g.p.items[*i as usize].name, 24)); }
+                Asked::Nothing => { v.push(Elem::Slot { r: R::new(x + 180, yy, S, S), item: None, n: 0, act: Act::Lib(Lib::Answer(k)), dim: true, mark: false }); label(v, x + 228, yy + 12, false, SOFT, "Nothing"); }
                 Asked::Count(n) => { let on = self.field == Some(Field::Answer(k)); v.push(Elem::Field { r: R::new(x + 180, yy + 6, 90, 26), text: if on { self.search.clone() } else { n.to_string() }, hint: "0", field: Field::Answer(k), on, all: self.all }); }
             }
             if fixed { label(v, x + 300, yy + 26, false, SOFT, "follows"); }
@@ -302,7 +307,7 @@ impl Ui {
         if pr.params.is_empty() { g.place_print(&pr, at.0, at.1, force, "Planned"); return; }
         let said = pr.params.iter().map(|q| q.what).collect();
         let mut a = Asking { print: pr, at, force, said }; follow(&g.p, &mut a);
-        self.show(Open::Answers); self.more.asking = Some(a);
+        self.show(Open::Answers); self.rows = [0; 3]; self.more.asking = Some(a);
     }
     /// Forget a sheet wherever it is pinned or held.
     pub fn unpin(&mut self, g: &mut Game, gone: &[usize]) {
@@ -351,12 +356,13 @@ impl Ui {
             Lib::Fixed => if let Some(q) = &mut d.grid { q.fixed = !q.fixed; },
             Lib::Cell(k, by) => if let Some(q) = &mut d.grid { let n = if k == 0 { &mut q.w } else { &mut q.h }; *n = (*n + if self.shift { 5 * by } else { by }).clamp(1, 1000); },
             Lib::Params => self.more.params = true, Lib::Setup => self.more.params = false,
-            Lib::Param(k) => { if k < d.params.len() { d.params.remove(k); for q in &mut d.params { q.of = None; } } else { let rest: Vec<Asked> = d.askable(&g.p).into_iter().filter(|a| !d.params.iter().any(|q| q.what == *a)).collect(); if let Some(w) = rest.get(k - d.params.len()) { d.params.push(Param { what: *w, name: String::new(), of: None, var: String::new(), formula: String::new() }); } } }
-            Lib::Order(k) => if k > 0 && k < d.params.len() { d.params.swap(k, k - 1); for q in &mut d.params { q.of = None; } },
+            Lib::Param(k) => { if k < d.params.len() { crate::params::renumber(&mut d.params, &|i| if i == k { None } else { Some(i - (i > k) as usize) }); } else { let rest: Vec<Asked> = d.askable(&g.p).into_iter().filter(|a| !d.params.iter().any(|q| q.what == *a)).collect(); if let Some(w) = rest.get(k - d.params.len()) { d.params.push(Param { what: *w, name: String::new(), of: None, var: String::new(), formula: String::new() }); } } }
+            Lib::Order(k) => if k > 0 && k < d.params.len() { crate::params::renumber(&mut d.params, &|i| Some(if i == k { k - 1 } else if i + 1 == k { k } else { i })); },
             Lib::Of(k) => {
-                // Each click goes on to the next ingredient of each earlier item, and back to asking.
-                let all: Vec<(usize, usize)> = (0..k).filter(|o| matches!(d.params[*o].what, Asked::Item(_))).flat_map(|o| (0..4).map(move |n| (o, n))).collect();
-                if let Some(q) = d.params.get_mut(k) { q.of = match q.of { None => all.first().copied(), Some(o) => all.iter().position(|a| *a == o).and_then(|i| all.get(i + 1)).copied() }; }
+                // Each click goes on to the next ingredient of each earlier item, and back to asking; the right button goes the other way.
+                let most = g.p.recipes.iter().map(|r| r.ingr.len()).max().unwrap_or(0);
+                let all: Vec<(usize, usize)> = (0..k).filter(|o| matches!(d.params[*o].what, Asked::Item(_))).flat_map(|o| (0..most).map(move |n| (o, n))).collect();
+                if let Some(q) = d.params.get_mut(k) { let at = q.of.and_then(|o| all.iter().position(|a| *a == o)); q.of = match (at, right) { (None, false) => all.first(), (None, true) => all.last(), (Some(i), false) => all.get(i + 1), (Some(i), true) => i.checked_sub(1).and_then(|i| all.get(i)) }.copied(); }
             }
             _ => {}
         }
@@ -379,13 +385,16 @@ impl Ui {
             Some(Field::Search) => { self.more.shelf = 0; if self.more.finding.is_some() { self.more.finding = Some(g.find_on_map(&t)); } }
             Some(Field::About) => if let Some(s) = self.opened().and_then(|i| g.s.player.plans.shelf.get_mut(&i)) { s.notes = self.more.about.trim().into(); },
             Some(Field::Title(i)) => if let Some(s) = g.s.player.plans.shelf.get_mut(&i) { *s.name_mut() = t; },
-            Some(Field::Answer(k)) => if let Some(a) = &mut self.more.asking { a.said[k] = Asked::Count(t.parse().unwrap_or(0)); follow(&g.p, a); },
+            Some(Field::Answer(k)) => if let Some(a) = &mut self.more.asking { if t.trim().is_empty() { a.said[k] = Asked::Count(0); } else if let Some(n) = crate::circuit_view::sum(&t, 1) { a.said[k] = Asked::Count(n.clamp(i32::MIN as i64, u32::MAX as i64)); } follow(&g.p, a); },
             Some(Field::ParamName(k)) => if let Some(q) = self.draft.as_mut().and_then(|d| d.params.get_mut(k)) { q.name = t; },
             Some(Field::ParamVar(k)) => if let Some(q) = self.draft.as_mut().and_then(|d| d.params.get_mut(k)) { q.var = t; },
             Some(Field::ParamRule(k)) => if let Some(q) = self.draft.as_mut().and_then(|d| d.params.get_mut(k)) { q.formula = t; },
             _ => {}
         }
     }
+    /// The first question in sight.
+    fn answer_row(&self) -> usize { self.more.asking.as_ref().map_or(0, |a| (self.rows[0].max(0) as usize).min(a.said.len().saturating_sub(ASKED))) }
+    pub fn answer_scroll(&mut self, by: i32) { self.rows[0] = self.answer_row() as i32 + by; self.rows[0] = self.answer_row() as i32; }
     /// The first parameter in sight.
     fn param_row(&self, g: &Game) -> usize { self.draft.as_ref().map_or(0, |d| (self.rows[0].max(0) as usize).min(d.askable(&g.p).len().max(d.params.len()).saturating_sub(PARAMS))) }
     pub fn param_scroll(&mut self, g: &Game, by: i32) { self.rows[0] = self.param_row(g) as i32 + by; self.rows[0] = self.param_row(g) as i32; }

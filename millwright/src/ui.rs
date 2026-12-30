@@ -98,7 +98,7 @@ impl R { pub const fn new(x: i32, y: i32, w: i32, h: i32) -> R { R { x, y, w, h 
 
 /// A drag that does the same thing to every building the pointer passes over.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Sweep { Give { half: bool, last: u32 }, Paste { last: u32 }, /** From afar: marks what the pointer passes over for removal. */ Mark { last: u32 }, /** Blueprints side by side, with this much force. */ Stamp { first: (i32, i32), last: (i32, i32), force: u8 } }
+pub enum Sweep { Give { half: bool, last: u32, /** What is being handed out, if that is how the drag began. */ item: Option<Id> }, Paste { last: u32 }, /** From afar: marks what the pointer passes over for removal. */ Mark { last: u32 }, /** Blueprints side by side, with this much force. */ Stamp { first: (i32, i32), last: (i32, i32), force: u8 } }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mouse { Left, Right, Middle }
 
@@ -552,11 +552,11 @@ impl Ui {
         let id = g.entity_under(g.s.player.aim.0, g.s.player.aim.1);
         let (Sweep::Give { last, .. } | Sweep::Paste { last }) = w else { return };
         if id == last { return; }
-        self.sweep = Some(match w { Sweep::Give { half, .. } => Sweep::Give { half, last: id }, _ => Sweep::Paste { last: id } });
+        self.sweep = Some(match w { Sweep::Give { half, item, .. } => Sweep::Give { half, last: id, item }, _ => Sweep::Paste { last: id } });
         if id == 0 || !self.touch(g, id) { return; }
         let kind = g.p.ents[g.s.world.get(id).unwrap().p as usize].kind;
         match w {
-            Sweep::Give { half, .. } => if openable(kind) && kind != Kind::Splitter { self.quick_transfer(g, id, half); },
+            Sweep::Give { half, item, .. } => if openable(kind) && kind != Kind::Splitter && (item.is_none() || g.s.player.hand.get() == item) { self.quick_transfer(g, id, half); },
             _ => if let Some(c) = g.s.player.copied.clone() { g.paste_settings(id, c.0, &c.1); },
         }
     }
@@ -586,6 +586,7 @@ impl Ui {
         else if matches!(self.open, Open::Entity(_)) && self.under(g).is_some() && self.circuit_scroll(g, -n) {}
         else if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
         else if self.open == Open::Draft && self.more.params && self.pick.is_none() { self.param_scroll(g, -n); }
+        else if self.open == Open::Answers { self.answer_scroll(-n); }
         else if self.open == Open::Library && self.pick.is_none() { let n0 = g.s.player.plans.sheets_in(self.more.folder).len() as i32; self.rows[0] = (self.rows[0] - n).clamp(0, ((n0 + 6) / 7 - 3).max(0)); }
         else if self.pick.is_none() && self.under(g).is_some() && match self.open { Open::Character => self.more.page == 1, Open::Car(_) => self.asker().is_some(), Open::Entity(id) => g.s.world.get(id).and_then(|e| g.p.ents[e.p as usize].role).map_or(false, |r| r.asks()), _ => false } { self.move_groups(g, -n); }
         else if self.shift && self.alt_down && self.under(g) == Some(Act::Small) { self.alt_used = true; self.more.small = (self.more.small + n).clamp(-1, 2); }
@@ -657,7 +658,7 @@ impl Ui {
         if building && !right && !through && (force > 0 || self.afar() || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.last_built = None; g.s.player.planning = Some(force); g.plan_at_aim(force); return; }
         if self.afar() && !self.shift { self.click_afar(g, right); return; }
         if self.ctrl && kind.map_or(true, |k| openable(k) && k != Kind::Splitter) {
-            if id == 0 || reach { self.sweep = Some(Sweep::Give { half: right, last: id }); if id != 0 { self.quick_transfer(g, id, right); } else { g.say("Nothing there to put items in or take them from"); } } else { g.say("Too far away to reach"); }
+            if id == 0 || reach { self.sweep = Some(Sweep::Give { half: right, last: id, item: g.s.player.hand.get() }); if id != 0 { self.quick_transfer(g, id, right); } else { g.say("Nothing there to put items in or take them from"); } } else { g.say("Too far away to reach"); }
             return;
         }
         if id != 0 && self.shift {
@@ -821,13 +822,13 @@ impl Ui {
                 if let (Open::Coach(id), true) = (self.open, (s.n > 0 && self.shift) || self.ctrl) { self.give_car(g, id, s, right); return; }
                 if let (Open::Entity(id), true) = (self.open, self.shift || self.ctrl) { if !g.in_reach(id) { g.say("Too far away to put things in"); return; } }
                 // An empty slot stands for everything carried.
-                if s.n == 0 && self.ctrl { if let Open::Entity(id) = self.open { for s in g.s.player.inv.clone() { if s.n > 0 { let k = g.insert_worn(id, s.some(if right { (s.n + 1) / 2 } else { s.n }), true); g.s.player.take(s.item, k); } } } return; }
+                if s.n == 0 && self.ctrl { if let Open::Entity(id) = self.open { for s in g.s.player.inv.clone() { if s.n > 0 { let k = g.hand_in(id, s.some(if right { (s.n + 1) / 2 } else { s.n })); g.s.player.take(s.item, k); } } } return; }
                 if s.n > 0 && (self.shift || self.ctrl) {
                     if let Open::Entity(id) = self.open {
                         let n = if self.ctrl { g.s.player.count(s.item) } else { s.n };
                         let n = if right { (n + 1) / 2 } else { n };
                         let got = g.s.player.draw(s.item, n);
-                        let k = g.insert_worn(id, got, true);
+                        let k = g.hand_in(id, got);
                         if k < got.n { g.s.player.stow(&p, got.some(got.n - k)); }
                         if k == 0 { let why = g.why_not(id, s.item); g.say(why); }
                     } else { let k = g.arm(s.item, s.n); if k == 0 { if g.p.combat.gun_of[s.item as usize].is_some() { g.say("All three gun slots are full"); } else if let Some(a) = g.p.combat.ammo_of[s.item as usize] { let has = g.s.player.guns.iter().any(|w| w.get().and_then(|w| g.p.combat.gun_of[w as usize]).map_or(false, |w| w.fits == a.fits)); g.say(if has { "The gun for that is loaded already" } else { "You have no gun in a slot that takes that" }); } } }
@@ -895,8 +896,9 @@ impl Ui {
         let h = g.s.player.hand;
         if h.n > 0 {
             let n = if half { (h.n + 1) / 2 } else { h.n };
-            let k = g.insert_worn(id, h.some(n), true);
+            let k = g.hand_in(id, h.some(n));
             g.s.player.hand.n -= k;
+            g.refill_hand(h.item);
             g.s.player.spent = (g.s.player.hand.n == 0).then_some((g.s.player.aim, g.s.world.tick));
             let (item, into) = (&p.items[h.item as usize].name, g.s.world.get(id).map_or("", |e| p.ents[e.p as usize].name.as_str()).to_lowercase());
             let left = g.s.player.hand.n + g.s.player.count(h.item);

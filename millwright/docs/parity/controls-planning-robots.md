@@ -14,7 +14,8 @@ Each row is something the real base game (2.0, no Space Age) does, the wiki page
 | Q empties the hand or takes what is under the pointer; over ore, the best drill known; a plan when none is carried | Controls, Ghost | same, but right after the last piece is placed the first Q leaves the hand empty | standin: over_ore_q_takes_a_plan_of_the_best_drill_known; interface: q_after_the_last_one_is_placed_leaves_the_hand_empty |
 | R, Shift+R turn; H, V flip | Controls | same | interface: four_turns_or_two_flips_change_nothing; rates: mirrored_machines_swap_their_openings |
 | F picks up from ground and belts; Z drops one | Controls | same | interface: z_drops_on_ground_and_belt_and_a_save_keeps_it |
-| Ctrl+click puts in or takes out, right button half, dragging does a row | Controls | same | interface: control_drag_fills_every_furnace |
+| Ctrl+click puts in or takes out, right button half, dragging does a row | Controls | same; a drag that hands out goes on doing so, and the hand is filled again | interface: control_drag_fills_every_furnace; pasting: handing_out_by_dragging_never_turns_into_taking |
+| Better modules handed over the quick way replace lesser ones of their kind | Version history 0.13.0 | same | pasting: better_modules_take_the_place_of_lesser_ones |
 | Shift+right click copies settings, Shift+left pastes, also from machine to chest and inserter | Copy and paste | same | interface: requests_are_set_typed_pasted_and_brought |
 | Placing a better building on a worse one replaces it and keeps its work and settings | Controls | same | details: a_better_machine_goes_on_with_the_work |
 | Things are pressed into gaps by moving the player's figure | | same | details: things_are_pressed_into_gaps_that_are_too_small |
@@ -59,7 +60,12 @@ Each row is something the real base game (2.0, no Space Age) does, the wiki page
 | Grid snapping, relative and absolute | Blueprint | same | plans: a_print_with_a_grid_repeats_side_by_side |
 | Parameters: recipes, things, signals, numbers with formulas, conditions, pictures in names | Blueprint | same | planners: a_blueprint_asks_for_signals_conditions_numbers_and_pictures_in_names; plans: a_print_asks_for_its_recipe_each_time, formulas_count_as_written |
 | Descriptions of blueprints, books and planners | Blueprint | same | afar: blueprints_books_and_planners_have_descriptions |
-| Books, books in books, Shift+wheel leafs through | Blueprint book | same | plans: books_hold_prints_that_the_wheel_leafs_through |
+| Books, books in books, Shift+wheel leafs through, on through books in books | Blueprint book | same | plans: books_hold_prints_that_the_wheel_leafs_through; pasting: the_wheel_goes_on_through_books_in_books |
+| How many requests | Logistic network | simplified: 39 to a group and 20 groups, with a message when they are full | |
+| Things marked for removal don't block a blueprint | Blueprint | same | pasting: what_is_marked_for_removal_does_not_block_a_blueprint, robots_build_where_the_marked_thing_was |
+| Other plans block a blueprint; Shift goes round them, Ctrl+Shift replaces them | Blueprint | same | pasting: only_super_force_replaces_other_plans |
+| An ingredient a recipe hasn't got takes the setting away; links outlive reordering | Blueprint | same; which ingredient is chosen by number | pasting: an_ingredient_that_is_not_there_takes_the_setting_away, links_between_parameters_outlive_changes_to_the_list |
+| The text of a blueprint not yet saved | Blueprint | simplified: lacks its description until it is saved | |
 | "My blueprints" go along into every game, "Game blueprints" stay | Blueprint library | same | kept: my_blueprints_go_into_every_game_and_those_of_a_game_stay_with_it |
 | Blueprints, books and planners are things in inventories, chests and on belts | Blueprint | simplified: at most 40 loose ones of a kind in a game, and a new blueprint is also filed in the library by itself | papers: all |
 | Text strings in the real game's own format, in and out: circuit settings, filters, stack sizes, request groups, modules, speakers, panels, colors, floors, wires | Blueprint string format; API: BlueprintEntity | same, in the 2.0 fields; about 760 public blueprints read in, written and read again came back the same | strings: circuit_settings_of_every_building_come_back, what_is_set_on_a_building_comes_back, every_signal_has_its_name_in_strings, modules_lie_in_the_right_inventory, and the tests named real_…; vehicles: a_vehicle_from_a_string_of_the_real_game |

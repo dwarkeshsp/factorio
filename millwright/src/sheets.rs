@@ -112,12 +112,15 @@ impl Plans {
         for i in inside { let c = self.copy(i, Some(new)); if open == Some(i) { if let Some(What::Book(o)) = self.shelf.get_mut(&new).map(|s| &mut s.what) { *o = c; } } }
         Some(new)
     }
-    /// Turn to the next or the last sheet of the innermost book in hand.
+    /// The sheets of a book in order, those of the books in it among them.
+    fn leaves(&self, book: usize, deep: u8, out: &mut Vec<usize>) { if deep < 12 { for i in self.sheets_in(Some(book)) { if matches!(self.shelf[&i].what, What::Book(_)) { self.leaves(i, deep + 1, out); } else { out.push(i); } } } }
+    /// Turn to the next or the last sheet of the book in hand, on through the books in it.
     pub fn leaf(&mut self, id: usize, on: bool) -> bool {
-        let mut book = id;
-        loop { match self.shelf.get(&book).map(|s| &s.what) { Some(What::Book(Some(o))) if matches!(self.shelf.get(o).map(|s| &s.what), Some(What::Book(_))) => book = *o, Some(What::Book(_)) => break, _ => return false } }
-        let l = self.sheets_in(Some(book));
-        if let Some(What::Book(open)) = self.shelf.get_mut(&book).map(|s| &mut s.what) { if l.is_empty() { return false; } let k = open.and_then(|o| l.iter().position(|x| *x == o)).unwrap_or(0); *open = Some(l[(k + if on { 1 } else { l.len() - 1 }) % l.len()]); }
+        if !matches!(self.shelf.get(&id).map(|s| &s.what), Some(What::Book(_))) { return false; }
+        let mut l = vec![]; self.leaves(id, 0, &mut l);
+        if l.is_empty() { return false; }
+        let mut to = match self.meant(id).and_then(|o| l.iter().position(|x| *x == o)) { Some(k) => l[(k + if on { 1 } else { l.len() - 1 }) % l.len()], None => l[0] };
+        while to != id { let Some(up) = self.shelf.get(&to).and_then(|s| s.within) else { break }; if let Some(What::Book(open)) = self.shelf.get_mut(&up).map(|s| &mut s.what) { *open = Some(to); } to = up; }
         true
     }
 }

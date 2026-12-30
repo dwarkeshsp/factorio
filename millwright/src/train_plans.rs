@@ -98,7 +98,7 @@ impl Game {
     /// Is there track, or a plan for some, under a planned car?
     fn track_for(&self, c: &CoachPlan) -> bool { let (x, y) = (c.x.div_euclid(T), c.y.div_euclid(T)); (-1..=1).any(|a| (-1..=1).any(|b| !self.s.world.rails_on(x + a, y + b).is_empty() || self.s.player.plans.ghosts_at(x + a, y + b).iter().any(|i| self.p.ents[self.s.player.plans.ghosts[i].p as usize].kind == Kind::Rail))) }
     /// Lay down the cars of a print. One like it that stands there already only takes over the settings.
-    pub fn place_coaches(&mut self, pr: &Print, tx: i32, ty: i32, steps: &mut Vec<Step>) {
+    pub fn place_coaches(&mut self, pr: &Print, tx: i32, ty: i32, force: u8, steps: &mut Vec<Step>) {
         let mut crews: BTreeMap<u32, u32> = BTreeMap::new();
         let mut off = 0;
         // Interrupts it brings along; those known here by the same name stay as they are.
@@ -110,7 +110,7 @@ impl Game {
                 if self.coach(i).map(|x| x.item) == Some(c.set.item) && self.spot_of(i).map_or(false, |s| (s.x - c.x).abs() < T && (s.y - c.y).abs() < T) { self.paste_set(i, &c.set); self.s.trains.marked.remove(&i); } else { off += 1; }
                 continue;
             }
-            if let Some(i) = self.coach_ghost_at(c.x, c.y) { let old = self.s.trains.plans.remove(&i).unwrap(); steps.push(Step::Coach { id: 0, plan: old, add: false }); }
+            if let Some(i) = self.coach_ghost_at(c.x, c.y) { if force < 2 && self.s.trains.plans[&i].set.item != c.set.item { off += 1; continue; } let old = self.s.trains.plans.remove(&i).unwrap(); steps.push(Step::Coach { id: 0, plan: old, add: false }); }
             c.train = *crews.entry(c.train).or_insert_with(|| { self.s.trains.last_id += 1; self.s.trains.last_id });
             steps.push(Step::Coach { id: 0, plan: c.clone(), add: true });
             self.plan_coach(c);
