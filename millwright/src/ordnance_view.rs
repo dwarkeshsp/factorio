@@ -53,7 +53,7 @@ pub fn facts(g: &Game, e: &Ent, f: &mut Vec<String>) {
     match g.p.ents[e.p as usize].kind {
         Kind::Mine => { let r = &g.p.combat.mine; f.push(if g.armed(e) { "Armed and buried".into() } else { format!("Armed in {} s", (r.arms - e.prog + 59) / 60) }); f.push(format!("{} damage within {} tiles, none to your own things", harms(&r.area, 100 + g.bonus_of("mine_damage_pct")), r100(r.radius_x100))); }
         Kind::Gate => f.push(if e.phase >= crate::gates::OPEN { "Open".into() } else { "Opens for you and your vehicles".into() }),
-        Kind::Artillery => { let (a, b) = g.artillery_range(); f.push(format!("Finds nests {} to {} tiles away, by remote up to {}", g.p.combat.artillery.near, a, b)); f.push(format!("{} shells of {} at hand", e.slots[0].n, g.p.combat.artillery.holds)); }
+        Kind::Artillery => { let (a, b) = g.artillery_range(); f.push(format!("Finds nests {} to {} tiles away", g.p.combat.artillery.near, a)); f.push(format!("By remote up to {b} tiles away")); f.push(format!("{} shells of {} at hand", e.slots[0].n, g.p.combat.artillery.holds)); }
         _ => {}
     }
 }
@@ -140,7 +140,7 @@ pub fn over(cv: &mut Canvas, sp: &mut crate::view::Sprites, g: &Game, ui: &Ui) {
         if h.health < q.health { let w = (0.6 * u) as i32; cv.rect(o.0 as i32 - w / 2, (o.1 - 0.4 * u) as i32, w, 3, rgb(0x14110f)); cv.rect(o.0 as i32 - w / 2, (o.1 - 0.4 * u) as i32, (w as i64 * h.health.max(0) / q.health) as i32, 3, rgb(0x4fc25a)); }
     }
     for f in &c.flares { let o = at(f.x, f.y); if seen(o, 200.0) { target(cv, o, u, t); } }
-    if g.s.player.tool == crate::plans::Tool::Artillery && g.s.player.aim_world { let a = g.s.player.aim; let n = g.guns_for(a.0, a.1); let o = at(a.0, a.1); target(cv, o, u, t); let s = format!("{n} in range"); cv.text_o(o.0 as i32 + 14, o.1 as i32 + 10, &s, 13, if n > 0 { rgb(0xffe0a0) } else { rgb(0xff8a7a) }); }
+    if g.s.player.tool == crate::plans::Tool::Artillery && g.s.player.aim_world { let a = g.s.player.aim; let n = g.guns_for(a.0, a.1); let o = at(a.0, a.1); target(cv, o, u, t); let s = format!("{n} in range"); cv.text_o(o.0 as i32 + 42, o.1 as i32 + 14, &s, 13, if n > 0 { rgb(0xffe0a0) } else { rgb(0xff8a7a) }); }
 }
 /// The cross the remote leaves.
 fn target(cv: &mut Canvas, o: (f32, f32), u: f32, t: u64) { let k = 0.8 + 0.2 * (t as f32 / 12.0).sin(); let c: C = [255, 90, 50, 220]; ring(cv, o.0, o.1, 0.9 * u * k, 2.0, c); for (a, b) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] { cv.line(o.0 + a * 0.5 * u, o.1 + b * 0.5 * u, o.0 + a * 1.3 * u, o.1 + b * 1.3 * u, 2.0, c); } }

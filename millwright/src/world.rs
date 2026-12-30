@@ -282,6 +282,9 @@ impl World {
             }
         } }
         crate::terrain::raise(&mut w, p);
+        let (tree, rock) = (p.ent("tree"), p.ent("rock"));
+        let or = |k: &str, e: Id| p.ents.iter().position(|q| q.id == k).map_or(e, |i| i as Id);
+        let (dead, huge) = (or("dead-tree", tree), or("huge-rock", rock));
         for y in 1..SIZE - 2 { for x in 1..SIZE - 2 {
             let i = (y * SIZE + x) as usize;
             if w.water[i] || w.grid[i] != 0 || (-1..=1).any(|dy| (-1..=1).any(|dx| { let o = w.ore[World::ix(x + dx, y + dy).unwrap()]; o.n > 0 && (o.item == p.crude || (dx, dy) == (0, 0)) })) { continue; }
@@ -289,8 +292,12 @@ impl World {
             if near < 7 { continue; }
             let f = noise(seed ^ 31, x - RIM, y - RIM, 24);
             let h = hash(seed ^ 32, x - RIM, y - RIM) % 1000;
-            if f > 640 && h < ((f - 600) as u32).min(260) { w.place_raw(p, p.ent("tree"), x, y, 0); }
-            else if h == 999 && !w.water[i + 1] && !w.is_water(x, y + 1) && !w.is_water(x + 1, y + 1) && w.id_at(x + 1, y) == 0 && w.id_at(x, y + 1) == 0 && w.id_at(x + 1, y + 1) == 0 { w.place_raw(p, p.ent("rock"), x, y, 0); }
+            if f > 640 && h < ((f - 600) as u32).min(260) { w.place_raw(p, if hash(3, x, y) % 8 == 7 { dead } else { tree }, x, y, 0); }
+            else if h == 999 && !w.water[i + 1] && !w.is_water(x, y + 1) && !w.is_water(x + 1, y + 1) && w.id_at(x + 1, y) == 0 && w.id_at(x, y + 1) == 0 && w.id_at(x + 1, y + 1) == 0 {
+                // Every fourth is a huge one, where nine tiles are free.
+                let room = hash(seed ^ 33, x, y) % 4 == 0 && x + 3 < SIZE && y + 3 < SIZE && (0..3).all(|b| (0..3).all(|a| !w.is_water(x + a, y + b) && w.id_at(x + a, y + b) == 0 && w.ore[World::ix(x + a, y + b).unwrap()].n == 0));
+                w.place_raw(p, if room { huge } else { rock }, x, y, 0);
+            }
         } }
         crate::combat::place_nests(&mut w, p);
         w.chart(c, c);

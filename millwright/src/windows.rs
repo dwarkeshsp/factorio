@@ -143,7 +143,7 @@ impl Ui {
             // The remote shows once there is artillery, above the rest.
             if gl == Glyph::Artillery && !g.has_artillery() { continue; }
             let row = if k < 10 { k as i32 / 5 } else { -1 };
-            v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + row * (S + 2) - if row < 0 { 6 } else { 0 }, S, S), g: gl, act: Act::Do(gl), on, tip });
+            v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + row * (S + 2) - if row < 0 { 28 } else { 0 }, S, S), g: gl, act: Act::Do(gl), on, tip });
         }
         // What the buttons do with the tool in hand.
         let hint = match t {

@@ -57,7 +57,15 @@ fn fighter(kind: u32, f: u32) -> Solid {
     s.ball([0.5, 0.52, z + 0.18], 0.035, mat([0xffc040, 0x60d0ff, 0xff70e0][kind as usize], 0.0).clean().glow(1.2)); s
 }
 
+fn huge_rock(k: u32) -> Solid {
+    let mut s = Solid::new(); let c = mat([0x7a7164, 0x6d6457][k as usize % 2], 0.0); let coal = mat(0x26262a, 0.15);
+    s.bx([0.5, 0.55, -0.4], [1.9, 1.75, 1.75], 0.3, c).yaw(k as f32 * 0.8 + 0.25);
+    for i in 0..9 { let a = i as f32 * 0.74 + k as f32 * 1.1; let r = 0.36 + (i * 7 % 5) as f32 * 0.06; let (x, y) = (1.5 + a.cos() * 0.86, 1.5 + a.sin() * 0.8); s.bx([x - r, y - r, -0.2], [r * 2.0, r * 1.8, 0.6 + (i * 5 % 7) as f32 * 0.14], 0.13, if i % 4 == 1 { coal } else { c }).yaw(a * 1.9).melt(0.06); }
+    s.bx([1.0, 0.9, 1.0], [0.9, 0.85, 0.66], 0.2, c).yaw(k as f32 + 0.9).melt(0.08); s.ball([1.9, 1.75, 1.1], 0.22, coal).ball([1.2, 2.1, 0.75], 0.2, coal); s
+}
 pub fn all(j: &mut Vec<Job>) {
+    for k in 0..2 { let (s, t) = crate::models::tree(6 + k); put(j, format!("dead-tree/{k}/0"), 1.0, 1.0, t, s); }
+    for k in 0..4 { put(j, format!("huge-rock/{k}/0"), 3.0, 3.0, 1.8, huge_rock(k)); }
     for f in 0..5 { let g = gate(f as f32 / 4.0); for d in 0..2 { put(j, format!("gate/{d}/{f}"), 1.0, 1.0, 0.8, g.quarter(1.0, 1.0, d)); } }
     put(j, "land-mine/0/0".into(), 1.0, 1.0, 0.3, mine(false)); put(j, "land-mine/1/0".into(), 1.0, 1.0, 0.3, mine(true));
     for k in 0..32 { put(j, format!("artillery-turret/{k}/0"), 3.0, 3.0, 2.1, artillery(k)); }

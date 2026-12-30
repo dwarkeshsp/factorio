@@ -277,13 +277,15 @@ impl Game {
         let most = self.max_health(e) - 1000;
         if hurt > 0 { self.s.world.hurt.insert(id, (hurt as i64).min(most.max(1))); }
     }
+    /// What a tree or a rock gives when it is taken down.
+    pub fn drops_of(&self, e: &Ent) -> Vec<(Id, u32)> { let q = &self.p.ents[e.p as usize]; q.drops.iter().map(|d| (d.0, d.1 + hash(self.s.world.seed ^ 0x57, e.x * 8 + d.0 as i32, e.y) % (q.more + 1))).collect() }
     fn mine_entity(&mut self, id: u32) {
         let p = self.p.clone();
         let e = self.s.world.get(id).unwrap().clone();
         let q = &p.ents[e.p as usize];
         let gain = self.stacks(&e);
         if !self.s.player.fits(&p, &self.contents(&e)) { self.say("Inventory is full"); return; }
-        if !q.drops.is_empty() { let d = q.drops.clone(); for (i, n) in d { self.s.player.add(&p, i, n); self.s.stats.hand_mined[i as usize] += n as u64; self.made(i, n, false); self.gained(i, n); } }
+        if !q.drops.is_empty() { for (i, n) in self.drops_of(&e) { self.s.player.add(&p, i, n); self.s.stats.hand_mined[i as usize] += n as u64; self.made(i, n, false); self.gained(i, n); } }
         for s in gain { self.s.player.stow(&p, s); self.gained(s.item, s.n); }
         if q.item.is_some() { let g = self.as_ghost(&e); self.did("Removed", vec![Step::Del(g)]); }
         if let Some(k) = self.s.player.history.taken.get_mut(e.p as usize) { *k += 1; }

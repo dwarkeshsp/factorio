@@ -652,7 +652,7 @@ impl Ui {
                         let k = g.insert_worn(id, got, true);
                         if k < got.n { g.s.player.stow(&p, got.some(got.n - k)); }
                         if k == 0 { let why = g.why_not(id, s.item); g.say(why); }
-                    } else { let k = g.equip(s.item, s.n); g.s.player.take(s.item, k); }
+                    } else { let k = g.equip(s.item, s.n); g.s.player.take(s.item, k); if k == 0 { if g.p.combat.gun_of[s.item as usize].is_some() { g.say("All three gun slots are full"); } else if let Some(a) = g.p.combat.ammo_of[s.item as usize] { let has = g.s.player.guns.iter().any(|w| w.get().and_then(|w| g.p.combat.gun_of[w as usize]).map_or(false, |w| w.fits == a.fits)); g.say(if has { "The gun for that is loaded already" } else { "You have no gun in a slot that takes that" }); } } }
                     return;
                 }
                 let h = g.s.player.hand;
