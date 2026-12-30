@@ -7,7 +7,7 @@ use crate::world::*;
 use serde::{Deserialize, Serialize};
 
 /// Anything that can be aimed at.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Foe { Unit(u32), Ent(u32) }
 
 impl Game {
@@ -20,12 +20,17 @@ impl Game {
         let is = |id: &u32, k: Kind| w.get(*id).map_or(false, |e| p.ents[e.p as usize].kind == k);
         self.s.combat.nests.retain(|i| is(i, Kind::Nest)); self.s.combat.worms.retain(|i| is(i, Kind::Worm));
         self.guns = (self.s.world.version, self.s.world.iter().filter(|e| p.ents[e.p as usize].kind.guard() || p.ents[e.p as usize].kind == Kind::Radar).map(|e| e.id).collect());
+        self.list_arms();
     }
 
     pub fn weapons_tick(&mut self) {
         self.list_guns();
         self.turrets_tick();
         self.shots_tick();
+        self.ordnance_tick();
+        self.artillery_tick();
+        self.gates_tick();
+        self.helpers_tick();
         self.fires_tick();
         self.gun_tick();
         self.repair_tick();
@@ -34,7 +39,7 @@ impl Game {
     }
 
     /// The nearest creature, nest or worm within `range` (in 1/256 tiles) of a point.
-    fn nearest_foe(&self, x: i32, y: i32, range: i32, ok: &dyn Fn(i32, i32) -> bool) -> Option<(i64, Foe)> {
+    pub fn nearest_foe(&self, x: i32, y: i32, range: i32, ok: &dyn Fn(i32, i32) -> bool) -> Option<(i64, Foe)> {
         let c = &self.s.combat;
         let mut best: Option<(i64, Foe)> = None;
         for u in &c.units {
@@ -50,7 +55,7 @@ impl Game {
         best
     }
     fn foe_at(&self, f: Foe) -> Option<(i32, i32)> { match f { Foe::Unit(id) => self.s.combat.unit(id).filter(|u| u.health > 0).map(|u| (u.x, u.y)), Foe::Ent(id) => self.s.world.get(id).filter(|e| !self.is_ours(e)).map(|e| (e.cx2() * T / 2, e.cy2() * T / 2)) } }
-    fn hurt_foe(&mut self, f: Foe, harm: Harm, d: i64) {
+    pub fn hurt_foe(&mut self, f: Foe, harm: Harm, d: i64) {
         match f {
             Foe::Ent(id) => self.hurt_entity(id, harm, d),
             Foe::Unit(id) => { let p = self.p.clone(); if let Ok(i) = self.s.combat.units.binary_search_by_key(&id, |u| u.id) { let u = &mut self.s.combat.units[i]; u.health -= p.combat.units[u.kind as usize].resist.apply(harm, d); if u.nest != 0 && u.mode == Mode::Rest { let (x, y) = (u.x / T, u.y / T); self.call_help(x, y); } } }
@@ -183,10 +188,10 @@ impl Game {
         } }
         let from = (x + DX[dir] * T * 3 / 4, y + DY[dir] * T * 3 / 4);
         let land = t + fly(to.0, to.1) as u64;
-        self.s.combat.shots.push(Shot { from, to, start: t, land, by: None, fuel });
+        self.s.combat.shots.push(Shot { from, to, start: t, land, by: None, fuel, what: None, pct: 100, foe: None });
     }
     /// Burning oil comes down: it sets creatures within two and a half tiles alight and feeds the fire on the ground.
-    fn splash(&mut self, x: i32, y: i32, fuel: i64) {
+    fn splash(&mut self, x: i32, y: i32, fuel: i64, touch: i64) {
         let p = self.p.clone();
         let r = &p.combat.flame;
         let t = self.s.world.tick;
@@ -195,9 +200,11 @@ impl Game {
         let mut hit = vec![];
         for u in self.s.combat.units.iter_mut() { if ((u.x - x) as i64).pow(2) + ((u.y - y) as i64).pow(2) <= d * d { u.burning = (t + r.burn_ticks, pct); hit.push(Foe::Unit(u.id)); } }
         for e in self.s.combat.nests.iter().chain(&self.s.combat.worms).filter_map(|i| self.s.world.get(*i)) { if gap(x, y, (e.x, e.y, e.w, e.h)) as i64 <= d { hit.push(Foe::Ent(e.id)); } }
-        for f in hit { self.hurt_foe(f, Harm::Fire, r.touch * pct / 100); }
+        for f in hit { self.hurt_foe(f, Harm::Fire, touch * pct / 100); }
         let (tx, ty) = (x.div_euclid(T), y.div_euclid(T));
+        for b in ty - 1..=ty + 1 { for a in tx - 1..=tx + 1 { self.ignite(a, b, 0); } }
         if self.s.world.is_water(tx, ty) { return; }
+        self.s.combat.add_smog(tx, ty, UNIT * 3 / 10 / 3600);
         let fires = &mut self.s.combat.fires;
         match fires.iter_mut().find(|f| (f.x, f.y) == (tx, ty)) {
             Some(f) => if t >= f.fed + 4 { f.fed = t; f.pct = pct; f.heat = (f.heat + 1000).min(r.hotter * 1000); f.until = (f.until + 150).min(t + r.ground_ticks.1); },
@@ -232,16 +239,19 @@ impl Game {
     fn shots_tick(&mut self) {
         let p = self.p.clone();
         let t = self.s.world.tick;
+        // Rockets follow what they were fired at.
+        for i in 0..self.s.combat.shots.len() { if let Some(f) = self.s.combat.shots[i].foe { if let Some(to) = self.foe_spot(f) { self.s.combat.shots[i].to = to; } } }
         let landed: Vec<Shot> = self.s.combat.shots.iter().filter(|s| t >= s.land).cloned().collect();
         self.s.combat.shots.retain(|s| t < s.land);
         for s in landed {
             let (x, y) = s.to;
-            if s.fuel > 0 { self.splash(x, y, s.fuel); continue; }
-            let Some((worm, k)) = s.by else { self.blast(x, y, p.combat.grenade.radius_x100 * T / 100, p.combat.grenade.damage * (100 + self.s.combat.grenade_pct) / 100); continue };
+            if s.fuel > 0 { let touch = s.what.and_then(|i| p.combat.ammo_of[i as usize]).map_or(p.combat.flame.touch, |a| a.hit.sum()); self.splash(x, y, s.fuel, touch); continue; }
+            let Some((worm, k)) = s.by else { self.lands(&s); continue };
             let q = if worm { &p.combat.worms[k as usize] } else { &p.combat.units[k as usize] };
             let a = q.acid.as_ref().unwrap();
             let r = a.radius_x100 * T / 100;
             for id in self.ours_within(x, y, r) { self.hurt_entity(id, Harm::Acid, q.damage); }
+            for h in self.s.combat.helpers.iter_mut() { if (h.x - x).abs().max((h.y - y).abs()) <= r { h.health -= p.combat.helpers[h.kind as usize].resist.apply(Harm::Acid, q.damage); } }
             if self.dist_to(x, y) <= r { self.hurt_player(Harm::Acid, q.damage); }
             self.s.combat.show(x, y, t, Show::Burst { r: r / 2 });
             self.s.combat.pools.retain(|o| (o.x - x).abs().max((o.y - y).abs()) > r / 2);
@@ -260,26 +270,13 @@ impl Game {
         for ty in (y - r).div_euclid(T)..=(y + r).div_euclid(T) { for tx in (x - r).div_euclid(T)..=(x + r).div_euclid(T) { if let Some(e) = self.s.world.at(tx, ty) { if self.is_ours(e) && !v.contains(&e.id) && gap(x, y, (e.x, e.y, e.w, e.h)) <= r { v.push(e.id); } } } }
         v
     }
-    /// A grenade hurts everything around it, the thrower's own things and the thrower included.
-    fn blast(&mut self, x: i32, y: i32, r: i32, d: i64) {
-        let t = self.s.world.tick;
-        self.s.combat.show(x, y, t, Show::Burst { r });
-        let units: Vec<u32> = self.s.combat.units.iter().filter(|u| ((u.x - x) as i64).pow(2) + ((u.y - y) as i64).pow(2) <= (r as i64).pow(2)).map(|u| u.id).collect();
-        for u in units { self.hurt_foe(Foe::Unit(u), Harm::Explosion, d); }
-        let mut ids = vec![];
-        for ty in (y - r).div_euclid(T)..=(y + r).div_euclid(T) { for tx in (x - r).div_euclid(T)..=(x + r).div_euclid(T) { if let Some(e) = self.s.world.at(tx, ty) { if !ids.contains(&e.id) && gap(x, y, (e.x, e.y, e.w, e.h)) <= r { ids.push(e.id); } } } }
-        for id in ids { self.hurt_entity(id, Harm::Explosion, d); }
-        if self.dist_to(x, y) <= r { self.hurt_player(Harm::Explosion, d); }
-    }
-
     // ---- the player ----
 
     /// Hold the trigger down: at whatever is nearest the pointer, or only at what is under it.
     fn gun_tick(&mut self) {
         let p = self.p.clone();
-        let t = self.s.world.tick;
         let pl = &mut self.s.player;
-        if pl.gun_wait > 0 { pl.gun_wait -= 60 * (100 + self.s.combat.rate_pct); }
+        if pl.gun_wait > 0 { pl.gun_wait -= 1000; }
         if pl.throw_wait > 0 { pl.throw_wait -= 1; }
         let Some(precise) = pl.trigger else { return };
         if pl.down.is_some() { return; }
@@ -287,7 +284,7 @@ impl Game {
         let Some(g) = pl.guns[k].get().and_then(|i| p.combat.gun_of[i as usize]) else { self.say("You have no gun in this slot. C changes to the next one"); return };
         if pl.gun_wait > 0 { return; }
         // Ammunition left over from another kind of gun goes back to the inventory.
-        let fits = |i: Id| p.combat.ammo_of[i as usize].map_or(false, |a| a.shell == g.shell);
+        let fits = |i: Id| p.combat.ammo_of[i as usize].map_or(false, |a| a.fits == g.fits);
         if pl.open_mag[k].n > 0 && !fits(pl.open_mag[k].item) { pl.open_mag[k] = Stack::default(); }
         if pl.ammo[k].n > 0 && !fits(pl.ammo[k].item) { let s = pl.ammo[k]; let n = pl.add(&p, s.item, s.n); pl.ammo[k] = Stack::new(s.item, s.n - n); if pl.ammo[k].n > 0 { self.say("That ammunition does not fit this gun"); return; } }
         let pl = &mut self.s.player;
@@ -295,55 +292,19 @@ impl Game {
             // Out of ammunition: load the best kind carried.
             let best = (0..p.items.len() as Id).filter(|i| fits(*i) && pl.count(*i) > 0).max_by_key(|i| p.combat.ammo_of[*i as usize].unwrap().damage);
             let Some(i) = best else { self.say("No ammunition"); return };
-            let n = pl.take(i, 10); pl.ammo[k] = Stack::new(i, n);
+            let n = pl.take(i, p.stack(i)); pl.ammo[k] = Stack::new(i, n);
         }
         let (x, y) = (self.s.player.x, self.s.player.y);
-        let (ax, ay) = self.s.player.aim;
-        let range = g.range * T;
-        let foe = if precise { self.foe_under(ax, ay) } else {
-            // The one closest to the pointer among those in range.
-            let c = &self.s.combat;
-            let near = |fx: i32, fy: i32| ((fx - x) as i64).pow(2) + ((fy - y) as i64).pow(2) <= (range as i64).pow(2);
-            let to = |fx: i32, fy: i32| ((fx - ax) as i64).pow(2) + ((fy - ay) as i64).pow(2);
-            let a = c.units.iter().filter(|u| u.health > 0 && near(u.x, u.y)).map(|u| (to(u.x, u.y), Foe::Unit(u.id))).min_by_key(|k| k.0);
-            let b = c.worms.iter().chain(&c.nests).filter_map(|i| self.s.world.get(*i)).filter(|e| gap(x, y, (e.x, e.y, e.w, e.h)) <= range).map(|e| ((gap(ax, ay, (e.x, e.y, e.w, e.h)) as i64).pow(2), Foe::Ent(e.id))).min_by_key(|k| k.0);
-            match (a, b) { (Some(a), Some(b)) => Some(if a.0 <= b.0 { a.1 } else { b.1 }), (a, b) => a.or(b).map(|k| k.1) }
-        };
-        let Some(foe) = foe else { return };
-        let Some((fx, fy)) = self.foe_at(foe) else { return };
-        let far = match foe { Foe::Ent(id) => { let e = self.s.world.get(id).unwrap(); self.dist_ent(e) } _ => self.dist_to(fx, fy) };
-        if far > range { self.say("Too far away to shoot"); return; }
+        let pl = &self.s.player;
+        let ammo = if pl.open_mag[k].n > 0 { pl.open_mag[k].item } else { pl.ammo[k].item };
+        let aim = match self.aim_gun((x, y), &g, ammo, pl.aim, precise) { Ok(a) => a, Err(m) => { if !m.is_empty() { self.say(m); } return; } };
+        let wait = self.pause(&g, ammo);
         let pl = &mut self.s.player;
-        if pl.open_mag[k].n == 0 { let i = pl.ammo[k].item; pl.ammo[k].n -= 1; pl.open_mag[k] = Stack::new(i, p.combat.ammo_of[i as usize].map_or(1, |a| a.shots)); }
-        let a = p.combat.ammo_of[pl.open_mag[k].item as usize].unwrap();
-        let d = a.damage * (100 + self.s.combat.bullet_pct) / 100;
+        if pl.open_mag[k].n == 0 { pl.ammo[k].n -= 1; pl.open_mag[k] = Stack::new(ammo, p.combat.ammo_of[ammo as usize].map_or(1, |a| a.shots)); }
         pl.open_mag[k].n -= 1;
-        pl.gun_wait += 360_000_000 / g.per_second.max(1);
-        if !pl.walking { pl.face = way8(fx - x, fy - y); }
-        if a.pellets > 1 {
-            // Pellets spread, each hitting the first enemy in its way.
-            for _ in 0..a.pellets {
-                let r = self.s.combat.dice(&self.s.world, 301) as i64 - 150;
-                let (dx, dy) = ((fx - x) as i64, (fy - y) as i64);
-                let (dx, dy) = (dx * 1000 - dy * r, dy * 1000 + dx * r);
-                let l = isqrt(dx * dx + dy * dy).max(1);
-                let hit = self.in_line(x, y, dx, dy, l, range as i64);
-                let far = hit.map_or(range as i64, |h| h.0);
-                self.s.combat.show(x, y - T / 2, t, Show::Tracer { x: x + (dx * far / l) as i32, y: y + (dy * far / l) as i32 });
-                if let Some(h) = hit { self.hurt_foe(h.1, Harm::Physical, d); }
-            }
-            return;
-        }
-        self.s.combat.show(x, y - T / 2, t, Show::Tracer { x: fx, y: fy });
-        self.hurt_foe(foe, Harm::Physical, d);
-    }
-    /// The first enemy on a line from a point, no further than `range`, and how far away it is.
-    fn in_line(&self, x: i32, y: i32, dx: i64, dy: i64, l: i64, range: i64) -> Option<(i64, Foe)> {
-        let c = &self.s.combat;
-        let on = |ux: i32, uy: i32, r: i64| { let (ax, ay) = ((ux - x) as i64, (uy - y) as i64); let along = (ax * dx + ay * dy) / l; (along > 0 && along - r <= range && (ax * dy - ay * dx).abs() / l <= r).then_some((along - r).max(0)) };
-        let a = c.units.iter().filter(|u| u.health > 0).filter_map(|u| on(u.x, u.y, (self.p.combat.units[u.kind as usize].scale * T / 200) as i64).map(|k| (k, Foe::Unit(u.id)))).min_by_key(|k| k.0);
-        let b = c.worms.iter().chain(&c.nests).filter_map(|i| self.s.world.get(*i)).filter_map(|e| on(e.cx2() * T / 2, e.cy2() * T / 2, (e.w * T / 2) as i64).map(|k| (k, Foe::Ent(e.id)))).min_by_key(|k| k.0);
-        match (a, b) { (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }), (a, b) => a.or(b) }
+        pl.gun_wait += wait;
+        if !pl.walking { pl.face = way8(aim.x - x, aim.y - y); }
+        self.shoot(&g, ammo, (x, y), aim);
     }
     /// The enemy under a world position.
     pub fn foe_under(&self, x: i32, y: i32) -> Option<Foe> {
@@ -363,7 +324,7 @@ impl Game {
         if p.combat.armor_of[item as usize].is_some() { if pl.armor.n == 0 { pl.armor = Stack::new(item, 1); return 1; } return 0; }
         let Some(a) = p.combat.ammo_of[item as usize] else { return 0 };
         let cap = p.stack(item);
-        for i in (0..3).filter(|i| pl.guns[*i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.shell == a.shell)).collect::<Vec<_>>() { let s = &mut pl.ammo[i]; if s.n == 0 || s.item == item { let k = n.min(cap - s.n); if k > 0 { *s = Stack::new(item, s.n + k); return k; } } }
+        for i in (0..3).filter(|i| pl.guns[*i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.fits == a.fits)).collect::<Vec<_>>() { let s = &mut pl.ammo[i]; if s.n == 0 || s.item == item { let k = n.min(cap - s.n); if k > 0 { *s = Stack::new(item, s.n + k); return k; } } }
         0
     }
 
@@ -373,17 +334,18 @@ impl Game {
         let Some(i) = self.s.player.hand.get() else { return false };
         if Some(i) == p.combat.repair_item { self.s.player.left = true; return true; }
         if self.use_on_land() { return true; }
-        if Some(i) != p.combat.grenade_item { return false; }
+        let Some(c) = p.combat.capsule_of[i as usize].clone() else { return false };
         let (x, y) = self.s.player.aim;
+        if c.cliffs && !self.s.world.get(self.entity_under(x, y)).map_or(false, |e| p.ents[e.p as usize].kind == Kind::Cliff) { self.say("That only works on cliffs"); return true; }
         let d = self.dist_to(x, y);
-        if d > p.combat.grenade.range * T { self.say("Too far away to throw"); return true; }
+        if d > c.range * T { self.say("Too far away to throw"); return true; }
         if self.s.player.throw_wait > 0 { return true; }
-        self.s.player.throw_wait = 30;
+        self.s.player.throw_wait = (60_000 / c.per_second.max(1)) as i32;
         self.s.player.hand.n -= 1;
         self.refill_hand(i);
         let t = self.s.world.tick;
         let from = (self.s.player.x, self.s.player.y);
-        self.s.combat.shots.push(Shot { from, to: (x, y), start: t, land: t + (d / 70 + 15) as u64, by: None, fuel: 0 });
+        self.s.combat.shots.push(Shot { from, to: (x, y), start: t, land: t + (d / 70 + 15) as u64, by: None, fuel: 0, what: Some(i), pct: 100, foe: None });
         true
     }
     fn refill_hand(&mut self, i: Id) { if self.s.player.hand.n == 0 { let k = self.s.player.take(i, self.p.stack(i)); self.s.player.hand = Stack::new(i, k); } }
@@ -506,7 +468,7 @@ impl Game {
             set(pl, Stack::new(h.item, 1)); pl.hand.n -= 1; if s.n > 0 { pl.hand = s; }
         } else {
             let Some(a) = p.combat.ammo_of[h.item as usize] else { self.say("Only ammunition goes there"); return };
-            if pl.guns[i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.shell != a.shell) { self.say("That ammunition does not fit this gun"); return; }
+            if pl.guns[i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.fits != a.fits) { self.say("That ammunition does not fit this gun"); return; }
             if s.n > 0 && s.item != h.item { set(pl, h); pl.hand = s; return; }
             let k = h.n.min(p.stack(h.item) - s.n.min(p.stack(h.item))); set(pl, Stack::new(h.item, s.n + k)); pl.hand.n -= k;
         }

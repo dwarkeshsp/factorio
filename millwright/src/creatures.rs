@@ -10,7 +10,7 @@ use std::collections::BinaryHeap;
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Mode { /** By its nest. */ Rest, /** Going back to it. */ Home, /** Walking to where a group gathers, and waiting there. */ Join, March, /** After one target on its own. */ Hunt, /** Slipping away. */ Gone }
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Target { None, Player, Ent(u32) }
+pub enum Target { None, Player, Ent(u32), /** Robots that fight, and those that build. */ Helper(u32), Robot(u32) }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Unit {
     pub id: u32, pub kind: u8, pub x: i32, pub y: i32, pub health: i64, pub face: u8, pub nest: u32, pub group: u32, pub mode: Mode, pub target: Target,
@@ -21,6 +21,8 @@ pub struct Unit {
     /// Ticks before it checks again whether the way straight ahead is open, and whether it was.
     /// On fire until this tick, and how hot in percent.
     #[serde(default)] pub burning: (u64, i64),
+    /// Slowed to so many percent, and stunned, until a tick.
+    #[serde(default)] pub slowed: (u64, u8), #[serde(default)] pub stunned: u64,
     #[serde(default)] pub look: u8, #[serde(default)] pub straight: bool,
 }
 
@@ -50,7 +52,7 @@ impl Game {
         let Some(e) = self.s.world.at(x, y) else { return Some(0) };
         match self.p.ents[e.p as usize].kind {
             Kind::Nest | Kind::Worm | Kind::Cliff => None,
-            Kind::Belt | Kind::Underground | Kind::Splitter | Kind::HeatPipe => Some(0),
+            Kind::Belt | Kind::Underground | Kind::Splitter | Kind::HeatPipe | Kind::Mine => Some(0), Kind::Gate if !self.blocks(e) => Some(0),
             // Going around is better than chewing through, up to about this many tenths of a tile.
             Kind::Tree | Kind::Rock => Some(400), _ => Some(250),
         }
@@ -99,8 +101,8 @@ impl Game {
         None
     }
 
-    /// Everything of the player's that fights or draws creatures: turrets first, then radars.
-    fn military(&self) -> Vec<(u32, (i32, i32, i32, i32))> { self.guns.1.iter().filter_map(|i| self.s.world.get(*i)).map(|e| (e.id, (e.x, e.y, e.w, e.h))).collect() }
+    /// Everything of the player's that fights or draws creatures: turrets first, then radars, then mines not yet buried.
+    fn military(&self) -> Vec<(u32, (i32, i32, i32, i32))> { self.guns.1.iter().chain(self.arms.mines.iter().filter(|i| self.s.world.get(**i).map_or(false, |e| !self.armed(e)))).filter_map(|i| self.s.world.get(*i)).map(|e| (e.id, (e.x, e.y, e.w, e.h))).collect() }
 
     pub fn creatures_tick(&mut self) {
         if self.s.combat.units.is_empty() { return; }
@@ -117,14 +119,19 @@ impl Game {
             if u.cool > 0 { u.cool -= 1; }
             if u.patience > 0 { u.patience -= 1; }
             u.walking = false;
+            if t < u.stunned { continue; }
+            let speed = if t < u.slowed.0 { (q.speed * u.slowed.1 as i32 / 100).max(1) } else { q.speed };
             let from_player = { let (dx, dy) = ((u.x - px) as i64, (u.y - py) as i64); isqrt(dx * dx + dy * dy) as i32 };
             // Look about for the player and anything that shoots.
             if (t + u.id as u64) % 16 == 0 && u.patience == 0 && matches!(u.mode, Mode::Rest | Mode::Home | Mode::March | Mode::Hunt) {
-                let armed = |k: Target| match k { Target::Player => true, Target::Ent(i) => military.iter().any(|m| m.0 == i), Target::None => false };
+                let armed = |k: Target| match k { Target::Player | Target::Helper(_) | Target::Robot(_) => true, Target::Ent(i) => military.iter().any(|m| m.0 == i), Target::None => false };
                 if !(u.mode == Mode::Hunt && armed(u.target)) {
                     let mut best = if alive && from_player < sight { Some((from_player, Target::Player)) } else { None };
                     // Creatures at home defend it; only an attack goes for turrets it happens to see.
                     if u.mode != Mode::Rest && u.mode != Mode::Home { for (id, r) in &military { let d = gap(u.x, u.y, *r); if d < sight && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Ent(*id))); } } }
+                    for h in &self.s.combat.helpers { let d = crate::ordnance::dist((u.x, u.y), (h.x, h.y)) as i32; if d < sight && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Helper(h.id))); } }
+                    // Robots at work draw nobody, but those already fighting go for them too.
+                    if u.mode == Mode::Hunt { for r in self.s.robots.list.iter().filter(|r| p.items[r.item as usize].robot.map_or(false, |q| q.builds)) { let d = crate::ordnance::dist((u.x, u.y), (r.x / 256, r.y / 256)) as i32; if d < 12 * T && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Robot(r.id))); } } }
                     if let Some(b) = best { u.target = b.1; u.mode = Mode::Hunt; u.path.clear(); u.step = 0; }
                 }
             }
@@ -141,7 +148,7 @@ impl Game {
                     if from_player < 60 * T && hash(self.s.world.seed ^ 3, (t / 90) as i32, u.id as i32) % 6 == 0 {
                         let k = hash(self.s.world.seed ^ 4, (t / 90) as i32, u.id as i32) % 8; let (dx, dy) = STEPS[k as usize];
                         let home = self.s.world.get(u.nest).map_or(true, |n| gap(u.x + dx * T, u.y + dy * T, (n.x, n.y, n.w, n.h)) < 9 * T);
-                        if home { self.walk(u, u.x + dx * T, u.y + dy * T, q.speed / 3); }
+                        if home { self.walk(u, u.x + dx * T, u.y + dy * T, speed / 3); }
                     }
                 }
                 Mode::Home => {
@@ -150,12 +157,12 @@ impl Game {
                     if gap(u.x, u.y, r) < 5 * T { u.mode = Mode::Rest; u.path.clear(); continue; }
                     // A long way home is worked out in full; it is rare, and most never get to go home.
                     if u.path.is_empty() && u.patience == 0 && !u.straight { if let Some(w) = self.route((u.x.div_euclid(T), u.y.div_euclid(T)), r, 60_000) { u.path = w; u.step = 0; } }
-                    if !self.approach(u, r, q.speed) && u.path.is_empty() { if from_player > 40 * T || !alive { u.mode = Mode::Gone; } else { u.patience = 600; } }
+                    if !self.approach(u, r, speed) && u.path.is_empty() { if from_player > 40 * T || !alive { u.mode = Mode::Gone; } else { u.patience = 600; } }
                 }
                 Mode::Join => {
                     let Some(g) = self.s.combat.groups.iter().find(|g| g.id == u.group) else { u.group = 0; u.mode = Mode::Home; continue };
                     let r = (g.x, g.y, 1, 1);
-                    if gap(u.x, u.y, r) > 3 * T && !self.approach(u, r, q.speed) {
+                    if gap(u.x, u.y, r) > 3 * T && !self.approach(u, r, speed) {
                         // Too far around for a quick look: work it out in full, once, or stay at home.
                         match self.route((u.x.div_euclid(T), u.y.div_euclid(T)), r, 60_000) { Some(w) => { u.path = w; u.step = 0; } None => { u.group = 0; u.mode = Mode::Home; } }
                     }
@@ -172,24 +179,25 @@ impl Game {
                     };
                     // The way has closed since it was found, by a new nest say: give up and go home.
                     // Shuffling to and fro before it never counts as stuck, so one far behind its time gives up too.
-                    let late = !g.settle && self.s.world.tick > g.leave + self.p.combat.groups.late * 2 + 4 * g.path.len() as u64 * T as u64 / q.speed.max(1) as u64;
+                    let late = !g.settle && self.s.world.tick > g.leave + self.p.combat.groups.late * 2 + 4 * g.path.len() as u64 * T as u64 / speed.max(1) as u64;
                     if u.stuck > 600 || late { u.stuck = 0; u.group = 0; u.mode = Mode::Home; u.path.clear(); u.step = 0; continue; }
                     let ahead = u.step > g.rear + 14;
                     let (gx, gy) = (wx as i32 * T + T / 2, wy as i32 * T + T / 2);
                     if (u.x - gx).abs().max((u.y - gy).abs()) < T * 3 / 4 { u.step += 1; }
-                    self.press_on(u, wx as i32, wy as i32, if ahead { q.speed * 6 / 10 } else { q.speed });
+                    self.press_on(u, wx as i32, wy as i32, if ahead { speed * 6 / 10 } else { speed });
                 }
                 Mode::Gone => {}
                 Mode::Hunt => {
                     let (r, far) = match u.target {
                         Target::Player if alive => ((px, py), from_player), Target::Ent(id) => match self.s.world.get(id) { Some(e) if self.is_ours(e) => ((0, 0), gap(u.x, u.y, (e.x, e.y, e.w, e.h))), _ => { self.lose(u); continue; } },
+                        k @ (Target::Helper(_) | Target::Robot(_)) => match self.flier(k) { Some(a) => (a, crate::ordnance::dist(a, (u.x, u.y)) as i32), None => { self.lose(u); continue; } },
                         _ => { self.lose(u); continue; }
                     };
                     let reach = q.range_x100 * T / 100 + 51;
                     if u.group == 0 && u.nest != 0 && far > 2 * sight { self.lose(u); continue; }
-                    if far <= reach { self.strike(u, u.target); if let Target::Player = u.target { u.face = way8(r.0 - u.x, r.1 - u.y); } continue; }
-                    let b = match u.target { Target::Ent(id) => { let e = self.s.world.get(id).unwrap(); (e.x, e.y, e.w, e.h) } _ => (px.div_euclid(T), py.div_euclid(T), 1, 1) };
-                    if !self.approach(u, b, q.speed) && u.path.is_empty() && u.patience == 0 { u.patience = 180; self.lose(u); }
+                    if far <= reach { self.strike(u, u.target); if !matches!(u.target, Target::Ent(_)) { u.face = way8(r.0 - u.x, r.1 - u.y); } continue; }
+                    let b = match u.target { Target::Ent(id) => { let e = self.s.world.get(id).unwrap(); (e.x, e.y, e.w, e.h) } _ => (r.0.div_euclid(T), r.1.div_euclid(T), 1, 1) };
+                    if !self.approach(u, b, speed) && u.path.is_empty() && u.patience == 0 { u.patience = 180; self.lose(u); }
                 }
             }
         }
@@ -293,8 +301,14 @@ impl Game {
         })
     }
 
+    /// Where a flying robot is.
+    fn flier(&self, k: Target) -> Option<(i32, i32)> { match k { Target::Helper(id) => self.helper(id).map(|h| (h.x, h.y)), Target::Robot(id) => self.s.robots.list.iter().find(|r| r.id == id).map(|r| (r.x / 256, r.y / 256)), _ => None } }
+    fn hurt_flier(&mut self, k: Target, harm: Harm, d: i64) {
+        let p = self.p.clone();
+        match k { Target::Helper(id) => if let Some(h) = self.s.combat.helpers.iter_mut().find(|h| h.id == id) { h.health -= p.combat.helpers[h.kind as usize].resist.apply(harm, d); }, Target::Robot(id) => self.hurt_robot(id, harm, d), _ => {} }
+    }
     fn strike(&mut self, u: &mut Unit, at: Target) {
-        let (x, y) = match at { Target::Player => (self.s.player.x, self.s.player.y), Target::Ent(id) => match self.s.world.get(id) { Some(e) => (e.cx2() * T / 2, e.cy2() * T / 2), None => return }, Target::None => return };
+        let (x, y) = match at { Target::Player => (self.s.player.x, self.s.player.y), Target::Ent(id) => match self.s.world.get(id) { Some(e) => (e.cx2() * T / 2, e.cy2() * T / 2), None => return }, k => match self.flier(k) { Some(a) => a, None => return } };
         u.face = way8(x - u.x, y - u.y);
         u.stuck = 0;
         if u.cool > 0 { return; }
@@ -303,7 +317,7 @@ impl Game {
         if q.acid.is_some() { self.spit((u.x, u.y), (x, y), (false, u.kind)); return; }
         let t = self.s.world.tick;
         self.s.combat.show((u.x + x) / 2, (u.y + y) / 2, t, Show::Bite);
-        match at { Target::Player => self.hurt_player(Harm::Physical, q.damage), Target::Ent(id) => self.hurt_entity(id, Harm::Physical, q.damage), _ => {} }
+        match at { Target::Player => self.hurt_player(Harm::Physical, q.damage), Target::Ent(id) => self.hurt_entity(id, Harm::Physical, q.damage), k => self.hurt_flier(k, Harm::Physical, q.damage) }
     }
     /// Acid flies at a fixed pace, aimed at where the player will be if they keep walking the way they are.
     fn spit(&mut self, from: (i32, i32), to: (i32, i32), by: (bool, u8)) {
@@ -313,7 +327,7 @@ impl Game {
         let pl = &self.s.player;
         let mut to = to;
         if (pl.x, pl.y) == to && pl.walking { let v = pl.speed; to = (to.0 + v.0 * fly as i32, to.1 + v.1 * fly as i32); }
-        self.s.combat.shots.push(Shot { from, to, start: t, land: t + fly, by: Some(by), fuel: 0 });
+        self.s.combat.shots.push(Shot { from, to, start: t, land: t + fly, by: Some(by), fuel: 0, what: None, pct: 100, foe: None });
     }
 
     pub fn worms_tick(&mut self) {
@@ -332,6 +346,8 @@ impl Game {
             let mut best = None;
             if self.s.player.down.is_none() { let d = isqrt(((x - px) as i64).pow(2) + ((y - py) as i64).pow(2)) as i32; if d < reach { best = Some((d, (px, py))); } }
             for i in &self.guns.1 { if let Some(o) = self.s.world.get(*i) { let d = gap(x, y, (o.x, o.y, o.w, o.h)); if d < reach && best.map_or(true, |b| d < b.0) { best = Some((d, (o.cx2() * T / 2, o.cy2() * T / 2))); } } }
+            // Robots thrown to draw their fire do.
+            for h in &self.s.combat.helpers { let d = crate::ordnance::dist((x, y), (h.x, h.y)) as i32; let lure = !p.combat.helpers[h.kind as usize].follows; if d < reach && best.map_or(true, |b| if lure { d - reach < b.0 } else { d < b.0 }) { best = Some((if lure { d - reach } else { d }, (h.x, h.y))); } }
             if let Some((_, to)) = best {
                 self.spit((x, y - T), to, (true, k as u8));
                 let e = self.s.world.get_mut(id).unwrap(); e.prog = q.cooldown as i64; e.phase = way8(to.0 - x, to.1 - y) as i32;

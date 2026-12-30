@@ -8,6 +8,8 @@ use crate::world::*;
 pub const COLD: i64 = 15;
 pub const WORKS: i64 = 500;
 pub const MOST: i64 = 1000;
+/// A reactor this hot that is destroyed goes up.
+pub const GOES_UP: i64 = 900;
 /// Heat in a thousandth of a unit of steam from boilers and from heat exchangers, in joules.
 pub const STEAM_J: i64 = 30;
 pub const HOT_J: i64 = 97;

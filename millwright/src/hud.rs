@@ -130,7 +130,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     match g.s.player.tool {
         crate::plans::Tool::None => {}
         crate::plans::Tool::Ghost(i) => { let s = sp.icon(p, i, 28); cv.blit_a(&s, mx + 12, my + 12, 150, Some(rgb(0x6fb7ff))); }
-        t => { use crate::plans::Tool::*; let k = match t { Copy => Glyph::Copy, Cut => Glyph::Cut, Paste => Glyph::Paste, Decon => Glyph::Decon, Upgrade => Glyph::Upgrade, _ => Glyph::Print }; cv.rect(mx + 12, my + 12, 26, 26, [20, 24, 28, 210]); glyph(cv, k, mx + 25, my + 25, 22.0); }
+        t => { use crate::plans::Tool::*; let k = match t { Copy => Glyph::Copy, Cut => Glyph::Cut, Paste => Glyph::Paste, Decon => Glyph::Decon, Upgrade => Glyph::Upgrade, Artillery => Glyph::Artillery, _ => Glyph::Print }; cv.rect(mx + 12, my + 12, 26, 26, [20, 24, 28, 210]); glyph(cv, k, mx + 25, my + 25, 22.0); }
     }
     for (c, o) in [(EDGE, 1), (rgb(0xffffff), 0)] { for k in 0..14 { let len = if k < 11 { k * 7 / 10 + 1 } else { (13 - k).max(1) }; cv.rect(mx - o, my + k - o, len + 2 * o, 1 + 2 * o, c); } }
 }
@@ -144,6 +144,7 @@ fn glyph(cv: &mut Canvas, g: Glyph, x: i32, y: i32, s: f32) {
     let sheet = |l: &mut dyn FnMut(&[(f32, f32)], C), dx: f32, dy: f32, c: C| l(&[(dx - 0.2, dy - 0.28), (dx + 0.2, dy - 0.28), (dx + 0.2, dy + 0.28), (dx - 0.2, dy + 0.28), (dx - 0.2, dy - 0.28)], c);
     match g {
         Glyph::Undo | Glyph::Redo => { let m = if g == Glyph::Undo { 1.0 } else { -1.0 }; l(&[(-0.4 * m, -0.12), (0.15 * m, -0.12), (0.36 * m, 0.0), (0.36 * m, 0.2), (0.15 * m, 0.32), (-0.2 * m, 0.32)], white); l(&[(-0.18 * m, -0.34), (-0.4 * m, -0.12), (-0.18 * m, 0.1)], white); }
+        Glyph::Artillery => { l(&[(0.0, -0.42), (0.0, 0.42)], red); l(&[(-0.42, 0.0), (0.42, 0.0)], red); l(&[(-0.3, 0.0), (-0.21, -0.21), (0.0, -0.3), (0.21, -0.21), (0.3, 0.0), (0.21, 0.21), (0.0, 0.3), (-0.21, 0.21), (-0.3, 0.0)], white); }
         Glyph::Copy => { sheet(&mut l, -0.12, -0.1, white); sheet(&mut l, 0.14, 0.12, blue); }
         Glyph::Cut => { l(&[(-0.28, -0.4), (0.16, 0.24)], white); l(&[(0.28, -0.4), (-0.16, 0.24)], white); for m in [-1.0f32, 1.0] { l(&[(0.12 * m, 0.24), (0.3 * m, 0.18), (0.34 * m, 0.36), (0.18 * m, 0.42), (0.12 * m, 0.24)], red); } }
         Glyph::Paste => { l(&[(-0.32, -0.32), (0.32, -0.32), (0.32, 0.4), (-0.32, 0.4), (-0.32, -0.32)], white); l(&[(-0.14, -0.4), (0.14, -0.4)], gold); l(&[(-0.16, -0.05), (0.16, -0.05)], blue); l(&[(-0.16, 0.15), (0.16, 0.15)], blue); }
@@ -176,10 +177,8 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     if let Some(r) = recipe { let rec = &p.recipes[r]; if rec.products.len() > 1 { for (i, n) in &rec.products { lines.push((Some(*i), format!("makes {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); } } }
     if let Some(m) = it.module { for (n, t) in [(m.speed, "speed"), (m.power, "energy use"), (m.productivity, "productivity"), (m.pollution, "pollution")] { if n != 0 { lines.push((None, format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t), TEXT)); } } }
     if it.module.map_or(false, |m| m.productivity > 0) { lines.push((None, "Only for intermediate products, and not in beacons".into(), SOFT)); }
-    if let Some(a) = p.combat.ammo_of[item as usize] { lines.push((None, if a.pellets > 1 { format!("{} shots of {} pellets, {} damage each", a.shots, a.pellets, a.damage / 1000) } else { format!("{} shots of {} damage", a.shots, a.damage / 1000) }, SOFT)); }
-    if let Some(a) = p.combat.gun_of[item as usize] { lines.push((None, format!("Range {}, {} shots a second", a.range, crate::combat_view::tenths(a.per_second)), SOFT)); }
+    for t in crate::ordnance_view::about(g, item) { lines.push((None, t, SOFT)); }
     if let Some(a) = p.combat.armor_of[item as usize] { for (k, n) in ["physical", "explosion", "acid", "fire", "laser", "impact", "electric", "poison"].iter().enumerate() { let (flat, pct) = a.0[k]; if flat + pct > 0 { lines.push((None, if flat > 0 { format!("{n}: {} less, then {pct}% less", flat / 1000) } else { format!("{n}: {pct}% less") }, SOFT)); } } }
-    if Some(item) == p.combat.grenade_item { let q = &p.combat.grenade; lines.push((None, format!("Hold it and click to throw, up to {} tiles", q.range), SOFT)); lines.push((None, format!("{} damage to everything within {}.{} tiles", q.damage / 1000, q.radius_x100 / 100, q.radius_x100 % 100 / 10), SOFT)); }
     if Some(item) == p.combat.repair_item { lines.push((None, "Hold left click on a damaged building to mend it".into(), SOFT)); }
     if let Some(q) = it.robot {
         lines.push((None, if q.builds { "Builds plans, removes, upgrades and repairs" } else { "Carries things between logistic chests" }.into(), SOFT));

@@ -72,9 +72,9 @@ def needs(rules, item, seen=None):
 def sound(rules):
     """What is wrong with a set of rules, or None."""
     for r, have in known(rules).items():
-        if not r.endswith("-barrel") and not set(rules.recipes[r].ingredients) <= have:  # barrels come before some of what goes into them
+        if not r.endswith(("-barrel", "-reprocessing")) and not set(rules.recipes[r].ingredients) <= have:  # as in the normal game, these come before some of what goes into them
             return f"{r} cannot be made when it is unlocked"
-    return next((f"{i} needs itself" for i in rules.items if i in needs(rules, i)), None)
+    return next((f"{i} needs itself" for i in rules.items if not i.startswith(("uranium-2", "depleted")) and i in needs(rules, i)), None)
 
 
 def variation(r, base, rng, usable, price, old_price):

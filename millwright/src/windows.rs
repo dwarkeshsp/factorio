@@ -139,8 +139,11 @@ impl Ui {
         let t = pl.tool;
         let l = &pl.plans;
         for (k, (gl, on, tip)) in [(Glyph::Undo, !l.undo.is_empty(), "Undo  Ctrl+Z"), (Glyph::Redo, !l.redo.is_empty(), "Redo  Ctrl+Y"), (Glyph::Copy, t == Tool::Copy, "Copy an area  Ctrl+C"), (Glyph::Cut, t == Tool::Cut, "Cut an area  Ctrl+X"), (Glyph::Paste, t == Tool::Paste, "Paste  Ctrl+V"),
-            (Glyph::Info, self.alt, "Show what machines make  Alt"), (Glyph::Print, t == Tool::NewPrint, "New blueprint  Alt+B"), (Glyph::Decon, t == Tool::Decon, "Mark for removal  Alt+D  (right-click: settings)"), (Glyph::Upgrade, t == Tool::Upgrade, "Mark for upgrade  Alt+U  (right-click: settings)"), (Glyph::Library, self.open == Open::Library, "Blueprint library  B")].into_iter().enumerate() {
-            v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + k as i32 / 5 * (S + 2), S, S), g: gl, act: Act::Do(gl), on, tip });
+            (Glyph::Info, self.alt, "Show what machines make  Alt"), (Glyph::Print, t == Tool::NewPrint, "New blueprint  Alt+B"), (Glyph::Decon, t == Tool::Decon, "Mark for removal  Alt+D  (right-click: settings)"), (Glyph::Upgrade, t == Tool::Upgrade, "Mark for upgrade  Alt+U  (right-click: settings)"), (Glyph::Library, self.open == Open::Library, "Blueprint library  B"), (Glyph::Artillery, t == Tool::Artillery, "Artillery remote  Alt+T")].into_iter().enumerate() {
+            // The remote shows once there is artillery, above the rest.
+            if gl == Glyph::Artillery && !g.has_artillery() { continue; }
+            let row = if k < 10 { k as i32 / 5 } else { -1 };
+            v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + row * (S + 2) - if row < 0 { 6 } else { 0 }, S, S), g: gl, act: Act::Do(gl), on, tip });
         }
         // What the buttons do with the tool in hand.
         let hint = match t {
@@ -149,6 +152,7 @@ impl Ui {
             Tool::Paste => "Paste: click to plan it.  R: turn.  H, V: flip.  Shift: build around obstacles.  Shift+wheel: older copies.  Q: stop",
             Tool::NewPrint => "New blueprint: drag over buildings.  Q: stop", Tool::Print(_) => "Blueprint: click to plan it here.  R: turn.  H, V: flip.  Shift: build around obstacles.  Q: stop",
             Tool::Decon => "Mark for removal: drag over things.  Shift or right button: take marks off.  Q: stop", Tool::Upgrade => "Mark for upgrade: drag over things.  Shift or right button: take marks off.  Q: stop",
+            Tool::Artillery => "Artillery remote: click a spot, here or on the map (M), for one shell.  Q or right button: stop",
             Tool::Ghost(_) => "You have none, so this places a ghost to fill in later.  R: turn.  Q: stop",
         };
         if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, qy - 34, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, qy - 31, 12, false, TEXT, hint); }

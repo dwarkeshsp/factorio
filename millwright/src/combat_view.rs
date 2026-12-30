@@ -65,12 +65,13 @@ pub fn walkers(sp: &mut Sprites, g: &Game, ui: &Ui) -> Vec<(i32, Pic, i32, i32)>
 
 pub fn fallen(z: i32) -> (Sprite, Shade) { centred("fallen", 1.0, z).expect("fallen character") }
 
-fn disc(cv: &mut Canvas, x: f32, y: f32, r: f32, c: C) { cv.line(x, y, x + 0.01, y, r * 2.0, c); }
-fn ring(cv: &mut Canvas, x: f32, y: f32, r: f32, w: f32, c: C) { let n = 72; for i in 0..n { let (a, b) = (i as f32 / n as f32 * std::f32::consts::TAU, (i + 1) as f32 / n as f32 * std::f32::consts::TAU); cv.line(x + a.cos() * r, y + a.sin() * r, x + b.cos() * r, y + b.sin() * r, w, c); } }
+pub fn disc(cv: &mut Canvas, x: f32, y: f32, r: f32, c: C) { cv.line(x, y, x + 0.01, y, r * 2.0, c); }
+pub fn ring(cv: &mut Canvas, x: f32, y: f32, r: f32, w: f32, c: C) { let n = 72; for i in 0..n { let (a, b) = (i as f32 / n as f32 * std::f32::consts::TAU, (i + 1) as f32 / n as f32 * std::f32::consts::TAU); cv.line(x + a.cos() * r, y + a.sin() * r, x + b.cos() * r, y + b.sin() * r, w, c); } }
 
 /// What lies on the ground: acid, bodies and wreckage.
 pub fn floor(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let u = ui.scale() as f32;
+    crate::ordnance_view::below(cv, g, ui);
     let t = g.s.world.tick;
     let on = |x: i32, y: i32| { let (sx, sy) = ui.to_screen(g, x, y); if sx > -200 && sy > -200 && sx < ui.w + 200 && sy < ui.h + 200 && g.s.world.is_charted(x / T, y / T) { Some((sx as f32, sy as f32)) } else { None } };
     for o in &g.s.combat.pools { if let Some((x, y)) = on(o.x, o.y) {
@@ -110,7 +111,7 @@ pub fn sweep(e: &Ent) -> u8 { let k = (e.phase - 12 - 4 * e.dir as i32).rem_eucl
 /// Tenths of what is counted in thousandths, without a needless ".0".
 pub fn tenths(v: i64) -> String { if v % 1000 < 100 { format!("{}", v / 1000) } else { format!("{}.{}", v / 1000, v % 1000 / 100) } }
 /// A flickering fire standing on a point.
-fn flame(cv: &mut Canvas, c: (f32, f32), u: f32, seed: i32, t: u64, size: f32) {
+pub fn flame(cv: &mut Canvas, c: (f32, f32), u: f32, seed: i32, t: u64, size: f32) {
     disc(cv, c.0, c.1, 0.5 * size * u, [255, 110, 20, 60]);
     for i in 0..5 {
         let h = hash(53, seed, i); let age = ((t as u32 + h % 40) % 30) as f32 / 30.0;
@@ -161,12 +162,14 @@ pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
         }
         let c = p(k, high); if !seen(c) { continue; }
         let g0 = p(k, 0.0); disc(cv, g0.0, g0.1, 0.12 * u, [0, 0, 0, 70]);
+        if crate::ordnance_view::flying(cv, g, s, k, (a, b), c, u) { continue; }
         if s.by.is_none() { disc(cv, c.0, c.1, 0.14 * u, rgb(0x23271c)); disc(cv, c.0 - 0.02 * u, c.1 - 0.03 * u, 0.09 * u, rgb(0x5f6b3c)); continue; }
         for i in (0..5).rev() { let kk = (k - i as f32 * 0.035).max(0.0); let q = p(kk, 4.0 * kk * (1.0 - kk) * 1.6 * u); disc(cv, q.0, q.1, (0.2 - i as f32 * 0.03) * u, [150 + i * 8, 190, 50, 230 - i * 36]); }
         disc(cv, c.0 - 0.04 * u, c.1 - 0.05 * u, 0.07 * u, [232, 248, 160, 230]);
     }
     for f in &g.s.combat.fires { let c = at(f.x * T + T / 2, f.y * T + T / 2); if seen(c) && g.s.world.is_charted(f.x, f.y) { flame(cv, c, u, (f.x * 31 + f.y * 17) as i32, t, 0.55 + 0.45 * ((f.until - t).min(60) as f32 / 60.0) * (f.heat as f32 / 3000.0).min(1.3)); } }
     for v in &g.s.combat.units { if v.burning.0 > t { let c = at(v.x, v.y); if seen(c) && g.s.world.is_charted(v.x / T, v.y / T) { flame(cv, (c.0, c.1 - 0.1 * u), u, v.id as i32, t, 0.5 * g.p.combat.units[v.kind as usize].scale as f32 / 100.0); } } }
+    crate::ordnance_view::over(cv, g, ui);
     // Health, shown only where some is missing.
     let bar = |cv: &mut Canvas, cx: f32, top: f32, w: f32, now: i64, most: i64| { let w = w.max(12.0) as i32; let h = (z / 9).clamp(3, 6); let (x, y) = (cx as i32 - w / 2, top as i32); let k = (now * 100 / most.max(1)) as i32; cv.rect(x - 1, y - 1, w + 2, h + 2, rgb(0x14110f)); cv.rect(x, y, (w * k / 100).max(1), h, if k > 60 { rgb(0x4fc25a) } else if k > 30 { rgb(0xe0b036) } else { RED }); };
     if z >= 12 {
@@ -180,6 +183,7 @@ pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
             let o = at(x2 * T / 2, y2 * T / 2); let rules = &g.p.combat;
             match k {
                 Kind::Turret => ring(cv, o.0, o.1, rules.turret.range as f32 * u, 1.5, c), Kind::Laser => ring(cv, o.0, o.1, rules.laser.range as f32 * u, 1.5, c),
+                Kind::Artillery => { ring(cv, o.0, o.1, rules.artillery.near as f32 * u, 1.5, c); } Kind::Mine => ring(cv, o.0, o.1, rules.mine.reach_x100 as f32 * u / 100.0, 1.5, c),
                 Kind::Flame => {
                     let mid = (dir as f32 - 1.0) * std::f32::consts::FRAC_PI_2; let w = std::f32::consts::PI / 3.0; let (r0, r1) = (rules.flame.near as f32 * u, rules.flame.range as f32 * u);
                     let p = |a: f32, r: f32| (o.0 + a.cos() * r, o.1 + a.sin() * r);
@@ -191,9 +195,9 @@ pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
         };
         if let Some((e, x, y, d)) = g.ghost() { let (w, h) = World::dims(&g.p, e, d); reach(g.p.ents[e as usize].kind, 2 * x + w, 2 * y + h, d); }
         else if let Some(e) = g.s.world.get(g.entity_under(g.s.player.aim.0, g.s.player.aim.1)) { reach(g.p.ents[e.p as usize].kind, e.cx2(), e.cy2(), e.dir); }
-        if g.s.player.hand.get().is_some() && g.s.player.hand.get() == g.p.combat.grenade_item {
-            let (a, b) = (g.p.combat.grenade.range as f32 * u, g.p.combat.grenade.radius_x100 as f32 * u / 100.0); let c = at(g.s.player.aim.0, g.s.player.aim.1); let ok = g.dist_to(g.s.player.aim.0, g.s.player.aim.1) <= g.p.combat.grenade.range * T;
-            ring(cv, ui.w as f32 / 2.0, ui.h as f32 / 2.0, a, 1.5, [255, 214, 120, 130]); ring(cv, c.0, c.1, b, 1.5, if ok { [255, 214, 120, 210] } else { [240, 90, 70, 210] });
+        if let Some(c) = g.s.player.hand.get().and_then(|i| g.p.combat.capsule_of[i as usize].as_ref()) {
+            let (a, b) = (c.range as f32 * u, c.radius_x100.max(50) as f32 * u / 100.0); let c2 = at(g.s.player.aim.0, g.s.player.aim.1); let ok = g.dist_to(g.s.player.aim.0, g.s.player.aim.1) <= c.range * T;
+            ring(cv, ui.w as f32 / 2.0, ui.h as f32 / 2.0, a, 1.5, [255, 214, 120, 130]); ring(cv, c2.0, c2.1, b, 1.5, if ok { [255, 214, 120, 210] } else { [240, 90, 70, 210] });
         }
     }
     // The edges of the screen redden when the player has just been hurt.
@@ -207,7 +211,7 @@ pub fn above(cv: &mut Canvas, g: &Game, ui: &Ui) {
 
 /// How pollution colours the map.
 pub fn haze(g: &Game, x: i32, y: i32, c: C) -> C { let s = g.s.combat.smog(x, y) / UNIT; if s < 1 { c } else { mix(c, rgb(0xd8301c), (8 + isqrt(s * 4)).min(52) as i32) } }
-pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm => rgb(0xff2a1e), Kind::Turret => rgb(0xd6b02a), Kind::Laser => rgb(0xe05a4a), Kind::Flame => rgb(0xe08a2a), Kind::Pad => rgb(0x60b2e8), Kind::Wall => rgb(0xd2dcd0), Kind::Radar => rgb(0x2f8fc0), _ => return None }) }
+pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm => rgb(0xff2a1e), Kind::Turret => rgb(0xd6b02a), Kind::Laser => rgb(0xe05a4a), Kind::Flame => rgb(0xe08a2a), Kind::Artillery => rgb(0xd68a2a), Kind::Gate => rgb(0x9aa89a), Kind::Mine => rgb(0xa8a04a), Kind::Pad => rgb(0x60b2e8), Kind::Wall => rgb(0xd2dcd0), Kind::Radar => rgb(0x2f8fc0), _ => return None }) }
 /// Creatures in sight of the player or a radar, bodies with things in them, and flashing alarms, as (tile, colour, size).
 pub fn dots(g: &Game) -> Vec<((i32, i32), C, i32)> {
     let (px, py) = g.s.player.tile();
@@ -299,7 +303,7 @@ pub fn describe(g: &Game, x: i32, y: i32) -> Option<(String, Vec<(Option<Id>, St
 pub fn facts(g: &Game, e: &Ent, f: &mut Vec<String>) {
     let q = &g.p.ents[e.p as usize];
     let (now, most) = (g.health(e), g.max_health(e));
-    if now < most || matches!(q.kind, Kind::Nest | Kind::Worm | Kind::Turret | Kind::Laser | Kind::Flame | Kind::Wall) { f.push(format!("Health {} of {}", (now + 999) / 1000, most / 1000)); }
+    if now < most || matches!(q.kind, Kind::Nest | Kind::Worm | Kind::Turret | Kind::Laser | Kind::Flame | Kind::Wall | Kind::Gate | Kind::Mine | Kind::Artillery) { f.push(format!("Health {} of {}", (now + 999) / 1000, most / 1000)); }
     let c = &g.s.combat;
     if g.p.combat.smoke[e.p as usize] > 0 {
         let fx = g.fx(e.id); let k = (g.p.combat.smoke[e.p as usize] * 3600 / BEAT + UNIT / 2000) / (UNIT / 1000) * (100 + fx.power) / 100 * (100 + fx.pollution) / 100;
@@ -318,6 +322,7 @@ pub fn facts(g: &Game, e: &Ent, f: &mut Vec<String>) {
         f.push(format!("Range {}, {} shots a second", r.range, r.per_second * (100 + c.rate_pct) / 100));
         if e.held.n > 0 { f.push(format!("{} shots left in the open magazine", e.held.n)); }
     }
+    crate::ordnance_view::facts(g, e, f);
 }
 /// Trees in thick smog lose their leaves: how a tree at a place should be tinted.
 pub fn withered(g: &Game, e: &Ent) -> Option<C> { let a = g.s.combat.areas.get((e.y / CHUNK * CHUNKS + e.x / CHUNK) as usize)?; if a.bare == 0 || a.trees == 0 { return None; } if hash(41, e.x, e.y) % (a.trees * 3) < a.bare { Some(rgb(0x6d5f50)) } else { None } }

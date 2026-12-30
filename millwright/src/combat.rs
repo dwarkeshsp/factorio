@@ -1,6 +1,9 @@
 //! Pollution, nests, evolution and what they send: everything about enemies except how one creature moves
 //! (`creatures.rs`) and how things are shot at (`weapons.rs`). All of it reads the "combat" section of the rules.
+use crate::artillery::*;
 use crate::creatures::*;
+use crate::helpers::*;
+use crate::ordnance::*;
 use crate::proto::*;
 use crate::sim::Game;
 use crate::world::*;
@@ -20,7 +23,7 @@ const EVO: i128 = 1_000_000_000_000;
 
 fn milli<'de, D: serde::Deserializer<'de>>(d: D) -> Result<i64, D::Error> { Ok((f64::deserialize(d)? * 1000.0).round() as i64) }
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Harm { Physical, Explosion, Acid, Fire, Laser, Impact, Electric, Poison }
+pub enum Harm { #[serde(alias = "physical")] Physical, #[serde(alias = "explosion")] Explosion, #[serde(alias = "acid")] Acid, #[serde(alias = "fire")] Fire, #[serde(alias = "laser")] Laser, #[serde(alias = "impact")] Impact, #[serde(alias = "electric")] Electric, #[serde(alias = "poison")] Poison }
 /// What is taken off each kind of harm: a flat amount in thousandths, then a percentage.
 #[derive(Clone, Copy, Default)]
 pub struct Resist(pub [(i64, i64); 8]);
@@ -28,10 +31,29 @@ impl<'de> Deserialize<'de> for Resist {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Resist, D::Error> {
         let m = BTreeMap::<String, (f64, i64)>::deserialize(d)?;
         let mut r = Resist::default();
-        for (k, (flat, pct)) in m { let i = ["physical", "explosion", "acid", "fire", "laser", "impact", "electric", "poison"].iter().position(|n| *n == k).ok_or(serde::de::Error::custom(format!("unknown damage type {k}")))?; r.0[i] = ((flat * 1000.0).round() as i64, pct); }
+        for (k, (flat, pct)) in m { let i = NAMES.iter().position(|n| *n == k).ok_or(serde::de::Error::custom(format!("unknown damage type {k}")))?; r.0[i] = ((flat * 1000.0).round() as i64, pct); }
         Ok(r)
     }
 }
+/// How much of each kind of harm something does, in thousandths of a point of health.
+#[derive(Clone, Copy, Default, PartialEq, Debug, Serialize)]
+pub struct Harms(pub [i64; 8]);
+pub const HARMS: [Harm; 8] = [Harm::Physical, Harm::Explosion, Harm::Acid, Harm::Fire, Harm::Laser, Harm::Impact, Harm::Electric, Harm::Poison];
+impl Harms {
+    pub fn of(k: Harm, d: i64) -> Harms { let mut h = Harms::default(); h.0[k as usize] = d; h }
+    /// The same scaled to so many percent.
+    pub fn pct(&self, p: i64) -> Harms { let mut h = *self; for v in h.0.iter_mut() { *v = *v * p / 100; } h }
+    pub fn sum(&self) -> i64 { self.0.iter().sum() }
+    pub fn each(&self) -> impl Iterator<Item = (Harm, i64)> + '_ { HARMS.iter().map(|k| (*k, self.0[*k as usize])).filter(|x| x.1 > 0) }
+}
+impl<'de> Deserialize<'de> for Harms {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Harms, D::Error> {
+        let mut h = Harms::default();
+        for (k, v) in BTreeMap::<String, f64>::deserialize(d)? { let i = NAMES.iter().position(|n| *n == k).ok_or(serde::de::Error::custom(format!("unknown damage type {k}")))?; h.0[i] = (v * 1000.0).round() as i64; }
+        Ok(h)
+    }
+}
+pub const NAMES: [&str; 8] = ["physical", "explosion", "acid", "fire", "laser", "impact", "electric", "poison"];
 impl Resist {
     /// Damage left after resistance, all in thousandths. A flat reduction never quite reaches zero.
     pub fn apply(&self, kind: Harm, d: i64) -> i64 {
@@ -54,12 +76,30 @@ pub struct UnitP {
 pub struct NestP { pub id: String, pub name: String, #[serde(deserialize_with = "milli")] pub health: i64, #[serde(deserialize_with = "milli")] pub regen: i64, #[serde(default)] pub resist: Resist, pub most: usize, pub makes: BTreeMap<String, Vec<(i64, i64)>> }
 #[derive(Deserialize, Clone, Default)]
 pub struct EvolutionP { pub second_e12: i64, pub pollution_e12: i64, pub nest_e12: i64 }
+/// Which ammunition goes with which gun.
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Fits { #[default] Bullet, Shell, Rocket, Flame, Cannon, Artillery }
+/// `damage` is physical harm to what is struck and `hit` any other harm to it; `area` is done to everything within the radius.
 #[derive(Deserialize, Clone, Copy)]
-pub struct AmmoP { #[serde(deserialize_with = "milli")] pub damage: i64, pub shots: u32, #[serde(default = "one")] pub pellets: i64, /** For shotguns, not for guns that take magazines. */ #[serde(default)] pub shell: bool }
+pub struct AmmoP { #[serde(default, deserialize_with = "milli")] pub damage: i64, pub shots: u32, #[serde(default = "one")] pub pellets: i64, #[serde(default)] pub fits: Fits, /** The older way to say that it fits a shotgun. */ #[serde(default)] shell: bool,
+    #[serde(default)] pub hit: Harms, #[serde(default)] pub area: Harms, #[serde(default)] pub radius_x100: i32, /** A cannon shell flies on until it has done this much. */ #[serde(default, deserialize_with = "milli")] pub pierce: i64, #[serde(default = "hundred")] pub range_pct: i32, #[serde(default = "hundred")] pub rate_pct: i32, #[serde(default)] pub nuke: bool }
 fn one() -> i64 { 1 }
+fn hundred() -> i32 { 100 }
 /// `per_second` is in thousandths of a shot.
 #[derive(Deserialize, Clone, Copy)]
-pub struct GunP { pub range: i32, #[serde(deserialize_with = "milli")] pub per_second: i64, #[serde(default)] pub shell: bool }
+pub struct GunP { pub range: i32, #[serde(deserialize_with = "milli")] pub per_second: i64, #[serde(default)] pub fits: Fits, #[serde(default)] shell: bool, #[serde(default = "hundred")] pub damage_pct: i32 }
+/// Something thrown by hand: what it does where it lands.
+#[derive(Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct CapsuleP { pub range: i32, #[serde(deserialize_with = "milli")] pub per_second: i64, pub radius_x100: i32, pub area: Harms, /** Bursts into this many of another. */ pub splits: i32, pub into: String, /** Harm done every so many ticks for so many ticks to all that breathe. */ pub cloud: Harms, pub every: u64, pub ticks: u64, /** Creatures walk at this percentage of their speed. */ pub slow_pct: i64, pub helper: String, pub helpers: i32, pub cliffs: bool }
+/// A robot that fights.
+#[derive(Deserialize, Clone)]
+pub struct HelperP { pub id: String, pub name: String, #[serde(deserialize_with = "milli")] pub health: i64, #[serde(default)] pub resist: Resist, pub ticks: u64, #[serde(deserialize_with = "milli")] pub damage: i64, pub harm: Harm, pub range: i32, #[serde(deserialize_with = "milli")] pub per_second: i64, pub follows: bool }
+#[derive(Deserialize, Clone, Default)]
+pub struct MineP { pub arms: i64, pub reach_x100: i32, pub radius_x100: i32, pub area: Harms, pub stun: u64 }
+#[derive(Deserialize, Clone, Copy, Default)]
+pub struct ArtilleryP { pub range: i32, pub far: i32, pub near: i32, #[serde(deserialize_with = "milli")] pub per_second: i64, pub holds: u32, /** Ticks a spot marked with the remote is kept. */ pub flare: u64 }
 #[derive(Deserialize, Clone, Copy, Default)]
 pub struct LaserP { pub range: i32, #[serde(deserialize_with = "milli")] pub per_second: i64, #[serde(deserialize_with = "milli")] pub damage: i64, pub shot_kj: i64 }
 /// Flamethrower turrets: fluid used a second, damage on touch, of a burning creature a second and of burning ground a second.
@@ -86,15 +126,20 @@ pub struct MapP { pub clear: i32, pub cell: i32, /** Bases for every ten million
 pub struct Rules {
     pub enemies: bool, health: BTreeMap<String, i64>, resist: BTreeMap<String, Resist>, pollution: BTreeMap<String, f64>,
     pub evolution: EvolutionP, pub units: Vec<UnitP>, pub worms: Vec<UnitP>, pub nests: Vec<NestP>, pub nest_cooldown: (i64, i64),
-    ammo: BTreeMap<String, AmmoP>, guns: BTreeMap<String, GunP>, pub turret: TurretP, armors: BTreeMap<String, Resist>, pub laser: LaserP, pub flame: FlameP, pub grenade: GrenadeP, pub repair: RepairP, pub player: PlayerP,
+    ammo: BTreeMap<String, AmmoP>, guns: BTreeMap<String, GunP>, pub turret: TurretP, armors: BTreeMap<String, Resist>, pub laser: LaserP, pub flame: FlameP, grenade: GrenadeP, capsules: BTreeMap<String, CapsuleP>, pub helpers: Vec<HelperP>, pub mine: MineP, pub artillery: ArtilleryP, pub repair: RepairP, pub player: PlayerP,
     pub groups: GroupsP, pub expansion: ExpansionP, pub map: MapP,
     // The same by entity and by item number, filled in by `index`.
     #[serde(skip)] pub hp: Vec<i64>, #[serde(skip)] pub armor: Vec<Resist>, #[serde(skip)] pub smoke: Vec<i64>, #[serde(skip)] pub ammo_of: Vec<Option<AmmoP>>, #[serde(skip)] pub gun_of: Vec<Option<GunP>>, #[serde(skip)] pub armor_of: Vec<Option<Resist>>, /** Percent of full fire damage, for fluids that burn. */ #[serde(skip)] pub fuel_of: Vec<i64>,
     /// Which nest or worm rule an entity follows.
-    #[serde(skip)] pub nest_of: Vec<Option<usize>>, #[serde(skip)] pub worm_of: Vec<Option<usize>>, #[serde(skip)] pub makes: Vec<Vec<(usize, Vec<(i64, i64)>)>>, #[serde(skip)] pub grenade_item: Option<Id>, #[serde(skip)] pub repair_item: Option<Id>,
+    #[serde(skip)] pub nest_of: Vec<Option<usize>>, #[serde(skip)] pub worm_of: Vec<Option<usize>>, #[serde(skip)] pub makes: Vec<Vec<(usize, Vec<(i64, i64)>)>>, #[serde(skip)] pub capsule_of: Vec<Option<CapsuleP>>, #[serde(skip)] pub grenade_item: Option<Id>, #[serde(skip)] pub shell_item: Option<Id>, #[serde(skip)] pub repair_item: Option<Id>,
 }
 impl Rules {
     pub fn name(&self, id: &str) -> Option<&str> { self.nests.iter().map(|n| (&n.id, &n.name)).chain(self.worms.iter().map(|w| (&w.id, &w.name))).find(|x| x.0 == id).map(|x| x.1.as_str()) }
+    pub fn health_of(&self, id: &str) -> i64 { self.health.get(id).copied().unwrap_or(200) * 1000 }
+    pub fn resist_of(&self, id: &str) -> Resist { self.resist.get(id).copied().unwrap_or_default() }
+    /// A gun by its name, for those built into vehicles, which are not items.
+    pub fn gun(&self, id: &str) -> Option<GunP> { self.guns.get(id).copied() }
+    pub fn helper(&self, id: &str) -> Option<usize> { self.helpers.iter().position(|h| h.id == id) }
     pub fn index(&mut self, ents: &[EntP], items: &[Item]) -> Result<(), String> {
         for e in ents {
             let (n, w) = (self.nests.iter().position(|x| x.id == e.id), self.worms.iter().position(|x| x.id == e.id));
@@ -103,7 +148,11 @@ impl Rules {
             self.smoke.push((self.pollution.get(&e.id).copied().unwrap_or(0.0) * 1000.0).round() as i64 * (UNIT / 1000) * BEAT / 3600);
             self.nest_of.push(n); self.worm_of.push(w);
         }
-        for i in items { self.ammo_of.push(self.ammo.get(&i.id).copied()); self.gun_of.push(self.guns.get(&i.id).copied()); self.armor_of.push(self.armors.get(&i.id).copied()); self.fuel_of.push(self.flame.fuels.get(&i.id).copied().unwrap_or(0)); }
+        for a in self.ammo.values_mut() { if a.shell { a.fits = Fits::Shell; } a.hit.0[Harm::Physical as usize] += a.damage; if a.damage == 0 { a.damage = a.hit.sum() + a.area.sum(); } }
+        for g in self.guns.values_mut() { if g.shell { g.fits = Fits::Shell; } }
+        // Rules written before there were other things to throw have only the grenade.
+        if self.grenade.range > 0 && !self.capsules.contains_key("grenade") { let g = self.grenade; self.capsules.insert("grenade".into(), CapsuleP { range: g.range, per_second: 2000, radius_x100: g.radius_x100, area: Harms::of(Harm::Explosion, g.damage), ..Default::default() }); }
+        for i in items { self.ammo_of.push(self.ammo.get(&i.id).copied()); self.gun_of.push(self.guns.get(&i.id).copied()); self.capsule_of.push(self.capsules.get(&i.id).cloned()); self.armor_of.push(self.armors.get(&i.id).copied()); self.fuel_of.push(self.flame.fuels.get(&i.id).copied().unwrap_or(0)); }
         for n in &self.nests {
             let mut v = vec![];
             for (k, w) in &n.makes { v.push((self.units.iter().position(|u| u.id == *k).ok_or(format!("unknown creature {k}"))?, w.clone())); }
@@ -111,6 +160,7 @@ impl Rules {
             self.makes.push(v);
         }
         self.grenade_item = items.iter().position(|i| i.id == "grenade").map(|i| i as Id);
+        self.shell_item = items.iter().position(|i| self.ammo.get(&i.id).map_or(false, |a| a.fits == Fits::Artillery)).map(|i| i as Id);
         self.repair_item = items.iter().position(|i| i.id == "repair-pack").map(|i| i as Id);
         Ok(())
     }
@@ -126,7 +176,7 @@ pub struct Area { pub smog: i64, pub trees: u32, /** Thirds of a tree's leaves l
 pub struct Group { pub id: u32, pub x: i32, pub y: i32, pub leave: u64, pub marching: bool, pub settle: bool, pub path: Vec<(i16, i16)>, pub rear: u32, pub next_settler: u64 }
 /// Something flying: acid from a creature, or a thrown grenade.
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Shot { pub from: (i32, i32), pub to: (i32, i32), pub start: u64, pub land: u64, /** Creature or worm that spat it; none for a grenade. */ pub by: Option<(bool, u8)>, /** Burning oil: percent of full fire damage. */ #[serde(default)] pub fuel: i64 }
+pub struct Shot { pub from: (i32, i32), pub to: (i32, i32), pub start: u64, pub land: u64, /** Creature or worm that spat it; none for a grenade. */ pub by: Option<(bool, u8)>, /** Burning oil: percent of full fire damage. */ #[serde(default)] pub fuel: i64, /** The ammunition or capsule it is, its damage in percent, and what it follows. */ #[serde(default)] pub what: Option<Id>, #[serde(default)] pub pct: i64, #[serde(default)] pub foe: Option<crate::weapons::Foe> }
 /// Burning ground, one tile of it: how hot in thousandths, and when it was last fed.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Fire { pub x: i32, pub y: i32, pub heat: i64, pub fed: u64, pub until: u64, pub pct: i64 }
@@ -136,7 +186,7 @@ pub struct Pool { pub x: i32, pub y: i32, pub r: i32, pub until: u64, pub harm: 
 pub struct Corpse { pub x: i32, pub y: i32, pub items: Vec<Stack> }
 /// Things only drawn: shots, bursts and bodies.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Show { Tracer { x: i32, y: i32 }, Beam { x: i32, y: i32 }, Burst { r: i32 }, Body { unit: u8, face: u8 }, Wreck { w: u8 }, Bite }
+pub enum Show { Tracer { x: i32, y: i32 }, Beam { x: i32, y: i32 }, Burst { r: i32 }, Body { unit: u8, face: u8 }, /** Smoke from a cannon. */ Puff, Slime { r: i32 }, Nuke, Spark { x: i32, y: i32 }, /** An artillery gun has fired, pointing one of 64 ways. */ Muzzle { way: u8 }, Wreck { w: u8 }, Bite }
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Alarm { Attacked, Destroyed, NoAmmo }
 
@@ -148,6 +198,7 @@ pub struct Combat {
     pub evo: [i64; 3],
     pub made_total: i64,
     pub units: Vec<Unit>, pub groups: Vec<Group>, pub nests: Vec<u32>, pub worms: Vec<u32>, pub shots: Vec<Shot>, pub pools: Vec<Pool>, pub fires: Vec<Fire>, pub corpses: Vec<Corpse>,
+    pub shells: Vec<Shell>, pub clouds: Vec<Cloud>, pub blazes: BTreeMap<u32, Blaze>, pub nukes: Vec<Nuke>, pub scars: Vec<Scar>, pub helpers: Vec<Helper>, pub flares: Vec<Flare>, pub barrels: BTreeMap<u32, Barrel>,
     pub shows: Vec<(i32, i32, u64, Show)>,
     pub alarms: Vec<(i32, i32, u64, Alarm)>,
     pub last_id: u32, pub rolls: i32, pub expand_at: u64, pub settle_group: u32,
@@ -190,6 +241,7 @@ impl Combat {
     }
     /// The evolution factor in thousandths.
     pub fn evolution(&self) -> i64 { let t = self.evo.iter().map(|v| *v as i128).sum::<i128>(); (t * 1000 / (EVO + t)) as i64 }
+    pub fn add_smog(&mut self, x: i32, y: i32, n: i64) { self.made_total += n; if let Some(a) = self.areas.get_mut(chunk_of(x, y)) { a.smog += n; } }
     pub fn smog(&self, x: i32, y: i32) -> i64 { self.areas.get(chunk_of(x, y)).map_or(0, |a| a.smog) }
     pub fn unit(&self, id: u32) -> Option<&Unit> { self.units.binary_search_by_key(&id, |u| u.id).ok().map(|i| &self.units[i]) }
     pub fn dice(&mut self, w: &World, n: u32) -> u32 { self.rolls = self.rolls.wrapping_add(1); if n == 0 { 0 } else { hash(w.seed ^ 0xC0B7, w.tick as i32, self.rolls) % n } }
@@ -301,7 +353,7 @@ impl Game {
         }
         self.weapons_tick();
         let c = &mut self.s.combat;
-        c.shows.retain(|s| t < s.2 + match s.3 { Show::Tracer { .. } => 4, Show::Beam { .. } => 14, Show::Bite => 8, Show::Burst { .. } => 26, Show::Body { .. } => 1500, Show::Wreck { .. } => 1500 });
+        c.shows.retain(|s| t < s.2 + match s.3 { Show::Tracer { .. } => 4, Show::Beam { .. } => 14, Show::Bite => 8, Show::Burst { .. } => 26, Show::Body { .. } => 1500, Show::Wreck { .. } => 1500, Show::Puff | Show::Muzzle { .. } => 30, Show::Slime { .. } => 60, Show::Nuke => 240, Show::Spark { .. } => 8 });
         c.alarms.retain(|a| t < a.2 + 900);
     }
 
@@ -419,7 +471,7 @@ impl Game {
     pub fn hatch(&mut self, kind: u8, x: i32, y: i32, nest: u32) -> u32 {
         let c = &mut self.s.combat;
         c.last_id += 1;
-        let u = Unit { id: c.last_id, kind, x: x * T + T / 2, y: y * T + T / 2, burning: (0, 0), health: self.p.combat.units[kind as usize].health, face: (c.last_id % 8) as u8, nest, group: 0, mode: Mode::Rest, target: Target::None, path: vec![], step: 0, cool: 0, stuck: 0, walking: false, patience: 0, look: 0, straight: false };
+        let u = Unit { id: c.last_id, kind, x: x * T + T / 2, y: y * T + T / 2, burning: (0, 0), slowed: (0, 100), stunned: 0, health: self.p.combat.units[kind as usize].health, face: (c.last_id % 8) as u8, nest, group: 0, mode: Mode::Rest, target: Target::None, path: vec![], step: 0, cool: 0, stuck: 0, walking: false, patience: 0, look: 0, straight: false };
         c.units.push(u);
         c.last_id
     }
@@ -597,8 +649,11 @@ impl Game {
         if ours { self.alarm(x, y, if dead { Alarm::Destroyed } else { Alarm::Attacked }); }
         if q.kind == Kind::Nest { self.call_help(x / T, y / T); }
         if !dead { return; }
+        if q.kind == Kind::Mine && self.armed(self.s.world.get(id).unwrap()) { self.detonate(id); return; }
         // Once builder robots are known, what is lost leaves a plan to build it again.
         let left = (ours && self.s.robots.leaves && q.item.is_some() && !self.s.player.plans.decon.contains_key(&id)).then(|| self.as_ghost(self.s.world.get(id).unwrap()));
+        // A hot reactor goes up like an atomic bomb.
+        if q.kind == Kind::Reactor && self.degrees(self.s.world.get(id).unwrap()) >= crate::heat::GOES_UP { self.s.combat.nukes.push(crate::ordnance::Nuke { x, y, start: t, pct: 100 }); }
         self.s.world.remove(id);
         if let Some(g) = left { self.leave_ghost(g); }
         self.s.combat.show(x, y, t, Show::Burst { r: w * T * 2 / 3 });

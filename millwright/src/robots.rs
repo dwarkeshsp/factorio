@@ -28,6 +28,8 @@ pub struct Robot {
     pub home: u32, pub charge: Option<(u32, Option<u8>)>,
     /// How much of the repair pack it carries is used up.
     pub used: i64,
+    /// Health lost, in thousandths.
+    #[serde(default)] pub hurt: i64,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Robots {
@@ -382,7 +384,7 @@ impl Game {
         self.s.world.get_mut(port).unwrap().slots.iter_mut().find(|s| s.n > 0 && s.item == item).unwrap().n -= 1;
         self.s.robots.next += 1;
         let (x, y) = mid(o.cx, o.cy);
-        let r = Robot { id: self.s.robots.next, item, x, y, energy: self.robot(item).battery, load: vec![], job: Job::Rest, home: port, charge: None, used: 0 };
+        let r = Robot { id: self.s.robots.next, item, x, y, energy: self.robot(item).battery, load: vec![], job: Job::Rest, home: port, charge: None, used: 0, hurt: 0 };
         self.s.robots.list.push(r);
         Some(self.s.robots.list.len() - 1)
     }

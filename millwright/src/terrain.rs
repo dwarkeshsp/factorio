@@ -1,4 +1,4 @@
-//! Fish, cliffs and what is done to them, and land that was once water.
+//! Fish, cliffs, and land that was once water.
 use crate::layout::Index;
 use crate::proto::*;
 use crate::sim::Game;
@@ -6,25 +6,16 @@ use crate::world::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-/// Cliff explosives on their way.
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Charge { pub from: (i32, i32), pub to: (i32, i32), pub start: u64, pub land: u64 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Terrain {
     /// The middle tile of each fish's round, in order. None until the first tick of a map.
     #[serde(default)] pub fish: Option<Vec<(i32, i32)>>,
-    #[serde(default)] pub charges: Vec<Charge>,
-    /// Flashes of explosions, with when they went off.
-    #[serde(default)] pub booms: Vec<(i32, i32, u64)>,
     /// Water filled by the player, which can be dug out again.
     #[serde(default)] pub filled: BTreeSet<(i32, i32)>,
-    /// When fish can be eaten or explosives thrown again.
+    /// When fish can be eaten again.
     #[serde(default)] pub ready: u64,
 }
 
-/// How far explosives are thrown, in tiles, and how wide they work, in sub-tile units.
-pub const THROW: i32 = 10;
-const BLAST: i32 = T * 3 / 2;
 /// Fish caught at once, and the health one gives back.
 pub const CATCH: u32 = 5;
 const HEALS: i64 = 80;
@@ -78,29 +69,20 @@ impl Game {
     pub fn fish_on(&self, tx: i32, ty: i32) -> Option<usize> { let t = self.s.world.tick; let f = self.fish(); let (a, b) = (f.partition_point(|h| h.1 < ty - 2), f.partition_point(|h| h.1 <= ty + 2)); (a..b).find(|i| { let q = swim(f[*i], t); (q.0.div_euclid(T), q.1.div_euclid(T)) == (tx, ty) }) }
     pub fn lose_fish(&mut self, i: usize) { if let Some(f) = &mut self.s.terrain.fish { f.remove(i); } }
     /// Everything alive in the water within `r` of a point dies.
-    pub fn kill_fish(&mut self, x: i32, y: i32, r: i32) { while let Some(i) = self.fish_near(x, y, r.min(3 * T)) { self.lose_fish(i); } }
+pub fn kill_fish(&mut self, x: i32, y: i32, r: i32) {
+        let t = self.s.world.tick;
+        let row = y.div_euclid(T);
+        let Some(f) = self.s.terrain.fish.as_mut() else { return };
+        // They are kept in rows, so only those near need looking at.
+        let k = r / T + 3;
+        let (a, b) = (f.partition_point(|h| h.1 < row - k), f.partition_point(|h| h.1 <= row + k));
+        for i in (a..b).rev() { let q = swim(f[i], t); if ((q.0 - x) as i64).pow(2) + ((q.1 - y) as i64).pow(2) <= (r as i64).pow(2) { f.remove(i); } }
+    }
 
     pub fn terrain_tick(&mut self) {
         if self.s.terrain.fish.is_none() { let f = if self.p.find_item("raw-fish").is_some() { let mut f = stock(&self.s.world); f.sort_by_key(|q| (q.1, q.0)); f } else { vec![] }; self.s.terrain.fish = Some(f); }
-        let t = self.s.world.tick;
-        self.s.terrain.booms.retain(|b| t < b.2 + 40);
-        if self.s.terrain.charges.iter().any(|c| c.land <= t) {
-            let (now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.s.terrain.charges).into_iter().partition(|c| c.land <= t);
-            self.s.terrain.charges = later;
-            for c in now { self.blast_cliffs(c.to.0, c.to.1, BLAST); }
-        }
     }
-    /// Blow away every cliff within `r` of a point.
-    pub fn blast_cliffs(&mut self, x: i32, y: i32, r: i32) {
-        let k = r / T + 2;
-        let (tx, ty) = (x.div_euclid(T), y.div_euclid(T));
-        let near = |e: &&Ent| { let (dx, dy) = ((x - x.clamp(e.x * T, (e.x + e.w) * T)) as i64, (y - y.clamp(e.y * T, (e.y + e.h) * T)) as i64); dx * dx + dy * dy <= (r as i64).pow(2) };
-        let hit: Vec<u32> = self.s.world.within(tx - k, ty - k, tx + k, ty + k).into_iter().filter(|e| self.p.ents[e.p as usize].kind == Kind::Cliff).filter(near).map(|e| e.id).collect();
-        for id in hit { self.s.world.remove(id); }
-        let t = self.s.world.tick;
-        self.s.terrain.booms.push((x, y, t));
-    }
-    /// A left click with fish or cliff explosives in hand. True if that is what the click was for.
+    /// A left click with fish in hand. True if that is what the click was for.
     pub fn use_on_land(&mut self) -> bool {
         let Some(i) = self.s.player.hand.get() else { return false };
         let (x, y) = self.s.player.aim;
@@ -120,18 +102,6 @@ impl Game {
                 let most = self.p.combat.player.health;
                 self.s.player.harm = (self.s.player.harm - HEALS * most / 250).max(0);
                 self.spend(i, 1);
-                true
-            }
-            "cliff-explosives" => {
-                let id = self.entity_under(x, y);
-                if self.s.world.get(id).map_or(true, |e| self.p.ents[e.p as usize].kind != Kind::Cliff) { self.say("Cliff explosives only work on cliffs"); return true; }
-                let d = self.dist_to(x, y);
-                if d > THROW * T { self.say("Too far away to throw"); return true; }
-                if t < self.s.terrain.ready { return true; }
-                self.s.terrain.ready = t + 30;
-                self.spend(i, 1);
-                let from = (self.s.player.x, self.s.player.y);
-                self.s.terrain.charges.push(Charge { from, to: (x, y), start: t, land: t + (d / 70 + 15) as u64 });
                 true
             }
             _ => false,

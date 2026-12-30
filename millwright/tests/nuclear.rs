@@ -324,3 +324,18 @@ fn landfill_can_be_dug_out_again() {
     g.s.player.right = true; for _ in 0..5 { g.tick(); }
     assert_eq!(water(&g), 100);
 }
+
+#[test]
+fn a_reactor_over_nine_hundred_degrees_goes_up_when_destroyed() {
+    for (t, gone) in [(850, false), (950, true)] {
+        let mut g = flat();
+        let r = put(&mut g, "nuclear-reactor", 100, 100, 0);
+        let far = put(&mut g, "steel-chest", 120, 102, 0);
+        warm(&mut g, r, t);
+        g.s.player.x = 200 * T;
+        g.hurt_entity(r, millwright::combat::Harm::Physical, 100_000_000);
+        assert!(g.s.world.get(r).is_none());
+        run(&mut g, 100);
+        assert_eq!(g.s.world.get(far).is_none(), gone, "at {t} degrees");
+    }
+}
