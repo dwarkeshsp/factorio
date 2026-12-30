@@ -70,7 +70,7 @@ python3 -m millwright.diagnose OUT                                            # 
 python3 -m millwright.film OUT                                                # a finished game as a video, with what the player was thinking; web/watch.html shows several
 ```
 
-- `data/plans/` holds ready ones. `green` factories make red and green science at about 1,500 parts; `blue` ones add oil, plastic, engines and blue science at about 3,000. Points count from the moment the player takes over.
+- `data/plans/` holds ready ones. `green` factories make red and green science at about 1,500 parts; `blue` ones add oil, plastic, engines and blue science at about 3,000. Points count from the moment the player takes over. `empty` and `empty-calm` hand over nothing: a bare map with and without enemies.
 - A plan can also change the game on the way: a recipe is replaced, an ore field runs dry, an inserter turns round, a belt loses a piece (`src/scenario.rs`).
 - `bench.html` in the browser build plays the same worlds at full speed and records every input. `python3 -m millwright.recording FILE OUT` replays the recording and scores it.
 
