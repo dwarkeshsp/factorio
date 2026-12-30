@@ -840,6 +840,42 @@ fn robots_mend_a_standing_train_and_blasts_hurt_it() {
     assert_eq!(g.coach(car).unwrap().hurt, 0);
 }
 
+#[test]
+fn a_gate_over_the_track_opens_for_a_train_and_track_under_it_stays() {
+    let mut g = flat();
+    let p = g.p.clone();
+    let (ids, _) = lay(&mut g, (301, 500, 0), &[0; 60]);
+    // The track runs from tile 300 to 301; two gates across it.
+    let gates: Vec<u32> = (300..302).map(|x| { let d = (0..2).find(|d| g.s.world.level_crossing(x, 450, *d)).unwrap(); g.s.world.place_raw(&p, p.ent("gate"), x, 450, d) }).collect();
+    g.refresh();
+    let id = put(&mut g, "locomotive", 301.0, 490.0, false);
+    stand(&mut g, 200, 200);
+    assert!(ids.iter().any(|i| g.track_used(*i)) && !g.track_used(ids[50]));
+    for _ in 0..60 { g.tick(); }
+    assert!(gates.iter().all(|k| g.s.world.get(*k).unwrap().phase == 0));
+    g.train_mut(id).unwrap().speed = FX / 2;
+    let mut open = 0;
+    for _ in 0..200 { g.tick(); let n = nose(&g, id).1; if n < 451.0 && n > 446.0 { assert!(gates.iter().all(|k| g.s.world.get(*k).unwrap().phase > 0), "shut on a train at {n}"); open += 1; } }
+    assert!(open > 3, "{:?}", nose(&g, id));
+    for _ in 0..300 { g.tick(); }
+    assert!(gates.iter().all(|k| g.s.world.get(*k).unwrap().phase == 0), "shut again");
+}
+
+#[test]
+fn an_artillery_wagon_shells_nests_while_it_stands() {
+    let mut g = flat();
+    let p = g.p.clone();
+    lay(&mut g, (301, 500, 0), &[0; 20]);
+    let id = put(&mut g, "artillery-wagon", 301.0, 480.0, false); let car = g.train(id).unwrap().cars[0].id;
+    assert_eq!(g.load_coach(car, p.item("artillery-shell"), 5, true), 5);
+    let nest = p.ents.iter().position(|e| e.kind == Kind::Nest).unwrap() as Id;
+    let n = g.s.world.place_raw(&p, nest, 400, 480, 0); g.s.combat.nests.push(n); g.refresh();
+    stand(&mut g, 301, 470);
+    for _ in 0..3000 { g.tick(); if g.s.world.get(n).is_none() { break; } }
+    assert!(g.s.world.get(n).is_none() || g.s.world.hurt.contains_key(&n), "never hit");
+    assert!(g.coach(car).unwrap().slots.iter().map(|s| s.n).sum::<u32>() < 5);
+}
+
 /// Sixty trains on thirty loops, each loop with its own signals. `BUSY=dir cargo test --release --test trains busy -- --ignored --nocapture` times it and leaves a save to look at.
 #[test]
 #[ignore]
