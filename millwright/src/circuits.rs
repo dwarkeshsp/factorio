@@ -530,7 +530,7 @@ impl Game {
                 Kind::Speaker => {}
                 Kind::Wall | Kind::Mine | Kind::Signal | Kind::Lab => {}
                 Kind::Chest => { let shut = !on; if c.shut != shut { if let Some(c) = self.s.world.get_mut(id).unwrap().setup.circuit.as_deref_mut() { c.shut = shut; } } }
-                Kind::Belt => { self.live.off[id as usize] = !on; self.layout.hold(id, !on); }
+                Kind::Belt => { self.live.off[id as usize] = !on; let marked = self.s.player.plans.decon.contains_key(&id); self.layout.hold(id, !on || marked); }
                 _ => self.live.off[id as usize] = !on,
             }
             if wired { self.heed_settings(id, k, &sig); }

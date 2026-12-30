@@ -37,19 +37,23 @@ pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub r
     #[serde(default)] pub robots: crate::robots::Robots, #[serde(default)] pub garage: crate::vehicles::Garage, #[serde(default)] pub circuits: crate::circuits::Memory, #[serde(default)] pub terrain: crate::terrain::Terrain,
     #[serde(default)] pub trains: crate::trains::Trains }
 
+/// Room in the counts for every item there is by now.
+pub fn widen(p: &Protos, s: &mut State) {
+    let (n, st) = (p.items.len(), &mut s.stats);
+    for v in [&mut st.machine_made, &mut st.machine_used, &mut st.hand_made, &mut st.hand_mined, &mut st.science_used] { v.resize(n, 0); }
+    for v in &mut st.made_by_minute { v.resize(n, 0); }
+}
 /// Make a game saved before something was added to the rules fit the rules as they are now.
 fn catch_up(p: &Protos, s: &mut State) {
     // Rockets on their way when the silo itself still kept what they were to bring.
     let t = s.world.tick;
     for i in s.world.built.clone() { if let Some(e) = s.world.get_mut(i).filter(|e| e.back > 0) { s.orbit.push((t + e.cursor as u64, std::mem::take(&mut e.back))); e.cursor = e.cursor.min(Game::READY); } }
     s.orbit.sort();
-    let (n, t) = (p.items.len(), p.techs.len());
+    let t = p.techs.len();
     // The areas of a map from before maps grew.
     let (old, now) = ((OLD / 32) as usize, (SIZE / 32) as usize);
     if s.combat.areas.len() == old * old { let mut v = vec![Default::default(); now * now]; for y in 0..old { v[y * now..y * now + old].copy_from_slice(&s.combat.areas[y * old..(y + 1) * old]); } s.combat.areas = v; }
-    let st = &mut s.stats;
-    for v in [&mut st.machine_made, &mut st.machine_used, &mut st.hand_made, &mut st.hand_mined, &mut st.science_used] { v.resize(n, 0); }
-    for v in &mut st.made_by_minute { v.resize(n, 0); }
+    widen(p, s);
     let r = &mut s.research;
     let was = r.done.len();
     r.done.resize(t, false); r.progress.resize(t, 0); r.levels.resize(t, 0);
@@ -81,14 +85,14 @@ impl Game {
         g.load_up();
         g
     }
-    pub fn from_state(p: Protos, mut s: State) -> Game { catch_up(&p, &mut s); s.player.plans.unpack(); Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default(), live: Default::default(), net: Default::default(), yard: Default::default() } }
+    pub fn from_state(mut p: Protos, mut s: State) -> Game { for b in &s.garage.more { p.add_spares(*b); } catch_up(&p, &mut s); s.player.plans.unpack(); Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default(), live: Default::default(), net: Default::default(), yard: Default::default() } }
     /// Say something that should not be missed.
     pub fn tell(&mut self, m: impl Into<String>) { let t = self.s.world.tick; let m = m.into(); self.news.retain(|x| x.0 != m && t - x.1 < 3600); self.news.push((m.clone(), t)); self.say(m); }
     /// Something new in the inventory, made or mined by hand.
     pub fn gained(&mut self, i: Id, n: u32) { let t = self.s.world.tick; self.gains.retain(|x| t - x.2 < 600); match self.gains.iter_mut().find(|x| x.0 == i) { Some(x) => { x.1 += n; x.2 = t; } None => self.gains.push((i, n, t)) } }
     pub fn say(&mut self, m: impl Into<String>) { let t = self.s.world.tick; let m = m.into(); self.messages.retain(|x| x.0 != m && t - x.1 < 600); self.messages.push((m, t)); }
 
-    pub fn refresh(&mut self) { if self.layout.version != self.s.world.version { self.s.world.landfill = self.landfill().is_some(); self.layout = Layout::rebuild(&mut self.s.world, &self.p, &self.layout); if self.layout.web.any { self.hold_belts(); } } if self.net.version != Some(self.s.world.rail_version) { self.net = crate::rails::Net::build(&self.s.world, &self.p); } }
+    pub fn refresh(&mut self) { if self.layout.version != self.s.world.version { self.s.world.landfill = self.landfill().is_some(); self.layout = Layout::rebuild(&mut self.s.world, &self.p, &self.layout); if self.layout.web.any { self.hold_belts(); } self.layout.hold_all(self.s.player.plans.decon.keys()); } if self.net.version != Some(self.s.world.rail_version) { self.net = crate::rails::Net::build(&self.s.world, &self.p); } }
 
     pub fn first(&mut self, key: String) -> bool { let t = self.s.world.tick; if self.s.stats.firsts.contains_key(&key) { false } else { self.s.stats.firsts.insert(key, t); true } }
 
@@ -339,6 +343,7 @@ impl Game {
     }
 
     pub fn tick(&mut self) {
+        self.stock_spares();
         self.refresh();
         self.s.world.tick += 1;
         self.circuits_heed();
@@ -413,8 +418,7 @@ impl Game {
     }
     /// How much of what it asks for an entity gets, in thousandths: the best that any of its networks offers.
     fn supplied(&self, id: u32, sat: &[i64]) -> i64 {
-        if let Some(v) = self.layout.both.get(&id) { return v.iter().map(|n| sat[*n as usize]).max().unwrap_or(0); }
-        let n = self.layout.net[id as usize]; if n < 0 { 0 } else { sat[n as usize] }
+        self.layout.nets_of(id).iter().map(|n| sat[*n as usize]).max().unwrap_or(0)
     }
     /// Whatever stands in the reach of several networks shares itself out evenly: what it asks for over those that have power.
     fn power_tick(&mut self) -> Vec<i64> {
@@ -439,16 +443,16 @@ impl Game {
                     // An engine makes no use of heat above 165 degrees, a turbine none above 500; both take the same amount of steam whatever its heat.
                     let top = if q.kind == Kind::Turbine { HOT_J } else { STEAM_J };
                     let (most, j) = ((*left).min(q.power / top) / parts, seg.warmth().min(top));
-                    for net in &nets { *left -= most; steam[*net] += most * j; engines.push((e.id, *net, s, most, j)); }
+                    for net in nets { *left -= most; steam[*net as usize] += most * j; engines.push((e.id, *net as usize, s, most, j)); }
                     if nets.is_empty() { engines.push((e.id, usize::MAX, s, most, j)); }
                 }
-                Kind::Solar => { for net in &nets { solar[*net] += q.power * sun / 1000 / parts; } panels.push(e.id); }
-                Kind::Accumulator => { let (d, c) = ((e.energy / parts).min(q.power), ((q.store - e.energy) / parts).min(q.power)); for net in &nets { store[*net] += d; room[*net] += c; cells.push((e.id, *net, d, c)); } if nets.is_empty() { cells.push((e.id, usize::MAX, d, c)); } }
-                _ if nets.len() < 2 => for net in &nets { need[*net] += self.draw(e); },
+                Kind::Solar => { for net in nets { solar[*net as usize] += q.power * sun / 1000 / parts; } panels.push(e.id); }
+                Kind::Accumulator => { let (d, c) = ((e.energy / parts).min(q.power), ((q.store - e.energy) / parts).min(q.power)); for net in nets { store[*net as usize] += d; room[*net as usize] += c; cells.push((e.id, *net as usize, d, c)); } if nets.is_empty() { cells.push((e.id, usize::MAX, d, c)); } }
+                _ if nets.len() < 2 => for net in nets { need[*net as usize] += self.draw(e); },
                 _ => {
-                    let live: Vec<usize> = nets.iter().copied().filter(|n| self.s.power.get(*n).map_or(false, |x| x.1 > 0)).collect();
+                    let live: Vec<i32> = nets.iter().copied().filter(|n| self.s.power.get(*n as usize).map_or(false, |x| x.1 > 0)).collect();
                     let on = if live.is_empty() { &nets[..1] } else { &live[..] };
-                    for net in on { need[*net] += self.draw(e) / on.len() as i64; }
+                    for net in on { need[*net as usize] += self.draw(e) / on.len() as i64; }
                 }
             }
         }

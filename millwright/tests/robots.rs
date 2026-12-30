@@ -213,3 +213,20 @@ fn hundreds_of_robots_are_no_burden() {
     assert!(most > 250, "{most}");
     if !cfg!(debug_assertions) { assert!(ms < 4.0, "{ms} ms a tick"); }
 }
+
+#[test]
+fn a_port_draws_idle_robots_from_others_of_its_network() {
+    let mut s = field();
+    let a = port(&mut s, 0, 0, &[("logistic-robot", 60), ("construction-robot", 5)]);
+    let b = port(&mut s, 40, 0, &[]);
+    let far = port(&mut s, 400, 0, &[("logistic-robot", 50)]);
+    s.g.s.world.get_mut(b).unwrap().setup.berths = [25, 9];
+    settle(&mut s, 8000);
+    // Every one asked for came; of the builders there were only five.
+    assert_eq!((count(&s, b, "logistic-robot"), count(&s, b, "construction-robot")), (25, 5));
+    assert_eq!((count(&s, a, "logistic-robot"), count(&s, a, "construction-robot"), count(&s, far, "logistic-robot")), (35, 0, 50));
+    // What another port wants for itself is left there.
+    s.g.s.world.get_mut(a).unwrap().setup.berths = [30, 0]; s.g.s.world.get_mut(b).unwrap().setup.berths = [50, 0];
+    settle(&mut s, 8000);
+    assert_eq!((count(&s, a, "logistic-robot"), count(&s, b, "logistic-robot")), (30, 30));
+}

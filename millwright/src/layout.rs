@@ -56,7 +56,7 @@ pub struct Layout {
     pub net: Vec<i32>,
     pub nets: usize,
     /// Every network of whatever stands in the reach of more than one.
-    pub both: BTreeMap<u32, Vec<i32>>,
+    pub both: Vec<Vec<i32>>, /** Where in `both` each entity stands, counted from 1. */ pub many: Vec<u32>,
     /// What modules and beacons do to each entity, in percent added.
     pub fx: Vec<Effect>,
     /// Machines with something to do each tick, and whatever makes, stores or takes electricity, in order of id.
@@ -255,6 +255,9 @@ impl Layout {
     /// Stop a belt, or let it run.
     pub fn hold(&mut self, id: u32, on: bool) { if let Some(i) = self.link_ix.get(&(id, 0)) { if self.held[i] != on { self.held[i] = on; self.any_held = self.held.contains(&true); self.wake(i); } } }
 
+    /// Belts, undergrounds and splitters marked for removal stand still.
+    pub fn hold_all<'a>(&mut self, ids: impl Iterator<Item = &'a u32>) { for id in ids { for t in 0..2 { if let Some(i) = self.link_ix.get(&(*id, t)) { self.held[i] = true; self.any_held = true; } } } }
+
     fn pair_undergrounds(&self, w: &mut World, p: &Protos) {
         let ids: Vec<u32> = w.iter().filter(|e| matches!(p.ents[e.p as usize].kind, Kind::Underground | Kind::PipeGround)).map(|e| e.id).collect();
         for id in &ids { w.get_mut(*id).unwrap().pair = 0; }
@@ -406,9 +409,11 @@ impl Layout {
     }
 
     /// The networks an entity is part of.
-    pub fn nets_of(&self, id: u32) -> Vec<usize> { match self.both.get(&id) { Some(v) => v.iter().map(|n| *n as usize).collect(), None => self.net[id as usize].try_into().into_iter().collect() } }
+    pub fn nets_of(&self, id: u32) -> &[i32] {
+        match self.many[id as usize] { 0 => { let n = std::slice::from_ref(&self.net[id as usize]); if n[0] < 0 { &[] } else { n } } k => &self.both[k as usize - 1] }
+    }
     pub fn power(&mut self, w: &World, p: &Protos) {
-        self.net = vec![-1; w.ents.len()];
+        self.net = vec![-1; w.ents.len()]; self.many = vec![0; w.ents.len()]; self.both.clear();
         let mut n = 0;
         for e in w.iter() {
             if p.ents[e.p as usize].kind != Kind::Pole || self.net[e.id as usize] >= 0 { continue; }
@@ -438,7 +443,7 @@ impl Layout {
                 let id = w.id_at(x, y);
                 if id == 0 || p.ents[w.get(id).unwrap().p as usize].kind == Kind::Pole { continue; }
                 let (was, now) = (self.net[id as usize], self.net[e.id as usize]);
-                if was < 0 { self.net[id as usize] = now; } else if was != now { let v = self.both.entry(id).or_insert_with(|| vec![was]); if !v.contains(&now) { v.push(now); } }
+                if was < 0 { self.net[id as usize] = now; } else if was != now { let k = &mut self.many[id as usize]; if *k == 0 { self.both.push(vec![was]); *k = self.both.len() as u32; } let v = &mut self.both[*k as usize - 1]; if !v.contains(&now) { v.push(now); } }
             } }
         }
     }

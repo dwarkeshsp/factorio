@@ -208,7 +208,13 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     crate::robot_view::flying(cv, sp, g, ui);
     let dark = crate::vehicle_view::dark(g, darkness(w.tick));
     if dark > 0 {
-        let mut lights = vec![(ui.w as f32 / 2.0, ui.h as f32 / 2.0, 9.0 * u, 0.75)];
+        // The player's lamp: a glow all around, and a beam the way they look.
+        let mut lights = vec![];
+        if g.s.player.down.is_none() && g.s.garage.pilot.is_none() && g.s.trains.pilot.is_none() {
+            let (sx, sy) = ui.to_screen(g, g.s.player.x, g.s.player.y);
+            let f = [(0.0, -1.0), (0.7, -0.7), (1.0, 0.0), (0.7, 0.7), (0.0, 1.0), (-0.7, 0.7), (-1.0, 0.0), (-0.7, -0.7)][g.s.player.face as usize % 8];
+            for (d, r, k) in [(0.0, 6.0, 0.6), (4.0, 4.0, 0.6), (8.5, 5.5, 0.6)] { lights.push((sx as f32 + f.0 * d * u, sy as f32 + f.1 * d * u, r * u, k)); }
+        }
         crate::vehicle_view::lights(g, ui, &mut lights);
         for e in &list { let q = &p.ents[e.p as usize]; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); let on = e.status == Status::Working || e.status == Status::LowPower;
             let l = match q.kind { Kind::Furnace | Kind::Boiler => (3.2, 0.6), Kind::Lab => (3.6, 0.5), Kind::Reactor => (5.0, 0.8), Kind::Exchanger => (2.6, 0.5), Kind::HeatPipe => (1.3, 0.45), Kind::Lamp => (6.5, 0.95), Kind::Assembler | Kind::Drill | Kind::Pumpjack | Kind::Silo => (2.6, 0.22), _ => continue };

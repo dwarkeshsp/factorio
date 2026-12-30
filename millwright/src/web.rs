@@ -61,13 +61,15 @@ pub extern "C" fn frame() -> *const u8 { with(|s| s.frame().as_ptr() as usize) a
 /// What the menu may do: 1 saving and loading, 2 new worlds, 4 the game stands still while it is open.
 #[no_mangle]
 pub extern "C" fn allow(bits: u32) { with(|s| s.allow(crate::menu::Host { saves: bits & 1 > 0, worlds: bits & 2 > 0, pause: bits & 4 > 0 })) }
-/// Tells whether the list of saved games changed: a number that differs after every save and deletion.
+/// The name under which the player's own blueprints lie among the saved games: nobody can type it.
+const OWN: &str = "\u{1}own";
+/// Tells whether the list of saved games or the player's own blueprints changed: a number that differs after every change.
 #[no_mangle]
-pub extern "C" fn slots_mark() -> u32 { with(|s| s.slots.iter().fold(s.slots.len() as u32, |a, x| a.wrapping_mul(31).wrapping_add(x.tick as u32 ^ x.text.len() as u32).wrapping_add(x.name.len() as u32))) }
+pub extern "C" fn slots_mark() -> u32 { with(|s| serde_json::to_vec(&s.g.s.player.plans.own()).unwrap().iter().fold(0u32, |a, b| a.wrapping_mul(33).wrapping_add(*b as u32)) ^ s.slots.iter().fold(s.slots.len() as u32, |a, x| a.wrapping_mul(31).wrapping_add(x.tick as u32 ^ x.text.len() as u32).wrapping_add(x.name.len() as u32))) }
 /// Writes the saved games into the buffer, to be kept by the page, and returns the length: the list as a line of JSON, then every game.
 #[no_mangle]
 pub extern "C" fn slots_out() -> u32 {
-    let v = with(|s| { let mut v = serde_json::to_vec(&s.slots.iter().map(|x| (&x.name, x.tick, x.text.len())).collect::<Vec<_>>()).unwrap(); v.push(b'\n'); for x in &s.slots { v.extend(&x.text); } v });
+    let v = with(|s| { let own = serde_json::to_vec(&s.g.s.player.plans.own()).unwrap(); let mut list: Vec<_> = s.slots.iter().map(|x| (x.name.as_str(), x.tick, x.text.len())).collect(); list.push((OWN, 0, own.len())); let mut v = serde_json::to_vec(&list).unwrap(); v.push(b'\n'); for x in &s.slots { v.extend(&x.text); } v.extend(own); v });
     BUF.with(|b| { *b.borrow_mut() = v; b.borrow().len() as u32 })
 }
 /// Takes back what `slots_out` wrote. Returns 1 on success.
@@ -75,5 +77,5 @@ pub extern "C" fn slots_out() -> u32 {
 pub extern "C" fn slots_in() -> u32 {
     let v = BUF.with(|b| std::mem::take(&mut *b.borrow_mut()));
     let r = (|| { let n = v.iter().position(|c| *c == b'\n')?; let list: Vec<(String, u64, usize)> = serde_json::from_slice(&v[..n]).ok()?; let mut at = n + 1; list.into_iter().map(|(name, tick, len)| { let text = v.get(at..at + len)?.to_vec(); at += len; Some(crate::menu::Slot { name, tick, text }) }).collect::<Option<Vec<_>>>() })();
-    match r { Some(l) => { with(|s| { s.slots = l; let h = s.host; s.allow(h); }); 1 } None => 0 }
+    match r { Some(mut l) => { with(|s| { if let Some(k) = l.iter().position(|x| x.name == OWN) { if let Ok(b) = serde_json::from_slice(&l.remove(k).text) { s.bring(b); } } s.slots = l; let h = s.host; s.allow(h); }); 1 } None => 0 }
 }

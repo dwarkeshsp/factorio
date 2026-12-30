@@ -7,13 +7,13 @@ use crate::sheets::*;
 use crate::sim::Game;
 use crate::ui::*;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Lib {
     /// Look into a book, or at the top shelf; put what is in the hand down here; the book itself: take, copy, throw away, upgrade, string.
     Into(Option<usize>), Here, Take(usize), Copy(usize), Throw(usize), UpgradeAll(usize), String(usize),
-    NewBook, NewDecon, NewUpgrade, Import, Read,
+    /** The player's own sheets, or those of this game. */ Shelf(bool), NewBook, NewDecon, NewUpgrade, Import, Read,
     /// The blueprint being set up.
     DraftString, DraftCopy, Tiles, Modules, Part(usize), Snap, Fixed, Cell(u8, i32), Params, Setup, Param(usize), Of(usize), Order(usize),
     /// Planners: which list says all but these, how floors are treated, and keeping one in the library.
@@ -23,6 +23,8 @@ pub enum Lib {
     /// Icons of the sheet that is open.
     Icon(usize),
 }
+/// Rows of the list of parameters on screen.
+const PARAMS: usize = 7;
 /// A blueprint waiting for its answers, and where it is to go.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Asking { pub print: Print, pub at: (i32, i32), pub force: u8, pub said: Vec<Asked> }
@@ -31,36 +33,6 @@ fn label(v: &mut Vec<Elem>, x: i32, y: i32, bold: bool, c: C, t: impl Into<Strin
 fn button(v: &mut Vec<Elem>, x: i32, y: i32, w: i32, t: &str, act: Act) { v.push(Elem::Button { r: R::new(x, y, w, 28), text: t.into(), act, on: true }); }
 fn tab(v: &mut Vec<Elem>, x: i32, y: i32, w: i32, t: &str, act: Act, on: bool) { v.push(Elem::Tab { r: R::new(x, y, w, 26), text: t.into(), act, on }); }
 fn short(t: &str, n: usize) -> String { if t.chars().count() > n { t.chars().take(n - 1).collect::<String>() + "." } else { t.into() } }
-
-impl Print {
-    /// The items and numbers this print is set to, each once: what it could ask for.
-    pub fn askable(&self, p: &Protos) -> Vec<Asked> {
-        let mut m = BTreeSet::new();
-        for g in &self.parts {
-            if let Some(r) = g.set.recipe { m.insert(Asked::Item(p.recipes[r as usize].item)); }
-            for i in &g.set.setup.filters { m.insert(Asked::Item(*i)); }
-            for s in g.set.setup.sections() { for a in s.asks { m.insert(Asked::Item(a.item)); m.insert(Asked::Count(a.min)); } }
-        }
-        m.into_iter().collect()
-    }
-    /// The same print with its questions answered.
-    pub fn answered(&self, p: &Protos, said: &[Asked]) -> Print {
-        let mut d = self.clone(); d.params.clear();
-        let (mut items, mut counts): (BTreeMap<Id, Id>, BTreeMap<u32, u32>) = Default::default();
-        for (q, a) in self.params.iter().zip(said) { match (q.what, *a) { (Asked::Item(i), Asked::Item(j)) => { items.insert(i, j); } (Asked::Count(i), Asked::Count(j)) => { counts.insert(i, j); } _ => {} } }
-        let item = |i: Id| items.get(&i).copied().unwrap_or(i);
-        for g in &mut d.parts {
-            if let Some(r) = g.set.recipe { let was = p.recipes[r as usize].item; let to = item(was); if to != was { g.set.recipe = (0..p.recipes.len()).find(|k| p.recipes[*k].item == to && p.makes(g.p, *k)).map(|k| k as u16); } }
-            for i in &mut g.set.setup.filters { *i = item(*i); }
-            let s = &mut g.set.setup;
-            for a in &mut s.asks { *a = (item(a.0), counts.get(&a.1).copied().unwrap_or(a.1)); }
-            for c in &mut s.caps { c.0 = item(c.0); }
-            for l in &mut s.groups { for a in &mut l.asks { a.item = item(a.item); a.min = counts.get(&a.min).copied().unwrap_or(a.min); } }
-        }
-        for i in &mut d.icons { *i = item(*i); }
-        d
-    }
-}
 
 /// Work out a formula: whole numbers, + - * / ^ and brackets, and names.
 pub fn formula(t: &str, names: &BTreeMap<String, i64>) -> Option<i64> {
@@ -86,8 +58,8 @@ fn follow(p: &Protos, a: &mut Asking) {
     for k in 0..a.print.params.len() {
         let q = a.print.params[k].clone();
         if let (Asked::Item(_), Some((of, n))) = (q.what, q.of) { if of < k { if let Asked::Item(i) = a.said[of] { if let Some(j) = p.recipe_for(i).and_then(|r| p.recipes[r].ingr.get(n)) { a.said[k] = Asked::Item(j.0); } } } }
-        if !q.formula.is_empty() { if let Some(v) = formula(&q.formula, &names) { a.said[k] = Asked::Count(v.clamp(0, 999_999) as u32); } }
-        match a.said[k] { Asked::Item(i) => { names.insert(format!("p{k}_s"), p.stack(i) as i64); } Asked::Count(n) => if !q.var.is_empty() { names.insert(q.var.to_lowercase(), n as i64); } }
+        if !q.formula.is_empty() { if let Some(v) = formula(&q.formula, &names) { a.said[k] = Asked::Count(v.clamp(i32::MIN as i64, u32::MAX as i64)); } }
+        match a.said[k] { Asked::Item(i) => { names.insert(format!("p{k}_s"), p.stack(i) as i64); } Asked::Count(n) => if !q.var.is_empty() { names.insert(q.var.to_lowercase(), n); } _ => {} }
     }
 }
 
@@ -110,6 +82,13 @@ impl Ui {
             for k in 0..4 { v.push(Elem::Slot { r: R::new(x + 216 + k * 30, top, 28, 28), item: s.icons().get(k as usize).copied(), n: 0, act: Act::Lib(Lib::Icon(k as usize)), dim: false, mark: false }); }
             let mut bx = x + 342;
             for (w, t, act) in [(50, "Take", Lib::Take(b)), (50, "Copy", Lib::Copy(b)), (54, "String", Lib::String(b)), (64, "Upgrade", Lib::UpgradeAll(b))] { button(v, bx, top, w, t, Act::Lib(act)); bx += w + 4; }
+            top += 34;
+        }
+        if book.is_none() {
+            for (k, (t, game)) in [("My blueprints: in every game", false), ("Game blueprints: only here", true)].into_iter().enumerate() {
+                let n = l.shelf.iter().filter(|s| s.1.within.is_none() && (*s.0 < OWN) == game).count();
+                tab(v, x + 14 + k as i32 * 296, top, 292, &format!("{t} ({n})"), Act::Lib(Lib::Shelf(game)), l.game_tab == game);
+            }
             top += 34;
         }
         let held = if let Tool::Print(i) = g.s.player.tool { Some(i) } else { None };
@@ -144,7 +123,7 @@ impl Ui {
         let by = y + 462;
         if self.more.params { self.params(g, d, x, y, v); }
         else {
-            label(v, x + 14, y + 126, true, SOFT, format!("{} things, {} by {} tiles", d.parts.len() + if self.more.no_tiles { 0 } else { d.tiles.len() }, d.w, d.h));
+            label(v, x + 14, y + 126, true, SOFT, format!("{} things, {} by {} tiles", d.parts.len() + d.cars.len() + if self.more.no_tiles { 0 } else { d.tiles.len() }, d.w, d.h));
             let things = self.totals(g, d);
             for (k, (item, n, _)) in things.iter().take(28).enumerate() { v.push(Elem::Slot { r: R::new(x + 14 + k as i32 % 7 * 42, y + 146 + k as i32 / 7 * 42, S, S), item: Some(*item), n: *n, act: Act::Lib(Lib::Part(k)), dim: false, mark: false }); }
             label(v, x + 14, y + 314, false, SOFT, "Right-click one: leave all of them out");
@@ -173,6 +152,7 @@ impl Ui {
     /// Everything a print takes, and what kind of thing each is: a building, a module or a floor.
     fn totals(&self, g: &Game, d: &Print) -> Vec<(Id, u32, u8)> {
         let mut t: Vec<(Id, u32, u8)> = d.count().iter().filter_map(|(e, n)| g.p.ents[*e as usize].item.map(|i| (i, *n, 0))).collect();
+        t.extend(crate::motorpool::count_cars(&d.cars).into_iter().map(|(i, n)| (i, n, 3)));
         if !self.more.no_mods { t.extend(d.modules().iter().map(|(i, n)| (*i, *n, 1))); }
         if !self.more.no_tiles { t.extend(d.floors().iter().map(|(i, n)| (*i, *n, 2))); }
         t
@@ -180,19 +160,26 @@ impl Ui {
     /// What the blueprint is to ask for each time it is placed.
     fn params(&self, g: &Game, d: &Print, x: i32, y: i32, v: &mut Vec<Elem>) {
         label(v, x + 14, y + 126, true, SOFT, "Asked for each time it is placed");
-        let all = d.askable(&g.p);
-        if all.is_empty() { label(v, x + 14, y + 150, false, SOFT, "It has no recipes, filters or requests to ask for"); }
+        let found = d.asks(&g.p);
+        let all: Vec<Asked> = found.keys().copied().collect();
+        if all.is_empty() { label(v, x + 14, y + 150, false, SOFT, "It has no recipes, filters, signals or numbers to ask for"); }
         // Those asked for first, in their order, then the others.
+        let from = self.param_row(g);
+        if all.len() > PARAMS { label(v, x + 214, y + 126, false, SOFT, format!("{} to {} of {}", from + 1, (from + PARAMS).min(all.len()), all.len())); }
         let rest: Vec<Asked> = all.iter().copied().filter(|a| !d.params.iter().any(|q| q.what == *a)).collect();
-        for (k, a) in d.params.iter().map(|q| q.what).chain(rest).take(7).enumerate() {
-            let yy = y + 148 + k as i32 * 44;
+        for (k, a) in d.params.iter().map(|q| q.what).chain(rest).enumerate().skip(from).take(PARAMS) {
+            let yy = y + 148 + (k - from) as i32 * 44;
             let q = d.params.get(k);
             v.push(Elem::Tab { r: R::new(x + 14, yy + 6, 34, 26), text: if q.is_some() { format!("{k}") } else { "-".into() }, act: Act::Lib(Lib::Param(k)), on: q.is_some() });
-            match a { Asked::Item(i) => v.push(Elem::Slot { r: R::new(x + 54, yy, S - 2, S - 2), item: Some(i), n: 0, act: Act::Panel, dim: false, mark: false }), Asked::Count(n) => label(v, x + 54, yy + 10, true, TEXT, n.to_string()) }
+            match a { Asked::Item(i) => v.push(Elem::Slot { r: R::new(x + 54, yy, S - 2, S - 2), item: Some(i), n: 0, act: Act::Panel, dim: false, mark: false }), Asked::Count(n) => label(v, x + 54, yy + 10, true, TEXT, n.to_string()),
+                Asked::Virt(s) => v.push(Elem::Circuit(crate::circuit_view::Bit::Sign { r: R::new(x + 54, yy, S - 2, S - 2), sig: Some(crate::circuits::Sig::Virt(s)), n: None, act: Act::Panel, mark: false })) }
+            let at = found.get(&a).map_or("no longer there".to_string(), |(at, n)| if *n > 1 { format!("in {at}, {n} places") } else { format!("in {at}") });
+            v.push(Elem::Label { x: x + 98, y: yy + if q.is_some() { 32 } else { 12 }, size: if q.is_some() { 10 } else { 12 }, bold: false, text: short(&at, 40), c: SOFT });
             let Some(q) = q else { continue };
             let field = |v: &mut Vec<Elem>, x: i32, w: i32, f: Field, t: &str, hint: &'static str| { let on = self.field == Some(f); v.push(Elem::Field { r: R::new(x, yy + 6, w, 26), text: if on { self.search.clone() } else { t.into() }, hint, field: f, on, all: self.all }); };
             field(v, x + 98, 84, Field::ParamName(k), &q.name, "Name");
             match a {
+                Asked::Virt(_) => {}
                 Asked::Item(_) => { let t = q.of.map_or("Ask".into(), |(o, n)| format!("Part {} of {o}", n + 1)); if k > 0 { v.push(Elem::Tab { r: R::new(x + 186, yy + 6, 90, 26), text: t, act: Act::Lib(Lib::Of(k)), on: q.of.is_some() }); } }
                 Asked::Count(_) => { field(v, x + 186, 34, Field::ParamVar(k), &q.var, "x"); field(v, x + 224, 62, Field::ParamRule(k), &q.formula, "rule"); }
             }
@@ -211,6 +198,7 @@ impl Ui {
             let fixed = q.of.is_some() || !q.formula.is_empty();
             label(v, x + 14, yy + 12, true, TEXT, if q.name.is_empty() { format!("Parameter {k}") } else { short(&q.name, 20) });
             match s {
+                Asked::Virt(s) => { v.push(Elem::Circuit(crate::circuit_view::Bit::Sign { r: R::new(x + 180, yy, S, S), sig: Some(crate::circuits::Sig::Virt(*s)), n: None, act: Act::Lib(Lib::Answer(k)), mark: false })); label(v, x + 228, yy + 12, false, SOFT, crate::circuits::VIRTUAL[*s as usize].1); }
                 Asked::Item(i) => { v.push(Elem::Slot { r: R::new(x + 180, yy, S, S), item: Some(*i), n: 0, act: Act::Lib(Lib::Answer(k)), dim: fixed, mark: false }); label(v, x + 228, yy + 12, false, SOFT, short(&g.p.items[*i as usize].name, 24)); }
                 Asked::Count(n) => { let on = self.field == Some(Field::Answer(k)); v.push(Elem::Field { r: R::new(x + 180, yy + 6, 90, 26), text: if on { self.search.clone() } else { n.to_string() }, hint: "0", field: Field::Answer(k), on, all: self.all }); }
             }
@@ -223,8 +211,9 @@ impl Ui {
     pub fn planner(&self, g: &Game, up: bool, v: &mut Vec<Elem>) {
         let l = &g.s.player.plans;
         let sheet = self.more.planner.and_then(|i| l.shelf.get(&i).map(|s| (i, s))).filter(|s| s.1.kind() == if up { 2 } else { 1 });
-        let (x, y) = self.place(460, 480);
-        panel(v, R::new(x, y, 460, 480), if up { "Upgrade planner" } else { "Deconstruction planner" });
+        let hh = if up { 480 } else { 566 };
+        let (x, y) = self.place(460, hh);
+        panel(v, R::new(x, y, 460, hh), if up { "Upgrade planner" } else { "Deconstruction planner" });
         v.push(close(x + 456, y));
         let mut top = y + 40;
         if let Some((i, s)) = sheet {
@@ -247,7 +236,7 @@ impl Ui {
             let d = sheet.map_or(&l.decon_rules, |s| if let What::Decon(d) = &s.1.what { d } else { &l.decon_rules });
             tab(v, x + 14, top, 142, "Only these", Act::Lib(Lib::Except), !d.except); tab(v, x + 160, top, 142, "All but these", Act::Lib(Lib::Except), d.except);
             tab(v, x + 306, top, 140, "Trees and rocks", Act::Wild, d.wild);
-            for k in 0..30 { slot(v, R::new(x + 14 + k as i32 % 10 * 42, top + 32 + k as i32 / 10 * 42, S, S), d.only.get(k).and_then(|e| g.p.ents[*e as usize].item), Act::Filter(k)); }
+            for k in 0..30 { slot(v, R::new(x + 14 + k as i32 % 10 * 42, top + 32 + k as i32 / 10 * 42, S, S), d.only.get(k).and_then(|e| g.p.ents[*e as usize].item).or(k.checked_sub(d.only.len()).and_then(|k| d.cars.get(k).copied())), Act::Filter(k)); }
             top += 160;
             let mut bx = x + 14;
             for (k, s) in SORTS.iter().enumerate() { let w = [54, 54, 54, 44, 74, 62, 90][k]; tab(v, bx, top, w - 2, s.0, Act::Lib(Lib::Sort(k)), d.sorts >> k & 1 == 1); bx += w; }
@@ -255,11 +244,11 @@ impl Ui {
             label(v, x + 14, top + 4, true, SOFT, "Floors");
             for (k, t) in ["If alone", "Always", "Never", "Only"].iter().enumerate() { tab(v, x + 70 + k as i32 * 76, top, 74, t, Act::Lib(Lib::TileMode(k as u8)), d.mode == k as u8); }
             tab(v, x + 376, top, 70, if d.tiles_except { "All but" } else { "These" }, Act::Lib(Lib::TilesExcept), d.tiles_except);
-            for k in 0..10 { slot(v, R::new(x + 14 + k as i32 % 10 * 42, top + 32, S, S), d.tiles.get(k).copied(), Act::Filter(100 + k)); }
-            label(v, x + 14, top + 80, false, SOFT, "With nothing set, everything is taken. Right-click clears a slot.");
+            for k in 0..30 { slot(v, R::new(x + 14 + k as i32 % 10 * 42, top + 32 + k as i32 / 10 * 42, S, S), d.tiles.get(k).copied(), Act::Filter(100 + k)); }
+            label(v, x + 14, top + 164, false, SOFT, "With nothing set, everything is taken. Right-click clears a slot.");
         }
-        if let Some((i, _)) = sheet { button(v, x + 14, y + 440, 90, if self.more.sure == Some(i) { "Really?" } else { "Delete" }, Act::Lib(Lib::Throw(i))); button(v, x + 110, y + 440, 70, "Copy", Act::Lib(Lib::Copy(i))); button(v, x + 186, y + 440, 80, "String", Act::Lib(Lib::String(i))); }
-        button(v, x + 300, y + 440, 146, "Take in hand", match sheet { Some((i, _)) => Act::Lib(Lib::Take(i)), None => Act::Do(if up { Glyph::Upgrade } else { Glyph::Decon }) });
+        if let Some((i, _)) = sheet { button(v, x + 14, y + hh - 40, 90, if self.more.sure == Some(i) { "Really?" } else { "Delete" }, Act::Lib(Lib::Throw(i))); button(v, x + 110, y + hh - 40, 70, "Copy", Act::Lib(Lib::Copy(i))); button(v, x + 186, y + hh - 40, 80, "String", Act::Lib(Lib::String(i))); }
+        button(v, x + 300, y + hh - 40, 146, "Take in hand", match sheet { Some((i, _)) => Act::Lib(Lib::Take(i)), None => Act::Do(if up { Glyph::Upgrade } else { Glyph::Decon }) });
     }
 
     /// A string to copy, or a place to put one in.
@@ -286,7 +275,7 @@ impl Ui {
         let Some(s) = g.s.player.plans.shelf.get(&i) else { return };
         let kind = s.kind();
         if right { self.open_sheet(g, i); return; }
-        if let (Tool::Print(h), 3) = (g.s.player.tool, kind) { if h != i { if g.s.player.plans.move_to(h, Some(i)) { g.s.player.tool = Tool::None; g.say("Put in the book"); } return; } }
+        if let (Tool::Print(h), 3) = (g.s.player.tool, kind) { if h != i { if let Some(n) = g.s.player.plans.move_to(h, Some(i)) { g.moved_sheet(h, n); g.s.player.tool = Tool::None; g.say("Put in the book"); } return; } }
         self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None);
     }
     /// Open whatever kind of sheet it is.
@@ -318,8 +307,9 @@ impl Ui {
     pub fn lib_press(&mut self, g: &mut Game, a: Lib, right: bool) {
         let sure = self.more.sure.take();
         match a {
+            Lib::Shelf(game) => { g.s.player.plans.game_tab = game; self.more.folder = None; self.rows = [0; 3]; }
             Lib::Into(b) => { self.more.folder = b; self.rows = [0; 3]; }
-            Lib::Here => if let Tool::Print(h) = g.s.player.tool { if g.s.player.plans.move_to(h, self.more.folder) { g.s.player.tool = Tool::None; } },
+            Lib::Here => if let Tool::Print(h) = g.s.player.tool { if let Some(n) = g.s.player.plans.move_to(h, self.more.folder) { g.moved_sheet(h, n); g.s.player.tool = Tool::None; } },
             Lib::Take(i) => { self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None); }
             Lib::Copy(i) => { let to = g.s.player.plans.shelf.get(&i).and_then(|s| s.within); if g.s.player.plans.copy(i, to).is_some() { g.say("Copied: the copy lies beside it in the library"); } }
             Lib::Throw(i) => if sure == Some(i) { let up = g.s.player.plans.shelf.get(&i).and_then(|s| s.within); let gone = g.s.player.plans.throw(i); self.unpin(g, &gone); self.show(Open::Library); self.more.folder = up; } else { self.more.sure = Some(i); },
@@ -336,7 +326,7 @@ impl Ui {
             Lib::Sort(k) => g.decon_of(self.more.planner).sorts ^= 1 << k,
             Lib::TilesExcept => { let d = g.decon_of(self.more.planner); d.tiles_except = !d.tiles_except; }
             Lib::TileMode(m) => g.decon_of(self.more.planner).mode = m,
-            Lib::Answer(k) => if self.more.asking.as_ref().map_or(false, |a| a.print.params[k].of.is_none()) { self.pick = Some(Pick::Answer(k)); self.search.clear(); },
+            Lib::Answer(k) => if self.more.asking.as_ref().map_or(false, |a| a.print.params[k].of.is_none()) { self.open_menu(crate::train_ui::Menu::Answer(k)); },
             Lib::Build => if let Some(a) = self.more.asking.take() { let d = a.print.answered(&g.p, &a.said); self.show(Open::None); g.place_print(&d, a.at.0, a.at.1, a.force, "Planned"); },
             _ => self.draft_press(g, a, right),
         }
@@ -348,7 +338,7 @@ impl Ui {
             Lib::DraftCopy => { let within = self.draft_of.and_then(|i| g.s.player.plans.shelf.get(&i)).and_then(|s| s.within); g.s.player.plans.file(Sheet::new(What::Print(d.clone()), within)); g.say("Copied: the copy lies beside it in the library"); }
             Lib::Tiles => self.more.no_tiles = !self.more.no_tiles,
             Lib::Modules => self.more.no_mods = !self.more.no_mods,
-            Lib::Part(k) => if let (true, Some((i, _, what))) = (right, things.get(k).copied()) { match what { 0 => { let e = g.p.items[i as usize].place; d.parts.retain(|x| Some(x.p) != e); } 1 => for x in &mut d.parts { x.mods.retain(|m| *m != i); }, _ => d.tiles.retain(|t| t.2 != i) } d.square(&g.p); },
+            Lib::Part(k) => if let (true, Some((i, _, what))) = (right, things.get(k).copied()) { match what { 0 => { let e = g.p.items[i as usize].place; d.parts.retain(|x| Some(x.p) != e); } 1 => for x in &mut d.parts { x.mods.retain(|m| *m != i); }, 3 => d.cars.retain(|c| c.item != i), _ => d.tiles.retain(|t| t.2 != i) } d.square(&g.p); },
             Lib::Snap => d.grid = if d.grid.is_some() { None } else { Some(Grid { w: d.w.max(1), h: d.h.max(1), ..Default::default() }) },
             Lib::Fixed => if let Some(q) = &mut d.grid { q.fixed = !q.fixed; },
             Lib::Cell(k, by) => if let Some(q) = &mut d.grid { let n = if k == 0 { &mut q.w } else { &mut q.h }; *n = (*n + if self.shift { 5 * by } else { by }).clamp(1, 1000); },
@@ -377,7 +367,7 @@ impl Ui {
         match self.field {
             Some(Field::Amount | Field::Most) => self.typed_amount(g),
             Some(Field::Text) => self.tag_typed(g),
-            Some(Field::File) => self.more.file = t, Some(Field::Seed) => self.seed_typed(),
+            Some(Field::File) => self.more.file = t, Some(Field::Seed) => self.seed_typed(), Some(Field::Exchange) => self.exchange_typed(),
             Some(Field::Search) => self.more.shelf = 0,
             Some(Field::Title(i)) => if let Some(s) = g.s.player.plans.shelf.get_mut(&i) { *s.name_mut() = t; },
             Some(Field::Answer(k)) => if let Some(a) = &mut self.more.asking { a.said[k] = Asked::Count(t.parse().unwrap_or(0)); follow(&g.p, a); },
@@ -387,11 +377,14 @@ impl Ui {
             _ => {}
         }
     }
+    /// The first parameter in sight.
+    fn param_row(&self, g: &Game) -> usize { self.draft.as_ref().map_or(0, |d| (self.rows[0].max(0) as usize).min(d.askable(&g.p).len().max(d.params.len()).saturating_sub(PARAMS))) }
+    pub fn param_scroll(&mut self, g: &Game, by: i32) { self.rows[0] = self.param_row(g) as i32 + by; self.rows[0] = self.param_row(g) as i32; }
+    pub fn answer_with(&mut self, g: &Game, k: usize, s: crate::circuits::Sig) { if let Some(a) = &mut self.more.asking { a.said[k] = match s { crate::circuits::Sig::Item(i) => Asked::Item(i), crate::circuits::Sig::Virt(v) => Asked::Virt(v) }; follow(&g.p, a); } }
     /// Something was chosen in the item window for one of the library's windows.
     pub fn lib_choose(&mut self, g: &mut Game, i: Id) {
         match self.pick {
             Some(Pick::SheetIcon(k)) => if let Some(s) = self.opened().and_then(|s| g.s.player.plans.shelf.get_mut(&s)) { let l = s.icons_mut(); if k < l.len() { l[k] = i; } else { l.push(i); } },
-            Some(Pick::Answer(k)) => if let Some(a) = &mut self.more.asking { a.said[k] = Asked::Item(i); follow(&g.p, a); },
             _ => {}
         }
     }

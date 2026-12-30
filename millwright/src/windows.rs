@@ -97,7 +97,13 @@ impl Ui {
         [two[0], two[1], None]
     }
     /// Totals of one side in the open graph window: items and fluids have a page each.
-    fn sums(&self, g: &Game, s: &Series) -> Vec<(Id, i64)> { let mut v = s.totals(self.span); if self.open == Open::Stats && self.stat_tab < 2 { v.retain(|q| g.p.fluid(q.0) == (self.stat_tab == 1)); } v }
+    fn sums(&self, g: &Game, s: &Series) -> Vec<(Id, i64)> { let mut v = s.totals(self.span); if self.open == Open::Stats && self.stat_tab < 2 { v.retain(|q| g.p.fluid(q.0) == (self.stat_tab == 1)); } if self.open == Open::Stats && !self.search.is_empty() { let w = self.search.to_lowercase(); v.retain(|q| self.graph_name(g, q.0).1.to_lowercase().contains(&w)); } v }
+    /// The picture and the name of a line in the production window.
+    fn graph_name(&self, g: &Game, i: Id) -> (Option<Id>, String) {
+        let p = &g.p;
+        if self.stat_tab < 2 { return (Some(i), p.items[i as usize].name.clone()); }
+        match i { SOIL => (None, "Ground".into()), POND => (None, "Water".into()), i if i >= BEASTS => (None, p.combat.units[(i - BEASTS) as usize].name.clone()), i => (p.ents[i as usize].item, p.ents[i as usize].name.clone()) }
+    }
     /// Scroll the list on one side of a graph window by rows of two.
     pub fn move_list(&mut self, g: &Game, side: usize, by: i32) { let n = self.graphs(g)[side].map_or(0, |s| self.sums(g, s).len() as i32); let per = self.columns(g).2; self.rows[side] = (self.rows[side] + by).clamp(0, ((n + per - 1) / per - ROWS).max(0)); }
     /// How wide each graph is, how far apart they are, and how many things lie side by side below: three graphs share the room of two.
@@ -143,21 +149,9 @@ impl Ui {
             i = k + 1; n += 1;
         }
         // Shortcut bar.
-        let (sx, qy) = (qx + 10 * (S + 2) + 14, h - 2 * (S + 2) - 6);
-        v.push(Elem::Area { r: R::new(sx - 4, qy - 6, 5 * (S + 2) + 6, 2 * (S + 2) + 12), act: Act::Panel });
+        self.draw_strip(g, v);
         let t = pl.tool;
-        // Clear of the line about the tool in hand.
-        let lift = if t == Tool::None { 0 } else { 30 };
-        let l = &pl.plans;
-        for (k, (gl, on, tip)) in [(Glyph::Undo, !l.undo.is_empty(), "Undo  Ctrl+Z"), (Glyph::Redo, !l.redo.is_empty(), "Redo  Ctrl+Y"), (Glyph::Copy, t == Tool::Copy, "Copy an area  Ctrl+C"), (Glyph::Cut, t == Tool::Cut, "Cut an area  Ctrl+X"), (Glyph::Paste, t == Tool::Paste, "Paste  Ctrl+V"),
-            (Glyph::Info, self.alt, "Show what machines make  Alt"), (Glyph::Print, t == Tool::NewPrint, "New blueprint  Alt+B"), (Glyph::Decon, t == Tool::Decon, "Mark for removal  Alt+D  (right-click: settings)"), (Glyph::Upgrade, t == Tool::Upgrade, "Mark for upgrade  Alt+U  (right-click: settings)"), (Glyph::Library, self.open == Open::Library, "Blueprint library  B"), (Glyph::Artillery, t == Tool::Artillery, "Artillery remote  Alt+T"),
-            (Glyph::RedWire, t == Tool::Wire(Hue::Red), "Red wire  Alt+R"), (Glyph::GreenWire, t == Tool::Wire(Hue::Green), "Green wire  Alt+G"), (Glyph::CopperWire, t == Tool::Wire(Hue::Copper), "Copper wire  Alt+C")].into_iter().enumerate() {
-            // The remote shows once there is artillery, and wires once there are circuits, above the rest.
-            if gl == Glyph::Artillery && !g.has_artillery() || k > 10 && !g.has_circuits() { continue; }
-            let row = if k < 10 { k as i32 / 5 } else { -1 };
-            v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + row * (S + 2) - if row < 0 { 6 + lift } else { 0 }, S, S), g: gl, act: Act::Do(gl), on, tip });
-        }
-        for (k, (gl, on, tip)) in self.vehicle_buttons(g).into_iter().enumerate() { let k = k as i32 + 1; v.push(Elem::Glyph { r: R::new(sx + k % 5 * (S + 2), qy - (S + 2) - 6 - lift - k / 5 * (S + 2), S, S), g: gl, act: Act::Do(gl), on, tip }); }
+        let above = qt.min(self.strip_top(g));
         // What the buttons do with the tool in hand.
         let paged = matches!(t, Tool::Print(i) if pl.plans.shelf.get(&i).map_or(false, |s| s.kind() == 3));
         let hint = match g.tool() {
@@ -174,8 +168,7 @@ impl Ui {
             Tool::Zap => "Discharge defense remote: right-click to set it off.  Q: stop",
             Tool::Ghost(_) => "You have none, so this places a ghost to fill in later.  R: turn.  Q: stop",
         };
-        let up = if g.has_artillery() || g.has_circuits() { 46 } else { 0 };
-        if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, qy.min(qt) - 34 - up, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, qy.min(qt) - 31 - up, 12, false, TEXT, hint); }
+        if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, above - 34, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, above - 31, 12, false, TEXT, hint); }
         if let Some(b) = self.bar_menu {
             let r = R::new(qx - 28, qt - 10 * 30 - 20, 10 * 28 + 44, 10 * 30 + 12);
             v.push(Elem::Area { r, act: Act::Panel });
@@ -191,7 +184,8 @@ impl Ui {
         let pl = &g.s.player;
         match l {
             Some(Link::Tool(Tool::Print(i))) => { let s = pl.plans.shelf.get(&i); v.push(Elem::Paper { r, icons: s.map_or(vec![], |d| d.icons().clone()), act, name: s.map_or(String::new(), |d| d.title()), mark: pl.tool == Tool::Print(i), what: s.map_or(0, |d| d.kind()) }) }
-            Some(Link::Tool(t)) => { let (g, tip) = match t { Tool::Copy => (Glyph::Copy, "Copy"), Tool::Cut => (Glyph::Cut, "Cut"), Tool::NewPrint => (Glyph::Print, "New blueprint"), Tool::Upgrade => (Glyph::Upgrade, "Mark for upgrade"), Tool::Wire(Hue::Red) => (Glyph::RedWire, "Red wire"), Tool::Wire(Hue::Green) => (Glyph::GreenWire, "Green wire"), Tool::Wire(Hue::Copper) => (Glyph::CopperWire, "Copper wire"), _ => (Glyph::Decon, "Mark for removal") }; v.push(Elem::Glyph { r, g, act, on: pl.tool == t, tip }); }
+            Some(Link::Tool(t)) => { let (g, tip) = match t { Tool::Copy => (Glyph::Copy, "Copy"), Tool::Cut => (Glyph::Cut, "Cut"), Tool::NewPrint => (Glyph::Print, "New blueprint"), Tool::Upgrade => (Glyph::Upgrade, "Mark for upgrade"), Tool::Spider => (Glyph::Spider, "Spidertron remote"), Tool::Zap => (Glyph::Zap, "Discharge defense remote"), Tool::Wire(Hue::Red) => (Glyph::RedWire, "Red wire"), Tool::Wire(Hue::Green) => (Glyph::GreenWire, "Green wire"), Tool::Wire(Hue::Copper) => (Glyph::CopperWire, "Copper wire"), _ => (Glyph::Decon, "Mark for removal") }; v.push(Elem::Glyph { r, g, act, on: pl.tool == t, tip }); }
+            Some(Link::Spiders(n)) => self.remote_link(g, v, r, n, act),
             l => { let item = match l { Some(Link::Item(i)) => Some(i), _ => None }; let n = item.map_or(0, |k| pl.count(k) + if pl.hand.get() == Some(k) { pl.hand.n } else { 0 }); v.push(Elem::Slot { r, item, n, act, dim: n == 0, mark: item.is_some() && item == pl.hand.get() }); }
         }
     }
@@ -361,14 +355,13 @@ impl Ui {
         panel(v, R::new(x, y, 890, 590), "Production");
         for (k, t) in ["Items", "Fluids", "Buildings", "Pollution", "Kills"].iter().enumerate() { v.push(Elem::Tab { r: R::new(x + 14 + k as i32 * 86, y + 42, 84, 26), text: t.to_string(), act: Act::Tab(k), on: k == self.stat_tab }); }
         self.spans(v, x + 456, y + 43);
+        let on = self.field == Some(Field::Search);
+        v.push(Elem::Field { r: R::new(x + 620, y + 5, 200, 24), text: self.search.clone(), hint: "Search  Ctrl+F", field: Field::Search, on, all: self.all });
         if !self.only.is_empty() { v.push(Elem::Button { r: R::new(x + 776, y + 562, 100, 24), text: "Show all".into(), act: Act::AllLines, on: true }); }
         let h = &g.s.player.history;
-        let p = &g.p;
         // Counts a tick, shown as thousandths a minute.
-        let thing = |i: Id| match i { SOIL => (None, "Ground".into(), 0), POND => (None, "Water".into(), 0), i if i >= BEASTS => (None, p.combat.units[(i - BEASTS) as usize].name.clone(), 0), i => (p.ents[i as usize].item, p.ents[i as usize].name.clone(), 0) };
         let (names, scale) = match self.stat_tab { 0 | 1 => (["Production", "Consumption"], 3_600_000), 2 => (["Built", "Removed"], 3_600_000), 3 => (["Pollution made", "Pollution taken up"], 3_600_000), _ => (["Killed", "Lost"], 3_600_000) };
-        let item = |i: Id| (Some(i), p.items[i as usize].name.clone(), 0);
-        let name: &dyn Fn(Id) -> (Option<Id>, String, u32) = if self.stat_tab < 2 { &item } else { &thing };
+        let name: &dyn Fn(Id) -> (Option<Id>, String, u32) = &|i| { let (a, b) = self.graph_name(g, i); (a, b, 0) };
         // Pollution is kept in thousandths.
         let show: &dyn Fn(i64) -> String = if self.stat_tab == 3 { &|n| rate(n / 1000) } else { &rate };
         let _ = h; let l = self.graphs(g);
@@ -421,7 +414,7 @@ impl Ui {
         v.push(Elem::Area { r: R::new(0, 0, self.w, self.h), act: Act::Panel });
         v.push(Elem::Panel { r: R::new(x, y, 432, 440), title: title.into() });
         let list: Vec<(Id, usize)> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; p.items[*i as usize].like.is_none() && match self.pick {
-            Some(Pick::Only(k)) if k >= 100 => p.items[*i as usize].floor > 0 || p.items[*i as usize].fills, Some(Pick::Only(_)) => e.is_some(), Some(Pick::From(_)) => e.is_some() || p.items[*i as usize].module.is_some(),
+            Some(Pick::Only(k)) if k >= 100 => p.items[*i as usize].floor > 0 || p.items[*i as usize].fills, Some(Pick::Only(_)) => e.is_some() || p.items[*i as usize].vehicle.is_some(), Some(Pick::From(_)) => e.is_some() || p.items[*i as usize].module.is_some(),
             Some(Pick::To(k)) => match self.pair(g, k) { Some(r) => *i != r && match (e, p.items[r as usize].place) { (Some(e), Some(r)) => family(p, r, e), _ => p.items[r as usize].module.is_some() && p.items[*i as usize].module.is_some() }, None => false }, Some(Pick::Set(_) | Pick::Ask) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
         self.shelves(g, x + 11, y + 40, 330, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
         v.push(close(x + 428, y));
@@ -447,21 +440,7 @@ impl Ui {
         v.push(Elem::Button { r: R::new(x + 240, y + h - 50, 200, 34), text: "Production graphs".into(), act: Act::Do(Glyph::Stats), on: true });
     }
 
-    pub fn help(&self, v: &mut Vec<Elem>) {
-        let (x, y) = (self.w / 2 - 620, 8);
-        panel(v, R::new(x, y, 1240, 606), "Controls");
-        v.push(close(x + 1236, y));
-        let left: [(&str, &str); 29] = [("W A S D", "Walk, or drive"), ("Enter", "Get into the train, car or tank next to you, or out"), ("Left click", "Open a building, or build what is in your hand; hold and drag for a row"), ("Right click (hold)", "Mine ore, trees, rocks and buildings"), ("E", "Inventory and crafting; closes any window"), ("Q", "Empty your hand, or take one like what is under the pointer"),
-            ("R, Shift+R", "Turn what is in your hand or under the pointer"), ("H, V", "Flip it sideways, or top to bottom"), ("F (hold)", "Pick up things on the ground and belts near you"), ("Z", "Drop one from your hand: on the ground, a belt, into a machine"), ("Mouse wheel", "Zoom"),
-            ("", ""), ("Click a slot", "Take the stack, or put it down.  Right-click: half, or put one"), ("Shift+click a slot", "Move the stack to the other side.  Right-click: half"), ("Ctrl+click a slot", "Move all of that item; on an empty slot, everything"), ("Ctrl+click a building", "Put in what you hold, or take what it made.  Right-click: half"),
-            ("Ctrl+drag", "The same for every building you pass over"), ("", ""), ("1 to 0", "Take the item on the top quickbar"), ("Shift+1 to 0", "Choose which of ten quickbars is on top"), ("X", "Swap the two quickbars"), ("Click empty slot", "Set it to what you hold, or choose an item"), ("Middle click", "Clear a quickbar slot"), ("Alt", "Show or hide what machines make"), ("Right-click armor", "In the inventory or worn: its equipment grid"), ("Ctrl+F", "Search in a window"), ("Esc", "Close a window, or open this list"), ("A, D on a train", "Choose the way at a fork"), ("G, V", "Couple a train to the one next to it, or uncouple where you point")];
-        let right: [(&str, &str); 30] = [("T", "Technologies.  Shift+click one: queue it.  Ctrl+Shift+click: put it first"), ("P", "Production graphs"), ("M", "Map"), ("O", "All trains"), ("Space", "Shoot the enemy nearest the pointer.  With Shift: only what is under it"), ("Tab or C", "Next gun.  Shift+click a gun or magazine to load it"), ("B", "Blueprint library"), ("Click a pole", "Power of its network"), ("", ""),
-            ("Shift+right click", "Copy a building's settings"), ("Shift+left click", "Paste them on another; on a pole, take its wires off"), ("Shift+left click", "With a building in hand: place a ghost of it"), ("Ctrl+Shift+click", "The same, marking what is in the way for removal"), ("", ""),
-            ("Ctrl+C, Ctrl+X", "Copy or cut: drag over an area"), ("Ctrl+V", "Paste as ghosts.  Shift: build around obstacles"), ("Shift+wheel", "While pasting: earlier copies"), ("Alt+B", "New blueprint from an area"), ("Alt+D, Alt+U", "Mark an area for removal, for upgrade.  Shift+drag: unmark"), ("Alt+R, G, C", "Red, green, copper wire: click one thing, then the next"), ("Ctrl+Z, Ctrl+Y", "Undo, redo"), ("", ""),
-            ("Alt+A", "Spidertron remote: drag over them, then right-click a place"), ("Alt+T, Alt+Y", "Artillery remote: click a target.  Discharge remote: right-click"), ("Alt+E, Alt+F", "Exoskeletons, personal roboport on or off"),
-            ("- and =", "With floor or landfill in hand: size of the patch"), ("", ""), ("Ghosts", "Plans: robots build them, or build on them yourself."), ("Red crosses", "Marked for removal: robots take them away, or mine them yourself."), ("Yellow arrows", "Marked for upgrade: robots do it, or build the better one on top.")];
-        for (cx, kw, rows) in [(x + 16, 150, &left[..]), (x + 660, 140, &right[..])] { let mut yy = y + 42; for (k, t) in rows { if k.is_empty() { yy += 10; continue; } label(v, cx, yy, 12, true, TEXT, *k); label(v, cx + kw, yy, 12, false, SOFT, *t); yy += 20; } }
-    }
+
 }
 /// The item whose picture stands for a technology.
 pub fn art_of(p: &Protos, t: usize) -> Option<Id> {

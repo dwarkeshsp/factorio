@@ -876,6 +876,171 @@ fn an_artillery_wagon_shells_nests_while_it_stands() {
     assert!(g.coach(car).unwrap().slots.iter().map(|s| s.n).sum::<u32>() < 5);
 }
 
+/// One long track going north with a stop near its end, another past it, and a locomotive at the first.
+fn two_stops(g: &mut Game) -> (u32, u32, u32) {
+    lay(g, (301, 500, 0), &[0; 60]);
+    let (a, b) = (stop(g, (301, 460, 0), "A"), stop(g, (301, 400, 0), "B"));
+    let id = put(g, "locomotive", 301.0, 470.0, false);
+    put(g, "cargo-wagon", 301.0, 477.0, false);
+    fuel(g, id, "coal", 20);
+    (a, b, id)
+}
+fn halt(g: &mut Game, id: u32) -> &mut Halt { g.s.world.get_mut(id).unwrap().setup.stop.as_mut().unwrap() }
+
+#[test]
+fn a_train_keeps_its_place_until_there_is_room_ahead() {
+    let mut g = flat();
+    let (a, b, id) = two_stops(&mut g);
+    halt(&mut g, a).limit = Some(1); halt(&mut g, b).limit = Some(0);
+    g.edit_plan(id, |p| p.orders = vec![with("A", What::Time(1)), with("B", What::Time(1))]);
+    g.set_auto(id, true);
+    for _ in 0..1500 { g.tick(); }
+    let t = g.train(id).unwrap();
+    assert_eq!((t.doing, t.stop, t.at), (Doing::Full, Some(a), 1));
+    assert_eq!((g.bound_for(a), g.lamps(a), g.stop_full(a)), (1, Lamps::Here, true));
+    // Machines go on loading it.
+    let wagon = t.cars[1].id; let s = *g.spot_of(wagon).unwrap();
+    assert_eq!(g.docked(s.x / T, s.y / T), Some(wagon));
+    // The same if there is no way at all; that raises an alarm.
+    g.edit_plan(id, |p| p.orders[1] = with("Nowhere", What::Time(1)));
+    g.send_again(id);
+    for _ in 0..120 { g.tick(); }
+    assert_eq!((g.train(id).unwrap().doing, g.train(id).unwrap().stop), (Doing::NoPath, Some(a)));
+    assert_eq!(g.s.alerts.count(millwright::alerts::Alarm::NoPath), 1);
+    g.edit_plan(id, |p| p.orders[1] = with("B", What::Time(1)));
+    halt(&mut g, b).limit = None;
+    for _ in 0..40 { g.tick(); }
+    assert_eq!((g.train(id).unwrap().stop, g.lamps(a)), (Some(b), Lamps::Free));
+}
+
+#[test]
+fn only_the_signal_a_train_will_pass_is_yellow() {
+    let mut g = flat();
+    // Two tracks run together into one.
+    let (_, j) = lay(&mut g, (301, 400, 8), &[0; 40]);
+    let (_, side) = lay(&mut g, (301, 400, 8), &[1, 1, 1, 1, 0, 0, 0, 0, 0, 0]);
+    lay(&mut g, (301, 400, 0), &[0; 40]);
+    let main = signal(&mut g, (301, 410, 0), false);
+    let (x, y) = (side.0 + 8, side.1);
+    let other = signal(&mut g, (x, y, 4), true);
+    stop(&mut g, (301, 340, 0), "A");
+    let id = put(&mut g, "locomotive", 301.0, j.1 as f64 - 5.0, false); fuel(&mut g, id, "coal", 20);
+    assert_eq!((g.light(main), g.light(other)), (Light::Green, Light::Green));
+    g.edit_plan(id, |p| p.orders = vec![with("A", What::Time(1))]); g.set_auto(id, true);
+    let mut seen = 0;
+    for _ in 0..900 { g.tick(); if g.light(main) == Light::Yellow { seen += 1; assert_eq!(g.light(other), Light::Red); } }
+    assert!(seen > 0);
+}
+
+#[test]
+fn a_train_waits_until_its_guns_are_put_away() {
+    let mut g = flat();
+    let (_, _, id) = two_stops(&mut g);
+    let p = g.p.clone();
+    put(&mut g, "artillery-wagon", 301.0, 484.0, false);
+    let gun = g.train(id).unwrap().cars[2].id; g.load_coach(gun, p.item("artillery-shell"), 5, true);
+    g.edit_plan(id, |p| p.orders = vec![with("A", What::Time(1)), with("B", What::Time(1))]);
+    // Parked, it leaves at once.
+    g.coach_mut(gun).unwrap().barrel.phase = 48;
+    g.set_auto(id, true); g.tick(); assert!(g.train(id).unwrap().speed > 0);
+    for _ in 0..1500 { g.tick(); if g.train(id).unwrap().doing == Doing::Stop { break; } }
+    assert_eq!(g.coach(gun).unwrap().barrel.phase, 48, "it lies along the wagon after a drive");
+    g.coach_mut(gun).unwrap().barrel.phase = 0;
+    let mut n = 0;
+    while g.train(id).unwrap().speed == 0 { g.tick(); n += 1; assert!(n < 400); }
+    // A second at the stop, and a quarter turn at 20 steps a second.
+    assert!((100..125).contains(&n), "{n}");
+}
+
+#[test]
+fn inserters_take_fuel_out_of_a_locomotive() {
+    let mut g = flat();
+    let (_, _, id) = two_stops(&mut g);
+    let car = g.train(id).unwrap().cars[0].id;
+    let had = g.coach(car).unwrap().fuel[0].n;
+    assert_eq!(g.unload_car(car, &|_, _| true), Some(g.p.item("coal")));
+    assert_eq!(g.coach(car).unwrap().fuel[0].n, had - 1);
+}
+
+#[test]
+fn a_renamed_stop_takes_conditions_along_and_a_color() {
+    let mut g = flat();
+    let (a, b, id) = two_stops(&mut g);
+    let red = Some([200, 10, 10]);
+    halt(&mut g, b).color = red;
+    g.edit_plan(id, |p| { p.orders = vec![with("B", What::StopFree("A".into()))]; p.interrupts = vec!["i".into()]; });
+    g.s.trains.interrupts.insert("i".into(), Interrupt { when: vec![Term { or: false, what: What::At("A".into()) }], orders: vec![with("B", What::StopFull("A".into()))], inside: false });
+    g.rename_stop(a, "New", true);
+    assert_eq!(g.train(id).unwrap().plan.orders[0].waits[0].what, What::StopFree("New".into()));
+    let i = &g.s.trains.interrupts["i"];
+    assert_eq!((&i.when[0].what, &i.orders[0].waits[0].what), (&What::At("New".into()), &What::StopFull("New".into())));
+    assert_eq!(g.halt(a).unwrap().color, None);
+    g.rename_stop(a, "B", false);
+    assert_eq!(g.halt(a).unwrap().color, red);
+    // A locomotive takes the color of the stop it goes to, unless it was painted.
+    g.set_auto(id, true); g.tick(); assert_eq!(g.train(id).unwrap().cars[0].color, red);
+    let c = g.train(id).unwrap().cars[0].id; { let c = g.coach_mut(c).unwrap(); c.color = Some([1, 1, 1]); c.painted = true; }
+    g.tick(); assert_eq!(g.coach(c).unwrap().color, Some([1, 1, 1]));
+}
+
+#[test]
+fn interrupts_count_at_a_stop_that_is_only_passed() {
+    let mut g = flat();
+    let (_, b, id) = two_stops(&mut g);
+    let c = stop(&mut g, (301, 390, 0), "C");
+    g.s.trains.interrupts.insert("i".into(), Interrupt { when: vec![Term { or: false, what: What::At("A".into()) }], orders: vec![with("C", What::Time(1))], inside: false });
+    g.edit_plan(id, |p| { p.orders = vec![named("A"), with("B", What::Time(1))]; p.interrupts = vec!["i".into()]; });
+    g.set_auto(id, true);
+    let mut first = None;
+    for _ in 0..1500 { g.tick(); let t = g.train(id).unwrap(); if t.doing == Doing::Stop && t.speed == 0 { first = t.stop; break; } }
+    assert_eq!(first, Some(c)); let _ = b;
+}
+
+#[test]
+fn a_signal_the_wires_hold_shut_says_nothing() {
+    use millwright::circuits::*;
+    let mut g = flat();
+    lay(&mut g, (301, 500, 0), &[0; 20]);
+    let id = signal(&mut g, (301, 480, 0), false);
+    let s = Sig::virt("A");
+    let tell = |g: &Game| { let mut o = Signals::default(); g.rail_tells(g.s.world.get(id).unwrap(), Op::Red, Some(s), &mut o); o.get(s) };
+    let car = put(&mut g, "locomotive", 301.0, 470.0, false); g.tick();
+    assert_eq!((g.light(id), tell(&g)), (Light::Red, 1)); let _ = car;
+    // Shut by a condition that always holds, on a wire.
+    let p = g.p.clone(); let e = g.s.world.get(id).unwrap(); let (x, y) = (e.x, e.y);
+    let pole = g.s.world.place_raw(&p, p.ent("medium-electric-pole"), x + 2, y, 0); g.refresh();
+    let k = Circuit { enable: true, cond: Cond::new(s, Cmp::Equal, Value::Num(0)), ..Default::default() };
+    g.s.world.get_mut(id).unwrap().setup.circuit = Some(Box::new(k));
+    g.set_wire((x, y, 0), (x + 2, y, 0), Hue::Red, true); let _ = pole; g.circuits_changed(id); g.tick();
+    assert!(g.told_to(id));
+    assert_eq!((g.light(id), tell(&g)), (Light::Red, 0));
+}
+
+#[test]
+fn a_car_by_a_stop_goes_where_a_train_would_stand() {
+    let mut g = flat();
+    lay(&mut g, (301, 500, 0), &[0; 60]);
+    stop(&mut g, (301, 460, 0), "A");
+    for (y, want) in [(464.4, 463.0), (468.6, 470.0), (490.0, 477.0 + 13.0)] {
+        let id = put(&mut g, "locomotive", 301.0, y, false);
+        let c = g.train(id).unwrap().cars[0].id; let s = g.spot_of(c).unwrap(); assert_eq!((s.x as f64 / T as f64, s.y as f64 / T as f64), (301.0, want));
+        g.take_car(c);
+    }
+}
+
+#[test]
+fn a_wrecked_car_raises_an_alarm() {
+    let mut g = flat();
+    let (_, _, id) = two_stops(&mut g);
+    let c = g.train(id).unwrap().cars[1].id;
+    g.hurt_coach(c, millwright::combat::Harm::Physical, 10_000_000);
+    assert_eq!(g.s.alerts.count(millwright::alerts::Alarm::Destroyed), 1);
+    let l = g.train(id).unwrap().cars[0].id; for s in &mut g.coach_mut(l).unwrap().fuel { s.n = 0; }
+    g.edit_plan(id, |p| p.orders = vec![with("B", What::Time(1))]); g.set_auto(id, true);
+    for _ in 0..200 { g.tick(); }
+    assert_eq!(g.s.alerts.count(millwright::alerts::Alarm::NoFuel), 1);
+}
+
 /// Sixty trains on thirty loops, each loop with its own signals. `BUSY=dir cargo test --release --test trains busy -- --ignored --nocapture` times it and leaves a save to look at.
 #[test]
 #[ignore]

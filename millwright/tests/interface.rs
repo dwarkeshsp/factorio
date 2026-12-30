@@ -1,5 +1,6 @@
 //! The mouse and keyboard, used as a player would, on an empty flat field.
 use millwright::{plans::*, player::Link, proto::Id, session::*, sim::*, ui::*, world::*};
+use millwright::sheets::OWN;
 
 fn field() -> Session {
     let mut s = Session::new(include_str!("../data/base.json"), 1).unwrap();
@@ -195,7 +196,7 @@ fn planners_mark_and_unmark_and_building_on_top_upgrades() {
     key(&mut s, "alt+d");
     drag(&mut s, &[], "left", &[(-6, -2), (6, 2)]);
     assert_eq!(s.g.s.player.plans.decon.len(), 2);
-    drag(&mut s, &[], "right", &[(-6, -2), (6, 2)]);
+    drag(&mut s, &["shift"], "left", &[(-6, -2), (6, 2)]);
     assert_eq!(s.g.s.player.plans.decon.len(), 0);
 }
 
@@ -295,7 +296,7 @@ fn blueprints_are_named_kept_and_placed() {
     for k in ["shift+r", "o", "w", "space", "2", "enter"] { key(&mut s, k); }
     assert!(s.g.s.player.keys == [false; 4], "typing must not walk");
     s.ui.press(&mut s.g, Act::SaveDraft, Mouse::Left);
-    assert_eq!((s.g.s.player.plans.shelf[&0].name(), s.g.s.player.tool, s.ui.open), ("Row 2", Tool::Print(0), Open::None));
+    assert_eq!((s.g.s.player.plans.shelf[&OWN].name(), s.g.s.player.tool, s.ui.open), ("Row 2", Tool::Print(OWN), Open::None));
     click(&mut s, &[], "left", 4, 3);
     assert_eq!(s.g.s.player.plans.ghosts.len(), 3);
 }
@@ -349,6 +350,8 @@ fn every_window_draws_and_escape_opens_the_menu() {
     assert_eq!(s.ui.open, Open::None);
     ev(&mut s, r#"[{"t":"key_down","key":"escape"}]"#);
     assert_eq!(s.ui.open, Open::Menu);
+    press(&mut s, |a| a == Act::Menu(millwright::menu::Menu::Go(Open::Help)), false);
+    assert_eq!(s.ui.open, Open::Help);
 }
 
 fn put(s: &mut Session, e: &str, x: i32, y: i32, dir: u8) -> u32 { let (tx, ty) = s.g.s.player.tile(); let p = s.g.p.clone(); let id = s.g.s.world.place_raw(&p, p.ent(e), tx + x, ty + y, dir); s.g.s.world.version += 1; s.g.refresh(); id }

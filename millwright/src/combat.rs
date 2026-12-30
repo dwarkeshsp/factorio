@@ -134,6 +134,8 @@ pub struct Rules {
     pub groups: GroupsP, pub expansion: ExpansionP, pub map: MapP,
     // What the settings of the world make of it: nests that send nobody, enemies that only fight back, enemies that found new bases, and percent of pollution the land takes up.
     #[serde(skip)] pub quiet: bool, #[serde(skip)] pub peace: bool, #[serde(skip)] pub settle: bool, #[serde(skip)] pub absorbed: i64,
+    /// Smog that damages trees and what a tree takes up as it sickens, and how much of it goes to each side, in percent.
+    #[serde(skip)] pub trees: (i64, i64), #[serde(skip)] pub spread: i64,
     // The same by entity and by item number, filled in by `index`.
     #[serde(skip)] pub hp: Vec<i64>, #[serde(skip)] pub armor: Vec<Resist>, #[serde(skip)] pub smoke: Vec<i64>, #[serde(skip)] pub ammo_of: Vec<Option<AmmoP>>, #[serde(skip)] pub gun_of: Vec<Option<GunP>>, #[serde(skip)] pub armor_of: Vec<Option<Resist>>, /** Percent of full fire damage, for fluids that burn. */ #[serde(skip)] pub fuel_of: Vec<i64>,
     /// Which nest or worm rule an entity follows.
@@ -423,7 +425,7 @@ impl Game {
         for y in 0..CHUNKS { for x in 0..CHUNKS {
             let i = (y * CHUNKS + x) as usize;
             if old[i] < 15 * UNIT { continue; }
-            let k = old[i] / 50;
+            let k = old[i] * p.combat.spread / 100;
             for d in 0..4 { let (nx, ny) = (x + DX[d], y + DY[d]); c.areas[i].smog -= k; if nx >= 0 && ny >= 0 && nx < CHUNKS && ny < CHUNKS { c.areas[(ny * CHUNKS + nx) as usize].smog += k; } }
         } }
         let mut soaked = [0i64; 3];
@@ -440,9 +442,10 @@ impl Game {
             for (n, w) in [(POND, part[0]), (SOIL, part[1])] { let k = if soak > 0 { (w as i128 * took as i128 / soak as i128) as i64 } else { 0 }; soaked[(n == SOIL) as usize] += k; left -= k; }
             soaked[2] += left;
             a.smog -= took;
-            if a.smog > 60 * UNIT && a.trees > 0 && (a.bare as i64) < a.trees as i64 * 5 / 2 {
+            if a.smog > p.combat.trees.0 * UNIT && a.trees > 0 && (a.bare as i64) < a.trees as i64 * 5 / 2 {
                 let n = (a.trees / 40 + (hash(w.seed ^ 5150, w.tick as i32, i as i32) % 40 < a.trees % 40) as u32).min(6);
-                a.bare += n; a.smog -= n as i64 * 10 * UNIT; soaked[2] += n as i64 * 10 * UNIT;
+                let k = (n as i64 * p.combat.trees.1 * UNIT).min(a.smog);
+                a.bare += n; a.smog -= k; soaked[2] += k;
             }
         }
         let tree = p.ents.iter().position(|e| e.kind == Kind::Tree).map_or(SOIL, |e| e as Id);

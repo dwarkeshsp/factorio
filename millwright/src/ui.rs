@@ -19,16 +19,16 @@ pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32)
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 /// What the item selection window is choosing for.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), Answer(usize), /** The one thing a slot of the inventory is kept for, and the picture on a tag. */ Slot(usize), Tag, Trunk(usize), /** An enemy for a turret's list. */ Prey(usize) }
+pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), /** The one thing a slot of the inventory is kept for, and the picture on a tag. */ Slot(usize), Tag, Trunk(usize), /** An enemy for a turret's list. */ Prey(usize) }
 /// The text box being typed in.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Field { Search, Name, Amount, Most, Group(usize), /** The multiplier of a group. */ Times(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed }
+pub enum Field { Search, Name, Amount, Most, Group(usize), /** The multiplier of a group. */ Times(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed, /** The settings of a map as text. */ Exchange }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Glyph { RedWire, GreenWire, CopperWire, Circuit, Robots, Legs, Port, Spider, Zap, Alerts, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
+pub enum Glyph { Import, Book, Logi, RedWire, GreenWire, CopperWire, Circuit, Robots, Legs, Port, Spider, Zap, Alerts, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
-    Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, /** The small map. */ Small, TechArea,
+    Strip(crate::strip::Strip), HelpPage(u8), Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, /** The small map. */ Small, TechArea,
     Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Auto, Rack, Alarm, Armor, /** A stack in the open body, the robots that follow, and pollution on the map. */ Body(usize), Followers, Gun(usize), Ammo(usize), TechBar(bool), ListBar(usize),
     /// Settings of the open machine: a filter slot, filter meaning, preferred side, chest limit, and hand size.
     Sieve(usize), Aim(usize), AimOnly, Prey(crate::aims::Prey), Except(bool), Side(usize, i8), Limit, Hand(i8),
@@ -43,6 +43,8 @@ pub enum Act {
     Car(crate::vehicle_view::Part),
     /// The shelves of a window with more on them than fits, and how many rows they can be scrolled.
     Shelf(i32),
+    /// More or fewer idle robots for a roboport to keep: those that carry, or those that build.
+    Berth(usize, i32),
     Pin(usize), Layer(usize), TagIcon, TagGone, Net(usize), NetShow, Pedia(crate::pedia::Topic), PediaTree(usize), Menu(crate::menu::Menu),
 }
 pub enum Elem {
@@ -104,6 +106,8 @@ pub enum Mouse { Left, Right, Middle }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct More {
+    /// The shortcut bar as the player ordered it, by number in `strip::STRIP`; empty as usual. Its list, and the row held there.
+    pub strip: Vec<(u8, bool)>, pub strip_open: bool, pub strip_grab: Option<usize>, /** The first save in sight, and the map of one as text. */ pub file_row: usize, pub map_text: String, /** The filter of a slot that was copied. */ pub sieve: Option<Id>, /** The page of the list of controls. */ pub help: u8,
     /// The page of the character window: crafting, logistics, abilities.
     pub page: u8,
     /// The place in a turret's list that is being dragged.
@@ -118,7 +122,7 @@ pub struct More {
     /// The middle of the view while looking from afar, in world units.
     pub far: Option<(i32, i32)>, /** The map instead of the world itself. */ pub chart: bool, /** The switches for alerts are shown; the place the next click on an alert goes to. */ pub alerts: bool, pub next_alert: usize, pub keys: [bool; 4],
     /// Windows that were open before, and those gone back from; the tag being dragged and from where; the network shown; and how far the small map is zoomed in (-1: out).
-    pub trail: Vec<Open>, pub ahead: Vec<Open>, pub dragged: Option<(u32, (i32, i32))>, pub net: Option<usize>, pub small: i32, /** The plan whose window is open. */ pub ghost: Option<u32>, /** Layers the map leaves out, a bit each. */ pub layers_off: u32, /** Rows the shelves of a window are scrolled down. */ pub shelf: i32,
+    /** The card of a technology that was clicked last, and when. */ pub tapped: Option<(usize, u64)>, pub trail: Vec<Open>, pub ahead: Vec<Open>, pub dragged: Option<(u32, (i32, i32))>, pub net: Option<usize>, pub small: i32, /** The plan whose window is open. */ pub ghost: Option<u32>, /** Layers of the map switched away from how they start, a bit each. */ pub layers_off: u32, /** Rows the shelves of a window are scrolled down. */ pub shelf: i32,
     /// The menu: what the host allows, the names and playing times of the saved games, the name for the next one, and the world being made with its picture.
     pub host: crate::menu::Host, pub files: Vec<(String, u64)>, pub file: String, pub making: Option<crate::menu::Making>, pub glimpse: Option<crate::menu::Glimpse>, #[serde(skip)] pub order: Option<crate::menu::Order>,
     /// Preferences: quickbars on screen (0: the usual two), two more of them, and switches that are not as usual.
@@ -187,6 +191,9 @@ pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Pad | Kind::F
 /// Pipes and tanks: their window can empty them. With something to build in hand, a click on a pipe goes on building.
 pub fn holds_fluid(k: Kind) -> bool { matches!(k, Kind::Pipe | Kind::PipeGround | Kind::Tank) }
 
+/// Whether a drag with a planning tool takes its marks off again.
+pub fn other_way(t: Tool, right: bool, shift: bool, ctrl: bool) -> bool { match t { Tool::Decon => shift && !ctrl, Tool::Upgrade | Tool::Downgrade => shift, Tool::NewPrint => false, _ => shift || right } }
+
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
         Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, alt_down: false, alt_used: false, tech: 0, tech_pan: (0, 0), map_zoom: 3, panning: None,
@@ -226,6 +233,7 @@ impl Ui {
         self.rail_menu(g, &mut v);
         if let Some(Pick::Prey(_)) = self.pick { self.prey_picker(g, &mut v); } else if self.pick.is_some() { self.picker(g, &mut v); }
         self.signals(g, &mut v);
+        self.strip_list(g, &mut v);
         v
     }
     /// Where a window of this size stands: in the middle, or wherever its title bar has been dragged to.
@@ -515,7 +523,8 @@ impl Ui {
     /// Point the character's aim at what is under the mouse. Called before every tick, since the view moves with the character.
     pub fn aim(&mut self, g: &mut Game) {
         let over = self.under(g).map_or(false, |a| a != Act::MapArea);
-        g.s.player.afar = self.afar();
+        g.s.player.afar = self.afar(); g.s.garage.by_heading = self.option(crate::menu::HEADING);
+        g.s.player.plans.twist = match self.select { Some((_, right)) if g.tool() == Tool::Decon => right as u8 | ((self.shift && self.ctrl) as u8) << 1, _ => 0 };
         let a = self.to_world(g, self.mouse);
         let busy = g.s.player.left || self.sweep.is_some();
         // A fast drag is filled in half a tile at a time so that rows have no gaps.
@@ -559,6 +568,7 @@ impl Ui {
             if let (Open::Tech, Some(down)) = (self.open, self.bar) { self.move_bar(&g.p, down, d); } else if self.open == Open::Tech { self.move_tree(&g.p, d.0, d.1); } else { self.pan_view(d.0, d.1); }
             self.panning = Some(self.mouse);
         }
+        self.strip_drag();
         self.aim(g);
     }
     /// How far the shelves under the pointer can be scrolled.
@@ -566,10 +576,12 @@ impl Ui {
     pub fn scroll(&mut self, g: &mut Game, up: bool) {
         let n = if up { 1 } else { -1 };
         if self.open == Open::World && self.slide(g, up) {}
+        else if matches!(self.open, Open::Files(_)) { self.file_scroll(-n); }
         else if let Some(most) = self.shelf_here(g) { self.more.shelf = (self.more.shelf.min(most) - n).clamp(0, most); }
         else if self.more.rail.menu.is_some() || (matches!(self.open, Open::Coach(_) | Open::Trains) && self.under(g).is_some()) { self.rail_scroll(g, -n); }
         else if matches!(self.open, Open::Entity(_)) && self.under(g).is_some() && self.circuit_scroll(g, -n) {}
         else if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
+        else if self.open == Open::Draft && self.more.params && self.pick.is_none() { self.param_scroll(g, -n); }
         else if self.open == Open::Library && self.pick.is_none() { let n0 = g.s.player.plans.sheets_in(self.more.folder).len() as i32; self.rows[0] = (self.rows[0] - n).clamp(0, ((n0 + 6) / 7 - 3).max(0)); }
         else if self.pick.is_none() && self.under(g).is_some() && match self.open { Open::Character => self.more.page == 1, Open::Car(_) => self.asker().is_some(), Open::Entity(id) => g.s.world.get(id).and_then(|e| g.p.ents[e.p as usize].role).map_or(false, |r| r.asks()), _ => false } { self.move_groups(g, -n); }
         else if self.shift && self.alt_down && self.under(g) == Some(Act::Small) { self.alt_used = true; self.more.small = (self.more.small + n).clamp(-1, 2); }
@@ -582,12 +594,13 @@ impl Ui {
         else if up { self.zoom = (self.zoom + 1).min(ZOOMS.len() - 1); } else { self.zoom = self.zoom.saturating_sub(1); }
     }
     pub fn mouse_up(&mut self, g: &mut Game, b: Mouse) {
-        self.panning = None; self.bar = None; self.moving = None; self.more.rail.drag = None; self.tag_drop(g); self.aim_drop(g);
-        if let Some((t, m)) = self.card.take() { if (m.0 - self.mouse.0).abs().max((m.1 - self.mouse.1).abs()) <= 4 { self.tech = t; if self.shift { if self.ctrl { self.put_first(g, t); } else { self.enqueue(g, t); } } } } self.sweep = None;
+        self.panning = None; self.bar = None; self.moving = None; self.more.rail.drag = None; self.more.strip_grab = None; self.tag_drop(g); self.aim_drop(g);
+        if let Some((t, m)) = self.card.take() { if (m.0 - self.mouse.0).abs().max((m.1 - self.mouse.1).abs()) <= 4 { let now = g.s.world.tick; let twice = self.more.tapped.map_or(false, |x| x.0 == t && now < x.1 + 30); self.more.tapped = (!twice).then_some((t, now)); self.tech = t; if self.shift && self.ctrl { self.put_first(g, t); } else if self.shift || twice { self.enqueue(g, t); } } } self.sweep = None;
         let pl = &mut g.s.player;
         match b { Mouse::Right => { pl.right = false; pl.throwing = None; } Mouse::Left => { pl.left = false; pl.last_built = None; pl.line = None; pl.planning = None; } Mouse::Middle => {} }
         pl.same_press = false;
         let Some((from, right)) = self.select else { return };
+        self.aim(g);
         if right != (b == Mouse::Right) || b == Mouse::Middle { return; }
         self.select = None;
         let mut t = g.tool();
@@ -595,9 +608,11 @@ impl Ui {
         if t == Tool::Upgrade && right { t = Tool::Downgrade; }
         let a = g.s.player.aim;
         if t == Tool::Spider { let r = if self.more.chart && from == (a.0.div_euclid(T), a.1.div_euclid(T)) { (8 * T / self.map_zoom).max(2 * T) } else { 0 }; g.pick_spiders((from.0 * T - r, from.1 * T - r), (a.0 + r, a.1 + r), self.shift); return; }
-        let made = g.use_tool(t, self.shift || (right && t != Tool::Downgrade), from, (a.0.div_euclid(T), a.1.div_euclid(T)));
+        let made = g.use_tool(t, other_way(t, right, self.shift, self.ctrl), from, (a.0.div_euclid(T), a.1.div_euclid(T)));
         if let Some(pr) = made {
-            if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { g.s.player.tool = Tool::None; self.show(Open::Draft); self.more.no_tiles = !pr.parts.is_empty(); self.draft = Some(pr); self.draft_of = None; }
+            // With Shift the new blueprint is in the hand at once, without its window.
+            if t == Tool::NewPrint && self.shift { let id = g.s.player.plans.file(crate::sheets::Sheet::new(crate::sheets::What::Print(pr), None)); g.s.player.tool = Tool::Print(id); }
+            else if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { g.s.player.tool = Tool::None; self.show(Open::Draft); self.more.no_tiles = !pr.parts.is_empty(); self.draft = Some(pr); self.draft_of = None; }
             else { g.keep_clip(pr); g.s.player.tool = Tool::Paste; }
         }
     }
@@ -627,6 +642,7 @@ impl Ui {
         if !right && g.paver().is_some() && (force > 0 || self.afar() || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.planning = Some(force); g.plan_brush(); return; }
         if !right && g.track_in_hand().is_some() { g.rail_click(self.shift, self.ctrl || self.afar()); return; }
         if !right && g.car_in_hand().is_some() && !self.ctrl && !self.shift { if self.afar() { g.say("Things can't be placed from afar"); } else { g.place_coach(); } return; }
+        if self.shift && !self.ctrl && g.copy_coach(right, self.afar()) { return; }
         if let Some(c) = g.coach_under(ax, ay) { if !right && g.ghost().is_none() && !self.shift { if self.ctrl { self.quick_car(g, c, false); } else if self.afar() || g.car_near(c) { self.show(Open::Coach(c)); } else { g.say("Too far away to open: walk closer"); } return; } if right && self.ctrl { self.quick_car(g, c, true); return; } }
         let id = g.entity_under(ax, ay);
         let reach = id != 0 && self.touch(g, id);
@@ -647,6 +663,8 @@ impl Ui {
             return;
         }
         if g.hand_uses() == Some(right) { g.use_hand(); g.s.player.throwing = g.s.player.hand.get().filter(|_| right); return; }
+        if right && !self.afar() && (id == 0 || kind.map_or(false, |k| matches!(k, Kind::Belt | Kind::Pole))) && g.robot_near(ax, ay + T).is_some() && g.catch_robot(ax, ay + T) { return; }
+        if !right && !self.afar() && id == 0 && g.s.player.hand.get().map_or(false, |i| g.p.items[i as usize].robot.is_some()) { g.release_robot(ax, ay + T); return; }
         if right { if !g.minable(ax, ay) { g.say(if World::ix(ax.div_euclid(T), ay.div_euclid(T)).map_or(false, |i| g.s.world.ore[i].n > 0 && g.s.world.ore[i].item == g.p.uranium) { "Uranium ore can't be mined by hand: it takes an electric mining drill and sulfuric acid" } else { "Nothing to mine there" }); } g.s.player.right = true; return; }
         if let (Some(k), true) = (g.corpse_under(), g.s.player.hand.n == 0) { let c = &g.s.combat.corpses[k]; let at = (c.x, c.y); if g.dist_to(at.0, at.1) <= g.p.character.reach * T { self.show(Open::Body(at.0, at.1)); } else { g.say("Too far away to open: walk closer"); } return; }
         if id == 0 && !building && self.open_ghost(g, (ax.div_euclid(T), ay.div_euclid(T))) { return; }
@@ -668,6 +686,8 @@ impl Ui {
         let p = g.p.clone();
         match act {
             Act::Menu(m) => self.menu_press(g, m),
+            Act::Strip(a) => self.strip_press(a),
+            Act::HelpPage(k) => self.more.help = k,
             Act::Panel | Act::Look(_) | Act::Rack | Act::Alarm | Act::Followers => {}
             Act::Body(i) => if let Open::Body(x, y) = self.open { g.body_click((x, y), i, right, self.shift, self.ctrl); if g.body_at((x, y)).is_none() { self.show(Open::None); } },
             Act::Alert(a, i) => self.alert_click(g, a, i, right),
@@ -697,6 +717,7 @@ impl Ui {
                 let held = match g.s.player.tool { Tool::None => g.s.player.hand.get().map(Link::Item), Tool::Ghost(i) => Some(Link::Item(i)), t => Some(Link::Tool(t)) };
                 match (g.s.player.quick[k], held) {
                     (Some(l), _) => self.take(g, l, right),
+                    (None, Some(Link::Tool(Tool::Spider))) if !g.s.garage.picked.is_empty() => { let n = g.store_remote(); g.s.player.quick[k] = Some(Link::Spiders(n)); }
                     (None, Some(l)) if !matches!(l, Link::Tool(Tool::Paste)) => g.s.player.quick[k] = Some(l),
                     (None, None) => { self.pick = Some(Pick::Quick(k)); self.search.clear(); }
                     _ => {}
@@ -709,6 +730,7 @@ impl Ui {
             Act::Span(k) => { self.span = k; self.rows = [0; 3]; }
             Act::ListBar(i) => self.jump_list(g, i),
             Act::Focus(Field::Name) if matches!(self.open, Open::Car(_)) => { if let Open::Car(id) = self.open { if let Some(c) = g.car(id) { self.search = c.name.clone(); } } self.field = Some(Field::Name); if right { self.search.clear(); } }
+            Act::Focus(Field::Exchange) => { self.search = self.exchange_text(); self.field = Some(Field::Exchange); self.all = true; }
             Act::Focus(f @ (Field::Seed | Field::File)) => { self.search = if f == Field::File { self.more.file.clone() } else { self.more.making.as_ref().map_or(String::new(), |m| m.seed.to_string()) }; self.field = Some(f); self.all = !self.search.is_empty(); }
             Act::Focus(Field::Amount) => if let Some(k) = self.asking { self.ask_click(g, self.more.section, k, false); },
             Act::Focus(Field::Most) => { let most = self.asker().zip(self.asking).and_then(|(w, k)| g.sections(w).get(self.more.section)?.asks.get(k)?.max); self.search = most.map_or(String::new(), |m| m.to_string()); self.field = Some(Field::Most); self.all = most.is_some(); }
@@ -731,10 +753,11 @@ impl Ui {
             Act::Choose(i) => { let e = p.items[i as usize].place; match self.pick {
                 Some(Pick::Quick(k)) => g.s.player.quick[k] = Some(Link::Item(i)),
                 Some(Pick::Only(k)) if k >= 100 => { let l = &mut g.decon_of(self.more.planner).tiles; if !l.contains(&i) { if k - 100 < l.len() { l[k - 100] = i; } else { l.push(i); } } }
+                Some(Pick::Only(k)) if g.make(i).is_some() => { let d = g.decon_of(self.more.planner); if !d.cars.contains(&i) { if let Some(c) = k.checked_sub(d.only.len()).and_then(|k| d.cars.get_mut(k)) { *c = i; } else { d.cars.push(i); } } }
                 Some(Pick::Only(k)) => if let Some(e) = e { let l = &mut g.decon_of(self.more.planner).only; if k < l.len() { l[k] = e; } else { l.push(e); } },
                 Some(Pick::From(k)) => { let to = e.and_then(|e| better(&p, e)).and_then(|e| p.ents[e as usize].item); let l = g.pairs_of(self.more.planner); if k < l.len() { l[k] = (i, to); } else { l.push((i, to)); } }
                 Some(Pick::To(k)) => if let Some(r) = g.pairs_of(self.more.planner).get_mut(k) { r.1 = Some(i); },
-                Some(Pick::SheetIcon(_) | Pick::Answer(_)) => self.lib_choose(g, i),
+                Some(Pick::SheetIcon(_)) => self.lib_choose(g, i),
                 Some(Pick::Set(k)) => if let Open::Entity(id) = self.open {
                     let one = g.s.world.get(id).map_or(false, |e| p.ents[e.p as usize].kind == Kind::Splitter);
                     g.adjust(id, |s| { if one && s.prio[1] == 0 { s.prio[1] = -1; } s.filters.retain(|x| *x != i); if k < s.filters.len() { s.filters[k] = i; } else { s.filters.push(i); } });
@@ -758,7 +781,7 @@ impl Ui {
             Act::DropDraft => { if let Some(i) = self.draft_of { let gone = g.s.player.plans.throw(i); self.unpin(g, &gone); } self.draft = None; self.show(Open::Library); }
             Act::UpgradeDraft => if let Some(d) = &mut self.draft { g.upgrade_print(d); },
             Act::Rule(k, to) => { let l = g.pairs_of(self.more.planner); if right { if k < l.len() { l.remove(k); } } else if !to || k < l.len() { self.pick = Some(if to { Pick::To(k) } else { Pick::From(k) }); self.search.clear(); } }
-            Act::Filter(k) => if right { let d = g.decon_of(self.more.planner); if k >= 100 { if k - 100 < d.tiles.len() { d.tiles.remove(k - 100); } } else if k < d.only.len() { d.only.remove(k); } } else { self.pick = Some(Pick::Only(k)); self.search.clear(); },
+            Act::Filter(k) => if right { let d = g.decon_of(self.more.planner); if k >= 100 { if k - 100 < d.tiles.len() { d.tiles.remove(k - 100); } } else if k < d.only.len() { d.only.remove(k); } else if k - d.only.len() < d.cars.len() { let n = d.only.len(); d.cars.remove(k - n); } } else { self.pick = Some(Pick::Only(k)); self.search.clear(); },
             Act::DraftIcon(k) => if right { if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons.remove(k); } } } else { self.pick = Some(Pick::Icon(k)); self.search.clear(); },
             Act::Wild => g.decon_of(self.more.planner).wild ^= true,
             Act::Pick(r) => if let Open::Entity(id) = self.open { if self.held_back(g, id) { return; } set_recipe(g, id, r); },
@@ -774,6 +797,7 @@ impl Ui {
             Act::Rid => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.trash = !s.trash); },
             Act::Except(on) => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.except = on); },
             Act::Side(io, to) => if let Open::Entity(id) = self.open { g.adjust(id, |s| { s.prio[io] = to; if io == 1 && to == 0 { s.filters.clear(); } }); },
+            Act::Berth(k, d) => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.berths[k] = (s.berths[k] as i32 + d).clamp(0, 350) as u16); },
             Act::Hand(d) => if let Open::Entity(id) = self.open { let most = g.s.world.get(id).map_or(1, |e| g.hand_size(&p.ents[e.p as usize])) as i32; g.adjust(id, |s| { let now = if s.hand == 0 { most } else { s.hand as i32 }; let to = (now + d as i32).clamp(1, most); s.hand = if to == most { 0 } else { to as u8 }; }); },
             Act::Flush => if let Open::Entity(id) = self.open { g.flush(id); },
             Act::Limit => if let Open::Entity(id) = self.open { if self.limiting || right { g.adjust(id, |s| s.limit = None); self.limiting = false; } else { self.limiting = true; } },
@@ -905,12 +929,13 @@ impl Ui {
             Link::Item(i) => {
                 let name = g.p.items[i as usize].name.to_lowercase();
                 if g.s.player.count(i) == 0 && g.s.player.hand.get() != Some(i) {
-                    if self.option(1) && { let k = &g.p.items[i as usize]; k.place.is_some() || k.floor > 0 || k.fills } { self.hold(g, Tool::Ghost(i)); } else { g.say(format!("You have no {name}")); }
+                    if self.option(1) && { let k = &g.p.items[i as usize]; k.place.is_some() || k.floor > 0 || k.fills || k.vehicle.is_some() } { self.hold(g, Tool::Ghost(i)); } else { g.say(format!("You have no {name}")); }
                     return;
                 }
                 g.grab(i);
                 if half && g.s.player.hand.n > 1 { let k = g.s.player.hand.n / 2; let some = g.s.player.hand.some(k); g.s.player.hand.n -= g.s.player.stow(&g.p.clone(), some); }
             }
+            Link::Spiders(n) => { let v = g.remote(n); if v.is_empty() { g.say("The spidertrons of this remote are gone"); } self.hold(g, Tool::Spider); g.s.garage.picked = v; }
             Link::Tool(Tool::Print(i)) if half => self.open_sheet(g, i),
             Link::Tool(t) => if half { match t { Tool::Decon => self.planners(false), Tool::Upgrade => self.planners(true), _ => {} } } else { self.hold(g, t); },
         }
@@ -920,6 +945,7 @@ impl Ui {
     pub fn shortcut(&mut self, g: &mut Game, k: Glyph, right: bool) {
         let tool = |ui: &mut Ui, g: &mut Game, t: Tool| { if g.s.player.tool == t { g.s.player.tool = Tool::None; } else { ui.show(Open::None); ui.hold(g, t); } };
         match k {
+            Glyph::Import => self.lib_press(g, crate::library::Lib::Import, false), Glyph::Book => { self.show(Open::Library); self.lib_press(g, crate::library::Lib::NewBook, false); } Glyph::Logi => self.alt_key(g, "l"),
             Glyph::RedWire => self.take_wire(g, crate::circuits::Hue::Red), Glyph::GreenWire => self.take_wire(g, crate::circuits::Hue::Green), Glyph::CopperWire => self.take_wire(g, crate::circuits::Hue::Copper), Glyph::Circuit | Glyph::Robots => {}
             Glyph::Undo => g.undo(), Glyph::Redo => g.redo(), Glyph::Info => self.alt = !self.alt,
             Glyph::Copy => tool(self, g, Tool::Copy), Glyph::Cut => tool(self, g, Tool::Cut), Glyph::Print => tool(self, g, Tool::NewPrint),
@@ -960,7 +986,7 @@ impl Ui {
         let circuit = match self.field { Some(Field::Circuit(t)) => Some(t), _ => None };
         if circuit.map_or(false, |t| t.number()) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete") && !sums { self.field = None; self.all = false; }
         if self.field.is_some() && !self.ctrl && !self.alt_down {
-            let most = if self.field == Some(Field::Text) { 2_000_000 } else if circuit.is_some() { crate::circuits::LETTERS } else { 40 };
+            let most = if self.field == Some(Field::Text) { 2_000_000 } else if self.field == Some(Field::Exchange) { 4_000 } else if circuit.is_some() { crate::circuits::LETTERS } else { 40 };
             match k {
                 "enter" if circuit == Some(crate::circuit_view::Text::Num) => return self.circuit_press(g, crate::circuit_view::Do::Set, false),
                 "escape" if circuit == Some(crate::circuit_view::Text::Num) => return self.circuit_close(),
@@ -981,10 +1007,10 @@ impl Ui {
                 "a" if self.field.is_some() => { self.all = !self.text_mut().is_empty(); return; }
                 // In a text box these are about the text.
                 "c" | "x" if self.field.is_some() => { let t = self.text_mut().clone(); if !t.is_empty() { self.more.clipboard = t; if k == "x" { self.text_mut().clear(); self.typed(g); self.circuit_typed(g); } g.say("Text copied"); } return; }
-                "v" if self.field.is_some() => { let c = self.more.clipboard.clone(); let most = match self.field { Some(Field::Text) => 2_000_000, Some(Field::Circuit(_)) => crate::circuits::LETTERS, _ => 40 }; if std::mem::take(&mut self.all) { self.text_mut().clear(); } let t = self.text_mut(); *t += &c; while t.len() > most { t.pop(); } self.typed(g); self.circuit_typed(g); return; }
+                "v" if self.field.is_some() => { let c = self.more.clipboard.clone(); let most = match self.field { Some(Field::Text) => 2_000_000, Some(Field::Exchange) => 4_000, Some(Field::Circuit(_)) => crate::circuits::LETTERS, _ => 40 }; if std::mem::take(&mut self.all) { self.text_mut().clear(); } let t = self.text_mut(); *t += &c; while t.len() > most { t.pop(); } self.typed(g); self.circuit_typed(g); return; }
                 "c" => return self.shortcut(g, Glyph::Copy, false), "x" => return self.shortcut(g, Glyph::Cut, false), "v" => return self.shortcut(g, Glyph::Paste, false),
                 "z" => return if self.shift { g.redo() } else { g.undo() }, "y" => return g.redo(),
-                "f" => { if matches!(self.open, Open::Character | Open::Entity(_) | Open::Tech) || self.pick.is_some() || self.more.rail.menu.is_some() || self.more.circuit.want.is_some() { self.field = Some(Field::Search); self.all = !self.search.is_empty(); } return; }
+                "f" => { if matches!(self.open, Open::Character | Open::Entity(_) | Open::Tech | Open::Stats) || self.pick.is_some() || self.more.rail.menu.is_some() || self.more.circuit.want.is_some() { self.field = Some(Field::Search); self.all = !self.search.is_empty(); } return; }
                 _ => {}
             }
         }
@@ -1004,15 +1030,15 @@ impl Ui {
             "enter" => { self.show(Open::None); self.more.far = None; self.more.chart = false; g.get_in(); }
             "e" if self.more.chart && self.open == Open::None => self.toggle_map(g),
             "e" => self.show(if self.open == Open::None { Open::Character } else { Open::None }),
-            "escape" => { if self.select.is_some() { self.select = None; } else if self.afar() && self.open == Open::None { self.toggle_map(g); } else { self.show(if self.open == Open::None { Open::Menu } else { Open::None }); } }
+            "escape" => { if self.more.strip_open { self.more.strip_open = false; } else if self.select.is_some() { self.select = None; } else if self.afar() && self.open == Open::None { self.toggle_map(g); } else { self.show(if self.open == Open::None { Open::Menu } else { Open::None }); } }
             "t" => self.toggle(g, Open::Tech), "p" => self.toggle(g, Open::Stats), "b" => self.toggle(g, Open::Library),
             "up" | "down" | "left" | "right" | "pageup" | "pagedown" | "home" | "end" => {
                 let (dx, dy): (i32, i32) = match k { "up" => (0, 1), "down" => (0, -1), "left" => (1, 0), "right" => (-1, 0), "pageup" => (0, 6), "pagedown" => (0, -6), "home" => (99, 99), _ => (0, -99) };
                 if self.open == Open::Draft { self.nudge(-dx.signum(), -dy.signum()); return; }
                 match self.open { Open::Stats | Open::Power(_) => { let i = self.list_side(g); self.move_list(g, i, -dy); } Open::Tech => self.move_tree(&g.p, dx * 95, dy * 84), _ => self.pan_view(dx * 60, dy * 60) }
             }
-            "g" => { if !g.couple() { g.say("Point at a train, or ride in it, to couple it"); } }
-            "v" if g.ghost().is_none() && g.held_print().is_none() && (g.riding() || g.coach_under(g.s.player.aim.0, g.s.player.aim.1).is_some()) => { g.uncouple(); }
+            "j" => { if !g.couple() { g.say("Point at a train, or ride in it, to couple it"); } }
+            "k" => { if !g.uncouple() { g.say("Point at a locomotive or wagon, or ride in it, to uncouple it"); } }
             "o" => self.toggle(g, Open::Trains),
             "m" | "tab" => self.shortcut(g, Glyph::Map, false),
             "space" => g.s.player.trigger = Some(self.shift),
@@ -1030,15 +1056,16 @@ impl Ui {
                 if let Some(pr) = g.held_print_mut() { pr.turn(&p, back); }
                 else if g.turn_track(back) {}
                 else if g.car_in_hand().is_some() { g.s.player.rail.turn ^= 1; }
-                else if g.s.player.hand.get().map_or(false, |i| g.make(i).is_some()) { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; }
+                else if g.car_held().is_some() { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; }
                 else if g.ghost().is_some() { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; g.turn_line(); }
+                else if g.turn_coach() {}
                 else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && self.seen(g, id) { let back = self.shift; g.turning(id, |g| g.rotate_entity(id, back)); } else { self.turn(g, |_, d, f| ((d + by) % 4, f)); } }
             }
             d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => {
                 let i = ((d.as_bytes()[0] - b'0') as usize + 9) % 10;
                 if self.shift { self.set_bar(0, i); return; }
                 if let Some(l) = g.s.player.quick[self.shown_bar(if self.ctrl { 1.min(self.quickbars() - 1) } else { 0 }) * 10 + i] {
-                    let held = match l { Link::Item(k) => g.s.player.hand.get() == Some(k) || g.s.player.tool == Tool::Ghost(k), Link::Tool(t) => g.s.player.tool == t };
+                    let held = match l { Link::Item(k) => g.s.player.hand.get() == Some(k) || g.s.player.tool == Tool::Ghost(k), Link::Tool(t) => g.s.player.tool == t, Link::Spiders(n) => g.s.player.tool == Tool::Spider && g.remote(n) == g.s.garage.picked };
                     if held { g.put_hand_away(); g.s.player.tool = Tool::None; } else { self.take(g, l, false); }
                 }
             }

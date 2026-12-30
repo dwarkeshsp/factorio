@@ -102,7 +102,7 @@ impl Game {
         b.at = None; b.flare = 0;
         true
     }
-    fn let_go(&mut self, b: &mut Barrel) { if b.flare != 0 { for f in self.s.combat.flares.iter_mut() { if f.id == b.flare { f.taken = false; } } } b.at = None; b.flare = 0; }
+    pub fn let_go(&mut self, b: &mut Barrel) { if b.flare != 0 { for f in self.s.combat.flares.iter_mut() { if f.id == b.flare { f.taken = false; } } } b.at = None; b.flare = 0; }
     /// The nearest nest or worm on the map that the shells already in the air will not finish off, with a little to spare.
     fn far_foe(&self, from: (i32, i32), range: i32) -> Option<(i32, i32)> {
         let c = &self.s.combat;
