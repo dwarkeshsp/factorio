@@ -115,6 +115,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 for i in 0..=print.w { cv.rect(x0 + i * z, y0, 1, print.h * z, [255, 255, 255, 18]); } for j in 0..=print.h { cv.rect(x0, y0 + j * z, print.w * z, 1, [255, 255, 255, 18]); }
                 crate::overlay::floors(cv, sp, p, &print.tiles, x0, y0, z, 255, None);
                 crate::overlay::parts(cv, sp, p, &print.parts, x0, y0, z, &|_| (255, None));
+                crate::train_view::planned(cv, sp, p, &print.coaches, x0, y0, z, 255, None);
                 crate::vehicle_view::planned(cv, sp, p, &print.cars, x0, y0, z, &|_| (255, None));
                 if let Some(q) = print.grid { cv.frame(x0 - q.ox * z, y0 - q.oy * z, q.w * z, q.h * z, 2, rgb(0xffd75a)); }
                 cv.clip = (0, 0, cv.w, cv.h);

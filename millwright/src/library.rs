@@ -15,7 +15,7 @@ pub enum Lib {
     Into(Option<usize>), Here, Take(usize), Copy(usize), Throw(usize), UpgradeAll(usize), String(usize),
     /** The player's own sheets, or those of this game. */ Shelf(bool), NewBook, NewDecon, NewUpgrade, Import, Read,
     /// The blueprint being set up.
-    DraftString, DraftCopy, Tiles, Modules, Part(usize), Snap, Fixed, Cell(u8, i32), Params, Setup, Param(usize), Of(usize), Order(usize),
+    DraftString, DraftCopy, Tiles, Cars, Modules, Part(usize), Snap, Fixed, Cell(u8, i32), Params, Setup, Param(usize), Of(usize), Order(usize),
     /// Planners: which list says all but these, how floors are treated, and keeping one in the library.
     Except, TilesExcept, Sort(usize), TileMode(u8), Keep,
     /// The answers for a blueprint that asks.
@@ -123,12 +123,13 @@ impl Ui {
         let by = y + 462;
         if self.more.params { self.params(g, d, x, y, v); }
         else {
-            label(v, x + 14, y + 126, true, SOFT, format!("{} things, {} by {} tiles", d.parts.len() + d.cars.len() + if self.more.no_tiles { 0 } else { d.tiles.len() }, d.w, d.h));
+            label(v, x + 14, y + 126, true, SOFT, format!("{} things, {} by {} tiles", d.parts.len() + if self.more.no_cars { 0 } else { d.cars.len() + d.coaches.len() } + if self.more.no_tiles { 0 } else { d.tiles.len() }, d.w, d.h));
             let things = self.totals(g, d);
             for (k, (item, n, _)) in things.iter().take(28).enumerate() { v.push(Elem::Slot { r: R::new(x + 14 + k as i32 % 7 * 42, y + 146 + k as i32 / 7 * 42, S, S), item: Some(*item), n: *n, act: Act::Lib(Lib::Part(k)), dim: false, mark: false }); }
             label(v, x + 14, y + 314, false, SOFT, "Right-click one: leave all of them out");
-            if !d.tiles.is_empty() { tab(v, x + 14, y + 336, 142, &format!("Floors: {}", if self.more.no_tiles { "no" } else { "yes" }), Act::Lib(Lib::Tiles), !self.more.no_tiles); }
-            if d.parts.iter().any(|g| !g.mods.is_empty()) { tab(v, x + 160, y + 336, 142, &format!("Modules: {}", if self.more.no_mods { "no" } else { "yes" }), Act::Lib(Lib::Modules), !self.more.no_mods); }
+            if !d.tiles.is_empty() { tab(v, x + 14, y + 336, 94, &format!("Floors: {}", if self.more.no_tiles { "no" } else { "yes" }), Act::Lib(Lib::Tiles), !self.more.no_tiles); }
+            if d.parts.iter().any(|g| !g.mods.is_empty()) { tab(v, x + 111, y + 336, 94, &format!("Modules: {}", if self.more.no_mods { "no" } else { "yes" }), Act::Lib(Lib::Modules), !self.more.no_mods); }
+            if !d.cars.is_empty() || !d.coaches.is_empty() { tab(v, x + 208, y + 336, 94, &format!("Vehicles: {}", if self.more.no_cars { "no" } else { "yes" }), Act::Lib(Lib::Cars), !self.more.no_cars); }
             tab(v, x + 14, y + 366, 142, &format!("Snap to grid: {}", if d.grid.is_some() { "on" } else { "off" }), Act::Lib(Lib::Snap), d.grid.is_some());
             if let Some(q) = d.grid {
                 tab(v, x + 160, y + 366, 142, if q.fixed { "Grid: of the world" } else { "Grid: of the first" }, Act::Lib(Lib::Fixed), q.fixed);
@@ -142,7 +143,7 @@ impl Ui {
                 label(v, x + 14, y + 430, false, SOFT, if q.fixed { format!("Shift+arrows: shift the things ({}, {}).  Ctrl: the grid ({}, {})", q.ox, q.oy, q.dx, q.dy) } else { format!("Shift+arrows: shift the things in the grid ({}, {})", q.ox, q.oy) });
             }
         }
-        let mut shown = d.clone(); if self.more.no_tiles { shown.tiles.clear(); } if self.more.no_mods { for g in &mut shown.parts { g.mods.clear(); } }
+        let mut shown = d.clone(); if self.more.no_cars { shown.cars.clear(); shown.coaches.clear(); } if self.more.no_tiles { shown.tiles.clear(); } if self.more.no_mods { for g in &mut shown.parts { g.mods.clear(); } }
         v.push(Elem::Plan { r: R::new(x + 320, y + 42, 386, 382), print: shown });
         let mut bx = x + 14;
         for (w, t, act) in [(80, if self.draft_of.is_some() { "Delete" } else { "Discard" }, Act::DropDraft), (140, "Upgrade its things", Act::UpgradeDraft), (70, "String", Act::Lib(Lib::DraftString)), (100, if self.more.params { "Setup" } else { "Parameters" }, Act::Lib(if self.more.params { Lib::Setup } else { Lib::Params }))] { button(v, bx, by, w, t, act); bx += w + 6; }
@@ -152,9 +153,9 @@ impl Ui {
     /// Everything a print takes, and what kind of thing each is: a building, a module or a floor.
     fn totals(&self, g: &Game, d: &Print) -> Vec<(Id, u32, u8)> {
         let mut t: Vec<(Id, u32, u8)> = d.count().iter().filter_map(|(e, n)| g.p.ents[*e as usize].item.map(|i| (i, *n, 0))).collect();
-        t.extend(crate::motorpool::count_cars(&d.cars).into_iter().map(|(i, n)| (i, n, 3)));
         if !self.more.no_mods { t.extend(d.modules().iter().map(|(i, n)| (*i, *n, 1))); }
         if !self.more.no_tiles { t.extend(d.floors().iter().map(|(i, n)| (*i, *n, 2))); }
+        if !self.more.no_cars { t.extend(crate::motorpool::count_cars(&d.cars).into_iter().chain(d.count_coaches()).map(|(i, n)| (i, n, 3))); }
         t
     }
     /// What the blueprint is to ask for each time it is placed.
@@ -337,8 +338,9 @@ impl Ui {
         match a {
             Lib::DraftCopy => { let within = self.draft_of.and_then(|i| g.s.player.plans.shelf.get(&i)).and_then(|s| s.within); g.s.player.plans.file(Sheet::new(What::Print(d.clone()), within)); g.say("Copied: the copy lies beside it in the library"); }
             Lib::Tiles => self.more.no_tiles = !self.more.no_tiles,
+            Lib::Cars => self.more.no_cars = !self.more.no_cars,
             Lib::Modules => self.more.no_mods = !self.more.no_mods,
-            Lib::Part(k) => if let (true, Some((i, _, what))) = (right, things.get(k).copied()) { match what { 0 => { let e = g.p.items[i as usize].place; d.parts.retain(|x| Some(x.p) != e); } 1 => for x in &mut d.parts { x.mods.retain(|m| *m != i); }, 3 => d.cars.retain(|c| c.item != i), _ => d.tiles.retain(|t| t.2 != i) } d.square(&g.p); },
+            Lib::Part(k) => if let (true, Some((i, _, what))) = (right, things.get(k).copied()) { match what { 0 => { let e = g.p.items[i as usize].place; d.parts.retain(|x| Some(x.p) != e); } 1 => for x in &mut d.parts { x.mods.retain(|m| *m != i); }, 3 => { d.cars.retain(|c| c.item != i); d.coaches.retain(|c| c.set.item != i); } _ => d.tiles.retain(|t| t.2 != i) } d.square(&g.p); },
             Lib::Snap => d.grid = if d.grid.is_some() { None } else { Some(Grid { w: d.w.max(1), h: d.h.max(1), ..Default::default() }) },
             Lib::Fixed => if let Some(q) = &mut d.grid { q.fixed = !q.fixed; },
             Lib::Cell(k, by) => if let Some(q) = &mut d.grid { let n = if k == 0 { &mut q.w } else { &mut q.h }; *n = (*n + if self.shift { 5 * by } else { by }).clamp(1, 1000); },
@@ -354,7 +356,7 @@ impl Ui {
         }
     }
     /// The draft without what was left out.
-    pub fn trimmed(&self, p: &Protos) -> Option<Print> { let mut d = self.draft.clone()?; if self.more.no_tiles { d.tiles.clear(); } if self.more.no_mods { for g in &mut d.parts { g.mods.clear(); } } d.square(p); Some(d) }
+    pub fn trimmed(&self, p: &Protos) -> Option<Print> { let mut d = self.draft.clone()?; if self.more.no_cars { d.cars.clear(); d.coaches.clear(); } if self.more.no_tiles { d.tiles.clear(); } if self.more.no_mods { for g in &mut d.parts { g.mods.clear(); } } d.square(p); Some(d) }
     /// The text of a box that keeps its text elsewhere, when it is clicked.
     pub fn text_of(&self, g: &Game, f: Field) -> Option<String> {
         let q = |k: usize| self.draft.as_ref().and_then(|d| d.params.get(k));

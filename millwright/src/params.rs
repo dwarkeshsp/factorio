@@ -30,6 +30,20 @@ impl Walk<'_> {
         for i in t.only.values_mut() { self.item(i, "a filter"); }
         for a in t.asks.iter_mut().flat_map(|s| &mut s.asks) { self.item(&mut a.item, "a request"); self.count(&mut a.min, "a request"); if let Some(m) = &mut a.max { self.count(m, "the most of a request"); } }
     }
+    /// The filters of a wagon, the fuel of a locomotive and the stations and conditions of its schedule.
+    fn coach(&mut self, c: &mut crate::train_plans::CoachPlan) {
+        use crate::dispatch::{Place, What};
+        for i in c.set.sieve.iter_mut().flatten() { self.item(i, "a filter"); }
+        for f in &mut c.fuel { self.item(&mut f.0, "the fuel of a train"); self.count(&mut f.1, "the fuel of a train"); }
+        for o in &mut c.set.plan.orders {
+            if let Place::Named(n) = &mut o.to { self.text(n, "a station of a schedule"); }
+            for t in &mut o.waits { match &mut t.what {
+                What::Items(k) | What::Fluid(k) | What::AnyFuel(k) | What::AllFuel(k) | What::Circuit(k) => self.cond(k, "a condition of a schedule"),
+                What::StopFull(n) | What::StopFree(n) | What::At(n) | What::NotAt(n) => self.text(n, "a station of a schedule"),
+                _ => {}
+            } }
+        }
+    }
     fn building(&mut self, ent: Id, set: &mut Settings) {
         if let Some(r) = set.recipe {
             let was = self.p.recipes[r as usize].item; let mut to = was;
@@ -82,6 +96,7 @@ impl Print {
         let mut f = |a: Asked, at: &'static str| { m.entry(a).or_insert((at, 0)).1 += 1; a };
         for g in &self.parts { Walk { p, f: &mut f }.building(g.p, &mut g.set.clone()); }
         for c in &self.cars { Walk { p, f: &mut f }.car(&mut c.trim.clone()); }
+        for c in &self.coaches { Walk { p, f: &mut f }.coach(&mut c.clone()); }
         m
     }
     pub fn askable(&self, p: &Protos) -> Vec<Asked> { self.asks(p).into_keys().collect() }
@@ -92,6 +107,7 @@ impl Print {
         let mut f = |a: Asked, _: &'static str| to.get(&a).copied().unwrap_or(a);
         for g in &mut d.parts { Walk { p, f: &mut f }.building(g.p, &mut g.set); }
         for c in &mut d.cars { Walk { p, f: &mut f }.car(&mut c.trim); }
+        for c in &mut d.coaches { Walk { p, f: &mut f }.coach(c); }
         for i in &mut d.icons { Walk { p, f: &mut f }.item(i, ""); }
         d
     }

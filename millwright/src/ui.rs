@@ -129,7 +129,7 @@ pub struct More {
     pub rows: u8, pub bars: [usize; 2], pub options: u32,
     pub folder: Option<usize>, pub planner: Option<usize>, pub sure: Option<usize>,
     /// Left out of the blueprint being set up; its questions are shown instead of its parts.
-    pub no_tiles: bool, pub no_mods: bool, pub params: bool,
+    pub no_tiles: bool, pub no_mods: bool, pub no_cars: bool, pub params: bool,
     /// The string in the window for them, what was last copied from a text box, and the blueprint waiting for answers.
     pub text: String, pub clipboard: String, pub asking: Option<crate::library::Asking>,
 }
@@ -613,7 +613,7 @@ impl Ui {
         if let Some(pr) = made {
             // With Shift the new blueprint is in the hand at once, without its window.
             if t == Tool::NewPrint && self.shift { let id = g.s.player.plans.file(crate::sheets::Sheet::new(crate::sheets::What::Print(pr), None)); g.s.player.tool = Tool::Print(id); }
-            else if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { g.s.player.tool = Tool::None; self.show(Open::Draft); self.more.no_tiles = !pr.parts.is_empty(); self.draft = Some(pr); self.draft_of = None; }
+            else if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { g.s.player.tool = Tool::None; self.show(Open::Draft); self.more.no_tiles = !pr.parts.is_empty() || !pr.cars.is_empty() || !pr.coaches.is_empty(); self.draft = Some(pr); self.draft_of = None; }
             else { g.keep_clip(pr); g.s.player.tool = Tool::Paste; }
         }
     }
@@ -677,7 +677,7 @@ impl Ui {
         else if g.hand_uses() == Some(true) { g.say("Right-click to use this"); }
     }
     /// Open a window, or close them all.
-    pub fn show(&mut self, o: Open) { self.leave_tag(); self.remember(o); self.more.ahead.clear(); self.more.shelf = 0; self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0; 3]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; self.more.circuit = Default::default(); let map = self.more.rail.map && matches!(o, Open::Coach(_)); self.more.rail = crate::train_ui::RailUi { map, zoom: self.more.rail.zoom, ..Default::default() }; self.more.sure = None; self.more.params = false; self.more.no_tiles = false; self.more.no_mods = false; if o != Open::Answers { self.more.asking = None; } if o != Open::World { self.more.making = None; self.more.glimpse = None; } }
+    pub fn show(&mut self, o: Open) { self.leave_tag(); self.remember(o); self.more.ahead.clear(); self.more.shelf = 0; self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0; 3]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; self.more.circuit = Default::default(); let map = self.more.rail.map && matches!(o, Open::Coach(_)); self.more.rail = crate::train_ui::RailUi { map, zoom: self.more.rail.zoom, ..Default::default() }; self.more.sure = None; self.more.params = false; self.more.no_tiles = false; self.more.no_mods = false; self.more.no_cars = false; if o != Open::Answers { self.more.asking = None; } if o != Open::World { self.more.making = None; self.more.glimpse = None; } }
 
     pub fn press(&mut self, g: &mut Game, act: Act, b: Mouse) {
         let right = b == Mouse::Right;
@@ -754,7 +754,7 @@ impl Ui {
             Act::Choose(i) => { let e = p.items[i as usize].place; match self.pick {
                 Some(Pick::Quick(k)) => g.s.player.quick[k] = Some(Link::Item(i)),
                 Some(Pick::Only(k)) if k >= 100 => { let l = &mut g.decon_of(self.more.planner).tiles; if !l.contains(&i) { if k - 100 < l.len() { l[k - 100] = i; } else { l.push(i); } } }
-                Some(Pick::Only(k)) if g.make(i).is_some() => { let d = g.decon_of(self.more.planner); if !d.cars.contains(&i) { if let Some(c) = k.checked_sub(d.only.len()).and_then(|k| d.cars.get_mut(k)) { *c = i; } else { d.cars.push(i); } } }
+                Some(Pick::Only(k)) if g.make(i).is_some() || crate::trains::car_kind(&g.p, i).is_some() => { let d = g.decon_of(self.more.planner); if !d.cars.contains(&i) { if let Some(c) = k.checked_sub(d.only.len()).and_then(|k| d.cars.get_mut(k)) { *c = i; } else { d.cars.push(i); } } }
                 Some(Pick::Only(k)) => if let Some(e) = e { let l = &mut g.decon_of(self.more.planner).only; if k < l.len() { l[k] = e; } else { l.push(e); } },
                 Some(Pick::From(k)) => { let to = e.and_then(|e| better(&p, e)).and_then(|e| p.ents[e as usize].item); let l = g.pairs_of(self.more.planner); if k < l.len() { l[k] = (i, to); } else { l.push((i, to)); } }
                 Some(Pick::To(k)) => if let Some(r) = g.pairs_of(self.more.planner).get_mut(k) { r.1 = Some(i); },

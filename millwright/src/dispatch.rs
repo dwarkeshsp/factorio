@@ -209,6 +209,8 @@ impl Game {
     /// A tick of a train that runs by itself.
     pub fn run_train(&mut self, t: &mut Train) {
         let now = self.s.world.tick;
+        // One that is to be taken away comes to a stand and stays.
+        if !self.s.trains.marked.is_empty() && t.cars.iter().any(|c| self.s.trains.marked.contains(&c.id)) { if t.speed > 0 { let (d, _) = self.drive(t, false); let v = (t.speed - d.brake).max(0); self.coast(t, v); } return; }
         match t.doing {
             Doing::Stop => {
                 let ready = match self.order_of(t) { Some(o) => self.holds(t, &o.waits, None, false), None => true };
