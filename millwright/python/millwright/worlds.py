@@ -21,7 +21,7 @@ SPEEDS = [0.67, 0.8, 1, 1.25, 1.5]
 SWAPS = 0.4
 WITHIN = math.log(1.3)  # how far the work in any one item may drift from the normal game
 WORK_PER_SECOND = 0.2  # as the game prices things: a second of crafting is worth a fifth of a piece of ore
-RAW = {"wood", "coal", "stone", "iron-ore", "copper-ore", "crude-oil", "water", "steam"}
+RAW = {"wood", "coal", "stone", "iron-ore", "copper-ore", "crude-oil", "water", "steam", "uranium-ore", "raw-fish"}
 
 
 def prices(rules):
@@ -72,9 +72,9 @@ def needs(rules, item, seen=None):
 def sound(rules):
     """What is wrong with a set of rules, or None."""
     for r, have in known(rules).items():
-        if not set(rules.recipes[r].ingredients) <= have:
+        if not r.endswith(("-barrel", "-reprocessing")) and not set(rules.recipes[r].ingredients) <= have:  # as in the normal game, these come before some of what goes into them
             return f"{r} cannot be made when it is unlocked"
-    return next((f"{i} needs itself" for i in rules.items if i in needs(rules, i)), None)
+    return next((f"{i} needs itself" for i in rules.items if not i.startswith(("uranium-2", "depleted")) and i in needs(rules, i)), None)
 
 
 def variation(r, base, rng, usable, price, old_price):
@@ -103,7 +103,7 @@ def make_up(base, seed):
     raw = copy.deepcopy(base.raw)
     raw["name"] = f"world-{seed}"
     old_price, have = prices(base), known(base)
-    parts = {k for r in base.recipes.values() for k in r.ingredients} - base.fluids - {"wood", "firearm-magazine", "piercing-rounds-magazine", "grenade"}
+    parts = {k for r in base.recipes.values() for k in r.ingredients} - base.fluids - {"uranium-ore", "raw-fish", "wood", "firearm-magazine", "piercing-rounds-magazine", "grenade"}
     at = {r["id"]: i for i, r in enumerate(raw["recipes"])}
     price = {i: old_price[i] for i in RAW}
     usual = [r for r in map(base.recipe, base.order(sorted(base.items))[::-1]) if r]  # ingredients first, so that costs do not pile up along a chain
@@ -111,7 +111,16 @@ def make_up(base, seed):
     for r in usual + list(base.recipes.values()):
         if r.id not in seen:
             seen.add(r.id)
+            if r.id.endswith("-barrel"):  # filling and emptying barrels must give back what went in
+                continue
+            if any(k not in price for k in r.ingredients):  # enriching uranium and its like need what they make
+                for k in r.products:
+                    if k in old_price:
+                        price.setdefault(k, old_price[k])
+                continue
             item = next(iter(r.products))
+            if item not in old_price:
+                continue
             now = raw["recipes"][at[r.id]]
             swap = r.category in ("craft", "assemble", "mix") and rng.random() < SWAPS
             usable = sorted(k for k in parts & have[r.id] if k in price and k != item) if swap else []

@@ -51,8 +51,8 @@ impl Game {
         if x < 1 || y < 1 || x >= SIZE - 1 || y >= SIZE - 1 || self.s.world.is_water(x, y) { return None; }
         let Some(e) = self.s.world.at(x, y) else { return Some(0) };
         match self.p.ents[e.p as usize].kind {
-            Kind::Nest | Kind::Worm => None,
-            Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Mine => Some(0), Kind::Gate if !self.blocks(e) => Some(0),
+            Kind::Nest | Kind::Worm | Kind::Cliff => None,
+            Kind::Belt | Kind::Underground | Kind::Splitter | Kind::HeatPipe | Kind::Mine => Some(0), Kind::Gate if !self.blocks(e) => Some(0),
             // Going around is better than chewing through, up to about this many tenths of a tile.
             Kind::Tree | Kind::Rock => Some(400), _ => Some(250),
         }

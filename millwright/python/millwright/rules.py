@@ -19,7 +19,7 @@ class Rules:
         """The usual way to make an item: the recipe named after it, or the first whose main product it is. None for raw materials."""
         if item in self.recipes:
             return self.recipes[item]
-        return next((r for r in self.recipes.values() if item in r.products and len(r.products) == 1), next((r for r in self.recipes.values() if item in r.products), None))
+        return next((r for r in self.recipes.values() if item in r.products and not r.id.startswith("empty-") and len(r.products) == 1), next((r for r in self.recipes.values() if item in r.products and not r.id.startswith("empty-")), None))
 
     def order(self, goals):
         """Everything the goals need, each item before what it is made from."""

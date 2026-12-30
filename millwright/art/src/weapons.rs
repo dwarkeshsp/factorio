@@ -1,4 +1,4 @@
-//! Gates, mines, the artillery gun, robots that fight, and icons for what is shot and thrown.
+//! Gates, mines, the artillery gun and robots that fight.
 use crate::models::{pal, put, Job};
 use crate::solid::*;
 use std::f32::consts::{PI, TAU};
@@ -15,7 +15,7 @@ fn gate(open: f32) -> Solid {
     }
     s
 }
-fn mine(buried: bool) -> Solid {
+pub fn mine(buried: bool) -> Solid {
     let p = pal(); let mut s = Solid::new(); let z = if buried { -0.09 } else { 0.0 };
     let c = if buried { mat(0x6a6248, 0.05) } else { mat(0x7c7a4c, 0.35) };
     s.cyl([0.5, 0.5, z], 0.31, 0.15, 0.05, c).ring([0.5, 0.5, z + 0.13], 0.21, 0.025, p.dark).cyl([0.5, 0.5, z + 0.12], 0.1, 0.07, 0.02, p.dark);
@@ -55,27 +55,6 @@ fn fighter(kind: u32, f: u32) -> Solid {
         _ => { for x in [0.4, 0.6] { s.rod([x, 0.62, z - 0.12], [x + (0.5 - x) * 0.4, 0.86, z - 0.16], 0.03, 0.02, p.copper); } s.ball([0.5, 0.88, z - 0.16], 0.05, mat(0x9ab4ff, 0.0).clean().glow(1.6)); }
     }
     s.ball([0.5, 0.52, z + 0.18], 0.035, mat([0xffc040, 0x60d0ff, 0xff70e0][kind as usize], 0.0).clean().glow(1.2)); s
-}
-
-/// Icons by the kind the rules give, or by the item itself where one kind would not do.
-pub fn icon(id: &str, kind: &str, c: u32) -> Option<Solid> {
-    let p = pal(); let mut s = Solid::new(); let m = |k: f32| mat(c, k); let wood = mat(0x7a5230, 0.0);
-    match if matches!(id, "flamethrower" | "combat-shotgun" | "cluster-grenade" | "cliff-explosives" | "land-mine" | "artillery-shell") { id } else { kind } {
-        // Rockets lie aslant, the bomb upright and fat.
-        "missile" if id == "atomic-bomb" => { s.ell([0.5, 0.6, 0.42], [0.27, 0.27, 0.42], m(0.25).clean()).ring([0.5, 0.6, 0.42], 0.27, 0.03, p.dark).cyl([0.5, 0.6, 0.0], 0.13, 0.14, 0.02, p.dark); for i in 0..4 { let a = i as f32 * PI / 2.0 + PI / 4.0; s.rod([0.5 + a.cos() * 0.15, 0.6 + a.sin() * 0.15, 0.12], [0.5 + a.cos() * 0.33, 0.6 + a.sin() * 0.33, 0.02], 0.045, 0.04, p.iron); } s.ball([0.5, 0.86, 0.46], 0.07, p.yellow); }
-        "missile" => { let (a, b) = ([0.14, 0.82, 0.12], [0.72, 0.36, 0.42]); s.rod(a, b, 0.085, 0.085, mat(0x6d7167, 0.45)).cone([0.0; 3], 0.0, 0.0, 0.0, p.black); s.rod([0.64, 0.42, 0.38], [0.88, 0.23, 0.505], 0.1, 0.025, m(0.2).clean()); for (dx, dy) in [(0.13, 0.05), (-0.05, -0.13), (0.09, 0.14)] { s.rod([0.22, 0.76, 0.16], [0.14 + dx, 0.82 + dy, 0.12], 0.035, 0.03, m(0.2)); } s.ball([0.12, 0.84, 0.11], 0.07, p.fire); }
-        "shell" => { s.rod([0.2, 0.8, 0.12], [0.6, 0.46, 0.3], 0.13, 0.13, p.brass).rod([0.58, 0.48, 0.29], [0.86, 0.24, 0.42], 0.125, 0.02, m(0.4).clean()).rod([0.16, 0.83, 0.1], [0.19, 0.805, 0.115], 0.145, 0.145, p.dark); }
-        "artillery-shell" => { s.cyl([0.5, 0.6, 0.0], 0.24, 0.5, 0.03, m(0.5)).cone([0.5, 0.6, 0.5], 0.24, 0.05, 0.44, m(0.5)).ring([0.5, 0.6, 0.12], 0.24, 0.03, p.copper).ring([0.5, 0.6, 0.48], 0.24, 0.025, p.yellow).cyl([0.5, 0.6, 0.9], 0.055, 0.08, 0.02, p.bright); }
-        "capsule" => { s.cyl([0.5, 0.58, 0.06], 0.23, 0.42, 0.1, p.dark).cyl([0.5, 0.58, 0.16], 0.245, 0.2, 0.02, m(0.25).clean().glow(0.25)).cyl([0.5, 0.58, 0.46], 0.12, 0.12, 0.03, p.iron).ring([0.5, 0.58, 0.58], 0.08, 0.025, p.bright); for i in 0..3 { let a = i as f32 * TAU / 3.0 + 0.5; s.ball([0.5 + a.cos() * 0.24, 0.58 + a.sin() * 0.24, 0.07], 0.05, p.bright); } }
-        "launcher" => { s.tube([0.02, 0.36, 0.3], [0.98, 0.36, 0.3], 0.13, m(0.4)).tube([0.0, 0.36, 0.3], [0.1, 0.36, 0.3], 0.16, p.dark).tube([0.88, 0.36, 0.3], [1.0, 0.36, 0.3], 0.17, p.dark).rod([0.4, 0.46, 0.2], [0.36, 0.72, 0.14], 0.05, 0.05, wood).rod([0.62, 0.46, 0.2], [0.6, 0.68, 0.14], 0.05, 0.05, wood).bx([0.44, 0.16, 0.36], [0.2, 0.1, 0.18], 0.02, p.dark); }
-        "flamethrower" => { s.tube([0.0, 0.4, 0.26], [0.56, 0.4, 0.26], 0.05, p.iron).tube([0.0, 0.4, 0.26], [0.1, 0.4, 0.26], 0.09, p.dark).ball([0.0, 0.4, 0.27], 0.06, p.ember).bx([0.42, 0.32, 0.16], [0.4, 0.16, 0.2], 0.03, p.dark).tube([0.4, 0.68, 0.18], [0.84, 0.68, 0.18], 0.13, m(0.4)).rod([0.3, 0.44, 0.22], [0.42, 0.66, 0.18], 0.03, 0.03, p.copper).rod([0.82, 0.42, 0.2], [0.92, 0.56, 0.14], 0.05, 0.05, wood); }
-        "combat-shotgun" => { s.tube([0.0, 0.38, 0.26], [0.6, 0.38, 0.26], 0.055, p.dark).tube([0.0, 0.5, 0.22], [0.5, 0.5, 0.22], 0.05, p.black).rod([0.16, 0.5, 0.2], [0.38, 0.5, 0.2], 0.085, 0.085, p.dark).bx([0.5, 0.32, 0.12], [0.28, 0.2, 0.24], 0.03, p.iron).rod([0.78, 0.44, 0.2], [0.98, 0.56, 0.16], 0.075, 0.09, p.black).bx([0.52, 0.54, 0.1], [0.12, 0.2, 0.12], 0.02, p.dark); }
-        "cluster-grenade" => { for (x, y, z) in [(0.32, 0.6, 0.18), (0.68, 0.6, 0.18), (0.5, 0.42, 0.18), (0.5, 0.62, 0.46)] { s.ell([x, y, z], [0.18, 0.18, 0.2], m(0.3)).ring([x, y, z], 0.18, 0.016, p.black); } s.cyl([0.5, 0.62, 0.62], 0.06, 0.12, 0.02, p.iron).ring([0.6, 0.63, 0.7], 0.06, 0.018, p.bright); }
-        "cliff-explosives" => { s.cyl([0.5, 0.58, 0.0], 0.28, 0.56, 0.04, m(0.3)).ring([0.5, 0.58, 0.14], 0.285, 0.025, p.dark).ring([0.5, 0.58, 0.44], 0.285, 0.025, p.dark).rod([0.5, 0.58, 0.56], [0.62, 0.52, 0.8], 0.025, 0.02, wood).ball([0.63, 0.52, 0.82], 0.05, p.fire); }
-        "land-mine" => return Some(mine(false)),
-        _ => return None,
-    }
-    Some(s)
 }
 
 pub fn all(j: &mut Vec<Job>) {

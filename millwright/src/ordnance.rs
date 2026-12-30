@@ -76,6 +76,7 @@ impl Game {
         for u in units { for (k, d) in harm.each() { self.hurt_foe(Foe::Unit(u), k, d); } }
         for id in self.standing(x, y, r) { if !spares || !self.s.world.get(id).map_or(false, |e| self.is_ours(e)) { for (k, d) in harm.each() { self.hurt_entity(id, k, d); } } }
         if spares { return; }
+        self.kill_fish(x, y, r);
         for h in self.s.combat.helpers.iter_mut() { if ((h.x - x) as i64).pow(2) + ((h.y - y) as i64).pow(2) <= r2 { for (k, d) in harm.each() { h.health -= self.p.combat.helpers[h.kind as usize].resist.apply(k, d); } } }
         if self.dist_to(x, y) <= r { for (k, d) in harm.each() { self.hurt_player(k, d); } }
     }
@@ -102,6 +103,9 @@ impl Game {
         }
         let (x, y) = from;
         let foe = if exact {
+            // A bullet can also be meant for a fish.
+            let fish = self.fish_near(to.0, to.1, T * 3 / 4).filter(|_| g.fits == Fits::Bullet && dist(from, to) <= range as i64 && self.foe_under(to.0, to.1).is_none());
+            if fish.is_some() { return Ok(Aim { foe: None, x: to.0, y: to.1 }); }
             let f = self.foe_under(to.0, to.1).or_else(|| Some(self.entity_under(to.0, to.1)).filter(|i| *i != 0).map(Foe::Ent)).ok_or("")?;
             let far = match f { Foe::Ent(id) => { let e = self.s.world.get(id).unwrap(); gap(x, y, (e.x, e.y, e.w, e.h)) as i64 } Foe::Unit(id) => { let u = self.s.combat.unit(id).unwrap(); dist(from, (u.x, u.y)) } };
             if far > range as i64 { return Err("Too far away to shoot"); }
@@ -133,6 +137,7 @@ impl Game {
             Fits::Bullet => {
                 self.s.combat.show(x, y - T / 2, t, Show::Tracer { x: aim.x, y: aim.y });
                 if let Some(f) = aim.foe { for (k, d) in a.hit.pct(pct).each() { self.hurt_foe(f, k, d); } }
+                else { self.kill_fish(aim.x, aim.y, T * 3 / 4); }
             }
             // Pellets spread, each hitting the first thing in its way, wall or worm.
             Fits::Shell => for _ in 0..a.pellets {

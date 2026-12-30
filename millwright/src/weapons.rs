@@ -159,7 +159,7 @@ impl Game {
         let e = self.s.world.get(id).unwrap();
         let (x, y, dir) = (e.cx2() * T / 2, e.cy2() * T / 2, e.dir as usize);
         let seg = self.layout.seg_of.get(&(id, 0));
-        let (fuel, have) = seg.map_or((0, 0), |s| { let g = &self.layout.segs[s]; (g.fluid.map_or(0, |f| p.combat.fuel_of[f as usize]), g.amount) });
+        let (fuel, have) = seg.map_or((0, 0), |s| { let g = &self.layout.segs[s]; (g.fluid.map_or(0, |f| p.combat.fuel_of[f as usize]), if g.long { 0 } else { g.amount }) });
         let cost = r.use_ / 30;
         let empty = have < cost || fuel == 0;
         let near = (r.near * T) as i64;
@@ -174,7 +174,7 @@ impl Game {
         e.status = if have > 0 && fuel == 0 { Status::WrongFluid } else if empty { Status::NoFluid } else if aim.is_some() { Status::Working } else { Status::Idle };
         let Some((foe, (ax, ay))) = aim else { let rest = (12 + 4 * dir as i32) % 16; if t % 4 == 0 && e.phase != rest { let k = (rest - e.phase).rem_euclid(16); e.phase = (e.phase + if k <= 8 { 1 } else { -1 }).rem_euclid(16); } return };
         if !self.turn(id, ax - x, ay - y) || empty || t % 2 == 1 { return; }
-        self.layout.segs[seg.unwrap()].amount -= cost;
+        self.layout.segs[seg.unwrap()].take(cost);
         // The oil takes a while to get there: aim where the target will be.
         let fly = |tx: i32, ty: i32| isqrt(((tx - x) as i64).pow(2) + ((ty - y) as i64).pow(2)) as i32 / 58 + 4;
         let mut to = (ax, ay);
@@ -203,7 +203,7 @@ impl Game {
         for f in hit { self.hurt_foe(f, Harm::Fire, touch * pct / 100); }
         let (tx, ty) = (x.div_euclid(T), y.div_euclid(T));
         for b in ty - 1..=ty + 1 { for a in tx - 1..=tx + 1 { self.ignite(a, b, 0); } }
-        if self.s.world.is_water(tx, ty) { return; }
+        if self.s.world.is_water(tx, ty) { self.kill_fish(x, y, T); return; }
         self.s.combat.add_smog(tx, ty, UNIT * 3 / 10 / 3600);
         let fires = &mut self.s.combat.fires;
         match fires.iter_mut().find(|f| (f.x, f.y) == (tx, ty)) {
@@ -333,6 +333,7 @@ impl Game {
         let p = self.p.clone();
         let Some(i) = self.s.player.hand.get() else { return false };
         if Some(i) == p.combat.repair_item { self.s.player.left = true; return true; }
+        if self.use_on_land() { return true; }
         let Some(c) = p.combat.capsule_of[i as usize].clone() else { return false };
         let (x, y) = self.s.player.aim;
         if c.cliffs && !self.s.world.get(self.entity_under(x, y)).map_or(false, |e| p.ents[e.p as usize].kind == Kind::Cliff) { self.say("That only works on cliffs"); return true; }
@@ -388,9 +389,9 @@ impl Game {
         let t = self.s.world.tick;
         let r = self.p.combat.player.respawn;
         let pl = &mut self.s.player;
-        let mut items: Vec<Stack> = pl.inv.iter().copied().chain([pl.hand]).chain([pl.armor]).chain(pl.guns).chain(pl.ammo).filter(|s| s.n > 0).collect();
+        let mut items: Vec<Stack> = pl.inv.iter().copied().chain([pl.hand]).chain([pl.armor]).chain(pl.guns).chain(pl.ammo).chain(pl.logi.trash.iter().copied()).filter(|s| s.n > 0).collect();
         for j in pl.jobs.drain(..) { items.extend(j.used.iter().map(|u| Stack::new(u.0, u.1))); }
-        for s in pl.inv.iter_mut() { s.n = 0; }
+        for s in pl.inv.iter_mut().chain(&mut pl.logi.trash) { s.n = 0; }
         pl.hand.n = 0; pl.armor = Stack::default(); pl.guns = Default::default(); pl.ammo = Default::default(); pl.open_mag = Default::default(); pl.gun = 0;
         pl.left = false; pl.right = false; pl.mining = None; pl.trigger = None; pl.walking = false; pl.slow = (100, 0);
         pl.down = Some(t + r);

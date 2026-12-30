@@ -73,8 +73,8 @@ impl Game {
                 // Accumulators count as makers while they give and as users while they fill.
                 Kind::Accumulator => if e.prog != 0 { *if e.prog > 0 { &mut give[net] } else { &mut draw[net] }.entry(e.p).or_insert(0) += e.prog.abs() / 60 * STEP as i64; },
                 Kind::Solar => { *sun[net].entry(e.p).or_insert(0) += e.prog / 60 * STEP as i64; }
-                Kind::Engine => if e.prog > 0 { *give[net].entry(e.p).or_insert(0) += e.prog / 60 * STEP as i64; },
-                _ if !q.burner && (q.power > 0 || q.drain > 0) => {
+                Kind::Engine | Kind::Turbine => if e.prog > 0 { *give[net].entry(e.p).or_insert(0) += e.prog / 60 * STEP as i64; },
+                _ if q.wired() && (q.power > 0 || q.drain > 0) => {
                     let (need, can) = self.s.power.get(net).copied().unwrap_or((0, 0));
                     let want = self.draw(e);
                     let got = if need > can { want as i128 * can as i128 / need.max(1) as i128 } else { want as i128 } as i64;
