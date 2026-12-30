@@ -1,5 +1,6 @@
 //! Plans laid over the world: ghosts of things to build, marks on things to remove or upgrade, copies, blueprints, and undo.
 //! Nothing here moves items. Placing the real thing on a ghost, or mining a marked thing, is what carries a plan out.
+use crate::motorpool::*;
 use crate::proto::*;
 use crate::sim::Game;
 use crate::world::*;
@@ -21,7 +22,8 @@ pub struct Print { pub name: String, pub icons: Vec<Id>, pub parts: Vec<Ghost>, 
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub tiles: Vec<(i32, i32, Id)>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub grid: Option<Grid>,
     /// What is asked for each time it is placed.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub params: Vec<Param> }
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub params: Vec<Param>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub cars: Vec<CarPlan> }
 /// The grid a print snaps to: its cells, where the print lies in one, and, if the grid is fixed to the world, how far that is shifted.
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
 pub struct Grid { pub w: i32, pub h: i32, pub ox: i32, pub oy: i32, pub fixed: bool, pub dx: i32, pub dy: i32 }
@@ -44,6 +46,8 @@ pub enum Step { Add(Ghost), Del(Ghost), Upgrade { x: i32, y: i32, to: Id }, Canc
     Turn { x: i32, y: i32, from: (u8, bool, bool), to: (u8, bool, bool) },
     /// A wire tied on or taken off.
     Wire { a: crate::wires::End, b: crate::wires::End, hue: crate::circuits::Hue, on: bool },
+    /// Something about a vehicle.
+    Car(CarStep),
     /// A change of what is planned for a floor tile.
     Wish { x: i32, y: i32, from: Wish, to: Wish } }
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -128,13 +132,14 @@ impl Plans {
 impl Print {
     /// Move everything so that the top left corner is at nought, and measure it.
     pub fn square(&mut self, p: &Protos) {
-        let xs = |f: &dyn Fn(i32, i32) -> i32, m: bool| { let v = self.parts.iter().map(|g| f(g.x, g.y)).chain(self.tiles.iter().map(|t| f(t.0, t.1))); if m { v.min() } else { v.max() }.unwrap_or(0) };
+        let xs = |f: &dyn Fn(i32, i32) -> i32, m: bool| { let v = self.parts.iter().map(|g| f(g.x, g.y)).chain(self.tiles.iter().map(|t| f(t.0, t.1))).chain(self.cars.iter().map(|c| { let t = c.tile(); f(t.0, t.1) })); if m { v.min() } else { v.max() }.unwrap_or(0) };
         let (x0, y0) = (xs(&|x, _| x, true), xs(&|_, y| y, true));
         for g in &mut self.parts { *g = g.moved(-x0, -y0); }
         for t in &mut self.tiles { t.0 -= x0; t.1 -= y0; }
+        for c in &mut self.cars { *c = c.moved(-x0, -y0); }
         self.parts.sort_by_key(|g| (g.y, g.x)); self.tiles.sort_by_key(|t| (t.1, t.0));
-        self.w = self.parts.iter().map(|g| g.x + World::dims(p, g.p, g.dir).0).chain(self.tiles.iter().map(|t| t.0 + 1)).max().unwrap_or(0);
-        self.h = self.parts.iter().map(|g| g.y + World::dims(p, g.p, g.dir).1).chain(self.tiles.iter().map(|t| t.1 + 1)).max().unwrap_or(0);
+        self.w = self.parts.iter().map(|g| g.x + World::dims(p, g.p, g.dir).0).chain(self.tiles.iter().map(|t| t.0 + 1)).chain(self.cars.iter().map(|c| c.tile().0 + 1)).max().unwrap_or(0);
+        self.h = self.parts.iter().map(|g| g.y + World::dims(p, g.p, g.dir).1).chain(self.tiles.iter().map(|t| t.1 + 1)).chain(self.cars.iter().map(|c| c.tile().1 + 1)).max().unwrap_or(0);
     }
     /// The size of one copy when several are laid side by side.
     pub fn cell(&self) -> (i32, i32) { self.grid.map_or((self.w.max(1), self.h.max(1)), |g| (g.w.max(1), g.h.max(1))) }
@@ -146,6 +151,7 @@ impl Print {
             for g in &mut self.parts { let (_, h) = World::dims(p, g.p, g.dir); (g.x, g.y) = (self.h - g.y - h, g.x); if let Some(d) = crate::rails::moved(p, g, 0) { g.dir = d; } else if faces(p, g) { g.dir = (g.dir + 1) % 4; } }
             let h = self.h; crate::wires::turn_ties(&mut self.parts, |x, y| (h - 1 - y, x));
             for t in &mut self.tiles { (t.0, t.1) = (self.h - t.1 - 1, t.0); }
+            turn_cars(&mut self.cars, self.h);
             if let Some(g) = &mut self.grid { (g.ox, g.oy) = (g.h - g.oy - self.h, g.ox); (g.w, g.h) = (g.h, g.w); (g.dx, g.dy) = (g.dy, g.dx); }
             (self.w, self.h) = (self.h, self.w);
         }
@@ -157,7 +163,7 @@ impl Print {
             if let Some(d) = crate::rails::moved(p, g, 1 + vertical as u8) { g.dir = d; } else if faces(p, g) { (g.dir, g.flip) = crate::layout::mirrored(p, g.p, g.dir, g.flip, vertical); }
             for k in &mut g.set.setup.prio { *k = -*k; }
         }
-        let (w, h) = (self.w, self.h); if !vertical { crate::wires::swap_sides(p, &mut self.parts); }
+        let (w, h) = (self.w, self.h); flip_cars(&mut self.cars, w, h, vertical); if !vertical { crate::wires::swap_sides(p, &mut self.parts); }
         crate::wires::turn_ties(&mut self.parts, |x, y| if vertical { (x, h - 1 - y) } else { (w - 1 - x, y) });
         for t in &mut self.tiles { if vertical { t.1 = self.h - t.1 - 1; } else { t.0 = self.w - t.0 - 1; } }
         if let Some(g) = &mut self.grid { if vertical { g.oy = g.h - g.oy - self.h; } else { g.ox = g.w - g.ox - self.w; } }
@@ -357,7 +363,7 @@ impl Game {
     }
     /// What stands where a planned thing goes. For a track, the same track.
     pub fn stands(&self, g: &Ghost) -> Option<&Ent> { if self.p.ents[g.p as usize].kind == Kind::Rail { self.s.world.rail_at(g.dir, g.x, g.y).and_then(|i| self.s.world.get(i)) } else { self.s.world.at(g.x, g.y) } }
-    fn mark(&mut self, id: u32) -> bool {
+    pub(crate) fn mark(&mut self, id: u32) -> bool {
         let Some(e) = self.s.world.get(id) else { return false };
         let q = self.p.ents[e.p as usize].kind;
         if wild(q) && !self.clears(q) { return false; }
@@ -378,6 +384,8 @@ impl Game {
         let floors: Vec<(i32, i32, Id, Fit)> = pr.tiles.iter().map(|t| (t.0 + tx, t.1 + ty, t.2, self.fit_floor(t.2, t.0 + tx, t.1 + ty))).collect();
         if force == 0 && floors.iter().any(|t| t.3 == Fit::Blocked) { self.say("Some of the floor cannot go there. Hold Shift to lay the rest"); return false; }
         if force == 0 && fits.iter().any(|f| matches!(f, Fit::Wild | Fit::Turn | Fit::Blocked | Fit::Fill)) { self.say("Something is in the way. Hold Shift to build around it"); return false; }
+        let cars: Vec<CarPlan> = pr.cars.iter().map(|c| c.moved(tx, ty)).collect();
+        if force == 0 && cars.iter().any(|c| matches!(self.fit_car(c), Fit::Wild | Fit::Blocked)) { self.say("A vehicle cannot stand there. Hold Shift to build around it"); return false; }
         let mut steps = vec![];
         for (x, y, i, f) in floors { if f != Fit::Blocked { self.plan_floor(x, y, Wish::Lay(i), &mut steps); } }
         for (g, f) in parts.into_iter().zip(fits) {
@@ -409,6 +417,7 @@ impl Game {
                 }
             }
         }
+        self.place_car_plans(cars, force, &mut steps);
         if steps.is_empty() { return false; }
         let n = steps.len();
         self.did(&format!("{verb} {}", if pr.w == 0 && !pr.parts.is_empty() { p.ents[pr.parts[0].p as usize].name.to_lowercase() } else { format!("{n} thing{}", if n == 1 { "" } else { "s" }) }), steps);
@@ -518,12 +527,14 @@ impl Game {
         let (ids, gs) = self.chosen(t, other, a, b);
         let (floors, lying) = self.chosen_tiles(t, other, a, b, !ids.is_empty() || !gs.is_empty());
         let fish = if t == Tool::Decon { self.fish_in(other, a, b) } else { vec![] };
-        if ids.is_empty() && gs.is_empty() && floors.is_empty() && lying.is_empty() && fish.is_empty() { return None; }
+        let (cars, cgs) = self.chosen_cars(t, other, a, b);
+        if ids.is_empty() && gs.is_empty() && floors.is_empty() && lying.is_empty() && fish.is_empty() && cars.is_empty() && cgs.is_empty() { return None; }
         let now = self.s.world.tick;
         for k in &fish { if other { self.s.player.plans.fish.remove(k); } else { self.s.player.plans.fish.insert(*k, now); } }
         let mut steps = vec![];
         let mut out = None;
-        if matches!(t, Tool::Copy | Tool::Cut | Tool::NewPrint) { out = Some(self.make_print(&ids, &gs, &floors, t == Tool::Cut)); }
+        if matches!(t, Tool::Copy | Tool::Cut | Tool::NewPrint) { let mut pr = self.make_print(&ids, &gs, &floors, t == Tool::Cut, self.plans_of(&cars, &cgs)); if pr.icons.is_empty() { pr.icons = count_cars(&pr.cars).iter().take(4).map(|c| c.0).collect(); } out = Some(pr); }
+        if matches!(t, Tool::Decon | Tool::Cut) { self.mark_cars(&cars, &cgs, other, &mut steps); }
         if matches!(t, Tool::Decon | Tool::Cut) {
             for (x, y) in &floors { let f = self.s.world.floor.contains_key(&(*x, *y)); let lay = matches!(self.s.player.plans.wish(*x, *y), Wish::Lay(_)); self.plan_floor(*x, *y, if other || (!f && lay) { Wish::None } else { Wish::Lift }, &mut steps); }
             for (x, y) in &lying { let k = tile(*x, *y); if other { self.s.player.plans.litter.remove(&k); } else { self.s.player.plans.litter.insert(k); } }
@@ -552,11 +563,11 @@ impl Game {
         self.s.world.version += 1;
         out
     }
-    fn make_print(&self, ids: &[u32], gs: &[u32], floors: &[(i32, i32)], moving: bool) -> Print {
+    fn make_print(&self, ids: &[u32], gs: &[u32], floors: &[(i32, i32)], moving: bool, cars: Vec<CarPlan>) -> Print {
         let mut parts: Vec<Ghost> = ids.iter().map(|i| self.as_ghost(self.s.world.get(*i).unwrap())).chain(gs.iter().map(|i| self.s.player.plans.ghosts[i].clone())).collect();
         self.trim_ties(&mut parts, moving);
         let tiles = floors.iter().filter_map(|(x, y)| Some((*x, *y, match self.s.player.plans.wish(*x, *y) { Wish::Lay(i) => i, _ => *self.s.world.floor.get(&(*x, *y))? }))).collect();
-        let mut pr = Print { tiles, ..Default::default() };
+        let mut pr = Print { tiles, cars, ..Default::default() };
         pr.parts = std::mem::take(&mut parts);
         pr.square(&self.p);
         self.picture(&mut pr);
@@ -611,6 +622,7 @@ impl Game {
             Step::Floor { x, y, from, to } => { let now = if forward { *to } else { *from }; self.plan_floor(*x, *y, now.map_or(Wish::Lift, Wish::Lay), &mut vec![]); }
             Step::Wish { x, y, from, to } => { let now = if forward { *to } else { *from }; self.plan_floor(*x, *y, now, &mut vec![]); }
             Step::Fill => {}
+            Step::Car(s) => self.car_step(s, forward),
             Step::Wire { a, b, hue, on } => self.set_wire(*a, *b, *hue, *on == forward),
             Step::Turn { x, y, from, to } => self.turn_to(*x, *y, if forward { *to } else { *from }),
             Step::Set { x, y, from, to } => { let id = self.s.world.id_at(*x, *y); if id != 0 { let s = if forward { to } else { from }; self.apply(id, s); } }

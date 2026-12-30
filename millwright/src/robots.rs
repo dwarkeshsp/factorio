@@ -21,6 +21,10 @@ const BAYS: [(i32, i32); 4] = [(-14, -14), (14, -14), (-14, 14), (14, 14)];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Debug)]
 pub enum Task { /** A ghost, by its number. */ Build(u32), /** The rest are about something that stands, by its id. */ Upgrade(u32), Fill(u32), Mend(u32), Remove(u32), Give(u32), /** A floor to lay or take up, or a thing on the ground, by its tile. */ Floor(u32), Lift(u32), Litter(u32), /** A fish, by the middle of its round. */ Fish(u32) }
+impl Task {
+    /// Is it about a vehicle instead of a building? Mending and bringing things see to both themselves.
+    pub fn of_car(self) -> bool { matches!(self, Task::Build(k) | Task::Remove(k) | Task::Fill(k) if k & crate::vehicles::CAR != 0) }
+}
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Job { Rest, Fetch { from: u32, item: Id, n: u32, task: Task }, Work(Task), Store(u32) }
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -225,6 +229,7 @@ impl Game {
     /// Where a task is done, if it still needs doing.
     pub fn spot(&self, t: Task) -> Option<(i32, i32)> {
         let l = &self.s.player.plans;
+        if t.of_car() { return self.car_spot(t); }
         let id = match t {
             Task::Build(g) => { let g = l.ghosts.get(&g)?; let (w, h) = World::dims(&self.p, g.p, g.dir); return Some(mid(2 * g.x + w, 2 * g.y + h)); }
             Task::Upgrade(id) => { if !l.upgrade.contains_key(&id) { return None; } id } Task::Fill(id) => { if !l.wants.contains_key(&id) { return None; } id }
@@ -239,6 +244,7 @@ impl Game {
     /// Do what the robot came for. True when there is no more to do.
     pub fn work(&mut self, r: &mut Robot, task: Task) -> bool {
         let p = self.p.clone();
+        if task.of_car() { self.car_work(r, task); return true; }
         match task {
             Task::Build(k) => {
                 let g = self.s.player.plans.ghosts[&k].clone();
@@ -469,7 +475,7 @@ impl Game {
         let mut jobs: Vec<(Task, Option<(Id, u32)>)> = vec![];
         if let Some(pack) = p.combat.repair_item {
             let mut hurt: Vec<u32> = self.s.world.hurt.keys().copied().filter(|id| !done(Task::Mend(*id)) && !self.s.player.plans.decon.contains_key(id) && self.s.world.get(*id).map_or(false, |e| self.is_ours(e) && here(self, e))).collect();
-            hurt.extend(self.s.garage.cars.iter().filter(|c| c.harm > 0 && !done(Task::Mend(c.id | crate::vehicles::CAR)) && self.layout.robots.builds_at(sh.net, c.x * 2 / T, c.y * 2 / T)).map(|c| c.id | crate::vehicles::CAR));
+            hurt.extend(self.s.garage.cars.iter().filter(|c| c.harm > 0 && !self.s.garage.marked.contains(&c.id) && !done(Task::Mend(c.id | crate::vehicles::CAR)) && self.layout.robots.builds_at(sh.net, c.x * 2 / T, c.y * 2 / T)).map(|c| c.id | crate::vehicles::CAR));
             for s in self.s.trains.list.iter().filter(|t| t.speed == 0 && t.cars.iter().any(|c| c.hurt > 0)).filter_map(|t| self.yard.spots.get(&t.id)).flatten() { if self.coach(s.id).map_or(false, |c| c.hurt > 0) && !done(Task::Mend(s.id | crate::trains::COACH)) && self.layout.robots.builds_at(sh.net, s.x * 2 / T, s.y * 2 / T) { hurt.push(s.id | crate::trains::COACH); } }
             for k in packs { if hurt.is_empty() { break; } let r = &mut self.s.robots.list[k]; r.job = Job::Work(Task::Mend(hurt.remove(0))); }
             if !hurt.is_empty() {
@@ -499,6 +505,15 @@ impl Game {
             if let (false, Some(i)) = (done(Task::Build(*id)), p.ents[g.p as usize].item) { if self.layout.robots.builds_at(sh.net, 2 * g.x + w, 2 * g.y + h) { jobs.push((Task::Build(*id), Some((i, crate::rails::cost(&p, g.p, g.dir))))); } }
         }
         for id in self.s.player.plans.wants.keys() { if let (false, Some(e)) = (done(Task::Fill(*id)), self.s.world.get(*id)) { if here(self, e) { let l = self.lacks(*id); if let Some(i) = l.first() { jobs.push((Task::Fill(*id), Some((*i, (l.iter().filter(|k| *k == i).count() as u32).min(cargo))))); } } } }
+        for (t, need, n, at) in self.car_jobs() {
+            if !self.layout.robots.builds_at(sh.net, at.0 * 2 / T, at.1 * 2 / T) { continue; }
+            let had = claims.get(&t).copied().unwrap_or(0);
+            match (t, need) {
+                (_, None) => for _ in had..n.min(SENDS as u32) { jobs.push((t, None)); },
+                (Task::Build(k), Some(i)) if had == 0 => { let i = self.car_for(k ^ crate::vehicles::CAR, &|i| sh.stock.get(&i).map_or(false, |v| v.iter().any(|s| s.n > 0))).unwrap_or(i); jobs.push((t, Some((i, 1)))); }
+                (_, Some(i)) => if had == 0 { jobs.push((t, Some((i, n.min(cargo))))); }
+            }
+        }
         // Floors and things on the ground: up to four to a flight, along a row.
         let mut flights: BTreeMap<Task, Vec<u32>> = BTreeMap::new();
         {
@@ -523,12 +538,12 @@ impl Game {
             let src = if let Some((i, n)) = need {
                 let short = |g: &mut Game| if let Some(at) = g.spot(task) { g.alarm(at.0 / (F / T), at.1 / (F / T), if matches!(task, Task::Mend(_)) { Alarm::NoRepair } else { Alarm::NoMaterial }); };
                 if none.contains(&i) { short(self); continue; }
-                if let Task::Build(k) = task { let g = &self.s.player.plans.ghosts[&k]; if self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { continue; } }
+                if let (Task::Build(k), false) = (task, task.of_car()) { let g = &self.s.player.plans.ghosts[&k]; if self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { continue; } }
                 let Some(at) = self.spot(task) else { continue };
                 let Some(k) = self.source(sh, i, at, if matches!(task, Task::Build(_)) { n } else { 1 }) else { none.insert(i); short(self); continue };
                 Some((k, i, n.min(sh.stock[&i][k].n)))
             } else {
-                if let Task::Remove(id) = task { let e = self.s.world.get(id).unwrap(); let q = &p.ents[e.p as usize]; let i = e.slots.iter().find(|s| s.n > 0 && q.kind != Kind::Roboport).map(|s| s.item).or(q.item).or(q.drops.first().map(|d| d.0)); if let Some(i) = i { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); if let Some(at) = self.spot(task) { self.alarm(at.0 / (F / T), at.1 / (F / T), Alarm::NoStorage); } continue; } } }
+                if let Task::Remove(id) = task { let i = if task.of_car() { self.car_first(id ^ crate::vehicles::CAR) } else { let e = self.s.world.get(id).unwrap(); let q = &p.ents[e.p as usize]; e.slots.iter().find(|s| s.n > 0 && q.kind != Kind::Roboport).map(|s| s.item).or(q.item).or(q.drops.first().map(|d| d.0)) }; if let Some(i) = i { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); if let Some(at) = self.spot(task) { self.alarm(at.0 / (F / T), at.1 / (F / T), Alarm::NoStorage); } continue; } } }
                 if let Some(i) = match task { Task::Lift(t) => self.s.world.floor.get(&untile(t)).copied().or(self.landfill()), Task::Fish(_) => p.find_item("raw-fish"), Task::Litter(t) => self.s.world.ground.get(&untile(t)).copied(), _ => None } { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); if let Some(at) = self.spot(task) { self.alarm(at.0 / (F / T), at.1 / (F / T), Alarm::NoStorage); } continue; } }
                 None
             };

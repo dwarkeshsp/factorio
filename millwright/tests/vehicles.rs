@@ -600,3 +600,323 @@ fn personal_robots_can_be_shot_down() {
     assert!(g.s.garage.squad.is_empty());
     assert_eq!(g.s.player.count(g.p.item("construction-robot")), 0);
 }
+
+// ---- what 2.0 changed about driving, and the red limit ----
+
+#[test]
+fn cars_and_tanks_refuel_from_their_trunk() {
+    for item in ["car", "tank"] {
+        let mut g = flat();
+        let id = drive(&mut g, item, "");
+        let (wood, plate) = (g.p.item("wood"), g.p.item("iron-plate"));
+        let c = g.car_mut(id).unwrap();
+        c.trunk[0] = Stack::new(plate, 50); c.trunk[3] = Stack::new(wood, 40);
+        g.s.player.keys[0] = true;
+        run(&mut g, 60);
+        let c = g.car(id).unwrap();
+        assert!(c.speed > 0, "{item} drives on what it carries");
+        assert_eq!((c.fuel[0].item, c.trunk[3].n, c.trunk[0].n), (wood, 0, 50), "{item}: the wood is in the tank, the plates stay");
+        assert!(c.fuel[0].n < 40);
+    }
+    // Fuel cells for a reactor do not burn in an engine.
+    let mut g = flat();
+    let id = drive(&mut g, "car", "");
+    let cell = g.p.item("uranium-fuel-cell");
+    g.car_mut(id).unwrap().trunk[0] = Stack::new(cell, 5);
+    g.s.player.keys[0] = true;
+    run(&mut g, 60);
+    assert_eq!(g.car(id).unwrap().speed, 0);
+}
+#[test]
+fn driving_by_heading_goes_the_way_of_the_key() {
+    for item in ["car", "tank"] {
+        for (keys, h) in [([true, false, false, false], 0), ([false, false, true, false], 32768), ([true, false, false, true], 57344), ([false, true, false, false], 16384)] {
+            let mut g = flat();
+            g.s.garage.by_heading = true;
+            let id = drive(&mut g, item, "coal");
+            g.car_mut(id).unwrap().heading = 24576 + 100;
+            g.s.player.keys = keys;
+            run(&mut g, 400);
+            let c = g.car(id).unwrap();
+            assert_eq!(c.heading, h, "{item} {keys:?}");
+            assert!(c.speed > 0);
+        }
+    }
+}
+#[test]
+fn driving_by_heading_gets_away_from_a_wall() {
+    let mut g = flat();
+    g.s.garage.by_heading = true;
+    let id = drive(&mut g, "car", "coal");
+    // Its nose against water: only backwards is there a way to turn.
+    for y in C - 9..C + 10 { for x in C + 2..C + 6 { g.s.world.water[(y * SIZE + x) as usize] = true; } }
+    g.s.world.version += 1;
+    g.s.player.keys = [false, false, false, true];
+    run(&mut g, 900);
+    assert!(g.car(id).unwrap().x < (C - 10) * T, "it is at {}", g.car(id).unwrap().x / T - C);
+}
+#[test]
+fn steering_falls_into_the_main_directions() {
+    for (off, want) in [(600, 16384), (-600, 16384), (1500, 17884)] {
+        let mut g = flat();
+        let id = drive(&mut g, "tank", "coal");
+        g.car_mut(id).unwrap().heading = 16384 + off;
+        g.s.player.keys[0] = true;
+        run(&mut g, 30);
+        assert_eq!(g.car(id).unwrap().heading, want, "{off}");
+    }
+}
+#[test]
+fn the_red_limit_closes_the_trunk_to_machines_only() {
+    let mut g = flat();
+    let id = drive(&mut g, "car", "");
+    let plate = g.p.item("iron-plate");
+    g.car_mut(id).unwrap().limit = Some(2);
+    let (x, y) = (C, C);
+    let mut had = 0;
+    while g.car_wants(x, y, plate) == Some(true) { had += g.car_put(x, y, Stack::new(plate, 1)).unwrap(); }
+    assert_eq!(had, 200);
+    let p = g.p.clone();
+    assert_eq!(g.car(id).unwrap().space(&p, plate), 0, "robots stop there too");
+    assert_eq!(g.load_car(id, Stack::new(plate, 100), true), 100, "by hand it takes more");
+}
+#[test]
+fn the_settings_of_a_vehicle_stay_with_it_when_it_is_picked_up() {
+    let mut g = flat();
+    let coal = g.p.item("coal");
+    let car = g.p.item("car");
+    let id = g.add_car(car, C * T, C * T, 0);
+    { let c = g.car_mut(id).unwrap(); c.limit = Some(5); c.kept.insert(3, coal); }
+    g.s.player.aim = (C * T, C * T); g.s.player.aim_world = true; g.s.player.right = true;
+    run(&mut g, 200);
+    assert!(g.s.garage.cars.is_empty());
+    let i = g.s.player.inv.iter().find(|s| s.n > 0).unwrap().item;
+    assert_eq!(g.p.base_of(i), car);
+    let id = g.add_car(i, C * T, C * T, 0);
+    let c = g.car(id).unwrap();
+    assert_eq!((c.limit, c.kept.get(&3)), (Some(5), Some(&coal)));
+}
+#[test]
+fn a_spidertron_keeps_its_trunk_in_order() {
+    let mut g = flat();
+    let i = g.p.item("spidertron");
+    let id = g.add_car(i, C * T, C * T, 0);
+    let (a, b) = (g.p.item("iron-plate"), g.p.item("wood"));
+    let c = g.car_mut(id).unwrap();
+    c.trunk[7] = Stack::new(a.max(b), 5); c.trunk[9] = Stack::new(a.min(b), 5);
+    run(&mut g, 11);
+    let c = g.car(id).unwrap();
+    assert_eq!((c.trunk[0].item, c.trunk[1].item, c.trunk[7].n), (a.min(b), a.max(b), 0));
+}
+
+// ---- remotes and stand-ins ----
+
+#[test]
+fn each_remote_in_the_quickbar_remembers_its_own_spidertrons() {
+    use millwright::{plans::Tool, player::Link, ui::{Act, Mouse, Ui}};
+    let mut g = flat();
+    let mut ui = Ui::new(1280, 720);
+    let i = g.p.item("spidertron");
+    let v: Vec<u32> = (0..3).map(|k| g.add_car(i, (C + 12 * k) * T, C * T, 0)).collect();
+    let at = |k: usize| (((C + 12 * k as i32) * T - T, C * T - T), ((C + 12 * k as i32) * T + T, C * T + T));
+    for k in 0..2 { g.s.player.tool = Tool::Spider; let q = at(k); g.pick_spiders(q.0, q.1, false); ui.press(&mut g, Act::Quick(k), Mouse::Left); }
+    assert!(matches!(g.s.player.quick[ui.shown_bar(0) * 10], Some(Link::Spiders(_))));
+    // Another choice in the hand leaves those in the quickbar as they are.
+    let q = at(2); g.pick_spiders(q.0, q.1, false);
+    for k in 0..2 { ui.press(&mut g, Act::Quick(k), Mouse::Left); assert_eq!((g.s.player.tool, g.s.garage.picked.clone()), (Tool::Spider, vec![v[k]])); }
+    g.send_spiders(C * T, (C + 20) * T, false);
+    run(&mut g, 300);
+    assert!(g.car(v[1]).unwrap().y > (C + 10) * T && g.car(v[0]).unwrap().y == C * T);
+}
+#[test]
+fn any_number_of_armors_keep_their_equipment() {
+    let mut g = flat();
+    let (armor, legs) = (g.p.item("power-armor"), g.p.item("exoskeleton-equipment"));
+    let chest = put(&mut g, "steel-chest", C + 5, C, 0);
+    let more = put(&mut g, "steel-chest", C + 6, C, 0);
+    let mut had = vec![];
+    for k in 0..80 {
+        let i = give(&mut g, "power-armor", 1); give(&mut g, "exoskeleton-equipment", 1);
+        let (to, n) = g.grid_fill(GridOf::Item(i), legs, 1);
+        g.s.player.take(legs, 1);
+        assert_eq!(n, 1);
+        let GridOf::Item(i) = to else { panic!() };
+        assert_eq!(g.s.player.take(i, 1), 1);
+        had.push(i);
+        let to = if k < 48 { chest } else { more };
+        g.s.world.get_mut(to).unwrap().slots[k % 48] = Stack::new(i, 1);
+        g.tick();
+    }
+    let mut d = had.clone(); d.sort(); d.dedup();
+    assert_eq!(d.len(), 80);
+    // A saved game keeps them too.
+    let g = Game::from_state(Protos::base(), serde_json::from_str(&serde_json::to_string(&g.s).unwrap()).unwrap());
+    for i in had { assert_eq!(g.p.base_of(i), armor); assert_eq!(g.s.garage.kept[&i].grid.gear.len(), 1); }
+}
+
+// ---- vehicles in the planners ----
+
+use millwright::{motorpool::*, personal::*, plans::*};
+/// A roboport with robots, power and a chest of things, and construction robotics known.
+fn yard(g: &mut Game, store: &[(&str, u32)]) -> (u32, u32) {
+    let port = put(g, "roboport", C - 12, C - 2, 0);
+    let bot = g.p.item("construction-robot");
+    g.s.world.get_mut(port).unwrap().slots[0] = Stack::new(bot, 20);
+    g.s.world.get_mut(port).unwrap().energy = 100_000_000;
+    let chest = put(g, "storage-chest", C - 8, C - 8, 0);
+    let p = g.p.clone();
+    for (k, (i, n)) in store.iter().enumerate() { g.s.world.get_mut(chest).unwrap().slots[k] = Stack::new(p.item(i), *n); }
+    g.s.world.version += 1;
+    g.s.robots.leaves = true;
+    (port, chest)
+}
+fn powered(g: &mut Game, port: u32, ticks: u32) { for _ in 0..ticks { if let Some(e) = g.s.world.get_mut(port) { e.energy = 100_000_000; } g.tick(); } }
+fn held(g: &Game, chest: u32, item: &str) -> u32 { let i = g.p.item(item); g.s.world.get(chest).unwrap().slots.iter().filter(|s| s.n > 0 && g.p.base_of(s.item) == i).map(|s| s.n).sum() }
+
+#[test]
+fn robots_take_a_marked_vehicle_away() {
+    let mut g = flat();
+    let (port, chest) = yard(&mut g, &[]);
+    let (tank, plate, coal) = (g.p.item("tank"), g.p.item("iron-plate"), g.p.item("coal"));
+    let id = g.add_car(tank, C * T, C * T, 0);
+    { let c = g.car_mut(id).unwrap(); c.trunk[4] = Stack::new(plate, 7); c.fuel[0] = Stack::new(coal, 9); }
+    assert!(g.use_tool(Tool::Decon, false, (C - 2, C - 2), (C + 2, C + 2)).is_none());
+    assert!(g.s.garage.marked.contains(&id));
+    // Nobody gets into one that is to go.
+    (g.s.player.x, g.s.player.y) = (C * T + 2 * T, C * T);
+    g.enter();
+    assert_eq!(g.s.garage.riding, None);
+    // Shift takes the mark off again, and undo brings it back.
+    g.use_tool(Tool::Decon, true, (C - 2, C - 2), (C + 2, C + 2));
+    assert!(g.s.garage.marked.is_empty());
+    g.undo();
+    assert!(g.s.garage.marked.contains(&id));
+    powered(&mut g, port, 3000);
+    assert!(g.s.garage.cars.is_empty());
+    assert_eq!((held(&g, chest, "tank"), held(&g, chest, "iron-plate"), held(&g, chest, "coal")), (1, 7, 9));
+}
+#[test]
+fn a_filter_of_the_deconstruction_planner_can_name_vehicles() {
+    let mut g = flat();
+    let (car, tank) = (g.p.item("car"), g.p.item("tank"));
+    let a = g.add_car(car, C * T, C * T, 0); let b = g.add_car(tank, (C + 6) * T, C * T, 0);
+    let area = ((C - 2, C - 2), (C + 9, C + 2));
+    g.s.player.plans.decon_rules.cars = vec![tank];
+    assert_eq!(g.chosen_cars(Tool::Decon, false, area.0, area.1).0, vec![b]);
+    g.s.player.plans.decon_rules.except = true;
+    assert_eq!(g.chosen_cars(Tool::Decon, false, area.0, area.1).0, vec![a]);
+    g.s.player.plans.decon_rules = Default::default(); g.s.player.plans.decon_rules.wild = true;
+    assert!(g.chosen_cars(Tool::Decon, false, area.0, area.1).0.is_empty(), "trees and rocks only");
+}
+/// A tank with everything set that can be.
+fn set_up(g: &mut Game) -> u32 {
+    let (tank, coal, plate, legs) = (g.p.item("tank"), g.p.item("coal"), g.p.item("iron-plate"), g.p.item("exoskeleton-equipment"));
+    let id = g.add_car(tank, C * T + 60, C * T + 30, 5000);
+    let c = g.car_mut(id).unwrap();
+    c.kept.insert(2, coal); c.limit = Some(20); c.name = "Mule".into();
+    c.logi.sections = vec![Section { name: String::new(), on: true, asks: vec![Ask { item: plate, min: 50, max: Some(100) }] }];
+    c.grid.put(legs, 1, 1);
+    id
+}
+#[test]
+fn a_blueprint_holds_a_vehicle_and_robots_build_it() {
+    let mut g = flat();
+    let (port, chest) = yard(&mut g, &[("tank", 1), ("exoskeleton-equipment", 1)]);
+    let id = set_up(&mut g);
+    let want = Trim::of(g.car(id).unwrap());
+    let pr = g.use_tool(Tool::Copy, false, (C - 2, C - 2), (C + 2, C + 2)).unwrap();
+    assert_eq!((pr.cars.len(), pr.w, pr.h), (1, 1, 1));
+    assert_eq!(pr.icons, vec![g.p.item("tank")]);
+    assert!(g.place_print(&pr, C + 6, C - 6, 0, "Pasted"));
+    powered(&mut g, port, 3000);
+    assert_eq!((g.s.garage.cars.len(), g.s.garage.ghosts.len()), (2, 0));
+    let c = g.s.garage.cars.iter().find(|c| c.id != id).unwrap();
+    assert_eq!((c.x, c.y, c.heading), ((C + 6) * T + 60, (C - 6) * T + 30, 5000));
+    assert_eq!(Trim::of(c), want);
+    assert_eq!((held(&g, chest, "tank"), held(&g, chest, "exoskeleton-equipment")), (0, 0));
+}
+#[test]
+fn a_blueprint_with_vehicles_turns_flips_and_goes_through_a_string() {
+    let mut g = flat();
+    set_up(&mut g);
+    put(&mut g, "steel-chest", C + 4, C + 1, 0);
+    let pr = g.use_tool(Tool::Copy, false, (C - 2, C - 2), (C + 4, C + 2)).unwrap();
+    let p = g.p.clone();
+    let mut t = pr.clone();
+    t.turn(&p, false);
+    assert_eq!((t.w, t.h, t.cars[0].heading), (pr.h, pr.w, 5000 + 16384));
+    assert_eq!((t.cars[0].x, t.cars[0].y), (pr.h * T - pr.cars[0].y, pr.cars[0].x));
+    for _ in 0..3 { t.turn(&p, false); }
+    assert_eq!(t.cars, pr.cars);
+    t.flip(&p, false);
+    assert_eq!((t.cars[0].heading, t.cars[0].x), (65536 - 5000, pr.w * T - pr.cars[0].x));
+    t.flip(&p, false);
+    assert_eq!(t.cars, pr.cars);
+    let k = g.import(&g.export_print(&pr), None).unwrap();
+    let millwright::sheets::What::Print(back) = &g.s.player.plans.shelf[&k].what else { panic!() };
+    assert_eq!(back.cars, pr.cars);
+}
+#[test]
+fn a_vehicle_from_a_string_of_the_real_game() {
+    let g = flat();
+    let v = serde_json::json!({ "name": "car", "position": { "x": 1.5, "y": 2.25 }, "orientation": 0.25, "trunk_inventory": { "bar": 4, "filters": [{ "index": 1, "name": "coal" }] } });
+    let c = g.car_from(&v).unwrap();
+    assert_eq!((c.x, c.y, c.heading, c.trim.limit, c.trim.only.get(&0)), (384, 576, 16384, Some(4), Some(&g.p.item("coal"))));
+}
+#[test]
+fn a_vehicle_set_down_on_its_ghost_takes_it_over() {
+    let mut g = flat();
+    let car = give(&mut g, "car", 1);
+    g.s.player.aim_world = true;
+    g.s.player.aim = ((C + 5) * T, C * T);
+    g.grab(car);
+    g.plan_car(0);
+    assert_eq!(g.s.garage.ghosts.len(), 1);
+    let k = *g.s.garage.ghosts.keys().next().unwrap();
+    { let q = g.s.garage.ghosts.get_mut(&k).unwrap(); q.heading = 9000; q.trim.limit = Some(3); }
+    g.s.player.aim.0 += 100;
+    assert!(g.place_car());
+    let c = &g.s.garage.cars[0];
+    assert_eq!((c.x, c.heading, c.limit, g.s.garage.ghosts.len()), ((C + 5) * T, 9000, Some(3), 0));
+}
+#[test]
+fn a_destroyed_vehicle_leaves_a_ghost() {
+    let mut g = flat();
+    let id = set_up(&mut g);
+    g.hurt_car(id, Harm::Physical, 100_000_000);
+    assert!(g.s.garage.ghosts.is_empty(), "not before construction robotics");
+    let id = set_up(&mut g);
+    let want = Trim::of(g.car(id).unwrap());
+    g.s.robots.leaves = true;
+    g.hurt_car(id, Harm::Physical, 100_000_000);
+    assert_eq!(g.s.garage.ghosts.values().next().unwrap().trim, want);
+}
+#[test]
+fn settings_go_from_one_vehicle_to_another_with_shift_and_the_buttons() {
+    use millwright::ui::{Mouse, Ui};
+    let mut g = flat();
+    let a = set_up(&mut g);
+    let (tank, car, spider) = (g.p.item("tank"), g.p.item("car"), g.p.item("spidertron"));
+    let to = [g.add_car(tank, (C + 5) * T, C * T, 0), g.add_car(car, (C - 5) * T, C * T, 0), g.add_car(spider, C * T, (C + 6) * T, 0)];
+    let legs = give(&mut g, "exoskeleton-equipment", 1);
+    (g.s.player.x, g.s.player.y) = (C * T, (C + 3) * T);
+    let want = Trim::of(g.car(a).unwrap());
+    let mut ui = Ui::new(1280, 720);
+    ui.shift = true;
+    let mut click = |g: &mut Game, id: u32, b: Mouse| { let c = g.car(id).unwrap().at(); ui.mouse = ui.to_screen(g, c.0, c.1); ui.mouse_down(g, b); ui.mouse_up(g, b); };
+    click(&mut g, a, Mouse::Right);
+    for id in to { click(&mut g, id, Mouse::Left); }
+    let c = Trim::of(g.car(to[0]).unwrap());
+    assert_eq!((c.only, c.limit, c.asks, c.gear, c.name.as_str()), (want.only.clone(), Some(20), want.asks.clone(), want.gear.clone(), ""));
+    assert_eq!(g.s.player.count(legs), 0, "the equipment came out of the inventory");
+    let c = Trim::of(g.car(to[1]).unwrap());
+    assert_eq!((c.only, c.limit, c.asks.len()), (want.only.clone(), Some(20), 0), "a car asks for nothing");
+    let c = Trim::of(g.car(to[2]).unwrap());
+    assert_eq!((c.limit, c.asks), (None, want.asks));
+    assert_eq!(g.gear_wanted(to[2]), want.gear, "there was no second one: robots can bring it");
+    // Each can be undone.
+    g.undo(); g.undo();
+    let c = g.car(to[1]).unwrap();
+    assert!(c.kept.is_empty() && c.limit.is_none());
+    assert_eq!(g.car(to[0]).unwrap().limit, Some(20));
+}

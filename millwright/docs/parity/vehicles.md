@@ -17,10 +17,13 @@ Base game 2.0, one player. "Same" follows the wiki page named; "simplified" and 
 | Belts carry a spidertron by its legs, not with belt immunity | same in kind | `belts_carry_a_spidertron_unless_it_is_immune` |
 | Inserters load and empty cars and tanks, not spidertrons | same | `inserters_load_and_empty_a_car` |
 | Trunk: 80 slots, slots kept for one item | same | `trunk_filters_and_slots` |
-| Trunk: red limit on slots | missing | |
-| Picking one up gives you what is in it and keeps grid, name, colour and requests; damage stays | same | `mining_a_car_keeps_what_was_in_it`, `a_damaged_car_is_still_damaged_when_it_is_set_down_again` |
-| At most 16 of each kind carried with equipment in them | simplified: the real game has no limit | |
-| Destroyed: its contents are lost, the driver is put out | same | by hand |
+| Trunk: red limit on slots, for machines and robots, not by hand | same for car and tank; a spidertron has none | `the_red_limit_closes_the_trunk_to_machines_only` |
+| They fill their tank from the trunk when it is empty | same; the wiki does not say which fuel first: here the first in the trunk | `cars_and_tanks_refuel_from_their_trunk` |
+| Driving by heading or by steering, a setting | same; the wiki does not say how it gets away from a wall: here it backs off for a moment | `driving_by_heading_goes_the_way_of_the_key`, `driving_by_heading_gets_away_from_a_wall` |
+| Snapping to the eight main directions | same; "a few degrees" is taken as four | `steering_falls_into_the_main_directions` |
+| Picking one up gives you what is in it and keeps grid, name, colour, requests, filters and limit; damage stays | same | `mining_a_car_keeps_what_was_in_it`, `the_settings_of_a_vehicle_stay_with_it_when_it_is_picked_up`, `a_damaged_car_is_still_damaged_when_it_is_set_down_again` |
+| Any number of armors and vehicles carried with equipment in them | same | `any_number_of_armors_keep_their_equipment` |
+| Destroyed: its contents are lost, the driver is put out, a ghost stays once construction robotics is known | same | `a_destroyed_vehicle_leaves_a_ghost`, by hand |
 | Enemies attack it; the driver is not hurt inside | same | `a_ridden_car_shields_its_driver`, `biters_go_for_a_parked_car` |
 | Repair packs and construction robots mend it | same | `a_repair_pack_mends_a_car`, `personal_robots_clear_trees_and_mend_the_tank` |
 | Car: vehicle machine gun | same | by hand |
@@ -39,9 +42,21 @@ Base game 2.0, one player. "Same" follows the wiki page named; "simplified" and 
 | Four launchers one after the other; shoots by itself with and without a driver, as set | same | `a_spidertron_goes_where_it_is_sent_and_shoots_alone` |
 | Remote: Alt+A, drag to connect, right-click to send, Shift to add a stop or follow, on the map too, routes drawn | same | the same test, and by hand |
 | Walks in a straight line, no way around obstacles | same | the same test |
-| Several remotes in the quickbar, each with its own spidertrons | simplified: one remote, one choice | |
+| Several remotes in the quickbar, each with its own spidertrons | same | `each_remote_in_the_quickbar_remembers_its_own_spidertrons` |
+| Its trunk is kept in order | same | `a_spidertron_keeps_its_trunk_in_order` |
 | Name and colour | same; eight colours instead of any | by hand |
 | Sees the map around it | same | `a_spidertron_sees_around_itself_and_a_tank_does_not` |
+
+## Planners (Version history 2.0.0, Blueprint, Deconstruction planner, Copy and paste)
+| What the player relies on | State | Shown by |
+|---|---|---|
+| Deconstruction planner marks vehicles, Shift lets go; robots carry off what is in them, then the vehicle; nobody gets into a marked one | same | `robots_take_a_marked_vehicle_away` |
+| Vehicles as filters of a deconstruction planner | same | `a_filter_of_the_deconstruction_planner_can_name_vehicles` |
+| Copy, cut, blueprints with vehicles: heading, filters, limit, requests, colour, name, equipment; robots build them and bring the equipment | same; fuel and ammunition are not in the plan | `a_blueprint_holds_a_vehicle_and_robots_build_it` |
+| Turning, flipping and strings | same; the field names in strings are from memory | `a_blueprint_with_vehicles_turns_flips_and_goes_through_a_string`, `a_vehicle_from_a_string_of_the_real_game` |
+| Shift+click with one in the hand plans it; one set down on its ghost takes it over; right-click removes the ghost | same | `a_vehicle_set_down_on_its_ghost_takes_it_over`, by hand |
+| Shift+right-click copies settings, Shift+click pastes: filters, limit, requests, colour, equipment from the inventory, or later by robots; undo | same; equipment is not taken out again by undo | `settings_go_from_one_vehicle_to_another_with_shift_and_the_buttons` |
+| The window of a planned vehicle | missing: its settings change by pasting onto the ghost, or once it stands | |
 
 ## Logistics of tanks and spidertrons
 | What the player relies on | State | Shown by |
