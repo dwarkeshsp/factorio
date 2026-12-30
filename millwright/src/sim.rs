@@ -599,7 +599,20 @@ impl Game {
         let belt = is_belt(p.ents[a.p as usize].kind);
         let some = if belt { a.tracks.iter().any(|t| t.lanes.iter().any(|l| !l.is_empty())) } else if a.out.is_empty() { a.slots.iter().any(|s| s.n > 0) } else { a.out.iter().any(|s| s.n > 0) };
         if !some { return format!("Idle: the {} has nothing to take", name(a)); }
+        if !e.setup.filters.is_empty() {
+            let mut offer: Vec<Id> = a.tracks.iter().flat_map(|t| t.lanes.iter()).flat_map(|l| l.iter().map(|i| i.0)).collect();
+            offer.extend(if a.out.is_empty() { &a.slots } else { &a.out }.iter().filter(|s| s.n > 0).map(|s| s.item));
+            if !offer.iter().any(|i| e.setup.passes(*i)) { return "Idle: its filter lets through nothing that is on offer".into(); }
+        }
         match self.s.world.at(to.0, to.1) { Some(b) if !is_belt(p.ents[b.p as usize].kind) => format!("Idle: the {} needs nothing that is on offer", name(b)), _ => "Idle".into() }
+    }
+    /// A machine that has waited minutes for its ingredients may have been given the wrong recipe: name it.
+    pub fn starved(&self, e: &Ent) -> Option<String> {
+        let q = &self.p.ents[e.p as usize];
+        if q.kind != Kind::Assembler || !matches!(e.status, Status::NoIngredients | Status::NoFluid) || e.cursor == 0 { return None; }
+        let m = self.s.world.tick.saturating_sub(e.cursor as u64) / 3600;
+        if m < 3 { return None; }
+        Some(format!("No {} started for {m} minutes", self.p.recipes[e.recipe? as usize].name.to_lowercase()))
     }
     pub fn status_text(&self, e: &Ent) -> String {
         let p = &self.p;
@@ -612,6 +625,14 @@ impl Game {
         if kind == Kind::Mover && net >= 0 { match (open(0), open(1)) { (true, true) => return "Neither end is connected".into(), (true, _) => return "Its intake is not connected".into(), (_, true) => return "Its outlet is not connected".into(), _ => {} } }
         if kind == Kind::Tank { return if open(0) { "Not connected to anything" } else { "Connected" }.into(); }
         if kind == Kind::Inserter && e.status == Status::Idle && e.held.n == 0 { return self.idle_text(e); }
+        if kind == Kind::Inserter && e.status == Status::OutputFull {
+            let (d, r) = (e.dir as usize, p.ents[e.p as usize].range);
+            return match self.s.world.at(e.x + DX[d] * r, e.y + DY[d] * r) {
+                None => "Nothing stands where it drops, and an item lies there already".into(),
+                Some(b) if is_belt(p.ents[b.p as usize].kind) => format!("Waiting for room on the {}", p.ents[b.p as usize].name.to_lowercase()),
+                Some(b) => format!("Waiting: the {} takes no more of this", p.ents[b.p as usize].name.to_lowercase()),
+            };
+        }
         let t = e.status.text();
         let what: Vec<Id> = match (e.status, e.recipe) {
             (Status::NoScience, _) => self.s.research.current.map_or(vec![], |t| p.techs[t].packs.iter().copied().filter(|i| p.packs.iter().position(|x| x == i).map_or(false, |k| e.slots.get(k).map_or(true, |s| s.n == 0))).collect()),
@@ -668,6 +689,8 @@ impl Game {
             if let Some(st) = self.stopped(e, rec) { let e = self.s.world.get_mut(id).unwrap(); e.status = if ok { st } else { Status::WrongFluid }; e.prog = 0; return; }
             if s == 0 { self.no_power(id); return; }
             self.start(id, rec);
+            // When it last had what it needs, for `starved`.
+            self.s.world.get_mut(id).unwrap().cursor = self.s.world.tick as u32;
         }
         if s == 0 { self.no_power(id); return; }
         self.craft_step(id, s);
@@ -751,11 +774,12 @@ impl Game {
     /// Choose what a machine makes. What it held, and modules the new recipe has no use for, are returned.
     pub fn set_recipe(&mut self, id: u32, r: Option<usize>) -> Vec<Stack> {
         let p = self.p.clone();
+        let now = self.s.world.tick as u32;
         let Some(e) = self.s.world.get_mut(id) else { return vec![] };
         if p.ents[e.p as usize].kind != Kind::Assembler || e.recipe.map(|x| x as usize) == r || r.map_or(false, |r| !p.makes(e.p, r)) { return vec![]; }
         let mut back: Vec<Stack> = e.slots.drain(..).chain(e.out.drain(..)).collect();
         if let (true, Some(o)) = (e.active, e.recipe) { back.extend(p.recipes[o as usize].solid.iter().map(|x| Stack::new(x.0, x.1))); }
-        e.active = false; e.prog = 0; e.bonus = 0;
+        e.active = false; e.prog = 0; e.bonus = 0; e.cursor = now;
         // Fluids drain into the pipes first, so none is lost where there is room.
         let old = e.recipe.map(|o| &p.recipes[o as usize]);
         if let Some(o) = old { for b in o.fluid_in.len()..o.fluid_in.len() + o.fluid_out.len() { self.let_out(id, b, b, i64::MAX); } }

@@ -248,10 +248,18 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
         row = 1;
     }
     for (a, one, many) in [(Alarm::Destroyed, "Building destroyed", "Buildings destroyed"), (Alarm::Attacked, "Building under attack", "Buildings under attack"), (Alarm::NoAmmo, "Turret is empty", "Turrets are empty")] {
-        let n = g.s.combat.alarms.iter().filter(|x| x.3 == a && t - x.2 < 600).count();
+        let mut sides: Vec<&str> = vec![];
+        let mut n = 0;
+        for x in g.s.combat.alarms.iter().filter(|x| x.3 == a && t - x.2 < 600) {
+            n += 1;
+            let (dx, dy) = ((x.0 - pl.x) / T, (x.1 - pl.y) / T);
+            let s = if dx.abs().max(dy.abs()) < 12 { "close by" } else { heading(dx, dy).trim_start_matches(" to the ") };
+            if !sides.contains(&s) { sides.push(s); }
+        }
         if n == 0 { continue; }
-        v.push(Elem::Area { r: R::new(10, 32 + row * 30, 250, 26), act: Act::Alarm });
-        v.push(Elem::Label { x: 42, y: 36 + row * 30, size: 13, bold: true, text: if n == 1 { one.into() } else { format!("{many}, {n} places") }, c: if a == Alarm::NoAmmo { rgb(0xffd75a) } else { rgb(0xffb4a4) } });
+        let text = if n > 1 { format!("{many}, {n} places: {}", sides.join(", ")) } else if sides[0] == "close by" { format!("{one} close by") } else { format!("{one} to the {}", sides[0]) };
+        v.push(Elem::Area { r: R::new(10, 32 + row * 30, 46 + 8 * text.len() as i32, 26), act: Act::Alarm });
+        v.push(Elem::Label { x: 42, y: 36 + row * 30, size: 13, bold: true, text, c: if a == Alarm::NoAmmo { rgb(0xffd75a) } else { rgb(0xffb4a4) } });
         row += 1;
     }
 }

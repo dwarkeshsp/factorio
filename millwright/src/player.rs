@@ -267,6 +267,11 @@ impl Game {
         if self.replaceable(e, x, y, dir) || self.belts_under(e, x, y, dir).is_some() { return None; }
         self.no_room(e, x, y, dir, self.flip_for(e))
     }
+    /// The thing in hand would take the place of what is under the pointer, were it within reach.
+    pub fn upgrade_too_far(&self) -> bool {
+        let Some((e, x, y, dir)) = self.ghost() else { return false };
+        self.ghost_problem() == Some("Too far away to build") && self.replaceable(e, x, y, dir)
+    }
     /// Why a building cannot stand here, whoever puts it there.
     pub fn no_room(&self, e: Id, x: i32, y: i32, dir: u8, flip: bool) -> Option<&'static str> {
         let (w, h) = World::dims(&self.p, e, dir);
@@ -431,7 +436,10 @@ impl Game {
         self.s.player.last_built = Some((x, y));
         if self.p.ents[e as usize].kind == Kind::Belt && self.s.player.line.is_none() { self.s.player.line = Some((x, y)); }
         let entrance = self.goes_down(e, x, y, dir);
-        self.place_ghost(Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip: self.flip_for(e) }, force)
+        let done = self.place_ghost(Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip: self.flip_for(e) }, force);
+        // Easily taken for the real thing.
+        if let (true, crate::plans::Tool::Ghost(i)) = (done, self.s.player.tool) { let n = self.p.items[i as usize].name.to_lowercase(); self.say(format!("You have no {n}: only planned it, as a ghost")); }
+        done
     }
     /// Where an underground belt or pipe here would run: which way below ground, how many tiles at most, and how far on its other end is.
     pub fn tunnel(&self, e: Id, x: i32, y: i32, dir: u8, down: bool) -> Option<(u8, i32, Option<i32>)> {

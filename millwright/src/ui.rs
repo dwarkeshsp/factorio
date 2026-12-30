@@ -434,7 +434,7 @@ impl Ui {
     }
     pub fn mouse_up(&mut self, g: &mut Game, b: Mouse) {
         self.panning = None; self.bar = None; self.moving = None;
-        if let Some((t, m)) = self.card.take() { if (m.0 - self.mouse.0).abs().max((m.1 - self.mouse.1).abs()) <= 4 { self.tech = t; if self.shift { self.enqueue(g, t); } } } self.sweep = None;
+        if let Some((t, m)) = self.card.take() { if (m.0 - self.mouse.0).abs().max((m.1 - self.mouse.1).abs()) <= 4 { self.tech = t; if self.shift { if self.ctrl { self.put_first(g, t); } else { self.enqueue(g, t); } } } } self.sweep = None;
         let pl = &mut g.s.player;
         match b { Mouse::Right => pl.right = false, Mouse::Left => { pl.left = false; pl.last_built = None; pl.line = None; pl.planning = None; } Mouse::Middle => {} }
         pl.same_press = false;
@@ -485,6 +485,7 @@ impl Ui {
         if right { if !g.minable(ax, ay) { g.say("Nothing to mine there"); } g.s.player.right = true; return; }
         if g.use_hand() { return; }
         if g.paving().is_some() { g.s.player.left = true; g.drag_build(); return; }
+        if building && g.upgrade_too_far() { g.say("Too far away to build: walk closer"); return; }
         if building && (id == 0 || g.ghost_problem().is_none() || !kind.map_or(false, openable)) { g.s.player.left = true; g.s.player.last_built = None; g.build(false); return; }
         if kind == Some(Kind::Pole) { if reach { self.show(Open::Power(id)); } else { g.say("Too far away to open: walk closer"); } return; }
         if id != 0 && kind.map_or(false, openable) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
@@ -660,6 +661,19 @@ impl Ui {
         if list.len() > room { let n = &g.p.techs[t].name; let m = format!("Queued the first {room} of {} on the way to {n}: the queue holds 7", list.len()); g.say(m); }
         g.s.player.plans.queue.extend(list.into_iter().take(room));
     }
+    /// Research a technology next, after whatever it still needs. The rest of the queue moves back.
+    fn put_first(&mut self, g: &mut Game, t: usize) {
+        let old = std::mem::take(&mut g.s.player.plans.queue);
+        let mut q = g.needed(t);
+        if q.is_empty() || q.iter().any(|k| g.p.techs[*k].trigger.is_some()) { g.s.player.plans.queue = old; self.enqueue(g, t); return; }
+        let name = &g.p.techs[t].name;
+        let mut m = if q.len() > 1 { format!("{name} comes first now, after the {} it needs", q.len() - 1) } else { format!("{name} comes first now") };
+        q.extend(old.into_iter().filter(|k| !q.contains(k)).collect::<Vec<_>>());
+        if q.len() > 7 { m += &format!(". The queue holds 7: {} dropped off its end", q.len() - 7); q.truncate(7); }
+        g.say(m);
+        g.s.research.current = q.first().copied();
+        g.s.player.plans.queue = q;
+    }
     fn toggle(&mut self, g: &Game, o: Open) { if o == Open::Tech { if let Some(t) = g.s.research.current { if self.open != o { self.tech = t; self.show_tech(&g.p); } } } let to = if self.open == o { Open::None } else { o }; self.show(to); }
     fn set_bar(&mut self, i: usize, k: usize) { if self.bars[1 - i] == k { self.bars[1 - i] = self.bars[i]; } self.bars[i] = k; }
     /// Take what a quickbar slot stands for: the item, a ghost of it if there is none, or a planning tool.
@@ -788,7 +802,7 @@ impl Ui {
             if let Some(i) = hit { self.take(g, Link::Item(i), false); }
             return;
         }
-        if g.s.player.spent.take().map_or(false, |(a, t)| a == g.s.player.aim || g.s.world.tick < t + 120) { g.say("Your hand is already empty. Q again picks what is under the pointer"); return; }
+        if g.s.player.spent.take().map_or(false, |(a, t)| a == g.s.player.aim || g.s.world.tick < t + 120) { return; }
         let (ax, ay) = g.s.player.aim;
         let (x, y) = (ax.div_euclid(T), ay.div_euclid(T));
         let p = g.p.clone();
