@@ -422,10 +422,21 @@ impl Ui {
         v.push(Elem::Area { r, act: Act::Rail(Rail::Map) });
         v.push(Elem::Label { x: x + 11, y: y + HEIGHT - 24, size: 11, bold: false, text: "Ctrl+click track or a stop: go there now.  Shift+click a stop: add it".into(), c: SOFT });
     }
+    /// A click on the map opens the stop or train there.
+    pub fn map_pick(&mut self, g: &Game) -> bool {
+        if g.s.player.tool != crate::plans::Tool::None { return false; }
+        let (x, y) = self.to_world(g, self.mouse);
+        let k = (8 * T / self.map_zoom).max(T);
+        let near = |a: i32, b: i32| (a - x).abs().max((b - y).abs());
+        let stop = g.stops().filter_map(|(id, _)| { let e = g.s.world.get(id)?; Some((near(e.x * T + T, e.y * T + T), id)) }).min().filter(|d| d.0 < k);
+        let car = g.yard.spots.values().flatten().map(|s| (near(s.x, s.y), s.id)).min().filter(|d| d.0 < k + T);
+        match (stop, car) { (Some(s), c) if c.map_or(true, |c| s.0 <= c.0) => self.show(Open::Entity(s.1)), (_, Some(c)) => { let id = g.car_at(c.1).and_then(|(t, _)| t.cars.iter().find(|c| car_kind(&g.p, c.item) == Some(CarKind::Loco)).map(|c| c.id)).unwrap_or(c.1); self.show(Open::Coach(id)); } _ => return false }
+        true
+    }
     /// A click with Ctrl or Shift on a map: send the train there, or add the stop to its schedule.
     pub fn map_order(&mut self, g: &mut Game, train: u32, at: (i32, i32)) {
         let reach = |zoom: i32| (12 / zoom.max(1)).max(2);
-        let k = reach(if self.open == Open::Map { self.map_zoom } else { self.more.rail.zoom_now() });
+        let k = reach(if self.more.chart { self.map_zoom } else { self.more.rail.zoom_now() });
         let stop = g.stops().filter_map(|(id, h)| { let e = g.s.world.get(id)?; let d = (e.x * T + T - at.0).abs().max((e.y * T + T - at.1).abs()); (d < k * T).then(|| (d, id, h.name.clone())) }).min();
         if self.shift && !self.ctrl {
             let Some((_, _, n)) = stop else { g.say("Shift+click a train stop to add it to the schedule"); return };
@@ -507,10 +518,10 @@ impl Ui {
             // For a stop.
             Rail::LimitOn => if let Some(id) = stop { g.adjust(id, |s| if let Some(h) = &mut s.stop { h.limit = if h.limit.is_some() { None } else { Some(1) }; }); },
             Rail::StopPaint(k) => if let Some(id) = stop { g.adjust(id, |s| if let Some(h) = &mut s.stop { h.color = k.map(|k| PAINTS[k as usize]); }); },
-            _ => { let (Some(c), Some(t)) = (car, train) else { return }; self.car_press(g, a, b, c, t); }
+            _ => { let (Some(c), Some(t)) = (car, train) else { return }; self.coach_press(g, a, b, c, t); }
         }
     }
-    fn car_press(&mut self, g: &mut Game, a: Rail, b: Mouse, car: u32, train: u32) {
+    fn coach_press(&mut self, g: &mut Game, a: Rail, b: Mouse, car: u32, train: u32) {
         let right = b == Mouse::Right;
         match a {
             Rail::Auto(on) => if g.train(train).map_or(false, |t| t.auto != on) { g.set_auto(train, on); },

@@ -3,7 +3,7 @@ use crate::solid::*;
 use std::f32::consts::{PI, TAU};
 
 pub struct Job { pub key: String, pub w: f32, pub h: f32, pub top: f32, pub s: Solid, pub shadow: bool, pub scale: f32 }
-type Jobs = Vec<Job>;
+pub(crate) type Jobs = Vec<Job>;
 const F: u32 = 8;
 
 pub(crate) fn put(j: &mut Jobs, key: String, w: f32, h: f32, top: f32, s: Solid) { j.push(Job { key, w, h, top, s, shadow: true, scale: 1.0 }); }
@@ -655,7 +655,8 @@ pub fn all(icons: &[(String, String, u32)]) -> Jobs {
     crate::weapons::all(&mut j);
     for k in 0..8 { put(&mut j, format!("decal:{k}"), 1.0, 1.0, 0.6, decal(k)); }
     crate::trains::all(&mut j);
+    crate::vehicles::all(&mut j);
     crate::nuclear::all(&mut j);
-    for (id, kind, c) in icons { if let Some(s) = if id == "land-mine" { Some(crate::weapons::mine(false)) } else { crate::items::look(id, *c) }.or_else(|| item(kind, *c)) { j.push(Job { key: format!("item:{id}"), w: 1.0, h: 1.0, top: 1.0, s, shadow: false, scale: 1.0 }); } }
+    for (id, kind, c) in icons { if crate::vehicles::ICONS.contains(&id.as_str()) { continue; } if let Some(s) = if id == "land-mine" { Some(crate::weapons::mine(false)) } else { crate::items::look(id, *c) }.or_else(|| item(kind, *c)) { j.push(Job { key: format!("item:{id}"), w: 1.0, h: 1.0, top: 1.0, s, shadow: false, scale: 1.0 }); } }
     j
 }

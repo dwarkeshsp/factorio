@@ -33,6 +33,8 @@ pub struct Player {
     /// What is being mined and how far along, in tick-thousandths.
     pub mining: Option<(u32, i32, i32)>, pub mine_prog: i64, pub mining_pct: i64,
     /// Held keys and buttons, as (left, right) and [w, d, s, a].
+    /// Looking at a place from afar: what is in the hand is only planned there.
+    #[serde(default)] pub afar: bool,
     pub keys: [bool; 4], pub left: bool, pub right: bool, pub aim: (i32, i32), pub aim_world: bool,
     pub last_built: Option<(i32, i32)>,
     /// The first tile of a belt being dragged out, so that it stays in line.
@@ -56,7 +58,7 @@ impl std::ops::DerefMut for Player { fn deref_mut(&mut self) -> &mut crate::weap
 impl Player {
     pub fn new(p: &Protos, start: (i32, i32)) -> Player {
         let mut pl = Player { x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, mined: false, spent: None, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
-            quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), rail: Default::default(), logi: Default::default(), f: Default::default() };
+            quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, afar: false, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), rail: Default::default(), logi: Default::default(), f: Default::default() };
         for (i, n) in &p.start_items { pl.add(p, *i, *n); }
         pl
     }
@@ -106,7 +108,7 @@ impl Player {
 }
 
 /// How far an entity's solid part sits inside its tiles; None if it can be walked over.
-fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Rail | Kind::Belt | Kind::Underground | Kind::Splitter | Kind::HeatPipe | Kind::Mine => None, Kind::Pole | Kind::Inserter | Kind::Signal | Kind::ChainSignal => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
+pub fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Rail | Kind::Belt | Kind::Underground | Kind::Splitter | Kind::HeatPipe | Kind::Mine => None, Kind::Pole | Kind::Inserter | Kind::Signal | Kind::ChainSignal => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
 const HALF: i32 = 51;
 /// Whether the player must move for something to be built, and where to.
 enum Aside { Stay, To(i32, i32), Stuck }
@@ -128,16 +130,17 @@ impl Game {
         } }
         false
     }
+    fn barred(&self, x: i32, y: i32) -> bool { self.solid(x, y) || self.car_blocks(x - HALF, y - HALF, x + HALF, y + HALF) }
     fn shift(&mut self, dx: i32, dy: i32) -> bool {
-        let stuck = self.solid(self.s.player.x, self.s.player.y);
+        let stuck = self.barred(self.s.player.x, self.s.player.y);
         let (nx, ny) = (self.s.player.x + dx, self.s.player.y + dy);
-        if stuck || !self.solid(nx, ny) { self.s.player.x = nx.clamp(T, (SIZE - 1) * T); self.s.player.y = ny.clamp(T, (SIZE - 1) * T); true } else { false }
+        if stuck || !self.barred(nx, ny) { self.s.player.x = nx.clamp(T, (SIZE - 1) * T); self.s.player.y = ny.clamp(T, (SIZE - 1) * T); true } else { false }
     }
     /// Walking straight into something: the way to step aside, if its corner or a gap is within half a tile. A straight wall just stops you.
     fn round_corner(&self, dx: i32, dy: i32, v: i32) -> i32 {
         let (x, y) = (self.s.player.x, self.s.player.y);
         let v = v.max(1);
-        let past = |way: i32| { let mut k = 0; while k < T / 2 { k = (k + v).min(T / 2); let (sx, sy) = if dx != 0 { (0, way * k) } else { (way * k, 0) }; if self.solid(x + sx, y + sy) { return None; } if !self.solid(x + sx + dx, y + sy + dy) { return Some(k); } } None };
+        let past = |way: i32| { let mut k = 0; while k < T / 2 { k = (k + v).min(T / 2); let (sx, sy) = if dx != 0 { (0, way * k) } else { (way * k, 0) }; if self.barred(x + sx, y + sy) { return None; } if !self.barred(x + sx + dx, y + sy + dy) { return Some(k); } } None };
         match (past(1), past(-1)) { (Some(a), Some(b)) if b < a => -v.min(b), (Some(a), _) => v.min(a), (None, Some(b)) => -v.min(b), _ => 0 }
     }
     pub fn dist_to(&self, x: i32, y: i32) -> i32 { let (dx, dy) = ((x - self.s.player.x) as i64, (y - self.s.player.y) as i64); isqrt(dx * dx + dy * dy) as i32 }
@@ -149,11 +152,12 @@ impl Game {
         if self.s.player.kept.is_some() && self.s.player.hand.n == 0 { self.s.player.sort(); }
         let was = (self.s.player.x, self.s.player.y);
         // Walking.
-        let k = if self.riding() { [false; 4] } else { self.s.player.keys };
+        let k = if self.riding() || self.driven().is_some() { [false; 4] } else { self.s.player.keys };
+        let ride = self.s.garage.riding.is_some();
         let (mut dx, mut dy) = (k[1] as i32 - k[3] as i32, k[2] as i32 - k[0] as i32);
         let at = self.s.player.tile();
         let floor = self.s.world.floor.get(&at).map_or(100, |i| self.p.items[*i as usize].floor.max(100));
-        let sp = self.p.character.walk * self.s.player.slow.0 as i32 / 100 * floor / 100;
+        let sp = self.p.character.walk * self.s.player.slow.0 as i32 / 100 * floor / 100 * (100 + self.s.garage.aid.legs as i32) / 100;
         self.s.player.walking = dx != 0 || dy != 0;
         if self.s.player.walking {
             self.s.player.face = [[7, 0, 1], [6, self.s.player.face, 2], [5, 4, 3]][(dy.signum() + 1) as usize][(dx.signum() + 1) as usize];
@@ -162,9 +166,9 @@ impl Game {
             if dx != 0 && !self.shift(dx, 0) && dy == 0 { let k = self.round_corner(dx, 0, v / 2); self.shift(0, k); }
             if dy != 0 && !self.shift(0, dy) && dx == 0 { let k = self.round_corner(0, dy, v / 2); self.shift(k, 0); }
         }
-        self.s.player.speed = (self.s.player.x - was.0, self.s.player.y - was.1);
+        if !ride { self.s.player.speed = (self.s.player.x - was.0, self.s.player.y - was.1); }
         let (tx, ty) = self.s.player.tile();
-        if let Some(e) = self.s.world.at(tx, ty) { let q = &self.p.ents[e.p as usize]; if q.kind == Kind::Belt { let (d, v) = (e.dir as usize, q.speed); self.shift(DX[d] * v, DY[d] * v); } }
+        if let Some(e) = self.s.world.at(tx, ty).filter(|_| !ride && !self.s.garage.aid.still) { let q = &self.p.ents[e.p as usize]; if q.kind == Kind::Belt { let (d, v) = (e.dir as usize, q.speed); self.shift(DX[d] * v, DY[d] * v); } }
         if self.s.world.tick % 15 == 0 { self.s.world.chart(tx, ty); }
         if self.s.player.left && self.s.player.aim_world { self.build_at_aim(); }
         if self.s.player.picking && self.s.world.tick % 4 == 0 { self.pick_ground(); }
@@ -194,7 +198,7 @@ impl Game {
     /// Is there anything under this point that the right button does something with?
     pub fn minable(&self, wx: i32, wy: i32) -> bool {
         let t = (wx.div_euclid(T), wy.div_euclid(T));
-        self.entity_under(wx, wy) != 0 || self.coach_under(wx, wy).is_some() || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.s.player.plans.floors.contains_key(&crate::plans::tile(t.0.clamp(0, SIZE - 1), t.1.clamp(0, SIZE - 1))) || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
+        self.entity_under(wx, wy) != 0 || self.coach_under(wx, wy).is_some() || self.car_under(wx, wy).is_some() || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.s.player.plans.floors.contains_key(&crate::plans::tile(t.0.clamp(0, SIZE - 1), t.1.clamp(0, SIZE - 1))) || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
             || self.by_hand(t.0, t.1) || self.fish_near(wx, wy, T).is_some()
     }
 
@@ -203,9 +207,9 @@ impl Game {
         if !pl.right || !pl.aim_world {
             // Letting go early on something slow: say so, since nothing else shows for it.
             if let Some((id, _, _)) = pl.mining.filter(|m| m.0 != 0) { let k = pl.mine_prog * 100 / self.mine_need().max(1); if k >= 20 { if let Some(e) = self.s.world.get(id) { let n = self.p.ents[e.p as usize].name.to_lowercase(); self.say(format!("Stopped mining the {n} at {k}%: hold until it is gone")); } } }
-            self.s.player.mining = None; self.s.player.mine_prog = 0; self.s.player.mined = false; return;
+            self.s.player.mining = None; self.s.player.mine_prog = 0; self.s.player.mined = false; self.s.garage.mining = None; return;
         }
-        if self.loot() || self.mine_coach() { return; }
+        if self.mine_coach() || self.mine_car() || self.loot() { return; }
         if self.paving().is_some() { self.unpave(); return; }
         let pl = &self.s.player;
         let (tx, ty) = (pl.aim.0.div_euclid(T), pl.aim.1.div_euclid(T));
@@ -219,8 +223,7 @@ impl Game {
             else if self.by_hand(tx, ty) {
                 if self.dist_to(tx * T + T / 2, ty * T + T / 2) * 10 <= self.p.character.resource_reach_x10 * T { Some((0, tx, ty)) } else { if !self.s.player.mined { self.say("Too far away to mine: walk closer to the ore"); } None }
             } else { None };
-        if id == 0 { if let Some((k, _)) = self.s.player.plans.ghost_at(tx, ty) { if let Some(g) = self.s.player.plans.drop_ghost(k) { self.did("Removed plans", vec![Step::Del(g)]); } return; } }
-        if let (0, Wish::Lay(i)) = (id, self.s.player.plans.wish(tx, ty)) { self.s.player.plans.set_wish(tx, ty, Wish::None); self.did("Removed plans", vec![Step::Wish { x: tx, y: ty, from: Wish::Lay(i), to: Wish::None }]); return; }
+        if id == 0 && (self.s.player.plans.ghost_at(tx, ty).is_some() || matches!(self.s.player.plans.wish(tx, ty), Wish::Lay(_))) { self.unplan(tx, ty); return; }
         if target != self.s.player.mining { self.s.player.mining = target; self.s.player.mine_prog = 0; }
         let Some((id, x, y)) = target else { return };
         let speed = self.p.character.mining_speed_pm * self.s.player.mining_pct / 100;
@@ -318,7 +321,7 @@ impl Game {
     pub fn ghost_problem(&self) -> Option<&'static str> {
         let (e, x, y, dir) = self.ghost()?;
         let (w, h) = World::dims(&self.p, e, dir);
-        if self.dist_to(x * T + w * T / 2, y * T + h * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
+        if !self.s.player.afar && self.dist_to(x * T + w * T / 2, y * T + h * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
         if self.replaceable(e, x, y, dir) || self.belts_under(e, x, y, dir).is_some() { return None; }
         self.no_room(e, x, y, dir, self.flip_for(e))
     }
@@ -335,6 +338,7 @@ impl Game {
         if let Some((a, b)) = would_mix(&self.s.world, &self.p, &self.layout, &e2) { let _ = (a, b); return Some("That would join pipes holding different fluids"); }
         // Not on top of the character, unless it can be walked over.
         if matches!(self.aside(e, x, y, w, h), Aside::Stuck) { return Some("You are standing in the way"); }
+        if inset(self.p.ents[e as usize].kind, w).is_some() && self.car_blocks(x * T + 38, y * T + 38, (x + w) * T - 38, (y + h) * T - 38) { return Some("A vehicle is in the way"); }
         if self.s.combat.units.iter().any(|u| u.x + HALF > x * T && u.x - HALF < (x + w) * T && u.y + HALF > y * T && u.y - HALF < (y + h) * T) && inset(self.p.ents[e as usize].kind, w).is_some() { return Some("A creature is in the way"); }
         None
     }
@@ -380,7 +384,7 @@ impl Game {
     pub fn paving_problem(&self) -> Option<&'static str> {
         let i = self.paver()?;
         let (x, y, n) = self.brush();
-        if self.s.player.tool == Tool::None && self.dist_to(x * T + n * T / 2, y * T + n * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
+        if self.s.player.tool == Tool::None && !self.s.player.afar && self.dist_to(x * T + n * T / 2, y * T + n * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
         if (y..y + n).any(|ty| (x..x + n).any(|tx| self.can_pave(i, tx, ty))) { return None; }
         Some(if self.p.items[i as usize].fills { "Goes only on water" } else if (y..y + n).all(|ty| (x..x + n).all(|tx| self.s.world.is_water(tx, ty))) { "Cannot build on water" } else { return None })
     }

@@ -32,7 +32,9 @@ impl Game {
     /// Whoever gates open for: where they are and how far they move in a tick. Vehicles and trains add themselves here.
     fn comers(&self) -> Vec<((i32, i32), (i32, i32))> {
         let pl = &self.s.player;
-        if pl.down.is_some() { vec![] } else { vec![((pl.x, pl.y), if pl.walking { pl.speed } else { (0, 0) })] }
+        let mut v = if pl.down.is_some() { vec![] } else { vec![((pl.x, pl.y), if pl.walking || self.s.garage.riding.is_some() { pl.speed } else { (0, 0) })] };
+        for c in &self.s.garage.cars { if self.make(c.item) != Some(crate::vehicles::Make::Spider) { v.push((c.at(), ((c.vel.0 / 256) as i32, (c.vel.1 / 256) as i32))); } }
+        v
     }
     /// `phase` is how far it is open, `active` whether the circuit network holds it open.
     pub fn gates_tick(&mut self) {

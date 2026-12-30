@@ -54,7 +54,7 @@ impl Game {
         } }
         best
     }
-    fn foe_at(&self, f: Foe) -> Option<(i32, i32)> { match f { Foe::Unit(id) => self.s.combat.unit(id).filter(|u| u.health > 0).map(|u| (u.x, u.y)), Foe::Ent(id) => self.s.world.get(id).filter(|e| !self.is_ours(e)).map(|e| (e.cx2() * T / 2, e.cy2() * T / 2)) } }
+    pub fn foe_at(&self, f: Foe) -> Option<(i32, i32)> { match f { Foe::Unit(id) => self.s.combat.unit(id).filter(|u| u.health > 0).map(|u| (u.x, u.y)), Foe::Ent(id) => self.s.world.get(id).filter(|e| !self.is_ours(e)).map(|e| (e.cx2() * T / 2, e.cy2() * T / 2)) } }
     pub fn hurt_foe(&mut self, f: Foe, harm: Harm, d: i64) {
         match f {
             Foe::Ent(id) => self.hurt_entity(id, harm, d),
@@ -254,6 +254,7 @@ impl Game {
             for id in self.ours_within(x, y, r) { self.hurt_entity(id, Harm::Acid, q.damage); }
             for h in self.s.combat.helpers.iter_mut() { if (h.x - x).abs().max((h.y - y).abs()) <= r { h.health -= p.combat.helpers[h.kind as usize].resist.apply(Harm::Acid, q.damage); } }
             if self.dist_to(x, y) <= r { self.hurt_player(Harm::Acid, q.damage); }
+            self.hurt_cars(x, y, r, Harm::Acid, q.damage);
             self.s.combat.show(x, y, t, Show::Burst { r: r / 2 });
             self.s.combat.pools.retain(|o| (o.x - x).abs().max((o.y - y).abs()) > r / 2);
             self.s.combat.pools.push(Pool { x, y, r, until: t + 32 * 60, harm: a.pool, slow: a.slow_pct });
@@ -280,7 +281,8 @@ impl Game {
         if pl.gun_wait > 0 { pl.gun_wait -= 1000; }
         if pl.throw_wait > 0 { pl.throw_wait -= 1; }
         let Some(precise) = pl.trigger else { return };
-        if pl.down.is_some() { return; }
+        if pl.down.is_some() || self.driven().is_some() { return; }
+        let pl = &mut self.s.player;
         let k = pl.gun;
         let Some(g) = pl.guns[k].get().and_then(|i| p.combat.gun_of[i as usize]) else { self.say("You have no gun in this slot. C changes to the next one"); return };
         if pl.gun_wait > 0 { return; }
@@ -315,14 +317,14 @@ impl Game {
         let e = self.s.world.get(self.entity_under(x, y))?;
         if matches!(p.ents[e.p as usize].kind, Kind::Nest | Kind::Worm) { Some(Foe::Ent(e.id)) } else { None }
     }
-    pub fn next_gun(&mut self) { let pl = &mut self.s.player; for k in 1..=3 { let i = (pl.gun + k) % 3; if pl.guns[i].n > 0 { pl.gun = i; break; } } }
+    pub fn next_gun(&mut self) { if self.next_car_gun() { return; } let pl = &mut self.s.player; for k in 1..=3 { let i = (pl.gun + k) % 3; if pl.guns[i].n > 0 { pl.gun = i; break; } } }
 
     /// Put a gun or ammunition where it is used from. Returns how many were taken.
     pub fn equip(&mut self, item: Id, n: u32) -> u32 {
         let p = self.p.clone();
         let pl = &mut self.s.player;
         if p.combat.gun_of[item as usize].is_some() { if let Some(s) = pl.guns.iter_mut().find(|s| s.n == 0) { *s = Stack::new(item, 1); return 1; } return 0; }
-        if p.combat.armor_of[item as usize].is_some() { if pl.armor.n == 0 { pl.armor = Stack::new(item, 1); return 1; } return 0; }
+        if p.combat.armor_of[item as usize].is_some() { if pl.armor.n == 0 { self.put_on(item); return 1; } return 0; }
         let Some(a) = p.combat.ammo_of[item as usize] else { return 0 };
         let cap = p.stack(item);
         for i in (0..3).filter(|i| pl.guns[*i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.fits == a.fits)).collect::<Vec<_>>() { let s = &mut pl.ammo[i]; if s.n == 0 || s.item == item { let k = n.min(cap - s.n); if k > 0 { *s = Stack::new(item, s.n + k); return k; } } }
@@ -357,20 +359,33 @@ impl Game {
         let pl = &self.s.player;
         if !pl.left || !pl.aim_world || pl.down.is_some() || pl.hand.get().is_none() || pl.hand.get() != p.combat.repair_item { return; }
         let id = self.entity_under(pl.aim.0, pl.aim.1);
+        if let Some(c) = self.car_under(pl.aim.0, pl.aim.1) {
+            if !self.car_in_reach(c) { self.say("Too far away to repair"); return; }
+            let k = self.mend_car(c, p.combat.repair.per_tick);
+            return self.use_pack(k);
+        }
         let Some(e) = self.s.world.get(id) else { return };
         if !self.is_ours(e) || !self.s.world.hurt.contains_key(&id) { return; }
         if !self.in_reach(id) { self.say("Too far away to repair"); return; }
         let k = self.mend(id, p.combat.repair.per_tick);
+        self.use_pack(k);
+    }
+    fn use_pack(&mut self, k: i64) {
+        let p = self.p.clone();
         self.s.player.pack_used += k;
         if self.s.player.pack_used >= p.combat.repair.per_pack { self.s.player.pack_used = 0; let i = self.s.player.hand.item; self.s.player.hand.n -= 1; self.refill_hand(i); }
     }
 
     pub fn hurt_player(&mut self, harm: Harm, d: i64) {
+        if let Some(id) = self.s.garage.riding { return self.hurt_car(id, harm, d); }
         let most = self.p.combat.player.health;
         if self.s.player.down.is_some() || most == 0 { return; }
         let t = self.s.world.tick;
         let pl = &mut self.s.player;
         let d = pl.armor.get().and_then(|i| self.p.combat.armor_of[i as usize]).map_or(d, |r| r.apply(harm, d));
+        let d = self.s.garage.suit.soak(&self.p, d);
+        let pl = &mut self.s.player;
+        if d <= 0 { return; }
         pl.harm += d; pl.hurt_at = t;
         if pl.harm >= most { self.fall(); }
     }
@@ -389,8 +404,10 @@ impl Game {
     fn fall(&mut self) {
         let t = self.s.world.tick;
         let r = self.p.combat.player.respawn;
+        let carried: Vec<Stack> = self.s.player.inv.iter_mut().map(std::mem::take).collect();
+        let armor = self.undress();
         let pl = &mut self.s.player;
-        let mut items: Vec<Stack> = pl.inv.iter().copied().chain([pl.hand]).chain([pl.armor]).chain(pl.guns).chain(pl.ammo).chain(pl.logi.trash.iter().copied()).filter(|s| s.n > 0).collect();
+        let mut items: Vec<Stack> = carried.into_iter().chain([pl.hand]).chain([armor]).chain(pl.guns).chain(pl.ammo).chain(pl.logi.trash.iter().copied()).filter(|s| s.n > 0).collect();
         for j in pl.jobs.drain(..) { items.extend(j.used.iter().map(|u| Stack::new(u.0, u.1))); }
         for s in pl.inv.iter_mut().chain(&mut pl.logi.trash) { s.n = 0; }
         pl.hand.n = 0; pl.armor = Stack::default(); pl.guns = Default::default(); pl.ammo = Default::default(); pl.open_mag = Default::default(); pl.gun = 0;
@@ -428,6 +445,8 @@ impl Game {
         let (x, y) = (self.s.combat.corpses[k].x, self.s.combat.corpses[k].y);
         if self.dist_to(x, y) > p.character.reach * T { self.say("Too far away to reach"); return true; }
         let mut items = std::mem::take(&mut self.s.combat.corpses[k].items);
+        // The armor first: its slots may be needed for the rest.
+        if self.s.player.armor.n == 0 { if let Some(s) = items.iter_mut().find(|s| s.n > 0 && p.combat.armor_of[s.item as usize].is_some()) { s.n -= 1; let i = s.item; self.put_on(i); } }
         for s in items.iter_mut() { s.n -= self.s.player.stow(&p, *s); }
         items.retain(|s| s.n > 0);
         if !items.is_empty() { self.say("Inventory is full"); }
@@ -437,6 +456,8 @@ impl Game {
         true
     }
 }
+
+const TIGHT: &str = "Cannot remove armor: what you carry would not fit without its slots";
 
 /// The fighting side of the player.
 #[derive(Clone, Serialize, Deserialize)]
@@ -479,10 +500,15 @@ impl Game {
         let p = self.p.clone();
         let pl = &mut self.s.player;
         let (h, s) = (pl.hand, pl.armor);
-        if away { if s.n > 0 && pl.add(&p, s.item, 1) == 1 { pl.armor = Stack::default(); } return; }
+        if away { if s.n > 0 { if self.can_undress(1) { let a = self.undress(); self.s.player.add(&p, a.item, 1); } else { self.say(TIGHT); } } return; }
         if h.n > 0 && p.combat.armor_of[h.item as usize].is_none() { self.say("Only armor goes there"); return; }
-        if h.n > 1 { return; }
-        pl.armor = h; pl.hand = s;
+        if h.n > 1 || (h.n == 0 && s.n == 0) { return; }
+        // What is carried has to fit into the slots that are left.
+        let more = h.get().map_or(0, |i| p.items[i as usize].inventory);
+        if s.n > 0 && pl.inv.iter().filter(|s| s.n == 0).count() + more < p.items[s.item as usize].inventory { self.say(TIGHT); return; }
+        self.s.player.hand = Stack::default();
+        if s.n > 0 && more > 0 { let n = self.s.player.inv.len() + more; self.s.player.inv.resize(n, Stack::default()); let old = self.undress(); let n = self.s.player.inv.len() - more; self.s.player.inv.truncate(n); self.put_on(h.item); self.s.player.hand = old; }
+        else { if s.n > 0 { self.s.player.hand = self.undress(); } if h.n > 0 { self.put_on(h.item); } }
     }
     pub fn combat_report(&self) -> serde_json::Value {
         let c = &self.s.combat;

@@ -1,10 +1,11 @@
 //! What the player and chests ask the logistic robots for: requests in groups, the player's trash slots, and the windows for both.
-//! The player goes by the number 0 where a chest goes by its own: nothing that stands has that number.
+//! The player goes by the number 0 where a chest goes by its own: nothing that stands has that number. Vehicles have the bit `CAR` set.
 use crate::gfx::*;
 use crate::hud::short;
 use crate::proto::*;
 use crate::sim::Game;
 use crate::ui::*;
+use crate::vehicles::{Make, CAR};
 use crate::world::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -22,8 +23,8 @@ pub struct Ask { pub item: Id, pub min: u32, #[serde(default)] pub max: Option<u
 pub struct Section { pub name: String, pub on: bool, pub asks: Vec<Ask> }
 impl Section { pub fn new() -> Section { Section { name: String::new(), on: true, asks: vec![] } } }
 
-/// The player's own logistics.
-#[derive(Clone, Serialize, Deserialize)]
+/// The logistics of the player, or of a tank or spidertron.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 pub struct Logi { pub on: bool, /** Whatever is not asked for goes to the trash too. */ pub rid: bool, pub sections: Vec<Section>, pub trash: Vec<Stack> }
 impl Default for Logi { fn default() -> Logi { Logi { on: true, rid: false, sections: vec![Section::new()], trash: vec![Stack::default(); TRASH] } } }
 
@@ -60,21 +61,39 @@ impl Logi {
 impl Game {
     /// May the player ask robots for things yet?
     pub fn has_logistics(&self) -> bool { self.p.techs.iter().position(|t| t.id == "logistic-robotics").map_or(false, |t| self.s.research.done[t]) }
+    /// The logistics of the player or of a vehicle.
+    pub fn logi(&self, who: u32) -> Option<&Logi> { if who == ME { Some(&self.s.player.logi) } else { self.car(who ^ CAR).map(|c| &c.logi) } }
+    pub fn logi_mut(&mut self, who: u32) -> Option<&mut Logi> { if who == ME { Some(&mut self.s.player.logi) } else { self.car_mut(who ^ CAR).map(|c| &mut c.logi) } }
+    /// Tanks and spidertrons ask for things too, once the logistic system is known.
+    pub fn cars_ask(&self) -> bool { self.p.techs.iter().position(|t| t.id == "logistic-system").map_or(false, |t| self.s.research.done[t]) }
+    /// Everybody on the move whom logistic robots serve.
+    pub fn rovers(&self) -> Vec<u32> {
+        let cars = self.cars_ask();
+        self.has_logistics().then_some(ME).into_iter().chain(self.s.garage.cars.iter().filter(|c| cars && self.make(c.item) != Some(Make::Car)).map(|c| c.id | CAR)).collect()
+    }
+    /// How many of an item they have already.
+    pub fn rover_has(&self, who: u32, i: Id) -> u32 { if who == ME { self.carried(i) } else { self.car(who ^ CAR).map_or(0, |c| c.count(i) + c.guns.iter().map(|g| &g.ammo).chain(&c.fuel).filter(|s| s.n > 0 && s.item == i).map(|s| s.n).sum::<u32>()) } }
+    pub fn rover_room(&self, who: u32, i: Id) -> u32 { if who == ME { self.space_for(i) } else { self.car(who ^ CAR).map_or(0, |c| c.space(&self.p, i)) } }
+    pub fn rover_add(&mut self, who: u32, s: Stack) -> u32 { let p = self.p.clone(); if who == ME { self.s.player.stow(&p, s) } else { self.car_mut(who ^ CAR).map_or(0, |c| c.stow(&p, s)) } }
     /// How many of an item the player has at hand: carried, worn, or loaded.
     pub fn carried(&self, i: Id) -> u32 { let pl = &self.s.player; pl.inv.iter().chain([&pl.hand, &pl.armor]).chain(&pl.guns).chain(&pl.ammo).filter(|s| s.n > 0 && s.item == i).map(|s| s.n).sum() }
     /// How many more of an item fit in the inventory.
     pub fn space_for(&self, i: Id) -> u32 { let cap = self.p.stack(i); let free = self.s.player.inv.iter().filter(|s| s.n == 0).count().saturating_sub((self.s.player.hand.n > 0 && self.s.player.kept.is_some()) as usize) as u32; free * cap + self.s.player.inv.iter().filter(|s| s.n > 0 && s.item == i).map(|s| cap.saturating_sub(s.n)).sum::<u32>() }
     /// Move something to the trash slots. Returns how much went.
-    pub fn to_trash(&mut self, more: Stack) -> u32 {
+    pub fn to_trash(&mut self, more: Stack) -> u32 { self.trash_of(ME, more) }
+    fn trash_of(&mut self, who: u32, more: Stack) -> u32 {
         let Stack { item: i, n, .. } = more;
         let cap = self.p.stack(i);
         let mut left = n;
-        for pass in 0..2 { for s in &mut self.s.player.logi.trash { if left > 0 && ((pass == 0 && s.n > 0 && s.item == i && s.n < cap) || (pass == 1 && s.n == 0)) { let k = left.min(cap - s.n); s.pour(more, k); left -= k; } } }
+        let Some(l) = self.logi_mut(who) else { return 0 };
+        for pass in 0..2 { for s in &mut l.trash { if left > 0 && ((pass == 0 && s.n > 0 && s.item == i && s.n < cap) || (pass == 1 && s.n == 0)) { let k = left.min(cap - s.n); s.pour(more, k); left -= k; } } }
         n - left
     }
     /// What the player has too much of goes to the trash slots, for robots to take away.
     pub fn trash_tick(&mut self) {
-        if self.s.world.tick % 10 != 5 || !self.s.player.logi.on || !self.has_logistics() { return; }
+        if self.s.world.tick % 10 != 5 { return; }
+        for who in self.rovers() { if who != ME { self.trash_car(who); } }
+        if !self.s.player.logi.on || !self.has_logistics() { return; }
         let l = &self.s.player.logi;
         if !l.rid && !l.sections.iter().any(|s| s.on && s.asks.iter().any(|a| a.max.is_some())) { return; }
         let want = l.wanted();
@@ -87,27 +106,42 @@ impl Game {
         }
     }
 
+    /// The same for a tank or a spidertron: only its trunk is looked through.
+    fn trash_car(&mut self, who: u32) {
+        let c = self.car(who ^ CAR).unwrap();
+        if !c.logi.on || (!c.logi.rid && !c.logi.sections.iter().any(|s| s.on && s.asks.iter().any(|a| a.max.is_some()))) { return; }
+        let want = c.logi.wanted();
+        let mut sum: BTreeMap<Id, u32> = BTreeMap::new();
+        for s in &c.trunk { if s.n > 0 { *sum.entry(s.item).or_insert(0) += s.n; } }
+        let rid = c.logi.rid;
+        for (i, n) in sum {
+            let most = match want.iter().find(|a| a.item == i) { Some(a) => match a.max { Some(m) => m, None => continue }, None if rid => 0, None => continue };
+            let over = self.rover_has(who, i).saturating_sub(most).min(n);
+            if over > 0 { let got = self.car_mut(who ^ CAR).unwrap().draw(i, over); let k = self.trash_of(who, got); if k < got.n { self.rover_add(who, got.some(got.n - k)); } }
+        }
+    }
+
     // ---- groups ----
 
     /// The requests of a chest or of the player, group by group.
-    pub fn sections(&self, who: u32) -> Vec<Section> { if who == ME { self.s.player.logi.sections.clone() } else { self.s.world.get(who).map_or(vec![], |e| e.setup.sections()) } }
+    pub fn sections(&self, who: u32) -> Vec<Section> { if let Some(l) = self.logi(who).filter(|_| who == ME || who & CAR != 0) { l.sections.clone() } else { self.s.world.get(who).map_or(vec![], |e| e.setup.sections()) } }
     /// Change them. Groups of the same name elsewhere follow.
     pub fn edit_sections(&mut self, who: u32, f: impl FnOnce(&mut Vec<Section>)) {
         let was = self.sections(who);
         let mut now = was.clone();
         f(&mut now);
         let changed: Vec<Section> = now.iter().filter(|s| !s.name.is_empty() && !was.contains(s)).cloned().collect();
-        if who == ME { self.s.player.logi.sections = now; } else { self.adjust(who, |s| s.set_sections(now)); }
+        if who == ME || who & CAR != 0 { if let Some(l) = self.logi_mut(who) { l.sections = now; } } else { self.adjust(who, |s| s.set_sections(now)); }
         for c in changed { self.sync(&c); }
     }
     fn sync(&mut self, c: &Section) {
-        for s in &mut self.s.player.logi.sections { if s.name == c.name { s.asks = c.asks.clone(); } }
+        for s in self.s.garage.cars.iter_mut().flat_map(|c| &mut c.logi.sections).chain(&mut self.s.player.logi.sections) { if s.name == c.name { s.asks = c.asks.clone(); } }
         let ids: Vec<u32> = self.s.world.iter().filter(|e| e.setup.groups.iter().any(|s| s.name == c.name)).map(|e| e.id).collect();
         for id in ids { for s in &mut self.s.world.get_mut(id).unwrap().setup.groups { if s.name == c.name { s.asks = c.asks.clone(); } } }
     }
     /// Every named group in use, with what it holds.
     pub fn groups(&self) -> BTreeMap<String, Vec<Ask>> {
-        let all = self.s.player.logi.sections.iter().chain(self.s.world.iter().flat_map(|e| &e.setup.groups));
+        let all = self.s.player.logi.sections.iter().chain(self.s.garage.cars.iter().flat_map(|c| &c.logi.sections)).chain(self.s.world.iter().flat_map(|e| &e.setup.groups));
         let mut m = BTreeMap::new();
         for s in all { if !s.name.is_empty() { m.entry(s.name.clone()).or_insert_with(|| s.asks.clone()); } }
         m
@@ -123,25 +157,27 @@ fn label(v: &mut Vec<Elem>, x: i32, y: i32, t: impl Into<String>) { v.push(Elem:
 
 impl Ui {
     /// Who the open window's requests belong to.
-    pub fn asker(&self) -> Option<u32> { match self.open { Open::Entity(id) => Some(id), Open::Character if self.more.page == 1 => Some(ME), _ => None } }
-    fn owned(&self, g: &Game, who: u32, i: Id) -> u32 { if who == ME { g.carried(i) } else { g.s.world.get(who).map_or(0, |e| e.slots.iter().filter(|s| s.n > 0 && s.item == i).map(|s| s.n).sum()) } }
+    pub fn asker(&self) -> Option<u32> { match self.open { Open::Entity(id) => Some(id), Open::Character if self.more.page == 1 => Some(ME), Open::Car(id) if self.more.car_page == Some(id) => Some(id | CAR), _ => None } }
+    fn owned(&self, g: &Game, who: u32, i: Id) -> u32 { if who == ME || who & CAR != 0 { g.rover_has(who, i) } else { g.s.world.get(who).map_or(0, |e| e.slots.iter().filter(|s| s.n > 0 && s.item == i).map(|s| s.n).sum()) } }
 
     /// The right half of the character window: crafting, logistics, or what the character can do.
     pub fn person(&self, g: &Game, x: i32, y: i32, full: bool, v: &mut Vec<Elem>) {
-        match self.more.page { 1 => self.own_logistics(g, x, y, v), 2 => self.abilities(g, x, y, v), _ => self.crafting(g, x, y, full, v) }
+        match self.more.page { 1 => self.own_logistics(g, ME, x, y, v), 2 => self.abilities(g, x, y, v), _ => self.crafting(g, x, y, full, v) }
         for (k, (page, t)) in [(1u8, "Logistics"), (2, "Info"), (0, "Crafting")].into_iter().enumerate() { v.push(Elem::Tab { r: R::new(x + 152 + k as i32 * 82, y + 4, 80, 24), text: t.into(), act: Act::Own(Own::Page(page)), on: self.more.page == page }); }
     }
-    fn own_logistics(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>) {
-        panel(v, R::new(x, y, 432, 440), "Logistics");
-        if !g.has_logistics() { for (k, t) in ["Once Logistic robotics is researched, robots bring you what you ask", "for here while you are in a roboport's orange area."].iter().enumerate() { label(v, x + 14, y + 46 + k as i32 * 18, *t); } return; }
-        let l = &g.s.player.logi;
-        v.push(Elem::Tab { r: R::new(x + 11, y + 40, 202, 26), text: format!("Personal logistics: {}", if l.on { "on" } else { "off" }), act: Act::Own(Own::Logistics), on: l.on });
+    pub fn own_logistics(&self, g: &Game, who: u32, x: i32, y: i32, v: &mut Vec<Elem>) {
+        let Some(l) = g.logi(who) else { return };
+        let me = who == ME;
+        panel(v, R::new(x, y, 432, 440), &if me { "Logistics".into() } else { g.car(who ^ CAR).map_or(String::new(), |c| g.car_name(c)) });
+        if !me && !g.cars_ask() { for (k, t) in ["Once Logistic system is researched, robots bring what you ask for", "here while it stands in a roboport's orange area."].iter().enumerate() { label(v, x + 14, y + 46 + k as i32 * 18, *t); } return; }
+        if me && !g.has_logistics() { for (k, t) in ["Once Logistic robotics is researched, robots bring you what you ask", "for here while you are in a roboport's orange area."].iter().enumerate() { label(v, x + 14, y + 46 + k as i32 * 18, *t); } return; }
+        v.push(Elem::Tab { r: R::new(x + 11, y + 40, 202, 26), text: format!("{}: {}", if me { "Personal logistics" } else { "Logistics" }, if l.on { "on" } else { "off" }), act: Act::Own(Own::Logistics), on: l.on });
         v.push(Elem::Tab { r: R::new(x + 218, y + 40, 202, 26), text: format!("Trash the rest: {}", if l.rid { "on" } else { "off" }), act: Act::Own(Own::RidAll), on: l.rid });
         let clip = R::new(x + 1, y + 72, 430, 218);
         v.push(Elem::Clip(Some(clip)));
-        self.groups_list(g, ME, x, clip.y - self.rows[0] * 41, v);
+        self.groups_list(g, who, x, clip.y - self.rows[0] * 41, v);
         v.push(Elem::Clip(None));
-        let net = g.my_net();
+        let net = g.rover_net(who);
         label(v, x + 14, y + 294, if net.is_none() { "Trash.  No roboport's orange area here: robots won't come" } else { "Trash: robots take this away" });
         for (i, s) in l.trash.iter().enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + i as i32 % 10 * (S + 1), y + 312 + i as i32 / 10 * (S + 1), S, S), item: s.get(), n: s.n, act: Act::Own(Own::Trash(i)), dim: false, mark: false }); }
         self.names(g, x, y + 100, v);
@@ -157,7 +193,7 @@ impl Ui {
         let list = g.sections(who);
         for (k, s) in list.iter().enumerate() {
             // A chest's first group is its own: it has no name and is always on.
-            if who == ME || k > 0 {
+            if who == ME || who & CAR != 0 || k > 0 {
                 let on = self.field == Some(Field::Group(k));
                 v.push(Elem::Field { r: R::new(x + 11, ly, 196, 24), text: if on { self.search.clone() } else { s.name.clone() }, hint: "No group: click to name it", field: Field::Group(k), on, all: self.all });
                 v.push(Elem::Button { r: R::new(x + 211, ly, 64, 24), text: "Groups".into(), act: Act::Own(Own::Names(k)), on: true });
@@ -225,9 +261,9 @@ impl Ui {
         let who = self.asker();
         match o {
             Own::Page(k) => { self.more.page = k; self.asking = None; self.field = None; self.rows = [0, 0]; self.more.names = None; self.search.clear(); }
-            Own::Logistics => { let l = &mut g.s.player.logi; l.on = !l.on; }
-            Own::RidAll => { let l = &mut g.s.player.logi; l.rid = !l.rid; }
-            Own::Trash(i) => self.trash_click(g, i, right),
+            Own::Logistics => if let Some(l) = who.and_then(|w| g.logi_mut(w)) { l.on = !l.on; },
+            Own::RidAll => if let Some(l) = who.and_then(|w| g.logi_mut(w)) { l.rid = !l.rid; },
+            Own::Trash(i) => if let Some(w) = who { self.trash_click(g, w, i, right) },
             Own::NoMax => if let (Some(w), Some(k)) = (who, self.asking) { let n = self.more.section; g.edit_sections(w, |l| if let Some(a) = l.get_mut(n).and_then(|s| s.asks.get_mut(k)) { a.max = None; }); self.field = None; },
             Own::Switch(k) => if let Some(w) = who { g.edit_sections(w, |l| if let Some(s) = l.get_mut(k) { s.on = !s.on; }); },
             Own::Drop(k) => if let Some(w) = who { g.edit_sections(w, |l| { if k < l.len() { l.remove(k); } if l.is_empty() { l.push(Section::new()); } }); self.asking = None; self.more.section = 0; },
@@ -236,21 +272,20 @@ impl Ui {
             Own::Known(i) => if let (Some(w), Some(k), Some((name, asks))) = (who, self.more.names.take(), g.groups().into_iter().nth(i)) { g.edit_sections(w, |l| if let Some(s) = l.get_mut(k) { s.name = name; s.asks = asks; }); self.asking = None; },
         }
     }
-    fn trash_click(&mut self, g: &mut Game, i: usize, right: bool) {
+    fn trash_click(&mut self, g: &mut Game, who: u32, i: usize, right: bool) {
         let p = g.p.clone();
+        if who != ME && !g.car_in_reach(who ^ CAR) { g.say("Too far away to reach"); return; }
         let h = g.s.player.hand;
-        let s = g.s.player.logi.trash[i];
+        let Some(mut t) = g.logi(who).map(|l| l.trash.clone()) else { return };
+        let Some(s) = t.get(i).copied() else { return };
         let half = |n: u32| if right { (n + 1) / 2 } else { n };
         if self.shift || self.ctrl {
-            if s.n == 0 { return; }
-            if self.ctrl { for j in 0..g.s.player.logi.trash.len() { let t = g.s.player.logi.trash[j]; if t.n > 0 && t.item == s.item { let k = g.s.player.stow(&p, t.some(half(t.n))); g.s.player.logi.trash[j].n -= k; } } }
-            else { let k = g.s.player.stow(&p, s.some(half(s.n))); g.s.player.logi.trash[i].n -= k; }
-            return;
-        }
-        if h.n == 0 { if s.n > 0 { let k = half(s.n); g.s.player.logi.trash[i].n -= k; g.s.player.hand = s.some(k); g.s.player.tool = crate::plans::Tool::None; } return; }
-        let k = if right { 1 } else { h.n };
-        if s.n == 0 || s.item == h.item { let k = k.min(p.stack(h.item).saturating_sub(s.n)); g.s.player.logi.trash[i].pour(h, k); g.s.player.hand.n -= k; }
-        else if !right { g.s.player.logi.trash[i] = h; g.s.player.hand = s; }
+            for (j, t) in t.iter_mut().enumerate() { if s.n > 0 && t.n > 0 && (j == i || (self.ctrl && t.item == s.item)) { t.n -= g.s.player.stow(&p, t.some(half(t.n))); } }
+        } else if h.n == 0 {
+            if s.n > 0 { let k = half(s.n); t[i].n -= k; g.s.player.hand = s.some(k); g.s.player.tool = crate::plans::Tool::None; }
+        } else if s.n == 0 || s.item == h.item { let k = (if right { 1 } else { h.n }).min(p.stack(h.item).saturating_sub(s.n)); t[i].pour(h, k); g.s.player.hand.n -= k; }
+        else if !right { t[i] = h; g.s.player.hand = s; }
+        g.logi_mut(who).unwrap().trash = t;
     }
 
     /// Clicks on a request.

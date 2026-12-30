@@ -10,7 +10,7 @@ use std::collections::BinaryHeap;
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Mode { /** By its nest. */ Rest, /** Going back to it. */ Home, /** Walking to where a group gathers, and waiting there. */ Join, March, /** After one target on its own. */ Hunt, /** Slipping away. */ Gone }
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Target { None, Player, Ent(u32), /** Robots that fight, and those that build. */ Helper(u32), Robot(u32) }
+pub enum Target { None, Player, Ent(u32), /** Robots that fight, and those that build. */ Helper(u32), Robot(u32), /** A vehicle nobody sits in. */ Car(u32) }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Unit {
     pub id: u32, pub kind: u8, pub x: i32, pub y: i32, pub health: i64, pub face: u8, pub nest: u32, pub group: u32, pub mode: Mode, pub target: Target,
@@ -112,6 +112,7 @@ impl Game {
         let mut units = std::mem::take(&mut self.s.combat.units);
         let (px, py) = (self.s.player.x, self.s.player.y);
         let alive = self.s.player.down.is_none();
+        let riding = self.s.garage.riding.is_some();
         let sight = p.combat.groups.vision * T;
         for u in units.iter_mut() {
             let q = &p.combat.units[u.kind as usize];
@@ -121,14 +122,15 @@ impl Game {
             u.walking = false;
             if t < u.stunned { continue; }
             let speed = if t < u.slowed.0 { (q.speed * u.slowed.1 as i32 / 100).max(1) } else { q.speed };
-            let from_player = { let (dx, dy) = ((u.x - px) as i64, (u.y - py) as i64); isqrt(dx * dx + dy * dy) as i32 };
+            let from_player = { let (dx, dy) = ((u.x - px) as i64, (u.y - py) as i64); (isqrt(dx * dx + dy * dy) as i32 - if riding { T } else { 0 }).max(0) };
             // Look about for the player and anything that shoots.
             if (t + u.id as u64) % 16 == 0 && u.patience == 0 && matches!(u.mode, Mode::Rest | Mode::Home | Mode::March | Mode::Hunt) {
-                let armed = |k: Target| match k { Target::Player | Target::Helper(_) | Target::Robot(_) => true, Target::Ent(i) => military.iter().any(|m| m.0 == i), Target::None => false };
+                let armed = |k: Target| match k { Target::Player | Target::Helper(_) | Target::Robot(_) | Target::Car(_) => true, Target::Ent(i) => military.iter().any(|m| m.0 == i), Target::None => false };
                 if !(u.mode == Mode::Hunt && armed(u.target)) {
                     let mut best = if alive && from_player < sight { Some((from_player, Target::Player)) } else { None };
                     // Creatures at home defend it; only an attack goes for turrets it happens to see.
                     if u.mode != Mode::Rest && u.mode != Mode::Home { for (id, r) in &military { let d = gap(u.x, u.y, *r); if d < sight && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Ent(*id))); } } }
+                    for c in self.s.garage.cars.iter().filter(|c| self.s.garage.riding != Some(c.id)) { let d = self.car_gap(c, u.x, u.y); if d < sight && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Car(c.id))); } }
                     for h in &self.s.combat.helpers { let d = crate::ordnance::dist((u.x, u.y), (h.x, h.y)) as i32; if d < sight && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Helper(h.id))); } }
                     // Robots at work draw nobody, but those already fighting go for them too.
                     if u.mode == Mode::Hunt { for r in self.s.robots.list.iter().filter(|r| p.items[r.item as usize].robot.map_or(false, |q| q.builds)) { let d = crate::ordnance::dist((u.x, u.y), (r.x / 256, r.y / 256)) as i32; if d < 12 * T && best.map_or(true, |b| d < b.0) { best = Some((d, Target::Robot(r.id))); } } }
@@ -190,6 +192,7 @@ impl Game {
                 Mode::Hunt => {
                     let (r, far) = match u.target {
                         Target::Player if alive => ((px, py), from_player), Target::Ent(id) => match self.s.world.get(id) { Some(e) if self.is_ours(e) => ((0, 0), gap(u.x, u.y, (e.x, e.y, e.w, e.h))), _ => { self.lose(u); continue; } },
+                        Target::Car(id) => match self.car(id) { Some(c) => (c.at(), self.car_gap(c, u.x, u.y)), None => { self.lose(u); continue; } },
                         k @ (Target::Helper(_) | Target::Robot(_)) => match self.flier(k) { Some(a) => (a, crate::ordnance::dist(a, (u.x, u.y)) as i32), None => { self.lose(u); continue; } },
                         _ => { self.lose(u); continue; }
                     };
@@ -302,10 +305,10 @@ impl Game {
     }
 
     /// Where a flying robot is.
-    fn flier(&self, k: Target) -> Option<(i32, i32)> { match k { Target::Helper(id) => self.helper(id).map(|h| (h.x, h.y)), Target::Robot(id) => self.s.robots.list.iter().find(|r| r.id == id).map(|r| (r.x / 256, r.y / 256)), _ => None } }
+    fn flier(&self, k: Target) -> Option<(i32, i32)> { match k { Target::Helper(id) => self.helper(id).map(|h| (h.x, h.y)), Target::Robot(id) => self.s.robots.list.iter().find(|r| r.id == id).map(|r| (r.x / 256, r.y / 256)), Target::Car(id) => self.car(id).map(|c| c.at()), _ => None } }
     fn hurt_flier(&mut self, k: Target, harm: Harm, d: i64) {
         let p = self.p.clone();
-        match k { Target::Helper(id) => if let Some(h) = self.s.combat.helpers.iter_mut().find(|h| h.id == id) { h.health -= p.combat.helpers[h.kind as usize].resist.apply(harm, d); }, Target::Robot(id) => self.hurt_robot(id, harm, d), _ => {} }
+        match k { Target::Helper(id) => if let Some(h) = self.s.combat.helpers.iter_mut().find(|h| h.id == id) { h.health -= p.combat.helpers[h.kind as usize].resist.apply(harm, d); }, Target::Robot(id) => self.hurt_robot(id, harm, d), Target::Car(id) => self.hurt_car(id, harm, d), _ => {} }
     }
     fn strike(&mut self, u: &mut Unit, at: Target) {
         let (x, y) = match at { Target::Player => (self.s.player.x, self.s.player.y), Target::Ent(id) => match self.s.world.get(id) { Some(e) => (e.cx2() * T / 2, e.cy2() * T / 2), None => return }, k => match self.flier(k) { Some(a) => a, None => return } };
@@ -346,6 +349,7 @@ impl Game {
             let mut best = None;
             if self.s.player.down.is_none() { let d = isqrt(((x - px) as i64).pow(2) + ((y - py) as i64).pow(2)) as i32; if d < reach { best = Some((d, (px, py))); } }
             for i in &self.guns.1 { if let Some(o) = self.s.world.get(*i) { let d = gap(x, y, (o.x, o.y, o.w, o.h)); if d < reach && best.map_or(true, |b| d < b.0) { best = Some((d, (o.cx2() * T / 2, o.cy2() * T / 2))); } } }
+            for c in self.s.garage.cars.iter().filter(|c| self.s.garage.riding != Some(c.id)) { let d = self.car_gap(c, x, y); if d < reach && best.map_or(true, |b| d < b.0) { best = Some((d, c.at())); } }
             // Robots thrown to draw their fire do.
             for h in &self.s.combat.helpers { let d = crate::ordnance::dist((x, y), (h.x, h.y)) as i32; let lure = !p.combat.helpers[h.kind as usize].follows; if d < reach && best.map_or(true, |b| if lure { d - reach < b.0 } else { d < b.0 }) { best = Some((if lure { d - reach } else { d }, (h.x, h.y))); } }
             if let Some((_, to)) = best {

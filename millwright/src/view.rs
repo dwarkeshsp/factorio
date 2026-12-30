@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 pub type Pic = Rc<(Sprite, Shade)>;
 #[derive(Default)]
-pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, pub cars: HashMap<(String, [u8; 3], i32), Pic>, creatures: HashMap<(u8, u8, u8, i32), Pic>, pub rails: HashMap<(u8, u8, i32), Rc<Sprite>> }
+pub struct Sprites { rigs: HashMap<(String, i32), Option<Pic>>, map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, pub cars: HashMap<(String, [u8; 3], i32), Pic>, creatures: HashMap<(u8, u8, u8, i32), Pic>, pub rails: HashMap<(u8, u8, i32), Rc<Sprite>> }
 
 impl Sprites {
     pub fn creature(&mut self, q: &crate::combat::UnitP, kind: u8, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((kind, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::creature(q, face, step, z))).clone() }
@@ -34,6 +34,8 @@ impl Sprites {
     pub fn belt(&mut self, dir: u8, bend: Option<u8>, frame: u8, tier: usize, part: u8, z: i32) -> Rc<Sprite> {
         self.belts.entry((dir as u16 | bend.map_or(7, |b| b as u16) << 2 | (frame as u16) << 5 | (tier as u16) << 9 | (part as u16) << 11, z)).or_insert_with(|| Rc::new(art::belt(dir, bend, frame, tier, part, z))).clone()
     }
+    /// A picture made for a box `side` tiles wide, to be put at its middle; None until it is baked.
+    pub fn rig(&mut self, key: String, side: f32, z: i32) -> Option<Pic> { self.rigs.entry((key, z)).or_insert_with_key(|k| pack::load(&k.0, z).map(|mut s| { let h = (side * z as f32 / 2.0) as i32; s.0.ox -= h; s.0.oy -= h; s.1.ox -= h; s.1.oy -= h; Rc::new(s) })).clone() }
     fn person(&mut self, face: u8, step: u8, z: i32) -> Pic { self.people.entry((face, step, z)).or_insert_with(|| Rc::new(pack::load(&if step > 7 { format!("person/{face}/idle") } else { format!("person/{face}/{step}") }, z).unwrap())).clone() }
 }
 
@@ -45,9 +47,9 @@ fn pole_top(id: &str) -> f32 { match id { "small-electric-pole" => 2.2, "medium-
 fn ore_color(p: &Protos, i: Id) -> C { if p.items[i as usize].id == "iron-ore" { return rgb(0xa3b2bc); } let c = p.items[i as usize].color; [c[0], c[1], c[2], 255] }
 
 pub fn draw(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
-    if ui.open == Open::Map { map(cv, g, ui); } else { world(cv, sp, g, ui); }
+    if ui.more.chart { map(cv, g, ui); crate::remote::chart(cv, g, ui); } else { world(cv, sp, g, ui); }
     let scene = ui.scene(g);
-    if ui.open != Open::Map { minimap(cv, sp, g); }
+    if !ui.more.chart { minimap(cv, sp, g); }
     interface(cv, sp, g, ui, &scene);
 }
 
@@ -149,10 +151,13 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     }).collect();
     for (e, j) in &arms { let (sx, sy) = at(e.x, e.y); let g = j.map(|q| (sx as f32 + (0.5 + q.0 + q.2 * art::SUN.0) * u, sy as f32 + (0.5 + q.1 + q.2 * art::SUN.1) * u)); for i in 0..2 { cv.cast_line(g[i].0, g[i].1, g[i + 1].0, g[i + 1].1, 0.13 * u, 110); } }
     let pic = sp.person(g.s.player.face % 8, if g.s.player.walking { (w.tick / 3 % 8) as u8 } else { 9 }, z);
-    let feet = (ui.w / 2 - z / 2, ui.h / 2 - z / 2);
+    let step = if g.s.player.walking { (w.tick / 3 % 8).to_string() } else { "idle".into() };
+    let (pic, half) = match crate::vehicle_view::suit(g) { "person" => (pic, z / 2), s => sp.rig(format!("{s}/{}/{step}", g.s.player.face % 8), 1.0, z).map_or((pic, z / 2), |s| (s, 0)) };
+    let feet = ui.to_screen(g, g.s.player.x, g.s.player.y); let feet = (feet.0 - half, feet.1 - half);
     let mut walkers = combat_view::walkers(sp, g, ui);
     walkers.extend(crate::train_view::cars(sp, g, ui));
-    if g.s.player.down.is_none() && !g.riding() { walkers.push((g.s.player.y, pic, feet.0, feet.1)); }
+    walkers.append(&mut crate::vehicle_view::rollers(sp, g, ui));
+    if g.s.player.down.is_none() && g.s.garage.riding.is_none() && !g.riding() { walkers.push((g.s.player.y, pic, feet.0, feet.1)); }
     walkers.sort_by_key(|k| k.0);
     for k in &walkers { cv.cast(&k.1 .1, k.2, k.3); }
     cv.settle();
@@ -195,10 +200,12 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             for i in 1..=12 { let t = i as f32 / 12.0; let q = (a0.0 + (b0.0 - a0.0) * t, a0.1 + (b0.1 - a0.1) * t + 4.0 * sag * t * (1.0 - t)); cv.line(last.0, last.1, q.0, q.1, (u / 22.0).max(1.0), rgb(0xb06a38)); last = q; }
         } }
     }
+    crate::vehicle_view::spiders(cv, sp, g, ui);
     crate::robot_view::flying(cv, sp, g, ui);
-    let dark = darkness(w.tick);
+    let dark = crate::vehicle_view::dark(g, darkness(w.tick));
     if dark > 0 {
         let mut lights = vec![(ui.w as f32 / 2.0, ui.h as f32 / 2.0, 9.0 * u, 0.75)];
+        crate::vehicle_view::lights(g, ui, &mut lights);
         for e in &list { let q = &p.ents[e.p as usize]; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); let on = e.status == Status::Working || e.status == Status::LowPower;
             let l = match q.kind { Kind::Furnace | Kind::Boiler => (3.2, 0.6), Kind::Lab => (3.6, 0.5), Kind::Reactor => (5.0, 0.8), Kind::Exchanger => (2.6, 0.5), Kind::HeatPipe => (1.3, 0.45), Kind::Lamp => (6.5, 0.95), Kind::Assembler | Kind::Drill | Kind::Pumpjack | Kind::Silo => (2.6, 0.22), _ => continue };
             if on || q.kind == Kind::HeatPipe && g.degrees(e) >= heat::WORKS { lights.push((c.0 as f32, c.1 as f32, l.0 * u, l.1)); } }
@@ -241,8 +248,10 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if let Some(s) = pack::load("rocket", z) { cv.blit(&s.0, sx, sy - (t * t * 0.14 * u) as i32); }
     }
     crate::robot_view::ground(cv, g, ui);
+    crate::remote::fog(cv, g, ui);
     crate::overlay::plans(cv, sp, g, ui);
     combat_view::above(cv, sp, g, ui);
+    crate::vehicle_view::over(cv, sp, g, ui);
     let over_world = g.s.player.aim_world && g.s.player.down.is_none();
     // The hand: an outline of what would be built.
     if let (Some((e, x, y, dir)), true) = (g.ghost(), over_world) {
@@ -291,7 +300,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let (wx, wy) = g.s.player.aim;
         let id = g.entity_under(wx, wy);
         let mark = |cv: &mut Canvas, x: i32, y: i32, ew: i32, eh: i32, c: C| { let (sx, sy) = at(x, y); let (pw, phh) = (ew * z, eh * z); let k = (z / 3).max(4); for (cx, cy, dx, dy) in [(sx, sy, 1, 1), (sx + pw, sy, -1, 1), (sx, sy + phh, 1, -1), (sx + pw, sy + phh, -1, -1)] { cv.rect(cx.min(cx + dx * k), cy.min(cy + dy * 2), k, 2, c); cv.rect(cx.min(cx + dx * 2), cy.min(cy + dy * k), 2, k, c); } };
-        if let Some(e) = w.get(id) { mark(cv, e.x, e.y, e.w, e.h, if g.in_reach(id) { rgb(0xffe27a) } else { rgb(0xff7a6a) });
+        if let Some(e) = w.get(id) { mark(cv, e.x, e.y, e.w, e.h, if ui.touch(g, id) { rgb(0xffe27a) } else { rgb(0xff7a6a) });
             let q = &p.ents[e.p as usize];
             if q.kind == Kind::Pole { let n = q.supply * z; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); cv.frame(c.0 - n / 2, c.1 - n / 2, n, n, 1, [150, 200, 255, 220]); }
             signs(cv, sp, p, e, &at, z);
@@ -299,7 +308,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             if q.kind == Kind::Inserter { let o = |k: i32| at(e.x + DX[e.dir as usize] * k, e.y + DY[e.dir as usize] * k); throw(cv, o(-q.range), o(q.range), z); }
         } else { let (x, y) = (wx.div_euclid(T), wy.div_euclid(T)); if World::ix(x, y).map_or(false, |i| w.ore[i].n > 0) { let near = g.dist_to(x * T + T / 2, y * T + T / 2) * 10 <= p.character.resource_reach_x10 * T; mark(cv, x, y, 1, 1, if near { rgb(0xffe27a) } else { rgb(0xff7a6a) }); } }
     }
-    if g.s.player.mining.is_some() { let k = (g.s.player.mine_prog * 60 / g.mine_need().max(1)) as i32; let (x, y) = (ui.w / 2 - 30, ui.h / 2 + z / 2 + 4); cv.rect(x - 1, y - 1, 62, 8, EDGE); cv.rect(x, y, k, 6, rgb(0xffe27a)); }
+    if g.s.player.mining.is_some() { let k = (g.s.player.mine_prog * 60 / g.mine_need().max(1)) as i32; let (x, y) = { let q = ui.to_screen(g, g.s.player.x, g.s.player.y); (q.0 - 30, q.1 + z / 2 + 4) }; cv.rect(x - 1, y - 1, 62, 8, EDGE); cv.rect(x, y, k, 6, rgb(0xffe27a)); }
 }
 /// Signs at a machine's pipe openings: an arrow in or out, with the fluid that belongs there.
 fn signs(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, e: &Ent, at: &dyn Fn(i32, i32) -> (i32, i32), z: i32) {
@@ -369,27 +378,28 @@ fn plain_color(g: &Game, x: i32, y: i32) -> C {
 }
 fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
     let (x, y, n) = (cv.w - 211, 9, 200);
-    let (px, py) = g.s.player.tile();
+    let (px, py) = { let e = g.eye(); (e.0.div_euclid(T), e.1.div_euclid(T)) };
     // Redrawn a few times a second; it covers 200 tiles each way at one pixel a tile.
     let key = g.s.world.tick / 20 * 1_000_003 + (px * 1000 + py) as u64;
     if sp.small_map.as_ref().map_or(true, |m| m.0 != key) { let mut v = Vec::with_capacity((n * n) as usize); for j in 0..n { for i in 0..n { v.push(map_color(g, px + i - n / 2, py + j - n / 2)); } } sp.small_map = Some((key, v)); }
     cv.rect(x - 3, y - 3, n + 6, n + 6, EDGE);
     let v = &sp.small_map.as_ref().unwrap().1;
     for j in 0..n { for i in 0..n { cv.dot(x + i, y + j, v[(j * n + i) as usize]); } }
-    { let was = cv.clip; cv.clip = (x, y, x + n, y + n); let (ox, oy) = (g.s.player.x, g.s.player.y); crate::train_view::on_map(cv, g, &|a, b| (x + n / 2 + (a - ox).div_euclid(T), y + n / 2 + (b - oy).div_euclid(T)), 1, false, None); cv.clip = was; }
+    { let was = cv.clip; cv.clip = (x, y, x + n, y + n); let (ox, oy) = (px * T, py * T); crate::train_view::on_map(cv, g, &|a, b| (x + n / 2 + (a - ox).div_euclid(T), y + n / 2 + (b - oy).div_euclid(T)), 1, false, None); cv.clip = was; }
     for (t, c, s) in combat_view::dots(g) { let (i, j) = ((t.0 - px + n / 2).clamp(0, n - 1), (t.1 - py + n / 2).clamp(0, n - 1)); if s < 7 && (i, j) != (t.0 - px + n / 2, t.1 - py + n / 2) { continue; } cv.rect((x + i - s / 2).max(x), (y + j - s / 2).max(y), s, s, c); }
     cv.rect(x + n / 2 - 2, y + n / 2 - 2, 5, 5, EDGE);
     cv.rect(x + n / 2 - 1, y + n / 2 - 1, 3, 3, rgb(0xffffff));
 }
-pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let z = ui.map_zoom; ((g.s.player.x - ui.map_pan.0 + (m.0 - ui.w / 2) * T / z).div_euclid(T), (g.s.player.y - ui.map_pan.1 + (m.1 - ui.h / 2) * T / z).div_euclid(T)) }
+pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let q = ui.to_world(g, m); (q.0.div_euclid(T), q.1.div_euclid(T)) }
 fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
     crate::robot_view::map(cv, g, ui);
-    { let z = ui.map_zoom; let mid = (g.s.player.x - ui.map_pan.0, g.s.player.y - ui.map_pan.1); crate::train_view::on_map(cv, g, &|x, y| (ui.w / 2 + ((x - mid.0) * z).div_euclid(T), ui.h / 2 + ((y - mid.1) * z).div_euclid(T)), z, z >= 2, g.s.trains.rider.and_then(|c| g.car_at(c)).map(|x| x.0.id)); }
+    { let z = ui.map_zoom; crate::train_view::on_map(cv, g, &|x, y| ui.to_screen(g, x, y), z, z >= 2, g.s.trains.rider.and_then(|c| g.car_at(c)).map(|x| x.0.id)); }
     crate::ordnance_view::map(cv, g, ui);
+    crate::vehicle_view::map(cv, g, ui);
     let z = ui.map_zoom;
-    let (cx, cy) = (ui.w / 2 + ui.map_pan.0 * z / T, ui.h / 2 + ui.map_pan.1 * z / T);
-    for (t, c, s) in combat_view::dots(g) { let (x, y) = (ui.w / 2 + ((t.0 * T + T / 2 - g.s.player.x + ui.map_pan.0) * z).div_euclid(T), ui.h / 2 + ((t.1 * T + T / 2 - g.s.player.y + ui.map_pan.1) * z).div_euclid(T)); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
+    let (cx, cy) = ui.to_screen(g, g.s.player.x, g.s.player.y);
+    for (t, c, s) in combat_view::dots(g) { let (x, y) = ui.to_screen(g, t.0 * T + T / 2, t.1 * T + T / 2); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
     cv.rect(cx - 5, cy - 5, 11, 11, EDGE); cv.rect(cx - 3, cy - 3, 7, 7, rgb(0xffffff));
     cv.text_o(cx + 9, cy - 8, "You", 12, TEXT);
     let t = map_tile(g, ui, ui.mouse);

@@ -358,6 +358,9 @@ impl Game {
                 }
                 if self.s.player.down.is_none() { for s in &spots { self.push_aside(s); } }
             }
+            // Cars and tanks on the track. Spidertrons stand above it.
+            let on: Vec<u32> = self.s.garage.cars.iter().filter(|c| (c.x - head.x).abs() < 6 * T && (c.y - head.y).abs() < 6 * T && self.make(c.item) != Some(crate::vehicles::Make::Spider)).filter(|c| { let (f, side) = inside(&head, c.x, c.y, 160); side && f > HALF * T as i64 - step as i64 - 320 && f < HALF * T as i64 + 320 }).map(|c| c.id).collect();
+            for id in on { if left <= 0 { break; } let Some(had) = self.car(id).map(|c| self.car_health(c).0) else { continue }; let d = left; self.hurt_car(id, Harm::Impact, d); left -= if self.car(id).is_none() { had.min(d) } else { d }; }
             let mut dead = vec![];
             for (i, u) in self.s.combat.units.iter().enumerate() {
                 if (u.x - head.x).abs() > 6 * T || (u.y - head.y).abs() > 6 * T || u.health <= 0 { continue; }
@@ -385,6 +388,8 @@ impl Game {
             if !self.solid_ground(nx, ny) { self.s.player.x = nx; self.s.player.y = ny; return; }
         }
     }
+    /// How far the nearest car is from a place, beyond half its width.
+    pub fn coach_gap(&self, x: i32, y: i32) -> Option<i32> { self.yard.spots.values().flatten().map(|s| off_line((x, y), s.a, s.b)).min().map(|d| (isqrt(d) as i32 - T).max(0)) }
     /// Does a car fill this place, for someone on foot?
     pub fn coach_blocks(&self, x: i32, y: i32) -> bool { self.yard.spots.values().flatten().any(|s| (x - s.x).abs() < 5 * T && (y - s.y).abs() < 5 * T && { let (f, side) = along_across(s, x, y); f.abs() < HALF * T as i64 + 20 && side.abs() < T as i64 + 20 }) }
 

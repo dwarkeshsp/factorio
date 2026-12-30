@@ -49,7 +49,7 @@ pub struct Deed { pub name: String, pub steps: Vec<Step> }
 
 /// What the pointer carries when it is not an item.
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Tool { #[default] None, Copy, Cut, Paste, NewPrint, /** A sheet of the library, by its number: a blueprint, a planner or a book. */ Print(usize), Decon, Upgrade, Ghost(Id), Wire(crate::circuits::Hue), /** The upgrade planner backwards. */ Downgrade, /** The remote for the artillery. */ Artillery }
+pub enum Tool { #[default] None, Copy, Cut, Paste, NewPrint, /** A sheet of the library, by its number: a blueprint, a planner or a book. */ Print(usize), Decon, Upgrade, Ghost(Id), Wire(crate::circuits::Hue), /** The upgrade planner backwards. */ Downgrade, /** The remote for the artillery. */ Artillery, /** The remote for spidertrons. */ Spider, /** The one for discharge defenses. */ Zap }
 impl Tool { pub fn selects(&self) -> bool { matches!(self, Tool::Copy | Tool::Cut | Tool::NewPrint | Tool::Decon | Tool::Upgrade) } }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -308,6 +308,17 @@ impl Game {
         if self.p.items[i as usize].fills { return if water { Fit::Free } else { Fit::Same }; }
         if water { return Fit::Blocked; }
         match self.s.world.floor.get(&(x, y)) { Some(o) if *o == i => Fit::Same, Some(_) => Fit::Swap, None => Fit::Free }
+    }
+    /// Take away what is planned for a tile.
+    pub fn unplan(&mut self, x: i32, y: i32) {
+        if let Some((k, _)) = self.s.player.plans.ghost_at(x, y) { if let Some(g) = self.s.player.plans.drop_ghost(k) { self.did("Removed plans", vec![Step::Del(g)]); } return; }
+        if let Wish::Lay(i) = self.s.player.plans.wish(x, y) { self.s.player.plans.set_wish(x, y, Wish::None); self.did("Removed plans", vec![Step::Wish { x, y, from: Wish::Lay(i), to: Wish::None }]); }
+    }
+    /// Mark one thing for removal.
+    pub fn mark_one(&mut self, id: u32) {
+        let Some(e) = self.s.world.get(id) else { return };
+        let (g, w) = (self.as_ghost(e), wild(self.p.ents[e.p as usize].kind));
+        if self.mark(id) { let n = self.p.ents[g.p as usize].name.to_lowercase(); if !w { self.did(&format!("Marked {n}"), vec![Step::Del(g)]); } }
     }
     /// Plan the floor of a tile, noting the change.
     fn plan_floor(&mut self, x: i32, y: i32, to: Wish, steps: &mut Vec<Step>) {
