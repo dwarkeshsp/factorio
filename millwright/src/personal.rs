@@ -134,7 +134,8 @@ impl Game {
         if who == ME || who & CAR != 0 { if let Some(l) = self.logi_mut(who) { l.sections = now; } } else { self.adjust(who, |s| s.set_sections(now)); }
         for c in changed { self.sync(&c); }
     }
-    fn sync(&mut self, c: &Section) {
+    pub fn sync(&mut self, c: &Section) {
+        self.constants_follow(&c.name, &c.asks);
         for s in self.s.garage.cars.iter_mut().flat_map(|c| &mut c.logi.sections).chain(&mut self.s.player.logi.sections) { if s.name == c.name { s.asks = c.asks.clone(); } }
         let ids: Vec<u32> = self.s.world.iter().filter(|e| e.setup.groups.iter().any(|s| s.name == c.name)).map(|e| e.id).collect();
         for id in ids { for s in &mut self.s.world.get_mut(id).unwrap().setup.groups { if s.name == c.name { s.asks = c.asks.clone(); } } }
@@ -144,10 +145,11 @@ impl Game {
         let all = self.s.player.logi.sections.iter().chain(self.s.garage.cars.iter().flat_map(|c| &c.logi.sections)).chain(self.s.world.iter().flat_map(|e| &e.setup.groups));
         let mut m = BTreeMap::new();
         for s in all { if !s.name.is_empty() { m.entry(s.name.clone()).or_insert_with(|| s.asks.clone()); } }
+        for (n, l) in self.constant_groups() { m.entry(n).or_insert(l); }
         m
     }
     /// Settings that arrive with a blueprint use the groups of this game where the names are known here.
-    pub fn adopt_groups(&self, s: &mut Setup) { if s.groups.is_empty() { return; } let known = self.groups(); for g in &mut s.groups { if let Some(a) = known.get(&g.name) { g.asks = a.clone(); } } }
+    pub fn adopt_groups(&self, s: &mut Setup) { self.adopt_constants(s); if s.groups.is_empty() { return; } let known = self.groups(); for g in &mut s.groups { if let Some(a) = known.get(&g.name) { g.asks = a.clone(); } } }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -327,6 +329,7 @@ impl Ui {
     }
     /// The text box is left: a name that was typed takes effect, and a name already in use brings its requests along.
     pub fn leave_field(&mut self, g: &mut Game) {
+        if let Some(Field::Circuit(crate::circuit_view::Text::Group(k))) = self.field { self.name_group(g, k); }
         if let (Some(Field::Group(k)), Some(who)) = (self.field, self.asker()) {
             let name = self.search.trim().to_string();
             let known = g.groups().get(&name).cloned();

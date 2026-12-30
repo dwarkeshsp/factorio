@@ -1,0 +1,79 @@
+# Circuit networks, against the wiki
+
+Each row is something the real base game (2.0 and 2.1, no Space Age) does, the wiki page that says so, and where it stands here. The last column names the test in `tests/circuits.rs` that shows it; "by hand" means it was only looked at in the running game.
+
+## Networks and wires
+
+| What | Wiki page | State | Test |
+|---|---|---|---|
+| Wires of one color that touch form a network; its members' values add up; red and green stay apart | Circuit network | same | wires_of_one_color_add_up_and_receivers_add_both_colors |
+| Buildings read red and green added up | Circuit network | same | wires_of_one_color_add_up_and_receivers_add_both_colors |
+| Values are 32-bit and wrap around; zero is no signal | Circuit network | same | arithmetic_works_like_the_real_one |
+| Wired radars pass signals to all others, each color by itself | Radar | same (one surface, so no channels) | radars_join_the_networks_wired_to_them |
+| Alt+R, Alt+G, Alt+C or the shortcut buttons take a wire; click one thing, then the next; the same again takes it off; wire is not used up; Q stops | Red wire, Green wire, Copper wire | same | wires_are_strung_with_alt_r_and_the_same_again_takes_them_off |
+| A wire reaches as far as the shorter of its two ends; out of reach is refused | Circuit network | same | wires_are_strung_with_alt_r_and_the_same_again_takes_them_off |
+| Combinators have an input half and an output half | Arithmetic combinator | same | each_half_of_a_combinator_has_its_own_terminal |
+| Shift+click on a pole: copper wires first, then red and green | Circuit network | same | shift_click_strips_a_pole |
+| Taking down a pole ties its neighbours together where they reach; a destroyed one does not | Circuit network | same | a_mined_pole_leaves_its_neighbours_joined_and_a_destroyed_one_does_not |
+| Copies and blueprints keep wires and settings; cutting keeps wires to what stays | Circuit network | same for red and green; copper between poles is strung anew when they are built | settings_and_wires_travel_with_copies_and_upgrades |
+| Upgrading keeps wires and settings | Upgrade planner | same | settings_and_wires_travel_with_copies_and_upgrades |
+| Pointing at something shows its wires and signals | Circuit network | same | by hand |
+| Everything goes on after a save as if there had been none | | same | a_saved_game_goes_on_exactly_as_it_would_have |
+
+## Conditions
+
+| What | Wiki page | State | Test |
+|---|---|---|---|
+| Six comparisons, of a signal with a signal or number | Circuit network | same | deciders_choose_by_groups_of_conditions |
+| Everything is true of nothing, Anything is false; the signal on the right is left out of both | Circuit network | same | deciders_choose_by_groups_of_conditions |
+| Buildings can also be switched by what the logistic network holds; both conditions must hold | Circuit network | same | conditions_on_the_logistic_network_need_no_wire, a_logistic_condition_is_set_on_the_second_page |
+| Signals: letters, digits, punctuation, colors, arrows, shapes, icons | Circuit network | simplified: about 110 of 177. Enemies and scenery are missing | |
+| Numbers can be typed as 1k, 2M, 3G | Circuit network | simplified: no sums such as 60*5 | a_lamp_is_set_in_its_window |
+
+## Combinators
+
+| What | Wiki page | State | Test |
+|---|---|---|---|
+| Arithmetic: 11 operations, Each, choice of wires for each side, division and remainder with signs | Arithmetic combinator | same | arithmetic_works_like_the_real_one |
+| Decider: any number of conditions with AND before OR, several outputs, outputs otherwise, input value or a constant, Everything, Anything, Each | Decider combinator | same; up to 250 conditions | deciders_choose_by_groups_of_conditions |
+| Selector: select with sorting and a range of places, count, random, stack size, time | Selector combinator | same; a day here is 25,200 ticks, not 25,000 | selectors_sort_count_and_look_up, a_random_selector_keeps_its_choice_for_the_set_time |
+| Constant: groups that switch on and off, off switch, needs no power | Constant combinator | same | a_combinator_without_power_says_nothing_and_a_constant_one_needs_none |
+| Named groups are shared with requests to logistic robots | Constant combinator | same; a letter or fluid in a group is not shown among requests | a_named_group_of_constants_is_shared_with_requests |
+| One tick from input to output; loops make memory cells, clocks and latches | Circuit network | same | every_combinator_takes_one_tick, memory_cell_clock_and_latch |
+| Windows with input and output signals, and a note | | same | combinators_are_set_in_their_windows |
+
+## Buildings
+
+| Building | Wiki page | State | Test |
+|---|---|---|---|
+| Belts: enable, read pulse, hold, hold all belts; yellow cage | Belt transport system | same | belts_stop_and_start_and_splitters_take_sides, belts_tell_each_thing_once_or_all_that_lies_on_them |
+| Splitters: input side, output side, filter | Splitters | same | belts_stop_and_start_and_splitters_take_sides |
+| Inserters: enable, filters, stack size, read hand | Inserters | same | an_inserter_heeds_a_condition, inserters_take_filters_and_hand_size_from_signals, an_inserter_tells_what_is_in_its_hand |
+| Assemblers, refineries, chemical plants, centrifuges: enable, set recipe, read contents, ingredients, finished, working | Assembling machine | same | an_assembler_takes_its_recipe_from_signals, machines_tell_what_they_do |
+| Furnaces: the same without a recipe | Furnace | same | machines_tell_what_they_do |
+| Chests, landing pad: contents, empty slots | Chests | same | chests_tell_what_they_hold_and_how_much_is_free |
+| Requester and buffer chests: requests from signals; all logistic chests can be switched off | Requester chest | same | a_chest_takes_requests_from_signals |
+| Pipes and tanks: contents, whole pipeline, temperature | Storage tank | same | tanks_accumulators_drills_and_labs_tell |
+| Pump: enable, filter; offshore pump: enable | Pump | same | pumps_boilers_guns_and_silos_tell_and_heed |
+| Boiler: enable, fuel; heat exchanger: enable; heat pipe: temperature | Boiler | same | pumps_boilers_guns_and_silos_tell_and_heed |
+| Reactor: fuel, temperature | Nuclear reactor | same | a_reactor_tells_its_heat_and_fuel |
+| Drills: enable, expected ore, whole patch; pumpjack: rate | Mining drill | same; a patch is counted again now and then, not every tick | tanks_accumulators_drills_and_labs_tell |
+| Labs: contents, cost, level, set research | Lab | simplified: the technology is taken from the one being researched, not from a list | a_lab_tells_the_cost_and_chooses_the_research |
+| Roboport: contents or unmet requests, robots, ports | Roboport | same | roboports_tell_the_network_and_its_robots |
+| Accumulator: charge in percent | Accumulator | same | tanks_accumulators_drills_and_labs_tell |
+| Walls and gates: open if, sensor; yellow box | Gate | same | gates_open_when_told_and_tell_who_comes |
+| Turrets: enable, ammunition | Gun turret | missing: priorities by signal, since turrets have no priority list here | turrets_tell_their_ammunition_and_can_be_switched_off |
+| Artillery turret: enable, ammunition | Artillery turret | same | pumps_boilers_guns_and_silos_tell_and_heed |
+| Land mine: goes off when told, and then not when stepped on | Land mine | same | a_mine_goes_off_when_told |
+| Rocket silo: contents | Rocket silo | same | pumps_boilers_guns_and_silos_tell_and_heed |
+| Train stops and signals | Train stop, Rail signal | left to the trains: the settings and their window are here, what they do is not | |
+
+## Power switch, lamp, speaker, display panel
+
+| What | Wiki page | State | Test |
+|---|---|---|---|
+| Power switch: copper to each side, by hand or by condition; off when built | Power switch | same. That it starts off is not on the wiki; it is my reading of an old bug report | a_power_switch_joins_two_networks_when_told |
+| Lamp: color, always on, condition, colors by mapping, by parts, packed | Lamp | same | lamps_shine_when_told_and_in_the_color_told |
+| Speaker: condition, volume by hand or signal, instruments and notes, pitch by signal, polyphony | Programmable speaker | simplified: the game has no sound, so a note is shown over the speaker, and volume, reach and instrument change nothing | speakers_play_and_raise_alerts |
+| Speaker alerts with icon and text, on screen and on the map | Programmable speaker | same | a_speaker_a_panel_and_a_switch_are_set_in_their_windows |
+| Panel: icon and text, always shown, on the map, first of 100 messages that fits, Anything as icon | Display panel | same; needs no power | a_display_panel_shows_the_first_message_that_fits |
