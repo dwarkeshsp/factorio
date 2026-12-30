@@ -19,7 +19,7 @@ pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32)
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 /// What the item selection window is choosing for.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), /** The one thing a slot of the inventory is kept for, and the picture on a tag. */ Slot(usize), Tag, Trunk(usize), /** An enemy for a turret's list. */ Prey(usize) }
+pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Set(usize), Ask, /** The one thing a slot of the inventory is kept for, and the picture on a tag. */ Slot(usize), Tag, Trunk(usize), /** An enemy for a turret's list. */ Prey(usize) }
 /// The text box being typed in.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Field { Search, Name, Amount, Most, Group(usize), /** The multiplier of a group. */ Times(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed, /** The name of a roboport's requests. */ Berth, /** The settings of a map as text. */ Exchange }
@@ -57,7 +57,7 @@ pub enum Elem {
     Tab { r: R, text: String, act: Act, on: bool },
     Glyph { r: R, g: Glyph, act: Act, on: bool, tip: &'static str },
     /// A blueprint as a slot shows it: up to four of its things on blue paper.
-    Paper { r: R, icons: Vec<Id>, act: Act, name: String, mark: bool, what: u8 },
+    Paper { r: R, icons: Vec<crate::circuits::Sig>, act: Act, name: String, mark: bool, what: u8 },
     /// A blueprint laid out in full, scaled to fit.
     Plan { r: R, print: Print },
     Field { r: R, text: String, hint: &'static str, field: Field, on: bool, all: bool },
@@ -759,7 +759,6 @@ impl Ui {
                 Some(Pick::Only(k)) => if let Some(e) = e { let l = &mut g.decon_of(self.more.planner).only; if k < l.len() { l[k] = e; } else { l.push(e); } },
                 Some(Pick::From(k)) => { let to = e.and_then(|e| better(&p, e)).and_then(|e| p.ents[e as usize].item); let l = g.pairs_of(self.more.planner); if k < l.len() { l[k] = (i, to); } else { l.push((i, to)); } }
                 Some(Pick::To(k)) => if let Some(r) = g.pairs_of(self.more.planner).get_mut(k) { r.1 = Some(i); },
-                Some(Pick::SheetIcon(_)) => self.lib_choose(g, i),
                 Some(Pick::Set(k)) => if let Open::Entity(id) = self.open {
                     let one = g.s.world.get(id).map_or(false, |e| p.ents[e.p as usize].kind == Kind::Splitter);
                     g.adjust(id, |s| { if one && s.prio[1] == 0 { s.prio[1] = -1; } s.filters.retain(|x| *x != i); if k < s.filters.len() { s.filters[k] = i; } else { s.filters.push(i); } });
@@ -767,7 +766,6 @@ impl Ui {
                 Some(Pick::Ask) => return self.ask_for(g, i),
                 Some(Pick::Slot(k)) => { g.s.player.notes.only.insert(k, i); g.s.player.sort(); }
                 Some(Pick::Tag) => if let Open::Tag(k) = self.open { if let Some(t) = g.s.player.notes.tags.get_mut(&k) { t.icon = Some(i); } },
-                Some(Pick::Icon(k)) => if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons[k] = i; } else { d.icons.push(i); } },
                 Some(Pick::Trunk(k)) => if let Open::Car(id) = self.open { if let Some(c) = g.car_mut(id) { c.kept.insert(k as u16, i); } },
                 Some(Pick::Prey(_)) | None => {}
             } self.pick = None; self.search.clear(); }
@@ -784,7 +782,7 @@ impl Ui {
             Act::UpgradeDraft => if let Some(d) = &mut self.draft { g.upgrade_print(d); },
             Act::Rule(k, to) => { let l = g.pairs_of(self.more.planner); if right { if k < l.len() { l.remove(k); } } else if !to || k < l.len() { self.pick = Some(if to { Pick::To(k) } else { Pick::From(k) }); self.search.clear(); } }
             Act::Filter(k) => if right { let d = g.decon_of(self.more.planner); if k >= 100 { if k - 100 < d.tiles.len() { d.tiles.remove(k - 100); } } else if k < d.only.len() { d.only.remove(k); } else if k - d.only.len() < d.cars.len() { let n = d.only.len(); d.cars.remove(k - n); } } else { self.pick = Some(Pick::Only(k)); self.search.clear(); },
-            Act::DraftIcon(k) => if right { if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons.remove(k); } } } else { self.pick = Some(Pick::Icon(k)); self.search.clear(); },
+            Act::DraftIcon(k) => if right { if let Some(d) = &mut self.draft { if k < d.icons.len() { d.icons.remove(k); } } } else { self.open_menu(crate::train_ui::Menu::Picture(k)); },
             Act::Wild => g.decon_of(self.more.planner).wild ^= true,
             Act::Pick(r) => if let Open::Entity(id) = self.open { if self.held_back(g, id) { return; } set_recipe(g, id, r); },
             Act::Aim(k) => self.aim_press(g, k, right), Act::Prey(q) => self.prey_choose(g, q),

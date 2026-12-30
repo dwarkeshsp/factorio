@@ -105,7 +105,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 let n = if icons.len() < 2 { 1 } else { 2 }; let k = (r.w - 6) / n;
                 // In a small slot the paper has to show round a single thing.
                 let less = if n == 1 && r.w < 50 { k / 4 } else { 0 };
-                for (j, i) in icons.iter().take(4).enumerate() { let s = sp.icon(p, *i, k - 2 - less); cv.blit(&s, r.x + 4 + less / 2 + j as i32 % n * k, r.y + 4 + less / 2 + j as i32 / n * k); }
+                for (j, i) in icons.iter().take(4).enumerate() { crate::circuit_draw::sign(cv, sp, p, *i, r.x + 4 + less / 2 + j as i32 % n * k, r.y + 4 + less / 2 + j as i32 / n * k, k - 2 - less); }
             }
             Elem::Plan { r, print } => {
                 cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, rgb(0x234b70));

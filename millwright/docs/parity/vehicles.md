@@ -53,7 +53,7 @@ Base game 2.0, one player. "Same" follows the wiki page named; "simplified" and 
 | Deconstruction planner marks vehicles, Shift lets go; robots carry off what is in them, then the vehicle; nobody gets into a marked one | same | `robots_take_a_marked_vehicle_away` |
 | Vehicles as filters of a deconstruction planner | same | `a_filter_of_the_deconstruction_planner_can_name_vehicles` |
 | Copy, cut, blueprints with vehicles: heading, filters, limit, requests, colour, name, equipment; robots build them and bring the equipment | same; fuel and ammunition are not in the plan | `a_blueprint_holds_a_vehicle_and_robots_build_it`, `personal_robots_build_and_take_away_vehicles` |
-| Turning, flipping and strings | same; the field names in strings are from memory | `a_blueprint_with_vehicles_turns_flips_and_goes_through_a_string`, `a_vehicle_from_a_string_of_the_real_game` |
+| Turning, flipping and strings | same; the color of a car is kept under a key of our own in strings | `a_blueprint_with_vehicles_turns_flips_and_goes_through_a_string`, `a_vehicle_from_a_string_of_the_real_game` |
 | Shift+click with one in the hand plans it; one set down on its ghost takes it over; right-click removes the ghost | same | `a_vehicle_set_down_on_its_ghost_takes_it_over`, by hand |
 | Shift+right-click copies settings, Shift+click pastes: filters, limit, requests, colour, equipment from the inventory, or later by robots; undo | same; equipment is not taken out again by undo | `settings_go_from_one_vehicle_to_another_with_shift_and_the_buttons` |
 | The window of a planned vehicle | missing: its settings change by pasting onto the ghost, or once it stands | |

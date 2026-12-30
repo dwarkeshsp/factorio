@@ -101,6 +101,8 @@ impl Game {
     pub fn place_coaches(&mut self, pr: &Print, tx: i32, ty: i32, steps: &mut Vec<Step>) {
         let mut crews: BTreeMap<u32, u32> = BTreeMap::new();
         let mut off = 0;
+        // Interrupts it brings along; those known here by the same name stay as they are.
+        for (n, i) in &pr.interrupts { self.s.trains.interrupts.entry(n.clone()).or_insert_with(|| i.clone()); }
         for c in &pr.coaches {
             let mut c = c.moved(tx * T, ty * T);
             if !self.track_for(&c) { off += 1; continue; }

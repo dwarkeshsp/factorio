@@ -44,6 +44,7 @@ pub mod scenario;
 pub mod score;
 pub mod session;
 pub mod sheets;
+pub mod strings;
 pub mod sim;
 pub mod standin;
 pub mod strip;

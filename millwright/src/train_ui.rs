@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 type Where = Option<usize>;
 /// The list that lies over the window, and what the choice is for.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Menu { NewOrder, Order(usize), Station(Where, usize), Waits(Where), Signal(Where, usize, bool), Sieve(usize), NameIcon, Interrupts, Groups, Color, /** The answer to a blueprint's question. */ Answer(usize) }
+pub enum Menu { NewOrder, Order(usize), Station(Where, usize), Waits(Where), Signal(Where, usize, bool), Sieve(usize), NameIcon, Interrupts, Groups, Color, /** The answer to a blueprint's question. */ Answer(usize), /** One of the pictures on a blueprint or another sheet. */ Picture(usize) }
 /// Text boxes of these windows.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Box_ { Number(Where, usize), StopName, StopLimit, StopPriority }
@@ -67,7 +67,7 @@ pub fn bits(p: &Protos, s: &str) -> Vec<Bit> {
     let mut say = String::new();
     while !rest.is_empty() {
         if rest.starts_with('[') { let from = if rest.starts_with("[virtual-signal=]") { 17 } else if rest.starts_with("[virtual-signal=signal-]") { 24 } else { 0 }; if let Some(end) = rest[from..].find(']').map(|k| k + from) { if let Some((k, v)) = rest[1..end].split_once('=') {
-            let sig = match k { "item" | "fluid" => p.find_item(v).map(Sig::Item), "entity" => p.ents.iter().find(|e| e.id == v).and_then(|e| e.item).map(Sig::Item).or_else(|| VIRTUAL.iter().position(|x| x.0 == v).map(|i| Sig::Virt(i as u8))), "virtual-signal" => VIRTUAL.iter().position(|x| x.0 == v).or_else(|| VIRTUAL.iter().position(|x| Some(x.0) == v.strip_prefix("signal-"))).map(|i| Sig::Virt(i as u8)), _ => None };
+            let sig = match k { "item" | "fluid" => p.find_item(v).map(Sig::Item), "entity" => p.ents.iter().find(|e| e.id == v).and_then(|e| e.item).map(Sig::Item).or_else(|| VIRTUAL.iter().position(|x| x.0 == v).map(|i| Sig::Virt(i as u8))), "virtual-signal" => VIRTUAL.iter().position(|x| x.0 == v).map(|i| Sig::Virt(i as u8)).or_else(|| crate::strings::known(p, "virtual", v)), _ => None };
             if let Some(x) = sig { if !say.is_empty() { out.push(Bit::Text(std::mem::take(&mut say))); } out.push(Bit::Sign(x)); rest = &rest[end + 1..]; continue; }
         } } }
         let c = rest.chars().next().unwrap(); say.push(c); rest = &rest[c.len_utf8()..];
@@ -317,7 +317,7 @@ impl Ui {
             v.push(close(b.x + 316, b.y - 56));
             return;
         }
-        if let Menu::Signal(..) | Menu::Sieve(_) | Menu::NameIcon | Menu::Answer(_) = m {
+        if let Menu::Signal(..) | Menu::Sieve(_) | Menu::NameIcon | Menu::Answer(_) | Menu::Picture(_) = m {
             let (x, y) = ((self.w - 432) / 2, 90);
             v.push(Elem::Panel { r: R::new(x, y, 432, 480), title: match m { Menu::Sieve(_) => "What to keep this slot for", _ => "Choose a signal" }.into() });
             let signs = !matches!(m, Menu::Sieve(_)) && !matches!(self.wanted(g), Some((false, _)));
@@ -529,6 +529,7 @@ impl Ui {
                     Some(Menu::Signal(at, k, on_right)) => self.change_term(g, at, k, |t| if let Some(c) = cond(&mut t.what) { if on_right { c.right = Value::Sig(s); } else { c.left = Some(s); } }),
                     Some(Menu::Sieve(i)) => if let (Sig::Item(x), Some(c)) = (s, car.and_then(|c| g.coach_mut(c))) { if let Some(f) = c.sieve.get_mut(i) { *f = Some(x); } },
                     Some(Menu::Answer(k)) => self.answer_with(g, k, s),
+                    Some(Menu::Picture(k)) => self.choose_picture(g, k, s),
                     Some(Menu::NameIcon) => if let Some(id) = stop { if let Some(n) = g.halt(id).map(|h| h.name.clone()) { let t = token(&g.p, s); g.rename_stop(id, &format!("{n}{t}"), false); } },
                     _ => {}
                 }

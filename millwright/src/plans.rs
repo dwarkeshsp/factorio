@@ -1,6 +1,7 @@
 //! Plans laid over the world: ghosts of things to build, marks on things to remove or upgrade, copies, blueprints, and undo.
 //! Nothing here moves items. Placing the real thing on a ghost, or mining a marked thing, is what carries a plan out.
 use crate::motorpool::*;
+use crate::circuits::Sig;
 use crate::proto::*;
 use crate::sim::Game;
 use crate::world::*;
@@ -16,8 +17,13 @@ pub struct Settings { pub recipe: Option<u16>, #[serde(default, skip_serializing
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 pub struct Ghost { pub p: Id, pub x: i32, pub y: i32, pub dir: u8, pub entrance: bool, pub set: Settings, /** Modules it is to hold. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub mods: Vec<Id>, #[serde(default, skip_serializing_if = "no")] pub flip: bool, /** Its red and green wires, and copper ones to power switches. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub ties: Vec<crate::circuits::Tie>, /** A pole whose copper wires are all among those: it strings none by itself. */ #[serde(default, skip_serializing_if = "no")] pub strung: bool }
 
+/// The pictures on a sheet, which older saves kept as numbers of items.
+pub fn pictures<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Sig>, D::Error> {
+    #[derive(Deserialize)] #[serde(untagged)] enum One { Item(Id), Sig(Sig) }
+    Ok(Vec::<One>::deserialize(d)?.into_iter().map(|o| match o { One::Item(i) => Sig::Item(i), One::Sig(s) => s }).collect())
+}
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, Debug)]
-pub struct Print { pub name: String, pub icons: Vec<Id>, pub parts: Vec<Ghost>, pub w: i32, pub h: i32,
+pub struct Print { pub name: String, #[serde(default, deserialize_with = "pictures")] pub icons: Vec<Sig>, pub parts: Vec<Ghost>, pub w: i32, pub h: i32,
     /// Floors and landfill, by the item they are laid from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub tiles: Vec<(i32, i32, Id)>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub grid: Option<Grid>,
@@ -25,6 +31,8 @@ pub struct Print { pub name: String, pub icons: Vec<Id>, pub parts: Vec<Ghost>, 
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub params: Vec<Param>,
     /// Locomotives and wagons.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub coaches: Vec<crate::train_plans::CoachPlan>,
+    /// The interrupts that their schedules name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub interrupts: BTreeMap<String, crate::dispatch::Interrupt>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub cars: Vec<CarPlan> }
 /// The grid a print snaps to: its cells, where the print lies in one, and, if the grid is fixed to the world, how far that is shifted.
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
@@ -138,8 +146,8 @@ impl Plans {
 }
 
 impl Print {
-    /// Move everything so that the top left corner is at nought, and measure it. A vehicle counts for three by three tiles.
-    pub fn square(&mut self, p: &Protos) {
+    /// Move everything so that the top left corner is at nought, and measure it. Returns where that corner was. A vehicle counts for three by three tiles.
+    pub fn square(&mut self, p: &Protos) -> (i32, i32) {
         let xs = |f: &dyn Fn(i32, i32) -> i32, m: bool| { let v = self.parts.iter().map(|g| f(g.x, g.y)).chain(self.tiles.iter().map(|t| f(t.0, t.1))).chain(self.cars.iter().map(|c| { let t = c.tile(); f(t.0 - 1, t.1 - 1) })); if m { v.min() } else { v.max() }.unwrap_or(0) };
         let (mut x0, mut y0) = (xs(&|x, _| x, true), xs(&|_, y| y, true));
         let mut span = self.coaches_span();
@@ -152,7 +160,9 @@ impl Print {
             let up = |a: i32| (a + n - 1).div_euclid(n) * n;
             *s = (0, 0, up(s.2 - x0), up(s.3 - y0));
         }
-        for c in &mut self.coaches { *c = c.moved(-x0 * T, -y0 * T); }
+        // Trains are counted from one.
+        let mut crews: Vec<u32> = vec![];
+        for c in &mut self.coaches { *c = c.moved(-x0 * T, -y0 * T); let k = crews.iter().position(|n| *n == c.train).unwrap_or_else(|| { crews.push(c.train); crews.len() - 1 }); c.train = k as u32 + 1; }
         for g in &mut self.parts { *g = g.moved(-x0, -y0); }
         for t in &mut self.tiles { t.0 -= x0; t.1 -= y0; }
         for c in &mut self.cars { *c = c.moved(-x0, -y0); }
@@ -160,6 +170,7 @@ impl Print {
         self.w = self.parts.iter().map(|g| g.x + World::dims(p, g.p, g.dir).0).chain(self.tiles.iter().map(|t| t.0 + 1)).chain(self.cars.iter().map(|c| c.tile().0 + 2)).max().unwrap_or(0);
         self.h = self.parts.iter().map(|g| g.y + World::dims(p, g.p, g.dir).1).chain(self.tiles.iter().map(|t| t.1 + 1)).chain(self.cars.iter().map(|c| c.tile().1 + 2)).max().unwrap_or(0);
         if let Some(s) = span { self.w = self.w.max(s.2); self.h = self.h.max(s.3); }
+        (x0, y0)
     }
     /// The size of one copy when several are laid side by side.
     pub fn cell(&self) -> (i32, i32) { self.grid.map_or((self.w.max(1), self.h.max(1)), |g| (g.w.max(1), g.h.max(1))) }
@@ -596,7 +607,7 @@ impl Game {
         for k in &fish { if other { self.s.player.plans.fish.remove(k); } else { self.s.player.plans.fish.insert(*k, now); } }
         let mut steps = vec![];
         let mut out = None;
-        if matches!(t, Tool::Copy | Tool::Cut | Tool::NewPrint) { let mut pr = self.make_print(&ids, &gs, &floors, t == Tool::Cut, self.plans_of(&cars, &cgs), self.coaches_for(&coaches)); if pr.icons.is_empty() { pr.icons = count_cars(&pr.cars).iter().chain(&pr.count_coaches()).take(4).map(|c| c.0).collect(); } out = Some(pr); }
+        if matches!(t, Tool::Copy | Tool::Cut | Tool::NewPrint) { let mut pr = self.make_print(&ids, &gs, &floors, t == Tool::Cut, self.plans_of(&cars, &cgs), self.coaches_for(&coaches)); if pr.icons.is_empty() { pr.icons = count_cars(&pr.cars).iter().chain(&pr.count_coaches()).take(4).map(|c| Sig::Item(c.0)).collect(); } out = Some(pr); }
         if matches!(t, Tool::Decon | Tool::Cut) { self.mark_cars(&cars, &cgs, other, &mut steps); }
         if matches!(t, Tool::Decon | Tool::Cut) {
             self.mark_coaches(&coaches, other, &mut steps);
@@ -641,9 +652,9 @@ impl Game {
     pub fn picture(&self, pr: &mut Print) {
         // The biggest kinds of machine make the clearest picture.
         let mut c = pr.count(); c.sort_by_key(|x| { let q = &self.p.ents[x.0 as usize]; (std::cmp::Reverse(q.w * q.h), std::cmp::Reverse(x.1), x.0) });
-        pr.icons = c.iter().take(4).filter_map(|x| self.p.ents[x.0 as usize].item).collect();
-        if pr.icons.is_empty() { pr.icons = pr.count_coaches().iter().take(4).map(|c| c.0).collect(); }
-        if pr.icons.is_empty() { pr.icons = pr.floors().iter().take(4).map(|t| t.0).collect(); }
+        pr.icons = c.iter().take(4).filter_map(|x| self.p.ents[x.0 as usize].item).map(Sig::Item).collect();
+        if pr.icons.is_empty() { pr.icons = pr.count_coaches().iter().take(4).map(|c| Sig::Item(c.0)).collect(); }
+        if pr.icons.is_empty() { pr.icons = pr.floors().iter().take(4).map(|t| Sig::Item(t.0)).collect(); }
     }
     pub fn keep_clip(&mut self, pr: Print) { let l = &mut self.s.player.plans; l.clips.insert(0, pr); l.clips.truncate(20); l.clip = 0; }
     /// The print the pointer carries, if it carries one.
