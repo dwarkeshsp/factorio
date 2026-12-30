@@ -144,12 +144,16 @@ impl Game {
             let (w, h) = World::dims(&self.p, g.p, g.dir);
             let half = |n: i32| if n % 2 == 0 { json!(n / 2) } else { json!(n as f64 / 2.0) };
             let mut v = json!({ "entity_number": k + 1, "name": q.id, "position": { "x": half(2 * g.x + w), "y": half(2 * g.y + h) } });
+            let n = g.set.setup.nudge;
+            if n != (0, 0) { v["position"] = json!({ "x": g.x as f64 + 0.5 + n.0 as f64 / T as f64, "y": g.y as f64 + 0.5 + n.1 as f64 / T as f64 }); }
             // An inserter of the real game faces what it takes from.
             let d = if q.kind == Kind::Inserter { (g.dir + 2) % 4 } else { g.dir };
             if d > 0 { v["direction"] = json!(d * 4); }
             if q.kind == Kind::Underground { v["type"] = json!(if g.entrance { "input" } else { "output" }); }
             if g.flip { v["mirror"] = json!(true); }
             if let Some(r) = g.set.recipe { v["recipe"] = json!(self.p.recipes[r as usize].id); }
+            if !g.set.setup.targets.is_empty() { v["priority-list"] = json!(g.set.setup.targets.iter().enumerate().map(|(k, q)| json!({ "index": k + 1, "name": match q { crate::aims::Prey::Worm(_) => format!("{}-turret", q.id(&self.p)), _ => q.id(&self.p).to_string() } })).collect::<Vec<_>>()); }
+            if g.set.setup.only_targets { v["ignore-unprioritised"] = json!(true); }
             if !g.set.setup.plain() { v["millwright"] = json!(self.setup_names(&g.set.setup)); }
             if !g.mods.is_empty() { let mut at: Vec<(Id, Vec<usize>)> = vec![]; for (n, m) in g.mods.iter().enumerate() { match at.iter_mut().find(|a| a.0 == *m) { Some(a) => a.1.push(n), None => at.push((*m, vec![n])) } } v["items"] = json!(at.iter().map(|(i, l)| json!({ "id": { "name": self.p.items[*i as usize].id }, "items": { "in_inventory": l.iter().map(|n| json!({ "inventory": 4, "stack": n })).collect::<Vec<_>>() } })).collect::<Vec<_>>()); }
             v
@@ -168,7 +172,7 @@ impl Game {
             let name = |g: &Game, n: &Value| n.as_u64().and_then(|i| g.p.items.get(i as usize)).map_or(n.clone(), |i| json!(i.id));
             match v {
                 Value::Object(m) => for (k, x) in m.iter_mut() { if k == "item" { *x = name(g, x); } else { walk(g, x, k); } },
-                Value::Array(l) => for x in l { if key == "filters" { *x = name(g, x); } else if matches!(key, "asks" | "caps") && x.is_array() { x[0] = name(g, &x[0].clone()); } else { walk(g, x, ""); } },
+                Value::Array(l) => for x in l { if key == "filters" { *x = name(g, x); } else if key == "targets" { if let Ok(q) = serde_json::from_value::<crate::aims::Prey>(x.clone()) { *x = json!(q.id(&g.p)); } } else if matches!(key, "asks" | "caps") && x.is_array() { x[0] = name(g, &x[0].clone()); } else { walk(g, x, ""); } },
                 _ => {}
             }
         }
@@ -179,7 +183,7 @@ impl Game {
             let num = |g: &Game, n: &Value| n.as_str().and_then(|i| g.p.find_item(i)).map_or(n.clone(), |i| json!(i));
             match v {
                 Value::Object(m) => for (k, x) in m.iter_mut() { if k == "item" { *x = num(g, x); } else { walk(g, x, k); } },
-                Value::Array(l) => for x in l { if key == "filters" { *x = num(g, x); } else if matches!(key, "asks" | "caps") && x.is_array() { x[0] = num(g, &x[0].clone()); } else { walk(g, x, ""); } },
+                Value::Array(l) => for x in l { if key == "filters" { *x = num(g, x); } else if key == "targets" { if let Some(q) = x.as_str().and_then(|n| crate::aims::Prey::find(&g.p, n)) { *x = json!(q); } } else if matches!(key, "asks" | "caps") && x.is_array() { x[0] = num(g, &x[0].clone()); } else { walk(g, x, ""); } },
                 _ => {}
             }
         }
@@ -243,11 +247,16 @@ impl Game {
                 for f in e["request_filters"].as_array().into_iter().flatten() { if let Some(i) = f["name"].as_str().and_then(|n| p.find_item(n)) { setup.asks.push((i, f["count"].as_u64().unwrap_or(0) as u32)); } }
                 for f in e["filters"].as_array().into_iter().flatten() { if let Some(i) = f["name"].as_str().and_then(|n| p.find_item(n)) { setup.filters.push(i); } }
                 setup.except = e["filter_mode"].as_str() == Some("blacklist");
+                for f in e["priority-list"].as_array().into_iter().flatten() { if let Some(q) = f["name"].as_str().and_then(|n| crate::aims::Prey::find(p, n)) { if !setup.targets.contains(&q) { setup.targets.push(q); } } }
+                setup.only_targets = e["ignore-unprioritised"].as_bool() == Some(true);
                 if let Some(n) = e["bar"].as_u64() { setup.limit = Some(n as u16); }
                 for (k, t) in ["input_priority", "output_priority"].iter().enumerate() { setup.prio[k] = match e[*t].as_str() { Some("left") => -1, Some("right") => 1, _ => 0 }; }
             }
             number.push(e["entity_number"].as_u64());
-            parts.push(Ghost { p: id, x: place(&e["position"]["x"], w), y: place(&e["position"]["y"], h), dir, entrance: e["type"].as_str() != Some("output"), set: Settings { recipe, setup }, mods, flip: e["mirror"].as_bool() == Some(true), ties: vec![], strung: false });
+            // Mines lie anywhere: the tile, and where in it.
+            let loose = |v: &Value| { let v = (v.as_f64().unwrap_or(0.0).clamp(-100_000.0, 100_000.0) * T as f64).floor() as i32; (v.div_euclid(T), (v.rem_euclid(T) - T / 2) as i16) };
+            let at = if q.kind == Kind::Mine { let (a, b) = (loose(&e["position"]["x"]), loose(&e["position"]["y"])); setup.nudge = (a.1, b.1); (a.0, b.0) } else { (place(&e["position"]["x"], w), place(&e["position"]["y"], h)) };
+            parts.push(Ghost { p: id, x: at.0, y: at.1, dir, entrance: e["type"].as_str() != Some("output"), set: Settings { recipe, setup }, mods, flip: e["mirror"].as_bool() == Some(true), ties: vec![], strung: false });
         }
         let strung = wires_in(p, &mut parts, &number, &b["wires"]) || b["millwright-strung"] == json!(true);
         for g in &mut parts { g.strung = strung && p.ents[g.p as usize].kind == Kind::Pole; }

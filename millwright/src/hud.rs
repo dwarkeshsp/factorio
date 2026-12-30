@@ -60,6 +60,10 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if r.has(ui.mouse) { rgb(0x5a6a76) } else { SLOT });
                 if let Some(s) = crate::pack::load(&format!("gear/{}", p.items[*item as usize].id), 40) { cv.blit(&s.0, r.x, r.y); } else { let k = r.w.min(r.h) - 8; let s = sp.icon(p, *item, k); cv.blit(&s, r.x + (r.w - k) / 2, r.y + (r.h - k) / 2); }
             }
+            Elem::Prey { r, prey, .. } => {
+                cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if r.has(ui.mouse) { rgb(0x5a6a76) } else { SLOT });
+                if let Some(s) = prey.and_then(|q| sp.prey(p, q, r.w - 6)) { cv.blit(&s, r.x + 3, r.y + 3); }
+            }
             Elem::Icon { r, item } => { let s = sp.icon(p, *item, r.w.min(r.h)); cv.blit(&s, r.x, r.y); }
             Elem::Portrait { r, id } => {
                 cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, rgb(0x4b4437));
@@ -138,7 +142,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     let over = scene.iter().rposition(|e| matches!(e, Elem::Area { r, act: Act::Panel } if r.w == ui.w)).unwrap_or(0);
     let scene = &scene[over..];
     let tip = scene.iter().rev().find_map(|e| match e { Elem::Slot { r, item: Some(i), act, .. } if r.has(ui.mouse) => Some((*i, *act)), Elem::Piece { r, item, act, .. } if r.has(ui.mouse) && g.s.player.hand.n == 0 => Some((*item, *act)), _ => None });
-    let word = scene.iter().rev().find_map(|e| match e { Elem::Glyph { r, tip, .. } if r.has(ui.mouse) => Some(tip.to_string()), Elem::Paper { r, name, .. } if r.has(ui.mouse) => Some(name.clone()), Elem::Circuit(b) if b.target().map_or(false, |t| t.0.has(ui.mouse)) => crate::circuit_draw::tip(p, b), _ => None }).filter(|t| !t.is_empty());
+    let word = scene.iter().rev().find_map(|e| match e { Elem::Glyph { r, tip, .. } if r.has(ui.mouse) => Some(tip.to_string()), Elem::Paper { r, name, .. } | Elem::Prey { r, name, .. } if r.has(ui.mouse) => Some(name.clone()), Elem::Circuit(b) if b.target().map_or(false, |t| t.0.has(ui.mouse)) => crate::circuit_draw::tip(p, b), _ => None }).filter(|t| !t.is_empty());
     if let Some(t) = word { let tw = cv.text_width(&t, 12, true) + 16; let (x, y) = ((ui.mouse.0 + 16).min(ui.w - tw - 4), (ui.mouse.1 - 30).max(4)); cv.rect(x - 1, y - 1, tw + 2, 26, ACCENT); cv.rect(x, y, tw, 24, rgb(0x1b2025)); cv.text(x + 8, y + 3, &t, 12, true, TEXT); }
     if let Some((i, act)) = tip { tooltip(cv, sp, g, ui, i, act); }
     crate::alerts::point(cv, sp, g, ui);

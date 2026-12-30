@@ -143,7 +143,7 @@ impl Print {
     /// Quarter turn clockwise.
     pub fn turn(&mut self, p: &Protos, back: bool) {
         for _ in 0..if back { 3 } else { 1 } {
-            for g in &mut self.parts { let (_, h) = World::dims(p, g.p, g.dir); (g.x, g.y) = (self.h - g.y - h, g.x); if let Some(d) = crate::rails::moved(p, g, 0) { g.dir = d; } else if faces(p, g) { g.dir = (g.dir + 1) % 4; } }
+            for g in &mut self.parts { let n = &mut g.set.setup.nudge; *n = (-n.1, n.0); let (_, h) = World::dims(p, g.p, g.dir); (g.x, g.y) = (self.h - g.y - h, g.x); if let Some(d) = crate::rails::moved(p, g, 0) { g.dir = d; } else if faces(p, g) { g.dir = (g.dir + 1) % 4; } }
             let h = self.h; crate::wires::turn_ties(&mut self.parts, |x, y| (h - 1 - y, x));
             for t in &mut self.tiles { (t.0, t.1) = (self.h - t.1 - 1, t.0); }
             if let Some(g) = &mut self.grid { (g.ox, g.oy) = (g.h - g.oy - self.h, g.ox); (g.w, g.h) = (g.h, g.w); (g.dx, g.dy) = (g.dy, g.dx); }
@@ -156,6 +156,7 @@ impl Print {
             if vertical { g.y = self.h - g.y - h; } else { g.x = self.w - g.x - w; }
             if let Some(d) = crate::rails::moved(p, g, 1 + vertical as u8) { g.dir = d; } else if faces(p, g) { (g.dir, g.flip) = crate::layout::mirrored(p, g.p, g.dir, g.flip, vertical); }
             for k in &mut g.set.setup.prio { *k = -*k; }
+            let n = &mut g.set.setup.nudge; if vertical { n.1 = -n.1; } else { n.0 = -n.0; }
         }
         let (w, h) = (self.w, self.h); if !vertical { crate::wires::swap_sides(p, &mut self.parts); }
         crate::wires::turn_ties(&mut self.parts, |x, y| if vertical { (x, h - 1 - y) } else { (w - 1 - x, y) });
@@ -234,7 +235,7 @@ impl Game {
     pub fn apply(&mut self, id: u32, s: &Settings) {
         let Some(e) = self.s.world.get(id) else { return };
         if self.p.ents[e.p as usize].kind == Kind::Assembler { if let Some(r) = s.recipe { if self.s.research.enabled[r as usize] && self.p.makes(e.p, r as usize) { crate::ui::set_recipe(self, id, r as usize); } } if let Some(e) = self.s.world.get_mut(id) { e.setup = s.setup.clone(); } }
-        else if can_set(self.p.ents[e.p as usize].kind) { let mut n = s.setup.clone(); self.adopt_groups(&mut n); self.s.world.get_mut(id).unwrap().setup = n; }
+        else if can_set(self.p.ents[e.p as usize].kind) { let mut n = s.setup.clone(); n.nudge = self.s.world.get(id).unwrap().setup.nudge; self.adopt_groups(&mut n); self.s.world.get_mut(id).unwrap().setup = n; }
         self.circuits_changed(id);
     }
     /// Change what is set on an entity from its window.
@@ -254,6 +255,8 @@ impl Game {
         let (q, o) = (&self.p.ents[e.p as usize], &self.p.ents[of as usize]);
         // A machine's settings on a chest that asks: what the machine uses in half a minute.
         let asks = if let (Some(r), true) = (s.recipe, o.kind == Kind::Assembler && q.role.map_or(false, |r| r.asks())) { Some(self.half_minute(of, r as usize)) } else { None };
+        // What to aim at goes from any turret to any other.
+        if q.kind != o.kind && crate::aims::chooses(q.kind) && crate::aims::chooses(o.kind) { let (v, only) = (s.setup.targets.clone(), s.setup.only_targets); self.adjust(id, |s| { s.targets = v; s.only_targets = only; }); return; }
         if q.kind != o.kind && asks.is_none() { self.paste_condition(id, o.kind, s); return; }
         let (x, y, from) = (e.x, e.y, self.settings(e));
         if let Some(v) = asks { let s = &mut self.s.world.get_mut(id).unwrap().setup; s.asks = v; s.caps.clear(); } else { self.apply(id, s); }
@@ -427,7 +430,7 @@ impl Game {
         for g in self.s.player.plans.clear(&p, &me) { if (g.x, g.y) == (x, y) && self.p.ents[g.p as usize].kind == self.p.ents[ep as usize].kind {
             // A plain assembling machine goes down facing north; its pipes belong where the plan has them.
             if by_hand && self.p.ents[ep as usize].kind == Kind::Assembler && faces(&self.p, &g) { let e = self.s.world.get_mut(id).unwrap(); (e.dir, e.flip) = (g.dir, g.flip); self.s.world.version += 1; }
-            self.apply(id, &g.set); self.tie_up(id, &g.ties); if !g.mods.is_empty() { self.ask_modules(id, g.mods, by_hand); } if g.p == ep && g.dir == self.s.world.get(id).unwrap().dir { self.s.world.get_mut(id).unwrap().entrance = g.entrance; self.s.world.version += 1; } } }
+            self.apply(id, &g.set); if g.set.setup.nudge != (0, 0) { self.s.world.get_mut(id).unwrap().setup.nudge = g.set.setup.nudge; } self.tie_up(id, &g.ties); if !g.mods.is_empty() { self.ask_modules(id, g.mods, by_hand); } if g.p == ep && g.dir == self.s.world.get(id).unwrap().dir { self.s.world.get_mut(id).unwrap().entrance = g.entrance; self.s.world.version += 1; } } }
     }
 
     /// Leave a plan where something of ours was destroyed.

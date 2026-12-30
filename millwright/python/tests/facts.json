@@ -628,7 +628,7 @@
 3,
 3
 ],
-"stack": 10.0
+"stack": 50.0
 },
 "Chemical plant": {
 "health": 300.0,
@@ -2341,13 +2341,13 @@
 "Piercing shotgun shells": {
 "recipe": {
 "gives": {
-"Piercing shotgun shells": 2.0
+"Piercing shotgun shells": 1.0
 },
 "seconds": 8.0,
 "takes": {
-"Copper plate": 2.0,
+"Copper plate": 5.0,
 "Shotgun shells": 2.0,
-"Steel plate": 1.0
+"Steel plate": 2.0
 }
 },
 "stack": 100.0
@@ -4994,7 +4994,7 @@
 "seconds": 30.0,
 "trigger": "",
 "unlocks": [
-"Piercing shotgun shells",
+"Combat shotgun",
 "Poison capsule",
 "Slowdown capsule"
 ]
@@ -5017,7 +5017,7 @@
 "trigger": "",
 "unlocks": [
 "Cluster grenade",
-"Combat shotgun"
+"Piercing shotgun shells"
 ]
 },
 "Military science pack": {

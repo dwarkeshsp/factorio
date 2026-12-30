@@ -19,7 +19,7 @@ def add(it, things, r, e, t, T, I, fluids):
     it('hazard-concrete', 'Hazard concrete', 100, 'concrete', '#c9a72e', 'logistics', tile=140)
     it('refined-hazard-concrete', 'Refined hazard concrete', 100, 'concrete', '#d9b93a', 'logistics', tile=150)
     it('cliff-explosives', 'Cliff explosives', 20, 'grenade', '#c98a3a', 'logistics')
-    things('production', ('centrifuge', 'Centrifuge', 50 // 5), ('nuclear-reactor', 'Nuclear reactor', 10), ('heat-pipe', 'Heat pipe', 50), ('heat-exchanger', 'Heat exchanger', 50), ('steam-turbine', 'Steam turbine', 10))
+    things('production', ('centrifuge', 'Centrifuge', 50), ('nuclear-reactor', 'Nuclear reactor', 10), ('heat-pipe', 'Heat pipe', 50), ('heat-exchanger', 'Heat exchanger', 50), ('steam-turbine', 'Steam turbine', 10))
     it('uranium-ore', 'Uranium ore', 50, 'ore', '#6fae3c')
     it('uranium-235', 'Uranium-235', 100, 'crystal', '#8cff4a')
     it('uranium-238', 'Uranium-238', 100, 'crystal', '#4c8a3a')
@@ -66,7 +66,7 @@ def add(it, things, r, e, t, T, I, fluids):
         if id == 'steam': continue
         r(f'{id}-barrel', .2, {'barrel': 1, id: 50}, cat='mix', name=f'Fill {name.lower()} barrel'); r(f'empty-{id}-barrel', .2, {f'{id}-barrel': 1}, {id: 50, 'barrel': 1}, 'mix', name=f'Empty {name.lower()} barrel')
     r('gate', .5, {'electronic-circuit': 2, 'steel-plate': 2, 'stone-wall': 1}); r('land-mine', 5, {'explosives': 2, 'steel-plate': 1}, 4); r('artillery-turret', 40, {'advanced-circuit': 20, 'concrete': 60, 'iron-gear-wheel': 40, 'steel-plate': 60})
-    r('uranium-rounds-magazine', 10, {'piercing-rounds-magazine': 1, 'uranium-238': 1}); r('piercing-shotgun-shell', 8, {'copper-plate': 2, 'shotgun-shell': 2, 'steel-plate': 1}, 2); r('combat-shotgun', 10, {'copper-plate': 10, 'iron-gear-wheel': 5, 'steel-plate': 15, 'wood': 10})
+    r('uranium-rounds-magazine', 10, {'piercing-rounds-magazine': 1, 'uranium-238': 1}); r('piercing-shotgun-shell', 8, {'copper-plate': 5, 'shotgun-shell': 2, 'steel-plate': 2}); r('combat-shotgun', 10, {'copper-plate': 10, 'iron-gear-wheel': 5, 'steel-plate': 15, 'wood': 10})
     r('rocket-launcher', 10, {'electronic-circuit': 5, 'iron-gear-wheel': 5, 'iron-plate': 5}); r('flamethrower', 10, {'iron-gear-wheel': 10, 'steel-plate': 5}); r('flamethrower-ammo', 6, {'crude-oil': 100, 'steel-plate': 5}, cat='chem')
     r('rocket', 4, {'explosives': 1, 'iron-plate': 2}); r('explosive-rocket', 8, {'explosives': 2, 'rocket': 1}); r('atomic-bomb', 50, {'explosives': 10, 'processing-unit': 10, 'uranium-235': 30})
     r('cannon-shell', 8, {'explosives': 1, 'plastic-bar': 2, 'steel-plate': 2}); r('explosive-cannon-shell', 8, {'explosives': 2, 'plastic-bar': 2, 'steel-plate': 2}); r('uranium-cannon-shell', 12, {'cannon-shell': 1, 'uranium-238': 1}); r('explosive-uranium-cannon-shell', 12, {'explosive-cannon-shell': 1, 'uranium-238': 1})
@@ -132,8 +132,8 @@ def add(it, things, r, e, t, T, I, fluids):
     # Weapons
     t('gate', 'Gate', ['military-2', 'stone-wall'], ['gate'], n=100, sec=30, packs='RG')
     t('land-mine', 'Land mines', ['explosives'] + MIL, ['land-mine'], n=100, sec=30, packs='RGM')
-    t('military-3', 'Military 3', C + MIL, ['piercing-shotgun-shell', 'poison-capsule', 'slowdown-capsule'], n=100, sec=30, packs='RGMB')
-    t('military-4', 'Military 4', ['explosives', 'military-3'] + U, ['cluster-grenade', 'combat-shotgun'], n=150, sec=45, packs='RGMBY')
+    t('military-3', 'Military 3', C + MIL, ['combat-shotgun', 'poison-capsule', 'slowdown-capsule'], n=100, sec=30, packs='RGMB')
+    t('military-4', 'Military 4', ['explosives', 'military-3'] + U, ['cluster-grenade', 'piercing-shotgun-shell'], n=150, sec=45, packs='RGMBY')
     t('rocketry', 'Rocketry', ['explosives', 'flammables'] + MIL, ['rocket', 'rocket-launcher'], n=120, sec=15, packs='RGM')
     t('explosive-rocketry', 'Explosive rocketry', ['military-3', 'rocketry'], ['explosive-rocket'], n=100, sec=30, packs='RGMB')
     t('tank', 'Tank', ['automobilism', 'explosives', 'military-3'], ['cannon-shell', 'explosive-cannon-shell', 'tank'], n=250, sec=30, packs='RGMB')

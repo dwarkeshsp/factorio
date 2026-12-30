@@ -1067,3 +1067,30 @@ fn a_steam_engine_tells_what_it_makes_and_could_make() {
     let f = ui.facts(&g, g.s.world.get(e).unwrap(), true);
     assert!(f.contains(&"Performance 0 kW".to_string()) && f.contains(&"Available performance 900 kW".to_string()), "{f:?}");
 }
+
+#[test]
+fn signals_say_what_a_turret_aims_at() {
+    let mut g = powered();
+    let (t, k) = (put(&mut g, "gun-turret", 100, 97, 0), constant(&mut g, 104, 97, &[])); red(&mut g, t, k);
+    fill(&mut g, t, "firearm-magazine", 10);
+    change(&mut g, t, |c| { c.set(Op::SetTargets, true, None); c.set(Op::OnlyTargets, true, None); c.sides[0] = cond(v("A"), Cmp::More, 0); });
+    let list = |g: &Game| { let s = &g.s.world.get(t).unwrap().setup; (s.targets.iter().map(|q| q.id(&g.p).to_string()).collect::<Vec<_>>(), s.only_targets) };
+    // The largest first, equal ones as listed; what is no enemy or below one does not count.
+    let plate = it(&g, "iron-plate");
+    tell(&mut g, k, &[(v("small-biter"), 2), (v("big-spitter"), 7), (v("medium-biter"), 2), (v("small-worm"), 9), (v("biter-spawner"), 1), (v("big-biter"), -3), (plate, 50)]); run(&mut g, 2);
+    assert_eq!(list(&g), (["small-worm", "big-spitter", "small-biter", "medium-biter", "biter-spawner"].map(String::from).to_vec(), false));
+    // It shoots at the one the signals name, though another is nearer.
+    let stand = |g: &mut Game, id: &str, x: i32| { let u = g.p.combat.units.iter().position(|u| u.id == id).unwrap() as u8; let h = g.hatch(u, x, 97, 0); let l = g.s.combat.units.last_mut().unwrap(); l.stunned = u64::MAX; l.health = 1 << 40; h };
+    let (near, far) = (stand(&mut g, "small-biter", 107), stand(&mut g, "medium-biter", 112));
+    let hurt = |g: &Game, id: u32| (1i64 << 40) - g.s.combat.unit(id).unwrap().health as i64;
+    tell(&mut g, k, &[(v("medium-biter"), 1)]); run(&mut g, 120);
+    assert!(hurt(&g, far) > 0 && hurt(&g, near) == 0);
+    // With nothing of its list there and everything else ignored, it holds its fire.
+    tell(&mut g, k, &[(v("big-biter"), 1), (v("A"), 1)]); run(&mut g, 30);
+    assert_eq!(list(&g), (vec!["big-biter".to_string()], true));
+    let was = (hurt(&g, near), hurt(&g, far)); run(&mut g, 120);
+    assert_eq!((hurt(&g, near), hurt(&g, far)), was);
+    tell(&mut g, k, &[]); run(&mut g, 120);
+    assert_eq!(list(&g), (vec![], false)); assert!(hurt(&g, near) > was.0);
+    assert!(rows(&g.p, g.p.ent("artillery-turret")).iter().all(|r| r.op == Op::Ammo));
+}
