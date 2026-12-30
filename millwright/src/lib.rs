@@ -41,6 +41,7 @@ pub mod session;
 pub mod sheets;
 pub mod sim;
 pub mod standin;
+pub mod strip;
 pub mod menu;
 pub mod terms;
 pub mod train_ui;

@@ -139,21 +139,9 @@ impl Ui {
             i = k + 1; n += 1;
         }
         // Shortcut bar.
-        let (sx, qy) = (qx + 10 * (S + 2) + 14, h - 2 * (S + 2) - 6);
-        v.push(Elem::Area { r: R::new(sx - 4, qy - 6, 5 * (S + 2) + 6, 2 * (S + 2) + 12), act: Act::Panel });
+        self.draw_strip(g, v);
         let t = pl.tool;
-        // Clear of the line about the tool in hand.
-        let lift = if t == Tool::None { 0 } else { 30 };
-        let l = &pl.plans;
-        for (k, (gl, on, tip)) in [(Glyph::Undo, !l.undo.is_empty(), "Undo  Ctrl+Z"), (Glyph::Redo, !l.redo.is_empty(), "Redo  Ctrl+Y"), (Glyph::Copy, t == Tool::Copy, "Copy an area  Ctrl+C"), (Glyph::Cut, t == Tool::Cut, "Cut an area  Ctrl+X"), (Glyph::Paste, t == Tool::Paste, "Paste  Ctrl+V"),
-            (Glyph::Info, self.alt, "Show what machines make  Alt"), (Glyph::Print, t == Tool::NewPrint, "New blueprint  Alt+B"), (Glyph::Decon, t == Tool::Decon, "Mark for removal  Alt+D  (right-click: settings)"), (Glyph::Upgrade, t == Tool::Upgrade, "Mark for upgrade  Alt+U  (right-click: settings)"), (Glyph::Library, self.open == Open::Library, "Blueprint library  B"), (Glyph::Artillery, t == Tool::Artillery, "Artillery remote  Alt+T"),
-            (Glyph::RedWire, t == Tool::Wire(Hue::Red), "Red wire  Alt+R"), (Glyph::GreenWire, t == Tool::Wire(Hue::Green), "Green wire  Alt+G"), (Glyph::CopperWire, t == Tool::Wire(Hue::Copper), "Copper wire  Alt+C")].into_iter().enumerate() {
-            // The remote shows once there is artillery, and wires once there are circuits, above the rest.
-            if gl == Glyph::Artillery && !g.has_artillery() || k > 10 && !g.has_circuits() { continue; }
-            let row = if k < 10 { k as i32 / 5 } else { -1 };
-            v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + row * (S + 2) - if row < 0 { 6 + lift } else { 0 }, S, S), g: gl, act: Act::Do(gl), on, tip });
-        }
-        for (k, (gl, on, tip)) in self.vehicle_buttons(g).into_iter().enumerate() { let k = k as i32 + 1; v.push(Elem::Glyph { r: R::new(sx + k % 5 * (S + 2), qy - (S + 2) - 6 - lift - k / 5 * (S + 2), S, S), g: gl, act: Act::Do(gl), on, tip }); }
+        let above = qt.min(self.strip_top(g));
         // What the buttons do with the tool in hand.
         let paged = matches!(t, Tool::Print(i) if pl.plans.shelf.get(&i).map_or(false, |s| s.kind() == 3));
         let hint = match g.tool() {
@@ -170,7 +158,7 @@ impl Ui {
             Tool::Zap => "Discharge defense remote: right-click to set it off.  Q: stop",
             Tool::Ghost(_) => "You have none, so this places a ghost to fill in later.  R: turn.  Q: stop",
         };
-        if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, qy.min(qt) - 34, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, qy.min(qt) - 31, 12, false, TEXT, hint); }
+        if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, above - 34, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, above - 31, 12, false, TEXT, hint); }
         if let Some(b) = self.bar_menu {
             let r = R::new(qx - 28, qt - 10 * 30 - 20, 10 * 28 + 44, 10 * 30 + 12);
             v.push(Elem::Area { r, act: Act::Panel });

@@ -25,10 +25,10 @@ pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), 
 pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Glyph { RedWire, GreenWire, CopperWire, Circuit, Robots, Legs, Port, Spider, Zap, Alerts, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
+pub enum Glyph { Import, Book, Logi, RedWire, GreenWire, CopperWire, Circuit, Robots, Legs, Port, Spider, Zap, Alerts, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
-    Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, /** The small map. */ Small, TechArea,
+    Strip(crate::strip::Strip), Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, /** The small map. */ Small, TechArea,
     Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Auto, Rack, Alarm, Armor, /** A stack in the open body, the robots that follow, and pollution on the map. */ Body(usize), Followers, Gun(usize), Ammo(usize), TechBar(bool), ListBar(usize),
     /// Settings of the open machine: a filter slot, filter meaning, preferred side, chest limit, and hand size.
     Sieve(usize), Except(bool), Side(usize, i8), Limit, Hand(i8),
@@ -104,6 +104,8 @@ pub enum Mouse { Left, Right, Middle }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct More {
+    /// The shortcut bar as the player ordered it, by number in `strip::STRIP`; empty as usual. Its list, and the row held there.
+    pub strip: Vec<(u8, bool)>, pub strip_open: bool, pub strip_grab: Option<usize>,
     /// The page of the character window: crafting, logistics, abilities.
     pub page: u8,
     /// The vehicle whose window shows its logistics instead of its trunk.
@@ -222,6 +224,7 @@ impl Ui {
         self.rail_menu(g, &mut v);
         if self.pick.is_some() { self.picker(g, &mut v); }
         self.signals(g, &mut v);
+        self.strip_list(g, &mut v);
         v
     }
     /// Where a window of this size stands: in the middle, or wherever its title bar has been dragged to.
@@ -550,6 +553,7 @@ impl Ui {
             if let (Open::Tech, Some(down)) = (self.open, self.bar) { self.move_bar(&g.p, down, d); } else if self.open == Open::Tech { self.move_tree(&g.p, d.0, d.1); } else { self.pan_view(d.0, d.1); }
             self.panning = Some(self.mouse);
         }
+        self.strip_drag();
         self.aim(g);
     }
     /// How far the shelves under the pointer can be scrolled.
@@ -573,7 +577,7 @@ impl Ui {
         else if up { self.zoom = (self.zoom + 1).min(ZOOMS.len() - 1); } else { self.zoom = self.zoom.saturating_sub(1); }
     }
     pub fn mouse_up(&mut self, g: &mut Game, b: Mouse) {
-        self.panning = None; self.bar = None; self.moving = None; self.more.rail.drag = None; self.tag_drop(g);
+        self.panning = None; self.bar = None; self.moving = None; self.more.rail.drag = None; self.more.strip_grab = None; self.tag_drop(g);
         if let Some((t, m)) = self.card.take() { if (m.0 - self.mouse.0).abs().max((m.1 - self.mouse.1).abs()) <= 4 { let now = g.s.world.tick; let twice = self.more.tapped.map_or(false, |x| x.0 == t && now < x.1 + 30); self.more.tapped = (!twice).then_some((t, now)); self.tech = t; if self.shift && self.ctrl { self.put_first(g, t); } else if self.shift || twice { self.enqueue(g, t); } } } self.sweep = None;
         let pl = &mut g.s.player;
         match b { Mouse::Right => pl.right = false, Mouse::Left => { pl.left = false; pl.last_built = None; pl.line = None; pl.planning = None; } Mouse::Middle => {} }
@@ -659,6 +663,7 @@ impl Ui {
         let p = g.p.clone();
         match act {
             Act::Menu(m) => self.menu_press(g, m),
+            Act::Strip(a) => self.strip_press(a),
             Act::Panel | Act::Look(_) | Act::Rack | Act::Alarm | Act::Followers => {}
             Act::Body(i) => if let Open::Body(x, y) = self.open { g.body_click((x, y), i, right, self.shift, self.ctrl); if g.body_at((x, y)).is_none() { self.show(Open::None); } },
             Act::Alert(a, i) => self.alert_click(g, a, i, right),
@@ -909,6 +914,7 @@ impl Ui {
     pub fn shortcut(&mut self, g: &mut Game, k: Glyph, right: bool) {
         let tool = |ui: &mut Ui, g: &mut Game, t: Tool| { if g.s.player.tool == t { g.s.player.tool = Tool::None; } else { ui.show(Open::None); ui.hold(g, t); } };
         match k {
+            Glyph::Import => self.lib_press(g, crate::library::Lib::Import, false), Glyph::Book => { self.show(Open::Library); self.lib_press(g, crate::library::Lib::NewBook, false); } Glyph::Logi => self.alt_key(g, "l"),
             Glyph::RedWire => self.take_wire(g, crate::circuits::Hue::Red), Glyph::GreenWire => self.take_wire(g, crate::circuits::Hue::Green), Glyph::CopperWire => self.take_wire(g, crate::circuits::Hue::Copper), Glyph::Circuit | Glyph::Robots => {}
             Glyph::Undo => g.undo(), Glyph::Redo => g.redo(), Glyph::Info => self.alt = !self.alt,
             Glyph::Copy => tool(self, g, Tool::Copy), Glyph::Cut => tool(self, g, Tool::Cut), Glyph::Print => tool(self, g, Tool::NewPrint),
@@ -985,7 +991,7 @@ impl Ui {
             "enter" => { self.show(Open::None); self.more.far = None; self.more.chart = false; g.get_in(); }
             "e" if self.more.chart && self.open == Open::None => self.toggle_map(g),
             "e" => self.show(if self.open == Open::None { Open::Character } else { Open::None }),
-            "escape" => { if self.select.is_some() { self.select = None; } else if self.afar() && self.open == Open::None { self.toggle_map(g); } else { self.show(if self.open == Open::None { Open::Menu } else { Open::None }); } }
+            "escape" => { if self.more.strip_open { self.more.strip_open = false; } else if self.select.is_some() { self.select = None; } else if self.afar() && self.open == Open::None { self.toggle_map(g); } else { self.show(if self.open == Open::None { Open::Menu } else { Open::None }); } }
             "t" => self.toggle(g, Open::Tech), "p" => self.toggle(g, Open::Stats), "b" => self.toggle(g, Open::Library),
             "up" | "down" | "left" | "right" | "pageup" | "pagedown" | "home" | "end" => {
                 let (dx, dy): (i32, i32) = match k { "up" => (0, 1), "down" => (0, -1), "left" => (1, 0), "right" => (-1, 0), "pageup" => (0, 6), "pagedown" => (0, -6), "home" => (99, 99), _ => (0, -99) };
