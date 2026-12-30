@@ -29,8 +29,8 @@ impl Game {
     fn owner_grid(&self, o: u32) -> Option<&Grid> { if o == ME { Some(&self.s.garage.suit) } else { self.car(o).map(|c| &c.grid) } }
     fn owner_at(&self, o: u32) -> (i32, i32) { let (x, y) = if o == ME { (self.s.player.x, self.s.player.y) } else { self.car(o).map_or((self.s.player.x, self.s.player.y), |c| c.at()) }; (x * (F / T), y * (F / T)) }
     fn owner_has(&self, o: u32, i: Id) -> u32 { if o == ME { self.s.player.inv.iter().filter(|s| s.n > 0 && s.item == i).map(|s| s.n).sum() } else { self.car(o).map_or(0, |c| c.count(i)) } }
-    fn owner_take(&mut self, o: u32, i: Id, n: u32) -> u32 { if o == ME { self.s.player.take(i, n) } else { self.car_mut(o).map_or(0, |c| c.draw(i, n)) } }
-    fn owner_add(&mut self, o: u32, i: Id, n: u32) -> u32 { let p = self.p.clone(); if o == ME { self.s.player.add(&p, i, n) } else { self.car_mut(o).map_or(0, |c| c.stow(&p, i, n)) } }
+    fn owner_take(&mut self, o: u32, i: Id, n: u32) -> Stack { if o == ME { self.s.player.draw(i, n) } else { self.car_mut(o).map_or(Stack::default(), |c| c.draw(i, n)) } }
+    fn owner_add(&mut self, o: u32, s: Stack) -> u32 { let p = self.p.clone(); if o == ME { self.s.player.stow(&p, s) } else { self.car_mut(o).map_or(0, |c| c.stow(&p, s)) } }
     /// Whoever has a personal roboport that is switched on: a vehicle's always is.
     fn owners(&self) -> Vec<u32> {
         let has = |g: &Grid| g.has(&self.p, "roboport");
@@ -62,7 +62,7 @@ impl Game {
         if !self.fly(r, at) || (r.home == ME && self.s.player.down.is_some()) { return true; }
         // Back: what it carries first. What does not fit it goes on holding.
         if r.used > 0 { self.s.player.pack_used += r.used; r.used = 0; let per = self.p.combat.repair.per_pack; if self.s.player.pack_used >= per { self.s.player.pack_used -= per; if let Some(s) = r.load.first_mut() { s.n -= 1; } } }
-        for s in &mut r.load { if s.n > 0 { s.n -= self.owner_add(r.home, s.item, s.n); } }
+        for s in &mut r.load { if s.n > 0 { s.n -= self.owner_add(r.home, *s); } }
         r.load.retain(|s| s.n > 0);
         if !r.load.is_empty() { if self.s.world.tick % 600 == 0 { self.say("Your robots cannot put down what they bring: there is no room left"); } return true; }
         let most = self.p.items[r.item as usize].robot.unwrap().battery;
@@ -72,7 +72,7 @@ impl Game {
             // With no roboport left to charge at, it goes in as it is.
             if n > 0 { if k <= n { let want = (CHARGER / 60).min(most - r.energy); r.energy += self.port_draw(r.home, want); } if r.energy < most { return true; } }
         }
-        self.owner_add(r.home, r.item, 1) == 0
+        self.owner_add(r.home, Stack::new(r.item, 1)) == 0
     }
     /// Energy out of the roboports' own store.
     fn port_draw(&mut self, o: u32, mut j: i64) -> i64 {
@@ -126,9 +126,9 @@ impl Game {
             if free == 0 { break; }
             if let Some(i) = item { if self.owner_has(o, i) == 0 { continue; } }
             if let Task::Build(k) = task { let g = &self.s.player.plans.ghosts[&k]; if self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { continue; } }
-            if self.owner_take(o, robot, 1) == 0 { break; }
+            if self.owner_take(o, robot, 1).n == 0 { break; }
             let mut load = vec![];
-            if let Some(i) = item { let k = self.owner_take(o, i, n.min(cargo)); load.push(Stack::new(i, k)); }
+            if let Some(i) = item { let k = self.owner_take(o, i, n.min(cargo)); load.push(k); }
             self.s.garage.squad_id += 1;
             self.s.garage.squad.push(Robot { id: 1 << 24 | self.s.garage.squad_id, item: robot, x: at.0, y: at.1, energy: q.battery, load, job: Job::Work(task), home: o, charge: None, used: 0, more: vec![], hurt: 0 });
             free -= 1;

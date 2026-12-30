@@ -1,0 +1,55 @@
+//! Items of the full list that need a look of their own.
+use crate::models::*;
+use crate::solid::*;
+use std::f32::consts::{PI, TAU};
+
+/// A small case that armor takes in, with a lit front.
+fn case(s: &mut Solid, c: Mat) { let p = pal(); s.bx([0.08, 0.2, 0.0], [0.84, 0.7, 0.2], 0.06, p.dark).bx([0.14, 0.26, 0.12], [0.72, 0.58, 0.14], 0.04, c); }
+/// Something long lying across the square, from the lower left to the upper right.
+fn along(t: f32, z: f32) -> V { [0.08 + 0.84 * t, 0.86 - 0.56 * t, z] }
+
+pub fn look(id: &str, c: u32) -> Option<Solid> {
+    let p = pal(); let mut s = Solid::new(); let m = |k: f32| mat(c, k); let lit = |g: f32| mat(c, 0.1).clean().glow(g);
+    match id {
+        "hazard-concrete" | "refined-hazard-concrete" => { s.bx([0.08, 0.2, 0.0], [0.84, 0.68, 0.16], 0.02, m(0.05)); for i in 0..4 { let x = 0.06 + i as f32 * 0.24; s.rod([x, 0.86, 0.15], [(x + 0.3).min(0.92), 0.24, 0.15], 0.035, 0.035, p.black); } if id.starts_with("ref") { for (x, y) in [(0.08, 0.2), (0.86, 0.2), (0.08, 0.82), (0.86, 0.82)] { s.bx([x, y, 0.0], [0.06, 0.06, 0.2], 0.01, p.bright); } } }
+        "uranium-235" | "uranium-238" => { let r = lit(if id == "uranium-235" { 0.8 } else { 0.25 }); for (x, y, h, k) in [(0.5, 0.58, 0.72, 0.17), (0.28, 0.66, 0.44, 0.13), (0.72, 0.68, 0.5, 0.13), (0.42, 0.82, 0.28, 0.1), (0.64, 0.42, 0.4, 0.11)] { s.hex([x, y, 0.0], k, h, r).cone([x, y, h], k, 0.02, 0.18, r); } }
+        "uranium-fuel-cell" | "depleted-uranium-fuel-cell" => { for (x, y) in [(0.3, 0.46), (0.7, 0.46), (0.5, 0.74)] { s.cyl([x, y, 0.0], 0.17, 0.12, 0.03, p.dark).cyl([x, y, 0.1], 0.14, 0.52, 0.01, if id.starts_with('u') { lit(0.7) } else { m(0.2) }).cyl([x, y, 0.6], 0.17, 0.12, 0.03, p.bright); } }
+        "explosives" => { for (x, z) in [(0.26, 0.15), (0.5, 0.15), (0.74, 0.15), (0.38, 0.36), (0.62, 0.36)] { s.tube([x, 0.24, z], [x, 0.9, z], 0.125, m(0.05)); } s.bx([0.12, 0.5, 0.0], [0.76, 0.12, 0.5], 0.03, p.black); s.rod([0.5, 0.3, 0.5], [0.72, 0.16, 0.7], 0.025, 0.025, p.rubber).ball([0.72, 0.16, 0.72], 0.05, p.fire); }
+        "raw-fish" => { let b = m(0.35); s.ell([0.46, 0.56, 0.18], [0.34, 0.18, 0.16], b).ell([0.46, 0.62, 0.12], [0.28, 0.14, 0.12], mat(0xd6dcd8, 0.2)).melt(0.04); s.cone([0.78, 0.55, 0.18], 0.05, 0.05, 0.02, b); for d in [-1.0, 1.0] { s.rod([0.78, 0.55, 0.18], [0.95, 0.55 + 0.17 * d, 0.18], 0.05, 0.03, b).melt(0.05); } s.rod([0.42, 0.42, 0.24], [0.58, 0.36, 0.3], 0.05, 0.02, b).ball([0.24, 0.6, 0.29], 0.035, p.black); }
+        "rocket-launcher" => { s.tube(along(0.0, 0.3), along(1.0, 0.3), 0.13, m(0.4)).tube(along(0.0, 0.3), along(0.12, 0.3), 0.17, p.dark).tube(along(0.86, 0.3), along(1.0, 0.3), 0.17, p.dark).tube(along(0.94, 0.3), along(1.03, 0.3), 0.1, p.black).cut(); s.rod(along(0.42, 0.24), [0.5, 0.86, 0.1], 0.05, 0.05, p.black).bx([0.4, 0.42, 0.42], [0.14, 0.1, 0.14], 0.02, p.dark); }
+        "flamethrower" => { s.tube(along(0.35, 0.26), along(1.0, 0.26), 0.05, p.iron).tube(along(0.9, 0.26), along(1.0, 0.26), 0.08, p.dark).tube([0.12, 0.62, 0.2], [0.5, 0.36, 0.2], 0.14, m(0.4)).tube([0.22, 0.78, 0.16], [0.6, 0.52, 0.16], 0.12, m(0.4)).rod([0.5, 0.6, 0.18], [0.56, 0.84, 0.08], 0.05, 0.05, p.black).ball(along(1.04, 0.28), 0.07, p.fire); }
+        "rocket" | "explosive-rocket" | "atomic-bomb" => { let k = if id == "atomic-bomb" { 1.5 } else { 1.0 }; let q = if id == "atomic-bomb" { lit(0.35) } else { m(0.2) };
+            s.tube(along(0.12, 0.26), along(0.72, 0.26), 0.1 * k, if k > 1.0 { mat(0x59604f, 0.4) } else { mat(0xb9bbb4, 0.4) }).rod(along(0.72, 0.26), along(0.94, 0.26), 0.1 * k, 0.015, q).tube(along(0.4, 0.26), along(0.5, 0.26), 0.107 * k, q);
+            for (a, b) in [(0.13, -0.1), (-0.13, 0.1)] { let e = along(0.06, 0.26); s.rod(along(0.24, 0.26), [e[0] + a * k, e[1] + a * k, 0.26 + b * 0.4], 0.05, 0.03, q); } s.rod(along(0.24, 0.3), [0.12, 0.8, 0.26 + 0.24 * k], 0.045, 0.03, q); }
+        "cannon-shell" | "explosive-cannon-shell" | "uranium-cannon-shell" | "explosive-uranium-cannon-shell" | "artillery-shell" => { let big = id == "artillery-shell"; let n: &[(f32, f32)] = if big { &[(0.5, 0.6)] } else { &[(0.3, 0.6), (0.7, 0.6)] }; let r = if big { 0.24 } else { 0.16 }; let tip = if id.contains("uranium") { lit(0.45) } else { m(0.4) };
+            for (x, y) in n { s.cyl([*x, *y, 0.0], r * 1.1, 0.06, 0.02, p.brass).cyl([*x, *y, 0.04], r, 0.42, 0.02, if big { mat(0x5d6a4e, 0.4) } else { p.brass }).cyl([*x, *y, 0.44], r * 0.94, 0.14, 0.01, p.dark).cone([*x, *y, 0.57], r * 0.92, 0.03, if big { 0.44 } else { 0.36 }, tip); } }
+        "poison-capsule" | "slowdown-capsule" => { s.cyl([0.5, 0.58, 0.0], 0.24, 0.12, 0.03, p.dark).ell([0.5, 0.58, 0.36], [0.23, 0.23, 0.3], lit(0.35)).cyl([0.5, 0.58, 0.58], 0.2, 0.12, 0.03, p.dark).cyl([0.5, 0.58, 0.68], 0.07, 0.12, 0.02, p.bright); for i in 0..3 { let a = i as f32 * TAU / 3.0 + 0.5; s.rod([0.5 + a.cos() * 0.25, 0.58 + a.sin() * 0.25, 0.08], [0.5 + a.cos() * 0.23, 0.58 + a.sin() * 0.23, 0.62], 0.03, 0.03, p.iron); } }
+        "defender-capsule" | "distractor-capsule" | "destroyer-capsule" => { let n = match id { "defender-capsule" => 1, "distractor-capsule" => 2, _ => 3 }; s.cyl([0.5, 0.6, 0.0], 0.33, 0.16, 0.04, p.dark).ell([0.5, 0.6, 0.18], [0.3, 0.3, 0.3], m(0.6)).ring([0.5, 0.6, 0.2], 0.3, 0.035, p.bright); for i in 0..n { s.ball([0.5 + (i as f32 - (n - 1) as f32 / 2.0) * 0.17, 0.82, 0.32], 0.055, mat(0xff5a3a, 0.0).clean().glow(1.0)); } for x in [0.2, 0.8] { s.rod([x, 0.6, 0.2], [x + (x - 0.5) * 0.5, 0.52, 0.44], 0.035, 0.03, p.iron); } }
+        "cluster-grenade" => { for (x, y) in [(0.3, 0.44), (0.7, 0.44), (0.3, 0.76), (0.7, 0.76), (0.5, 0.6)] { let z = if x == 0.5 { 0.42 } else { 0.18 }; s.ell([x, y, z], [0.17, 0.17, 0.19], m(0.3)).ring([x, y, z], 0.165, 0.018, p.black).cyl([x, y, z + 0.16], 0.05, 0.09, 0.01, p.iron); } }
+        "cliff-explosives" => { s.cyl([0.5, 0.6, 0.0], 0.3, 0.5, 0.04, m(0.1)).cyl([0.5, 0.6, 0.18], 0.31, 0.12, 0.0, p.black).cyl([0.5, 0.6, 0.5], 0.24, 0.05, 0.01, p.dark); for (x, y) in [(0.4, 0.54), (0.6, 0.54), (0.5, 0.7)] { s.cyl([x, y, 0.5], 0.07, 0.22, 0.01, mat(0xc0392b, 0.0)); } s.rod([0.5, 0.6, 0.7], [0.7, 0.42, 0.9], 0.025, 0.02, p.rubber).ball([0.7, 0.42, 0.92], 0.05, p.fire); }
+        "combat-shotgun" => { for y in [0.0, 0.1] { s.tube([0.0, 0.34 + y, 0.24], [0.66, 0.34 + y, 0.24], 0.055, p.dark); } s.bx([0.46, 0.3, 0.1], [0.36, 0.2, 0.22], 0.03, p.black).rod([0.8, 0.4, 0.16], [0.95, 0.66, 0.08], 0.075, 0.08, p.black).bx([0.16, 0.3, 0.06], [0.26, 0.2, 0.12], 0.03, m(0.3)).cyl([0.58, 0.6, 0.08], 0.16, 0.18, 0.03, mat(0xa8322a, 0.3)); }
+        // What goes into armor.
+        "solar-panel-equipment" => { case(&mut s, p.dark); for i in 0..3 { for k in 0..2 { s.bx([0.17 + i as f32 * 0.23, 0.29 + k as f32 * 0.27, 0.24], [0.2, 0.24, 0.05], 0.01, m(0.5).clean()); } } }
+        "fission-reactor-equipment" => { case(&mut s, m(0.4)); s.cyl([0.5, 0.55, 0.2], 0.26, 0.22, 0.03, p.iron).cyl([0.5, 0.55, 0.34], 0.17, 0.2, 0.0, p.black).cut().cyl([0.5, 0.55, 0.3], 0.16, 0.06, 0.0, mat(0x7dff4a, 0.0).clean().glow(1.1)); for x in [0.2, 0.8] { s.cyl([x, 0.55, 0.2], 0.07, 0.2, 0.02, p.copper); } }
+        "battery-equipment" | "battery-mk2-equipment" => { case(&mut s, p.dark); let n = if id.contains("mk2") { 3 } else { 2 }; for i in 0..n { let x = 0.5 + (i as f32 - (n - 1) as f32 / 2.0) * 0.24; s.tube([x, 0.32, 0.32], [x, 0.76, 0.32], 0.1, m(0.3).clean()).tube([x, 0.76, 0.32], [x, 0.84, 0.32], 0.05, p.brass); } }
+        "belt-immunity-equipment" => { case(&mut s, p.dark); s.bx([0.18, 0.3, 0.24], [0.64, 0.5, 0.05], 0.02, p.rubber); for i in 0..3 { let x = 0.26 + i as f32 * 0.2; s.rod([x, 0.38, 0.32], [x + 0.12, 0.55, 0.32], 0.035, 0.035, m(0.1)).rod([x + 0.12, 0.55, 0.32], [x, 0.72, 0.32], 0.035, 0.035, m(0.1)); } }
+        "exoskeleton-equipment" => { for x in [0.3, 0.7] { s.rod([x, 0.3, 0.7], [x - 0.06, 0.62, 0.42], 0.08, 0.07, m(0.6)).ball([x - 0.06, 0.62, 0.42], 0.1, p.brass).rod([x - 0.06, 0.62, 0.42], [x, 0.74, 0.08], 0.06, 0.055, m(0.6)).bx([x - 0.1, 0.68, 0.0], [0.2, 0.26, 0.09], 0.03, p.dark); } s.bx([0.2, 0.22, 0.62], [0.6, 0.2, 0.2], 0.05, p.dark); }
+        "night-vision-equipment" => { s.bx([0.1, 0.4, 0.12], [0.8, 0.24, 0.26], 0.07, p.dark); for x in [0.3, 0.7] { s.tube([x, 0.5, 0.26], [x, 0.84, 0.26], 0.16, p.black).tube([x, 0.83, 0.26], [x, 0.86, 0.26], 0.12, lit(0.9)); } }
+        "personal-roboport-equipment" | "personal-roboport-mk2-equipment" => { case(&mut s, m(0.35)); let n = if id.contains("mk2") { 2 } else { 1 }; for i in 0..n { let x = if n == 1 { 0.5 } else { 0.32 + i as f32 * 0.36 }; let r = if n == 1 { 0.22 } else { 0.15 }; s.cyl([x, 0.55, 0.2], r + 0.04, 0.12, 0.02, p.iron).cyl([x, 0.55, 0.24], r, 0.2, 0.0, p.black).cut().ball([x, 0.55, 0.26], r * 0.5, mat(0xd9a02e, 0.3)); } s.rod([0.82, 0.32, 0.2], [0.82, 0.32, 0.62], 0.025, 0.02, p.bright).ball([0.82, 0.32, 0.64], 0.04, mat(0xff5a3a, 0.0).clean().glow(1.0)); }
+        "energy-shield-equipment" | "energy-shield-mk2-equipment" => { case(&mut s, p.dark); s.ell([0.5, 0.56, 0.2], [0.32, 0.28, 0.34], lit(0.45)).ring([0.5, 0.56, 0.22], 0.33, 0.035, p.bright); if id.contains("mk2") { s.ring([0.5, 0.56, 0.4], 0.24, 0.03, p.brass); } }
+        "personal-laser-defense-equipment" => { case(&mut s, p.dark); s.cyl([0.5, 0.55, 0.22], 0.2, 0.18, 0.04, p.iron).ball([0.5, 0.55, 0.44], 0.17, m(0.4)).tube([0.5, 0.6, 0.46], [0.5, 0.92, 0.42], 0.06, p.dark).ball([0.5, 0.93, 0.42], 0.055, mat(0xff4030, 0.0).clean().glow(1.4)); }
+        "discharge-defense-equipment" => { case(&mut s, p.dark); for x in [0.28, 0.72] { s.cyl([x, 0.55, 0.22], 0.08, 0.36, 0.02, p.copper).ball([x, 0.55, 0.62], 0.09, p.bright); } let q = lit(1.3); let v = [[0.28, 0.55, 0.62], [0.42, 0.55, 0.7], [0.5, 0.55, 0.56], [0.6, 0.55, 0.7], [0.72, 0.55, 0.62]]; for i in 0..4 { s.rod(v[i], v[i + 1], 0.028, 0.028, q); } }
+        "modular-armor" | "power-armor" | "power-armor-mk2" => { let c = m(0.5); s.bx([0.24, 0.26, 0.0], [0.52, 0.58, 0.3], 0.1, c).bx([0.4, 0.2, 0.08], [0.2, 0.16, 0.34], 0.04, p.black).cut(); for x in [0.17, 0.83] { s.ell([x, 0.36, 0.2], [0.19, 0.17, 0.2], c).ring([x, 0.36, 0.2], 0.17, 0.03, p.dark); }
+            let k = if id == "modular-armor" { mat(0x9ac0d0, 0.2).clean().glow(0.3) } else { mat(0x6fd8ff, 0.0).clean().glow(1.0) }; s.cyl([0.5, 0.5, 0.26], 0.1, 0.08, 0.01, k); for z in 0..3 { s.bx([0.32, 0.64 + z as f32 * 0.08, 0.24], [0.36, 0.04, 0.09], 0.01, p.dark); } if id.ends_with("mk2") { for x in [0.17, 0.83] { s.cone([x, 0.34, 0.36], 0.07, 0.01, 0.2, p.brass); } } }
+        "barrel" => { drum(&mut s, None, m(0.6)); }
+        _ if id.ends_with("-barrel") => { drum(&mut s, Some(m(0.15).clean()), mat(0x8a8f94, 0.6)); }
+        _ => return None,
+    }
+    let _ = PI;
+    Some(s)
+}
+fn drum(s: &mut Solid, full: Option<Mat>, m: Mat) {
+    let p = pal();
+    s.cyl([0.5, 0.58, 0.0], 0.3, 0.76, 0.03, m); for z in [0.04, 0.27, 0.5, 0.74] { s.ring([0.5, 0.58, z], 0.3, 0.025, p.dark); }
+    match full { Some(c) => { s.cyl([0.5, 0.58, 0.3], 0.308, 0.17, 0.0, c).cyl([0.5, 0.58, 0.75], 0.24, 0.025, 0.0, c); } None => { s.cyl([0.5, 0.58, 0.68], 0.24, 0.2, 0.0, p.black).cut(); } }
+}

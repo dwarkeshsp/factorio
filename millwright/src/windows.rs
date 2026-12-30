@@ -158,6 +158,7 @@ impl Ui {
             Tool::Print(_) => "Book: click to plan its blueprint here.  Shift+wheel: turn the pages.  R: turn.  H, V: flip.  Q: stop",
             Tool::Downgrade => "",
             Tool::Decon => "Mark for removal: drag over things.  Shift or right button: take marks off.  Q: stop", Tool::Upgrade => "Mark for upgrade: drag over things.  Right button: the way back.  Shift: take marks off.  Q: stop",
+            Tool::Wire(_) => "Wire: click one thing, then the next.  The same again takes the wire off.  Q: stop",
             Tool::Artillery => "Artillery remote: click a spot, here or on the map (M), for one shell.  Q or right button: stop",
             Tool::Spider => "Spidertron remote: drag over spidertrons, right-click where to go.  Shift: add a stop.  Q: stop",
             Tool::Zap => "Discharge defense remote: right-click to set it off.  Q: stop",

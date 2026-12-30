@@ -22,7 +22,7 @@ fn pave(g: &mut Game, item: &str) { let i = g.p.item(item); for y in C - 4..C + 
 fn drive(g: &mut Game, item: &str, fuel: &str) -> u32 {
     let i = g.p.item(item);
     let id = g.add_car(i, C * T, C * T + T / 2, 16384);
-    if !fuel.is_empty() { let f = g.p.item(fuel); assert!(g.load_car(id, f, 200, true) > 0); }
+    if !fuel.is_empty() { let f = g.p.item(fuel); assert!(g.load_car(id, Stack::new(f, 200), true) > 0); }
     g.enter();
     assert_eq!(g.s.garage.riding, Some(id));
     id
@@ -38,7 +38,7 @@ fn top(item: &str, fuel: &str, floor: &str) -> i64 {
 }
 fn near(a: i64, b: i64, by: i64) { assert!((a - b).abs() <= by, "{a} should be {b}"); }
 fn give(g: &mut Game, item: &str, n: u32) -> Id { let p = g.p.clone(); let i = p.item(item); assert_eq!(g.s.player.add(&p, i, n), n, "{item}"); i }
-fn suit(g: &mut Game, armor: &str, gear: &[(&str, u32)]) { let i = g.p.item(armor); g.wear(i); for (e, n) in gear { let i = g.p.item(e); assert_eq!(g.grid_fill(GridOf::Suit, i, *n).1, *n, "{e}"); } }
+fn suit(g: &mut Game, armor: &str, gear: &[(&str, u32)]) { let i = g.p.item(armor); g.put_on(i); for (e, n) in gear { let i = g.p.item(e); assert_eq!(g.grid_fill(GridOf::Suit, i, *n).1, *n, "{e}"); } }
 fn kind(g: &Game, id: &str) -> u8 { g.p.combat.units.iter().position(|u| u.id == id).unwrap() as u8 }
 
 #[test]
@@ -70,7 +70,7 @@ fn no_fuel_no_go_and_brakes_stop_it() {
     g.s.player.keys[0] = true;
     run(&mut g, 60);
     assert_eq!(g.car(id).unwrap().x, x);
-    let f = g.p.item("wood"); g.load_car(id, f, 5, true);
+    let f = g.p.item("wood"); g.load_car(id, Stack::new(f, 5), true);
     run(&mut g, 120);
     assert!(g.car(id).unwrap().x > x + 10 * T);
     g.s.player.keys = [false, false, true, false];
@@ -189,7 +189,7 @@ fn mining_a_car_keeps_what_was_in_it() {
     let mut g = flat();
     let id = drive(&mut g, "tank", "coal");
     let plate = g.p.item("iron-plate");
-    g.load_car(id, plate, 150, true);
+    g.load_car(id, Stack::new(plate, 150), true);
     let sh = g.p.item("energy-shield-equipment");
     assert_eq!(g.grid_fill(GridOf::Car(id), sh, 2).1, 2);
     g.car_mut(id).unwrap().name = "Bertha".into();
@@ -216,15 +216,15 @@ fn trunk_filters_and_slots() {
     assert_eq!(g.car(id).unwrap().trunk.len(), 80);
     let (plate, ore) = (g.p.item("iron-plate"), g.p.item("iron-ore"));
     for k in 0..79 { g.car_mut(id).unwrap().kept.insert(k, plate); }
-    assert_eq!(g.load_car(id, ore, 500, true), 50, "one slot is free for ore");
-    assert_eq!(g.load_car(id, plate, 100, true), 100);
+    assert_eq!(g.load_car(id, Stack::new(ore, 500), true), 50, "one slot is free for ore");
+    assert_eq!(g.load_car(id, Stack::new(plate, 100), true), 100);
 }
 #[test]
 fn a_tank_fires_its_cannon() {
     let mut g = flat();
     let id = drive(&mut g, "tank", "coal");
     let shell = g.p.item("cannon-shell");
-    g.load_car(id, shell, 10, true);
+    g.load_car(id, Stack::new(shell, 10), true);
     let k = kind(&g, "medium-biter");
     g.hatch(k, C + 15, C, 0);
     g.s.player.aim = (C * T + 15 * T, C * T + T / 2); g.s.player.aim_world = true; g.s.player.trigger = Some(true);
@@ -308,7 +308,7 @@ fn a_spidertron_goes_where_it_is_sent_and_shoots_alone() {
     run(&mut g, 60 * 12);
     let c = g.car(id).unwrap();
     assert!((c.x - C * T - 30 * T).abs() < T && (c.y - C * T - 20 * T).abs() < T, "{} {}", c.x - C * T, c.y - C * T);
-    let r = g.p.item("rocket"); assert_eq!(g.load_car(id, r, 20, true), 20);
+    let r = g.p.item("rocket"); assert_eq!(g.load_car(id, Stack::new(r, 20), true), 20);
     let k = kind(&g, "medium-biter");
     let (x, y) = (g.car(id).unwrap().x, g.car(id).unwrap().y);
     g.hatch(k, x / T + 20, y / T, 0);
@@ -338,11 +338,11 @@ fn armor_adds_slots_and_will_not_come_off_full() {
     let n = g.s.player.inv.len();
     for (a, more) in [("modular-armor", 10), ("power-armor", 20), ("power-armor-mk2", 30)] {
         let i = give(&mut g, a, 1); g.s.player.take(i, 1);
-        g.wear(i);
+        g.put_on(i);
         assert_eq!(g.s.player.inv.len(), n + more, "{a}");
         let s = g.undress(); assert_eq!(s.item, i); assert_eq!(g.s.player.inv.len(), n);
     }
-    let i = g.p.item("power-armor"); g.wear(i);
+    let i = g.p.item("power-armor"); g.put_on(i);
     let p = g.p.clone(); let o = p.item("iron-ore");
     g.s.player.add(&p, o, 100_000);
     g.armor_click(true);
@@ -489,7 +489,7 @@ fn a_personal_roboport_switched_off_sends_nobody() {
 #[test]
 fn personal_roboport_areas_add_up_like_the_wiki_says() {
     let mut g = flat();
-    let i = g.p.item("power-armor-mk2"); g.wear(i);
+    let i = g.p.item("power-armor-mk2"); g.put_on(i);
     let r = g.p.item("personal-roboport-equipment");
     for (n, side) in [30, 42, 52, 60, 67, 73, 79, 85, 90].iter().enumerate() { g.grid_fill(GridOf::Suit, r, 1); let k = g.port_of(&g.s.garage.suit); assert_eq!(k, (10 * (n as u32 + 1), *side, 2 * (n as u32 + 1))); }
 }
@@ -514,10 +514,41 @@ fn a_spidertron_builds_with_its_own_roboport() {
     let i = g.p.item("spidertron");
     let id = g.add_car(i, C * T, C * T, 0);
     for (e, n) in [("fission-reactor-equipment", 1), ("personal-roboport-mk2-equipment", 1)] { let e = g.p.item(e); assert_eq!(g.grid_fill(GridOf::Car(id), e, n).1, n); }
-    let (r, c) = (g.p.item("construction-robot"), g.p.item("iron-chest")); g.load_car(id, r, 10, true); g.load_car(id, c, 10, true);
+    let (r, c) = (g.p.item("construction-robot"), g.p.item("iron-chest")); g.load_car(id, Stack::new(r, 10), true); g.load_car(id, Stack::new(c, 10), true);
     run(&mut g, 60 * 15);
     ghosts(&mut g, "iron-chest", 10);
     run(&mut g, 60 * 20);
     assert!(g.s.player.plans.ghosts.is_empty());
     assert_eq!(g.car(id).unwrap().count(r), 10);
+}
+#[test]
+fn a_damaged_car_is_still_damaged_when_it_is_set_down_again() {
+    let mut g = flat();
+    let i = g.p.item("car");
+    let id = g.add_car(i, C * T + 3 * T, C * T, 0);
+    let chest = g.p.item("iron-chest");
+    g.load_car(id, Stack { item: chest, n: 2, hurt: 30_000 }, true);
+    g.car_mut(id).unwrap().harm = 120_000;
+    g.s.player.aim = (C * T + 3 * T, C * T); g.s.player.aim_world = true; g.s.player.right = true;
+    run(&mut g, 120);
+    assert!(g.s.garage.cars.is_empty());
+    let find = |g: &Game, i: Id| *g.s.player.inv.iter().find(|s| s.n > 0 && s.item == i).unwrap();
+    assert_eq!((find(&g, i).hurt, find(&g, chest).hurt), (120_000, 30_000));
+    g.s.player.hand = g.s.player.draw(i, 1);
+    assert!(g.place_car());
+    assert_eq!(g.s.garage.cars[0].harm, 120_000);
+}
+#[test]
+fn personal_robots_lay_and_lift_floors() {
+    let mut g = flat();
+    builder(&mut g, 5);
+    let brick = give(&mut g, "stone-brick", 10);
+    run(&mut g, 60 * 10);
+    for k in 0..6 { g.s.player.plans.set_wish(C + 3 + k, C + 4, millwright::plans::Wish::Lay(brick)); }
+    run(&mut g, 60 * 15);
+    assert!((0..6).all(|k| g.s.world.floor.get(&(C + 3 + k, C + 4)) == Some(&brick)));
+    for k in 0..6 { g.s.player.plans.set_wish(C + 3 + k, C + 4, millwright::plans::Wish::Lift); }
+    run(&mut g, 60 * 15);
+    assert!(g.s.world.floor.is_empty() && g.s.garage.squad.is_empty());
+    assert_eq!(g.s.player.count(brick), 10);
 }

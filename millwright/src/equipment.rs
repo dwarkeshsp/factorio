@@ -140,7 +140,7 @@ impl Game {
     // ---- the armor that is worn ----
 
     /// Put an armor on. Whatever was worn must be off already.
-    pub fn wear(&mut self, item: Id) {
+    pub fn put_on(&mut self, item: Id) {
         let k = self.unkeep(item);
         let base = self.p.base_of(item);
         self.s.player.armor = Stack::new(base, 1);

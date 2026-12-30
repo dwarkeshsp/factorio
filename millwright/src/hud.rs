@@ -192,6 +192,7 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     for t in crate::vehicle_view::about(g, item) { lines.push((None, t, SOFT)); }
     for t in crate::ordnance_view::about(g, item) { lines.push((None, t, SOFT)); }
     if let Some(a) = p.combat.armor_of[item as usize] { for (k, n) in ["physical", "explosion", "acid", "fire", "laser", "impact", "electric", "poison"].iter().enumerate() { let (flat, pct) = a.0[k]; if flat + pct > 0 { lines.push((None, if flat > 0 { format!("{n}: {} less, then {pct}% less", flat / 1000) } else { format!("{n}: {pct}% less") }, SOFT)); } } }
+    if it.id == "raw-fish" { lines.push((None, "Left click heals 80; with five in hand, a click on water sets a fish free".into(), SOFT)); }
     if Some(item) == p.combat.repair_item { lines.push((None, "Hold left click on a damaged building to mend it".into(), SOFT)); }
     if let Some(q) = it.robot {
         lines.push((None, if q.builds { "Builds plans, removes, upgrades and repairs" } else { "Carries things between logistic chests" }.into(), SOFT));

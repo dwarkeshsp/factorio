@@ -434,3 +434,45 @@ fn ways_go_round_in_order() {
     let v: Vec<i32> = (0..64).map(|i| { let a = i as f64 / 64.0 * std::f64::consts::TAU; way64((a.cos() * 10_000.0) as i32, (a.sin() * 10_000.0) as i32) }).collect();
     for (i, w) in v.iter().enumerate() { let d = (*w - i as i32).rem_euclid(64); assert!(d.min(64 - d) <= 1, "{i} {w}"); }
 }
+
+#[test]
+fn a_damaged_building_stays_damaged_when_picked_up_stored_and_placed_again() {
+    let mut g = flat(); let p = g.p.clone(); let wall = p.item("stone-wall");
+    let id = put(&mut g, "stone-wall", C + 3, C);
+    g.hurt_entity(id, Harm::Laser, 200_000);
+    let lost = g.wear(id); assert!(lost > 50_000);
+    let e = g.s.world.get(id).unwrap().clone();
+    let it = g.stacks(&e)[0]; assert_eq!((it.item, it.n, it.hurt), (wall, 1, lost));
+    // Stacked with a sound one, the two share the damage; taken apart again they keep it.
+    g.s.player.inv.iter_mut().for_each(|s| *s = Stack::default());
+    g.s.player.stow(&p, it); g.s.player.add(&p, wall, 1);
+    assert_eq!(g.s.player.inv.iter().find(|s| s.n > 0).map(|s| (s.n, s.hurt)), Some((2, lost / 2)));
+    let one = g.s.player.draw(wall, 1); assert_eq!((one.n, one.hurt), (1, lost / 2));
+    // Through a chest and an inserter into the next chest.
+    let (a, _, b) = (put(&mut g, "iron-chest", C + 3, C + 4), put_dir(&mut g, "burner-inserter", C + 4, C + 4, 1), put(&mut g, "iron-chest", C + 5, C + 4));
+    let coal = p.item("coal"); let arm = g.s.world.id_at(C + 4, C + 4); assert_eq!(g.insert(arm, coal, 1, true), 1);
+    assert_eq!(g.insert_worn(a, one, true), 1); run(&mut g, 300);
+    assert_eq!(g.s.world.get(b).unwrap().slots[0], one);
+    // A new save keeps it, and a building raised from it starts damaged.
+    let s: Stack = serde_json::from_str(&serde_json::to_string(&one).unwrap()).unwrap(); assert_eq!(s, one);
+    g.s.player.hand = one; g.s.player.aim = at(C + 3, C); g.s.world.remove(id); g.refresh();
+    assert!(g.build(false)); let id = g.s.world.id_at(C + 3, C); assert_eq!(g.wear(id), lost / 2);
+}
+#[test]
+fn an_inserter_can_take_shells_out_of_an_artillery_turret() {
+    let mut g = flat(); let shell = g.p.item("artillery-shell");
+    let gun = put(&mut g, "artillery-turret", C + 3, C); put_dir(&mut g, "burner-inserter", C + 6, C + 1, 1); let chest = put(&mut g, "iron-chest", C + 7, C + 1);
+    let (arm, coal) = (g.s.world.id_at(C + 6, C + 1), g.p.item("coal")); g.insert(arm, coal, 1, true);
+    assert_eq!(g.insert(gun, shell, 3, true), 3); run(&mut g, 600);
+    assert_eq!(g.s.world.get(chest).unwrap().slots.iter().map(|s| s.n).sum::<u32>(), 3);
+}
+
+#[test]
+fn bullets_and_burning_fuel_kill_fish_and_shot_does_not() {
+    for (gun, ammo, dies) in [("pistol", "firearm-magazine", true), ("flamethrower", "flamethrower-ammo", true), ("shotgun", "shotgun-shell", false)] {
+        let mut g = flat(); for y in -4..=4 { for x in 3..12 { let i = World::ix(C + x, C + y).unwrap(); g.s.world.water[i] = true; } }
+        g.s.terrain.fish = Some(vec![(C + 7, C)]); arm(&mut g, gun, ammo, 5); run(&mut g, 1);
+        for _ in 0..240 { if g.fish().is_empty() { break; } let t = g.s.world.tick; let f = millwright::terrain::swim(g.fish()[0], t); g.s.player.aim = (f.0, f.1); g.s.player.trigger = Some(true); g.tick(); }
+        assert_eq!(g.fish().is_empty(), dies, "{gun}");
+    }
+}

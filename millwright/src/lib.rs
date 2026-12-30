@@ -40,6 +40,7 @@ pub mod vehicles;
 pub mod view;
 pub mod weapons;
 pub mod windows;
+pub mod wires;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 pub mod world;

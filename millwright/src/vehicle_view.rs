@@ -157,15 +157,15 @@ impl Ui {
         let some = |n: u32| if right { (n + 1) / 2 } else { n };
         if self.ctrl && matches!(part, Part::Trunk(_)) {
             // All of a kind, or everything on an empty slot.
-            for i in 0..g.car(id).unwrap().trunk.len() { let s = g.car(id).unwrap().trunk[i]; if s.n > 0 && (here.n == 0 || s.item == here.item) { let k = g.s.player.add(&p, s.item, some(s.n)); g.car_mut(id).unwrap().trunk[i].n -= k; if k < some(s.n) { g.say("Inventory is full"); break; } } }
+            for i in 0..g.car(id).unwrap().trunk.len() { let s = g.car(id).unwrap().trunk[i]; if s.n > 0 && (here.n == 0 || s.item == here.item) { let k = g.s.player.stow(&p, s.some(some(s.n))); g.car_mut(id).unwrap().trunk[i].n -= k; if k < some(s.n) { g.say("Inventory is full"); break; } } }
             return;
         }
-        if here.n > 0 && away { let k = g.s.player.add(&p, here.item, some(here.n)); write(g, Stack::new(here.item, here.n - k)); if k == 0 { g.say("Inventory is full"); } return; }
-        if h.n == 0 { if here.n > 0 { let k = some(here.n); write(g, Stack::new(here.item, here.n - k)); g.s.player.hand = Stack::new(here.item, k); } return; }
+        if here.n > 0 && away { let k = g.s.player.stow(&p, here.some(some(here.n))); write(g, here.some(here.n - k)); if k == 0 { g.say("Inventory is full"); } return; }
+        if h.n == 0 { if here.n > 0 { let k = some(here.n); write(g, here.some(here.n - k)); g.s.player.hand = here.some(k); } return; }
         if !ok(g, h.item) { let n = &p.items[h.item as usize].name; g.say(match part { Part::Trunk(_) => "That slot is kept for something else".into(), Part::Fuel(_) => format!("{n} does not burn as fuel here"), _ => format!("{n} does not fit that gun") }); return; }
         if here.n > 0 && here.item != h.item { if !right { write(g, h); g.s.player.hand = here; } return; }
         let k = (if right { 1 } else { h.n }).min(p.stack(h.item).saturating_sub(here.n));
-        write(g, Stack::new(h.item, here.n + k));
+        let mut all = here; all.pour(h, k); write(g, all);
         g.s.player.hand.n -= k;
     }
     /// Shift or ctrl and a click on something in the inventory while one of these windows is open; a right click on an armor opens its grid.
@@ -192,7 +192,7 @@ impl Ui {
                 if !g.car_in_reach(id) { g.say("Too far away to reach"); return true; }
                 let list: Vec<(Id, u32)> = if s.n == 0 { if !self.ctrl { return true; } g.s.player.inv.iter().filter(|s| s.n > 0).map(|s| (s.item, s.n)).collect() } else { vec![(s.item, if self.ctrl { g.s.player.count(s.item) } else { s.n })] };
                 let mut full = false;
-                for (i, n) in list { let n = if right { (n + 1) / 2 } else { n }; let k = g.load_car(id, i, n, true); g.s.player.take(i, k); full |= k < n; }
+                for (i, n) in list { let n = if right { (n + 1) / 2 } else { n }; let had = g.s.player.draw(i, n); let k = g.load_car(id, had, true); g.s.player.stow(&p, had.some(had.n - k)); full |= k < n; }
                 if full { g.say("There is no more room in it"); }
                 true
             }
@@ -230,14 +230,14 @@ impl Ui {
         let h = g.s.player.hand;
         let some = |n: u32| if half { (n + 1) / 2 } else { n };
         if h.n > 0 {
-            let k = g.load_car(id, h.item, some(h.n), true);
+            let k = g.load_car(id, h.some(some(h.n)), true);
             g.s.player.hand.n -= k;
             let n = p.items[h.item as usize].name.to_lowercase();
             g.say(if k > 0 { format!("Put {k} {n} in the {into}") } else { format!("No room for {n} in the {into}") });
             return;
         }
         let mut got = 0;
-        for i in 0..g.car(id).unwrap().trunk.len() { let s = g.car(id).unwrap().trunk[i]; if s.n > 0 { let k = g.s.player.add(&p, s.item, some(s.n)); g.car_mut(id).unwrap().trunk[i].n -= k; got += k; } }
+        for i in 0..g.car(id).unwrap().trunk.len() { let s = g.car(id).unwrap().trunk[i]; if s.n > 0 { let k = g.s.player.stow(&p, s.some(some(s.n))); g.car_mut(id).unwrap().trunk[i].n -= k; got += k; } }
         g.say(if got > 0 { format!("Took {got} things from the {into}") } else { format!("Nothing taken from the {into}") });
     }
     /// The same two remotes, and opening a tank or spidertron from afar, on the map. True if the click was used.

@@ -88,6 +88,7 @@ impl Game {
         let p = self.p.clone();
         for id in self.guns.1.clone() {
             let Some(e) = self.s.world.get(id) else { continue };
+            if self.off(id) { self.s.world.get_mut(id).unwrap().status = Status::Disabled; continue; }
             match p.ents[e.p as usize].kind { Kind::Turret => self.gun_turret(id), Kind::Laser => self.laser_turret(id), Kind::Flame => self.flame_turret(id), _ => {} }
         }
     }
@@ -203,7 +204,7 @@ impl Game {
         for f in hit { self.hurt_foe(f, Harm::Fire, touch * pct / 100); }
         let (tx, ty) = (x.div_euclid(T), y.div_euclid(T));
         for b in ty - 1..=ty + 1 { for a in tx - 1..=tx + 1 { self.ignite(a, b, 0); } }
-        if self.s.world.is_water(tx, ty) { return; }
+        if self.s.world.is_water(tx, ty) { self.kill_fish(x, y, T); return; }
         self.s.combat.add_smog(tx, ty, UNIT * 3 / 10 / 3600);
         let fires = &mut self.s.combat.fires;
         match fires.iter_mut().find(|f| (f.x, f.y) == (tx, ty)) {
@@ -323,7 +324,7 @@ impl Game {
         let p = self.p.clone();
         let pl = &mut self.s.player;
         if p.combat.gun_of[item as usize].is_some() { if let Some(s) = pl.guns.iter_mut().find(|s| s.n == 0) { *s = Stack::new(item, 1); return 1; } return 0; }
-        if p.combat.armor_of[item as usize].is_some() { if pl.armor.n == 0 { self.wear(item); return 1; } return 0; }
+        if p.combat.armor_of[item as usize].is_some() { if pl.armor.n == 0 { self.put_on(item); return 1; } return 0; }
         let Some(a) = p.combat.ammo_of[item as usize] else { return 0 };
         let cap = p.stack(item);
         for i in (0..3).filter(|i| pl.guns[*i].get().and_then(|g| p.combat.gun_of[g as usize]).map_or(false, |g| g.fits == a.fits)).collect::<Vec<_>>() { let s = &mut pl.ammo[i]; if s.n == 0 || s.item == item { let k = n.min(cap - s.n); if k > 0 { *s = Stack::new(item, s.n + k); return k; } } }
@@ -350,7 +351,7 @@ impl Game {
         self.s.combat.shots.push(Shot { from, to: (x, y), start: t, land: t + (d / 70 + 15) as u64, by: None, fuel: 0, what: Some(i), pct: 100, foe: None });
         true
     }
-    fn refill_hand(&mut self, i: Id) { if self.s.player.hand.n == 0 { let k = self.s.player.take(i, self.p.stack(i)); self.s.player.hand = Stack::new(i, k); } }
+    fn refill_hand(&mut self, i: Id) { if self.s.player.hand.n == 0 { self.s.player.hand = self.s.player.draw(i, self.p.stack(i)); } }
 
     /// Holding a repair pack on something damaged mends it, using the pack up.
     fn repair_tick(&mut self) {
@@ -445,8 +446,8 @@ impl Game {
         if self.dist_to(x, y) > p.character.reach * T { self.say("Too far away to reach"); return true; }
         let mut items = std::mem::take(&mut self.s.combat.corpses[k].items);
         // The armor first: its slots may be needed for the rest.
-        if self.s.player.armor.n == 0 { if let Some(s) = items.iter_mut().find(|s| s.n > 0 && p.combat.armor_of[s.item as usize].is_some()) { s.n -= 1; let i = s.item; self.wear(i); } }
-        for s in items.iter_mut() { s.n -= self.s.player.add(&p, s.item, s.n); }
+        if self.s.player.armor.n == 0 { if let Some(s) = items.iter_mut().find(|s| s.n > 0 && p.combat.armor_of[s.item as usize].is_some()) { s.n -= 1; let i = s.item; self.put_on(i); } }
+        for s in items.iter_mut() { s.n -= self.s.player.stow(&p, *s); }
         items.retain(|s| s.n > 0);
         if !items.is_empty() { self.say("Inventory is full"); }
         self.s.combat.corpses[k].items = items;
@@ -506,8 +507,8 @@ impl Game {
         let more = h.get().map_or(0, |i| p.items[i as usize].inventory);
         if s.n > 0 && pl.inv.iter().filter(|s| s.n == 0).count() + more < p.items[s.item as usize].inventory { self.say(TIGHT); return; }
         self.s.player.hand = Stack::default();
-        if s.n > 0 && more > 0 { let n = self.s.player.inv.len() + more; self.s.player.inv.resize(n, Stack::default()); let old = self.undress(); let n = self.s.player.inv.len() - more; self.s.player.inv.truncate(n); self.wear(h.item); self.s.player.hand = old; }
-        else { if s.n > 0 { self.s.player.hand = self.undress(); } if h.n > 0 { self.wear(h.item); } }
+        if s.n > 0 && more > 0 { let n = self.s.player.inv.len() + more; self.s.player.inv.resize(n, Stack::default()); let old = self.undress(); let n = self.s.player.inv.len() - more; self.s.player.inv.truncate(n); self.put_on(h.item); self.s.player.hand = old; }
+        else { if s.n > 0 { self.s.player.hand = self.undress(); } if h.n > 0 { self.put_on(h.item); } }
     }
     pub fn combat_report(&self) -> serde_json::Value {
         let c = &self.s.combat;

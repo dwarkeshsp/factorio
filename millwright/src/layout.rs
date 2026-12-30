@@ -59,6 +59,8 @@ pub struct Layout {
     pub works: Vec<u32>, pub electric: Vec<u32>,
     /// Roboports and logistic chests, with the robot network each belongs to.
     pub robots: crate::robots::Net,
+    /// Red and green networks, and the tracks of belts that a condition has stopped.
+    pub web: crate::circuits::Web, pub held: Vec<bool>, pub any_held: bool,
     pub heat: crate::heat::Net,
 }
 
@@ -210,7 +212,7 @@ pub fn bend(w: &World, p: &Protos, e: &Ent) -> Option<u8> {
 }
 
 /// Machines that do something each tick, apart from belts and what makes or stores electricity.
-fn works(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar | Kind::Laser | Kind::Pad | Kind::Roboport | Kind::Reactor | Kind::Exchanger) }
+fn works(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar | Kind::Laser | Kind::Pad | Kind::Roboport | Kind::Combinator | Kind::Speaker | Kind::Reactor | Kind::Exchanger) }
 
 impl Layout {
     /// Something on this track changed: look at it and at the tracks that feed it.
@@ -232,7 +234,7 @@ impl Layout {
         for e in w.iter() {
             let q = &p.ents[e.p as usize];
             if works(q.kind) { l.works.push(e.id); }
-            if matches!(q.kind, Kind::Engine | Kind::Turbine | Kind::Solar | Kind::Accumulator) || (works(q.kind) && q.wired()) { l.electric.push(e.id); }
+            if matches!(q.kind, Kind::Engine | Kind::Turbine | Kind::Solar | Kind::Accumulator) || (works(q.kind) && q.wired() && !(q.kind == Kind::Combinator && q.power == 0)) { l.electric.push(e.id); }
         }
         l.pair_undergrounds(w, p);
         l.belts(w, p);
@@ -240,9 +242,14 @@ impl Layout {
         l.power(w, p);
         l.effects(w, p);
         l.robots = crate::robots::Net::of(w, p);
+        l.web = crate::circuits::Web::of(w, p);
+        l.held = vec![false; l.links.len()];
+        for id in l.web.users.clone() { let e = w.get(id).unwrap(); if p.ents[e.p as usize].kind == Kind::Belt && e.setup.circuit.as_ref().map_or(false, |c| c.mode == 2) { let v = crate::circuits::Web::line(&l, id); l.web.lines.insert(id, v); } }
         l.heat = crate::heat::Net::of(w, p);
         l
     }
+    /// Stop a belt, or let it run.
+    pub fn hold(&mut self, id: u32, on: bool) { if let Some(i) = self.link_ix.get(&(id, 0)) { if self.held[i] != on { self.held[i] = on; self.any_held = self.held.contains(&true); self.wake(i); } } }
 
     fn pair_undergrounds(&self, w: &mut World, p: &Protos) {
         let ids: Vec<u32> = w.iter().filter(|e| matches!(p.ents[e.p as usize].kind, Kind::Underground | Kind::PipeGround)).map(|e| e.id).collect();
@@ -393,14 +400,26 @@ impl Layout {
         for f in &mut self.fx { f.speed = f.speed.max(-80); f.power = f.power.max(-80); }
     }
 
-    fn power(&mut self, w: &World, p: &Protos) {
+    pub fn power(&mut self, w: &World, p: &Protos) {
         self.net = vec![-1; w.ents.len()];
         let mut n = 0;
         for e in w.iter() {
             if p.ents[e.p as usize].kind != Kind::Pole || self.net[e.id as usize] >= 0 { continue; }
             let mut todo = vec![e.id];
             self.net[e.id as usize] = n;
-            while let Some(i) = todo.pop() { for k in &w.get(i).unwrap().wires { if self.net[*k as usize] < 0 { self.net[*k as usize] = n; todo.push(*k); } } }
+            while let Some(i) = todo.pop() {
+                let e = w.get(i).unwrap();
+                for k in &e.wires { if self.net[*k as usize] < 0 { self.net[*k as usize] = n; todo.push(*k); } }
+                // Through power switches: always along one side, and across while they are on.
+                if e.cables.is_empty() { continue; }
+                let mut ends: Vec<(u32, u8)> = e.cables.iter().filter(|c| c.hue == crate::circuits::Hue::Copper).map(|c| (c.to, c.into)).collect();
+                let mut seen = ends.clone();
+                while let Some((s, side)) = ends.pop() {
+                    let Some(s) = w.get(s) else { continue };
+                    if p.ents[s.p as usize].kind != Kind::Switch { if self.net[s.id as usize] < 0 { self.net[s.id as usize] = n; todo.push(s.id); } continue; }
+                    for to in s.cables.iter().filter(|c| c.hue == crate::circuits::Hue::Copper && (c.from == side || s.active)).map(|c| (c.to, c.into)) { if !seen.contains(&to) { seen.push(to); ends.push(to); } }
+                }
+            }
             n += 1;
         }
         self.nets = n as usize;

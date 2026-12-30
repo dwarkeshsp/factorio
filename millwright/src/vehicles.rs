@@ -119,7 +119,8 @@ impl Car {
     pub fn at(&self) -> (i32, i32) { (self.x, self.y) }
     fn has_room(&self, i: usize, item: Id) -> bool { self.kept.get(&(i as u16)).map_or(true, |k| *k == item) }
     /// Put things in the trunk; slots kept for the item come first. Returns how many went in.
-    pub fn stow(&mut self, p: &Protos, item: Id, n: u32) -> u32 {
+    pub fn stow(&mut self, p: &Protos, more: Stack) -> u32 {
+        let Stack { item, n, .. } = more;
         let cap = p.stack(item);
         let mut left = n;
         for pass in 0..3 { for i in 0..self.trunk.len() {
@@ -127,12 +128,12 @@ impl Car {
             let mine = self.kept.get(&(i as u16)) == Some(&item);
             let s = self.trunk[i];
             let ok = match pass { 0 => s.n > 0 && s.item == item, 1 => s.n == 0 && mine, _ => s.n == 0 && self.has_room(i, item) };
-            if ok { let k = left.min(cap.saturating_sub(s.n)); if k > 0 { self.trunk[i] = Stack::new(item, s.n + k); left -= k; } }
+            if ok { let k = left.min(cap.saturating_sub(s.n)); if k > 0 { self.trunk[i].pour(more, k); left -= k; } }
         } }
         n - left
     }
     pub fn count(&self, item: Id) -> u32 { self.trunk.iter().filter(|s| s.n > 0 && s.item == item).map(|s| s.n).sum() }
-    pub fn draw(&mut self, item: Id, n: u32) -> u32 { let mut left = n; for s in self.trunk.iter_mut().rev() { if left > 0 && s.n > 0 && s.item == item { let k = left.min(s.n); s.n -= k; left -= k; } } n - left }
+    pub fn draw(&mut self, item: Id, n: u32) -> Stack { let mut got = Stack::new(item, 0); for s in self.trunk.iter_mut().rev() { if got.n < n && s.n > 0 && s.item == item { let k = (n - got.n).min(s.n); got.pour(*s, k); s.n -= k; } } got }
 }
 
 impl Game {
@@ -180,9 +181,10 @@ impl Game {
     pub fn place_car(&mut self) -> bool {
         let Some(k) = self.s.player.hand.get().and_then(|i| self.make(i)) else { return false };
         if let Some(why) = self.car_problem() { self.say(why); return true; }
-        let (item, (x, y), h) = (self.s.player.hand.item, self.s.player.aim, self.car_dir());
+        let (item, hurt, (x, y), h) = (self.s.player.hand.item, self.s.player.hand.hurt as i64, self.s.player.aim, self.car_dir());
         self.s.player.hand.n -= 1;
-        self.add_car(item, x, y, if k == Make::Spider { 0 } else { h });
+        let new = self.add_car(item, x, y, if k == Make::Spider { 0 } else { h });
+        self.car_mut(new).unwrap().harm = hurt;
         let id = self.p.items[self.p.base_of(item) as usize].id.clone();
         *self.s.stats.built.entry(id.clone()).or_insert(0) += 1;
         self.first(format!("built:{id}"));
@@ -202,7 +204,7 @@ impl Game {
         id
     }
     /// Everything in a vehicle.
-    fn car_contents(&self, c: &Car) -> Vec<(Id, u32)> { c.trunk.iter().chain(&c.fuel).chain(c.guns.iter().map(|g| &g.ammo)).filter(|s| s.n > 0).map(|s| (s.item, s.n)).collect() }
+    fn car_contents(&self, c: &Car) -> Vec<Stack> { c.trunk.iter().chain(&c.fuel).chain(c.guns.iter().map(|g| &g.ammo)).filter(|s| s.n > 0).copied().collect() }
     /// Hold the right button on a vehicle to take it up with everything in it. True if that is what the button is doing.
     pub fn mine_car(&mut self) -> bool {
         let (ax, ay) = self.s.player.aim;
@@ -215,14 +217,14 @@ impl Game {
         self.s.garage.mining = None;
         let c = self.car(id).unwrap().clone();
         let mut gain = self.car_contents(&c);
-        gain.push((c.item, 1));
+        gain.push(Stack { item: c.item, n: 1, hurt: c.harm.max(0) as u32 });
         let p = self.p.clone();
-        if !self.s.player.fits(&p, &gain) { self.say("Inventory is full"); return true; }
+        if !self.s.player.fits(&p, &gain.iter().map(|s| (s.item, s.n)).collect::<Vec<_>>()) { self.say("Inventory is full"); return true; }
         self.s.garage.cars.retain(|o| o.id != id);
         self.forget_car(id);
         let item = self.keep(c.item, Kept { grid: c.grid, name: c.name, color: c.color });
-        gain.last_mut().unwrap().0 = item;
-        for (i, n) in gain { self.s.player.add(&p, i, n); self.gained(i, n); }
+        gain.last_mut().unwrap().item = item;
+        for s in gain { self.s.player.stow(&p, s); self.gained(s.item, s.n); }
         self.s.player.right = false;
         true
     }
@@ -269,7 +271,8 @@ impl Game {
     pub fn gun_takes(&self, make: Make, gun: usize, item: Id) -> bool { let a = self.p.combat.ammo_of[item as usize]; make.guns().get(gun).and_then(|g| self.p.combat.gun(g)).map_or(false, |g| a.map_or(false, |a| a.fits == g.fits)) }
     pub fn car_gun(&self, make: Make, gun: usize) -> Option<(&'static str, GunP)> { let id = *make.guns().get(gun)?; self.p.combat.gun(id).map(|g| (id, g)) }
     /// Put things in a vehicle: fuel and ammunition where they are used, as long as there is room, the rest in the trunk. Returns how many went in.
-    pub fn load_car(&mut self, id: u32, item: Id, n: u32, by_hand: bool) -> u32 {
+    pub fn load_car(&mut self, id: u32, more: Stack, by_hand: bool) -> u32 {
+        let Stack { item, n, .. } = more;
         let p = self.p.clone();
         let Some(c) = self.car(id) else { return 0 };
         let make = self.make(c.item).unwrap();
@@ -278,20 +281,19 @@ impl Game {
         let cap = p.stack(item);
         let c = self.car_mut(id).unwrap();
         let mut left = n;
-        let mut fill = |s: &mut Stack, most: u32| if s.n == 0 || s.item == item { let k = left.min(most.saturating_sub(s.n)); if k > 0 { *s = Stack::new(item, s.n + k); left -= k; } };
+        let mut fill = |s: &mut Stack, most: u32| if s.n == 0 || s.item == item { let k = left.min(most.saturating_sub(s.n)); if k > 0 { s.pour(more, k); left -= k; } };
         if fuel { for s in &mut c.fuel { fill(s, if by_hand { cap } else { cap.min(5) }); } }
         for k in fits { fill(&mut c.guns[k].ammo, if by_hand { cap } else { cap.min(10) }); }
-        if left > 0 { left -= c.stow(&p, item, left); }
+        if left > 0 { left -= c.stow(&p, more.some(left)); }
         n - left
     }
     /// For an inserter: would a car or tank standing on this tile take the item?
     pub fn car_wants(&self, x: i32, y: i32, item: Id) -> Option<bool> { let c = self.car(self.car_on(x, y)?)?; let cap = self.p.stack(item); Some(c.trunk.iter().enumerate().any(|(i, s)| (s.n == 0 && c.has_room(i, item)) || (s.n > 0 && s.item == item && s.n < cap))) }
-    pub fn car_put(&mut self, x: i32, y: i32, item: Id, n: u32) -> Option<u32> { let id = self.car_on(x, y)?; Some(self.load_car(id, item, n, false)) }
-    pub fn car_take(&mut self, x: i32, y: i32, ok: &dyn Fn(&Game, Id) -> bool) -> Option<Id> {
+    pub fn car_put(&mut self, x: i32, y: i32, more: Stack) -> Option<u32> { let id = self.car_on(x, y)?; Some(self.load_car(id, more, false)) }
+    pub fn car_take(&mut self, x: i32, y: i32, ok: &dyn Fn(&Game, Id) -> bool) -> Option<Stack> {
         let id = self.car_on(x, y)?;
         let i = self.car(id)?.trunk.iter().find(|s| s.n > 0 && ok(self, s.item))?.item;
-        self.car_mut(id)?.draw(i, 1);
-        Some(i)
+        Some(self.car_mut(id)?.draw(i, 1))
     }
 
     // ---- being hurt ----
@@ -528,7 +530,7 @@ impl Game {
         let Some(i) = have.iter().copied().find(|i| *i == last).or(have.first().copied()) else { return false };
         let most = self.p.stack(i).min(10);
         let c = self.car_mut(id).unwrap();
-        let mut n = c.draw(i, most);
+        let mut n = c.draw(i, most).n;
         if n == 0 { n = self.s.player.take(i, most); }
         self.car_mut(id).unwrap().guns[k].ammo = Stack::new(i, n);
         true

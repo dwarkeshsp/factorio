@@ -43,20 +43,24 @@ impl Game {
         for row in self.arms.gates.clone() {
             let ents: Vec<&Ent> = row.iter().filter_map(|i| self.s.world.get(*i)).collect();
             // Those standing close hold it open; those coming towards it get it opened in time, sooner the faster they are.
-            let open = ents.iter().any(|e| e.active || who.iter().any(|(at, v)| {
+            let open = ents.iter().any(|e| who.iter().any(|(at, v)| {
                 let m = (e.x * T + T / 2, e.y * T + T / 2);
                 let d = dist(*at, m);
                 let speed = isqrt((v.0 as i64).pow(2) + (v.1 as i64).pow(2));
                 let coming = (m.0 - at.0) as i64 * v.0 as i64 + (m.1 - at.1) as i64 * v.1 as i64 > 0;
                 d < 5 * T as i64 / 2 || (coming && d < 5 * T as i64 / 2 + speed * (OPEN as i64 + 1))
             }));
+            // A wall at the row that is wired tells whoever comes, and may take charge of the gates.
+            let ids: Vec<u32> = ents.iter().map(|e| e.id).collect();
+            let (open, held) = self.gate_rule(&ids, open);
+            let ents: Vec<&Ent> = ids.iter().filter_map(|i| self.s.world.get(*i)).collect();
             let t2 = |e: &Ent| ((e.x, e.y), e.id);
             let spots: Vec<((i32, i32), u32)> = ents.iter().map(|e| t2(e)).collect();
             // It never shuts on anyone standing in it.
             let busy = |g: &Game| spots.iter().any(|((x, y), _)| who.iter().any(|(a, _)| (a.0 - x * T - T / 2).abs() < T && (a.1 - y * T - T / 2).abs() < T) || g.s.combat.units.iter().any(|u| (u.x - x * T - T / 2).abs() < T * 3 / 4 && (u.y - y * T - T / 2).abs() < T * 3 / 4));
             let now = ents.first().map_or(0, |e| e.phase);
             let next = if open { (now + 1).min(OPEN) } else if now > 0 && busy(self) { now } else { (now - 1).max(0) };
-            if next != now || ents.iter().any(|e| e.phase != next) { for (_, id) in &spots { self.s.world.get_mut(*id).unwrap().phase = next; } }
+            if next != now || ents.iter().any(|e| e.phase != next) { for (_, id) in &spots { let e = self.s.world.get_mut(*id).unwrap(); e.phase = next; e.active = held; } }
         }
     }
 }
