@@ -168,7 +168,7 @@ impl Protos {
                 "rail" => Rail, "train_stop" => TrainStop, "signal" => Signal, "chain_signal" => ChainSignal, "combinator" => Combinator, "switch" => Switch, "speaker" => Speaker, "panel" => Panel, "reactor" => Reactor, "heat_pipe" => HeatPipe, "exchanger" => Exchanger, "turbine" => Turbine, "gate" => Gate, "mine" => Mine, "artillery" => Artillery, "cliff" => Cliff, k => return Err(format!("unknown entity type {k}")),
             };
             let item = items.iter().position(|t| t.place == Some(i as Id)).map(|p| p as Id);
-            let name = item.map(|p| items[p as usize].name.clone()).unwrap_or_else(|| raw.combat.name(&x.id).unwrap_or(match x.id.as_str() { "tree" => "Tree", "dead-tree" => "Dead tree", "cliff" => "Cliff", "huge-rock" => "Huge rock", _ => "Rock" }).into());
+            let name = item.map(|p| items[p as usize].name.clone()).unwrap_or_else(|| raw.combat.name(&x.id).unwrap_or(match x.id.as_str() { "tree" => "Tree", "dead-tree" => "Dead tree", "cliff" => "Cliff", "huge-rock" => "Huge rock", "crash-ship" => "Wreck of the spaceship", "crash-debris" => "Piece of the wreck", _ => "Rock" }).into());
             ents.push(EntP {
                 id: x.id.clone(), name, kind, w: x.w, h: x.h, mine_ticks: x.mine_ms * 60 / 1000, speed: x.speed, range: x.range, cycle: x.cycle,
                 power: x.power_w / 60, drain: x.drain_w / 60, burner: x.burner, slots: x.slots, wire_x10: x.wire_x10, supply: x.supply, fluid: x.fluid,

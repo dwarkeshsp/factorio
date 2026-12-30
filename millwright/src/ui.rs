@@ -1032,7 +1032,7 @@ impl Ui {
                 else if g.car_in_hand().is_some() { g.s.player.rail.turn ^= 1; }
                 else if g.s.player.hand.get().map_or(false, |i| g.make(i).is_some()) { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; }
                 else if g.ghost().is_some() { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; g.turn_line(); }
-                else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && self.touch(g, id) { let back = self.shift; g.turning(id, |g| g.rotate_entity(id, back)); } else { self.turn(g, |_, d, f| ((d + by) % 4, f)); } }
+                else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && self.seen(g, id) { let back = self.shift; g.turning(id, |g| g.rotate_entity(id, back)); } else { self.turn(g, |_, d, f| ((d + by) % 4, f)); } }
             }
             d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => {
                 let i = ((d.as_bytes()[0] - b'0') as usize + 9) % 10;
@@ -1054,7 +1054,7 @@ impl Ui {
         let p = g.p.clone();
         if let Some((i, o)) = g.s.player.plans.ghost_at(x, y) { let q = &p.ents[o.p as usize]; if turns(q.kind) && q.w == q.h { let o = g.s.player.plans.ghosts.get_mut(&i).unwrap(); (o.dir, o.flip) = f(o.p, o.dir, o.flip); } return; }
         let id = g.s.world.id_at(x, y);
-        let near = self.touch(g, id);
+        let near = self.seen(g, id);
         g.turning(id, |g| if let Some(e) = g.s.world.get(id) { let to = f(e.p, e.dir, e.flip); if to != (e.dir, e.flip) && near { let was = e.dir; for _ in 0..3 { if g.s.world.get(id).unwrap().dir != to.0 { g.rotate_entity(id, false); } } let e = g.s.world.get_mut(id).unwrap(); if e.dir == to.0 && e.flip != to.1 { e.flip = to.1; g.s.world.version += 1; } else if e.dir != to.0 { e.dir = was; } } });
     }
     /// Q: put away what is carried, or take one like whatever is under the pointer.

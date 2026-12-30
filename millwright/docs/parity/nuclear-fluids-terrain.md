@@ -43,3 +43,8 @@ Each line is a rule of the real base game (2.0) and where it stands here. "Teste
 ## Different on purpose
 - Cliffs are two tiles square and drawn as a ridge, so a long-handed inserter cannot reach across one.
 - The map is 2,048 tiles across, not endless.
+
+## Items on the ground
+
+- One item lies on a tile; the real game lets several lie closer together.
+- The wreck at the start is one ship and four pieces, always in the same places, unless something is in the way there.
