@@ -356,7 +356,7 @@
   {"id": "nuclear-fuel-reprocessing", "time_ms": 60000, "ingredients": {"depleted-uranium-fuel-cell": 5}, "products": {"uranium-238": 3}, "category": "centrifuge", "enabled": false, "name": "Nuclear fuel reprocessing", "productivity": true},
   {"id": "uranium-fuel-cell", "time_ms": 10000, "ingredients": {"iron-plate": 10, "uranium-235": 1, "uranium-238": 19}, "products": {"uranium-fuel-cell": 10}, "category": "craft", "enabled": false, "productivity": true},
   {"id": "nuclear-fuel", "time_ms": 90000, "ingredients": {"rocket-fuel": 1, "uranium-235": 1}, "products": {"nuclear-fuel": 1}, "category": "centrifuge", "enabled": false, "productivity": true},
-  {"id": "coal-liquefaction", "time_ms": 5000, "ingredients": {"coal": 10, "heavy-oil": 25, "steam": 50}, "products": {"heavy-oil": 90, "light-oil": 20, "petroleum-gas": 10}, "category": "oil", "enabled": false, "name": "Coal liquefaction", "productivity": true},
+  {"id": "coal-liquefaction", "time_ms": 5000, "ingredients": {"coal": 10, "heavy-oil": 25, "steam": 50}, "products": {"heavy-oil": 90, "light-oil": 20, "petroleum-gas": 10}, "category": "oil", "enabled": false, "name": "Coal liquefaction", "boxes": {"heavy-oil": 0, "steam": 1, "light-oil": 1, "petroleum-gas": 2}, "productivity": true},
   {"id": "explosives", "time_ms": 4000, "ingredients": {"coal": 1, "sulfur": 1, "water": 10}, "products": {"explosives": 2}, "category": "chem", "enabled": false, "productivity": true},
   {"id": "barrel", "time_ms": 1000, "ingredients": {"steel-plate": 1}, "products": {"barrel": 1}, "category": "craft", "enabled": false},
   {"id": "water-barrel", "time_ms": 200, "ingredients": {"barrel": 1, "water": 50}, "products": {"water-barrel": 1}, "category": "mix", "enabled": false, "name": "Fill water barrel"},

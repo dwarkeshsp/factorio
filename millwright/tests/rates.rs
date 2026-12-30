@@ -581,3 +581,32 @@ fn low_power_names_boilers_without_fuel() {
     run(&mut g, 9000);
     assert_eq!(say(&g), "No power. The boiler is out of fuel");
 }
+
+/// Items a second from a chest onto an empty belt, as measured in 2.0 on the wiki's page "Inserters".
+#[test]
+fn inserters_wait_for_the_belt_to_move_on() {
+    for (kind, hand, bulk, belt, per_second) in [
+        ("inserter", 0, 0, "transport-belt", 0.85), ("inserter", 1, 0, "transport-belt", 1.7), ("inserter", 2, 0, "transport-belt", 2.3), ("inserter", 2, 0, "fast-transport-belt", 2.45), ("inserter", 2, 0, "express-transport-belt", 2.5),
+        ("long-handed-inserter", 2, 0, "transport-belt", 3.1), ("fast-inserter", 2, 0, "transport-belt", 5.62), ("bulk-inserter", 0, 10, "transport-belt", 6.93), ("bulk-inserter", 0, 10, "fast-transport-belt", 11.23), ("bulk-inserter", 0, 10, "express-transport-belt", 14.4)] {
+        let mut g = flat();
+        put(&mut g, "small-electric-pole", 100, 17, 0);
+        for k in 0..9 { let a = put(&mut g, "accumulator", 101 + 2 * (k % 3), 10 + 2 * (k / 3), 0); g.s.world.get_mut(a).unwrap().energy = 5_000_000; }
+        put(&mut g, "substation", 101, 16, 0);
+        g.s.research.hand = hand; g.s.research.bulk_hand = bulk;
+        let r = if kind.starts_with("long") { 2 } else { 1 };
+        put(&mut g, kind, 100, 20, 1);
+        let a = put(&mut g, "steel-chest", 100 - r, 20, 0);
+        for y in 14..=20 { put(&mut g, belt, 100 + r, y, 0); }
+        for s in g.s.world.get_mut(a).unwrap().slots.iter_mut() { *s = Stack::new(0, 0); }
+        let it = g.p.item("iron-plate");
+        let mut out = 0;
+        for t in 0..4200 {
+            if t % 60 == 0 { g.insert(a, it, 500, true); }
+            g.tick();
+            let end = g.s.world.id_at(100 + r, 14);
+            for l in 0..2 { let lane = &mut g.s.world.get_mut(end).unwrap().tracks[0].lanes[l]; while lane.first().map_or(false, |x| x.1 > 150) { lane.remove(0); if t >= 600 { out += 1; } } }
+        }
+        let rate = out as f64 / 60.0;
+        assert!((rate / per_second - 1.0).abs() < 0.05, "{kind} hand {hand}/{bulk} to {belt}: {rate}/s, the wiki has {per_second}");
+    }
+}

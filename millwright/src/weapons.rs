@@ -475,7 +475,7 @@ impl Game {
         let armor = self.undress();
         let pl = &mut self.s.player;
         let mut items: Vec<Stack> = carried.into_iter().chain([pl.hand]).chain([armor]).chain(pl.guns).chain(pl.ammo).chain(pl.logi.trash.iter().copied()).filter(|s| s.n > 0).collect();
-        for j in pl.jobs.drain(..) { items.extend(j.used.iter().map(|u| Stack::new(u.0, u.1))); }
+        for (k, j) in pl.jobs.drain(..).enumerate() { items.extend(j.used.iter().chain(j.lent.iter().filter(|_| k == 0)).map(|u| Stack::new(u.0, u.1))); }
         for s in pl.inv.iter_mut().chain(&mut pl.logi.trash) { s.n = 0; }
         pl.hand.n = 0; pl.armor = Stack::default(); pl.guns = Default::default(); pl.ammo = Default::default(); pl.open_mag = Default::default(); pl.gun = 0;
         pl.left = false; pl.right = false; pl.mining = None; pl.trigger = None; pl.throwing = None; pl.walking = false; pl.shot_slow = (100, 0); pl.slow = (100, 0); pl.acid = (0, 0);

@@ -73,6 +73,8 @@ pub struct Recipe {
 impl Recipe {
     /// The slot that holds an ingredient.
     pub fn slot_of(&self, item: Id) -> Option<usize> { self.solid.iter().position(|x| x.0 == item) }
+    /// How much of an item goes in and comes out again.
+    pub fn through(&self, item: Id) -> u32 { let n = |v: &Vec<(Id, u32)>| v.iter().find(|x| x.0 == item).map_or(0, |x| x.1); n(&self.ingr).min(n(&self.products)) }
     pub fn has_fluid(&self) -> bool { !self.fluid_in.is_empty() || !self.fluid_out.is_empty() }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

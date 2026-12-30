@@ -230,3 +230,14 @@ fn a_port_draws_idle_robots_from_others_of_its_network() {
     settle(&mut s, 8000);
     assert_eq!((count(&s, a, "logistic-robot"), count(&s, b, "logistic-robot")), (30, 30));
 }
+#[test]
+fn an_empty_storage_chest_comes_before_one_with_other_things() {
+    let mut s = field();
+    port(&mut s, 0, 0, &[("logistic-robot", 5)]);
+    let (a, b) = (put(&mut s, "storage-chest", 6, 0), put(&mut s, "storage-chest", 7, 0));
+    fill(&mut s, a, "copper-plate", 10);
+    let c = put(&mut s, "active-provider-chest", 9, 0);
+    fill(&mut s, c, "iron-plate", 3);
+    settle(&mut s, 3000);
+    assert_eq!((count(&s, a, "iron-plate"), count(&s, b, "iron-plate")), (0, 3));
+}

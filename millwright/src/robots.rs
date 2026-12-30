@@ -500,7 +500,7 @@ impl Game {
         for (id, _) in self.layout.robots.chests.iter().filter(|c| c.1 == sh.net) {
             let e = self.s.world.get(*id).unwrap();
             let rank = match self.p.ents[e.p as usize].role.unwrap() {
-                Role::Storage => match e.setup.filters.first() { Some(f) if *f == i => 1, Some(_) => continue, None => if count(e, i) > 0 { 2 } else { 3 } },
+                Role::Storage => match e.setup.filters.first() { Some(f) if *f == i => 1, Some(_) => continue, None => if count(e, i) > 0 { 2 } else if e.slots.iter().all(|s| s.n == 0) { 3 } else { 4 } },
                 k if builder && k.asks() && !shut(&e.setup) && asked(&e.setup, i) > count(e, i) + sh.coming.get(&(*id, i)).copied().unwrap_or(0) => 0,
                 _ => continue,
             };

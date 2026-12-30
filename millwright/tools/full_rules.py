@@ -60,7 +60,7 @@ def add(it, things, r, e, t, T, I, fluids):
     r('kovarex-enrichment-process', 60, {'uranium-235': 40, 'uranium-238': 5}, {'uranium-235': 41, 'uranium-238': 2}, 'centrifuge', name='Kovarex enrichment process', prod=True, main='uranium-235')
     r('nuclear-fuel-reprocessing', 60, {'depleted-uranium-fuel-cell': 5}, {'uranium-238': 3}, 'centrifuge', name='Nuclear fuel reprocessing', prod=True)
     r('uranium-fuel-cell', 10, {'iron-plate': 10, 'uranium-235': 1, 'uranium-238': 19}, 10, prod=True); r('nuclear-fuel', 90, {'rocket-fuel': 1, 'uranium-235': 1}, cat='centrifuge', prod=True)
-    r('coal-liquefaction', 5, {'coal': 10, 'heavy-oil': 25, 'steam': 50}, {'heavy-oil': 90, 'light-oil': 20, 'petroleum-gas': 10}, 'oil', name='Coal liquefaction', prod=True)
+    r('coal-liquefaction', 5, {'coal': 10, 'heavy-oil': 25, 'steam': 50}, {'heavy-oil': 90, 'light-oil': 20, 'petroleum-gas': 10}, 'oil', name='Coal liquefaction', prod=True, boxes={'heavy-oil': 0, 'steam': 1, 'light-oil': 1, 'petroleum-gas': 2})
     r('explosives', 4, {'coal': 1, 'sulfur': 1, 'water': 10}, 2, 'chem', prod=True); r('barrel', 1, {'steel-plate': 1})
     for id, name, _ in fluids:
         if id == 'steam': continue

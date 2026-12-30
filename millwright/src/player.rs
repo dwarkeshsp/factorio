@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 /// One hand-craft of one recipe, with the intermediate steps it needs.
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Job { pub recipe: u16, pub steps: Vec<(u16, u32)>, pub used: Vec<(Id, u32)>, pub spare: Vec<(Id, u32)>, pub prog: i64 }
+pub struct Job { pub recipe: u16, pub steps: Vec<(u16, u32)>, pub used: Vec<(Id, u32)>, pub spare: Vec<(Id, u32)>, pub prog: i64,
+    /// What the job before it leaves over goes into this one, if it is tied to it.
+    #[serde(default)] pub tied: bool, #[serde(default)] pub lent: Vec<(Id, u32)> }
 
 /// What a quickbar slot leads to: an item, or a planning tool or blueprint.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
@@ -437,7 +439,7 @@ impl Game {
         for ty in y..y + n { for tx in x..x + n {
             if self.s.player.hand.n == 0 || !self.can_pave(i, tx, ty) { continue; }
             if p.items[i as usize].fills { self.s.world.water[World::ix(tx, ty).unwrap()] = false; self.s.world.version += 1; self.s.terrain.filled.insert((tx, ty)); while let Some(k) = self.fish_on(tx, ty) { self.lose_fish(k); } steps.push(Step::Fill); }
-            else { let old = self.s.world.floor.insert((tx, ty), i); if let Some(old) = old { self.s.player.add(&p, old, 1); } steps.push(Step::Floor { x: tx, y: ty, from: old, to: Some(i) }); }
+            else { let old = self.s.world.floor.insert((tx, ty), i); if let Some(old) = old { self.hand_over(Stack::new(old, 1)); } steps.push(Step::Floor { x: tx, y: ty, from: old, to: Some(i) }); }
             self.s.player.plans.set_wish(tx, ty, Wish::None);
             self.s.player.hand.n -= 1;
             if self.s.player.hand.n == 0 { let k = self.s.player.take(i, p.stack(i)); self.s.player.hand = Stack::new(i, k); }
@@ -805,10 +807,14 @@ impl Game {
     pub fn stock(&self) -> Vec<i64> { let mut v = vec![0i64; self.p.items.len()]; for s in self.s.player.inv.iter().chain([&self.s.player.hand]) { if s.n > 0 { v[s.item as usize] += s.n as i64; } } v }
     /// How many crafts of a recipe the inventory allows, up to `most`.
     pub fn craftable(&self, r: usize, most: u32) -> u32 {
-        let mut have = self.stock();
-        let mut k = 0;
-        while k < most { let mut t = have.clone(); if !self.plan(r, 1, &mut t, &mut vec![], 0) { break; } have = t; k += 1; }
-        k
+        let have = self.stock();
+        let can = |k: u32| self.plan(r, k, &mut have.clone(), &mut vec![], 0);
+        // Double it until it fails, then close in.
+        let mut no = 1;
+        while no <= most && can(no) { no *= 2; }
+        let (mut yes, mut no) = (no / 2, no.min(most + 1));
+        while no - yes > 1 { let k = (yes + no) / 2; if can(k) { yes = k; } else { no = k; } }
+        yes
     }
     /// What is missing for one craft: ": 3 more iron plate".
     fn short_of(&self, r: usize) -> String {
@@ -825,9 +831,12 @@ impl Game {
     pub fn craft(&mut self, r: usize, times: u32) -> u32 {
         let p = self.p.clone();
         let mut done = 0;
+        // What the crafts so far leave over is there for the next one.
+        let mut pool: Vec<(Id, u32)> = vec![];
         for _ in 0..times {
             let before = self.stock();
             let mut have = before.clone();
+            for (i, n) in &pool { have[*i as usize] += *n as i64; }
             let mut steps = vec![];
             if !self.plan(r, 1, &mut have, &mut steps, 0) { break; }
             let (mut used, mut spare) = (vec![], vec![]);
@@ -836,7 +845,10 @@ impl Game {
                 let k = self.s.player.take(*i, *n);
                 if k < *n { self.s.player.hand.n -= n - k; }
             }
-            self.s.player.jobs.push(Job { recipe: r as u16, steps, used, spare, prog: 0 });
+            let tied = !pool.is_empty();
+            if tied { self.s.player.jobs.last_mut().unwrap().spare.clear(); }
+            let lent = std::mem::replace(&mut pool, spare.clone());
+            self.s.player.jobs.push(Job { recipe: r as u16, steps, used, spare, prog: 0, tied, lent });
             done += 1;
         }
         if done == 0 { let lack = self.short_of(r);
@@ -864,7 +876,19 @@ impl Game {
     }
     pub fn cancel_job(&mut self, i: usize) {
         if i >= self.s.player.jobs.len() { return; }
-        let j = self.s.player.jobs.remove(i);
+        // The crafts that count on what this one leaves over are planned again without it.
+        let m = self.s.player.jobs[i + 1..].iter().take_while(|j| j.tied).count();
+        if m > 0 {
+            let r = self.s.player.jobs[i].recipe as usize;
+            for k in (i..=i + m).rev() { self.cancel_job(k); }
+            let at = self.s.player.jobs.len();
+            if self.craftable(r, m as u32) > 0 { self.craft(r, m as u32); }
+            let again = self.s.player.jobs.split_off(at);
+            self.s.player.jobs.splice(i..i, again);
+            return;
+        }
+        let mut j = self.s.player.jobs.remove(i);
+        if j.tied { if i > 0 { self.s.player.jobs[i - 1].spare = std::mem::take(&mut j.lent); } else { j.used.append(&mut j.lent); } }
         for (k, n) in self.refund(&j) { self.hand_over(Stack::new(k, n)); }
     }
     pub fn job_ticks(&self, j: &Job) -> i64 { j.steps.iter().map(|(r, n)| self.p.recipes[*r as usize].ticks * *n as i64).sum() }

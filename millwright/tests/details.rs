@@ -446,3 +446,62 @@ fn levels_of_an_endless_technology_wait_one_behind_the_other() {
     g.dequeue(t); assert_eq!(g.s.player.plans.queue.len(), 1);
     g.dequeue(t); assert!(g.s.player.plans.queue.is_empty());
 }
+#[test]
+fn crafts_of_one_order_share_what_is_left_over() {
+    let mut g = flat();
+    for s in g.s.player.inv.iter_mut() { *s = Stack::default(); }
+    let p = g.p.clone(); let (iron, copper, board, cable) = (p.item("iron-plate"), p.item("copper-plate"), p.item("electronic-circuit"), p.item("copper-cable"));
+    let r = p.recipe_for(board).unwrap();
+    g.s.player.add(&p, iron, 20); g.s.player.add(&p, copper, 30);
+    assert_eq!(g.craftable(r, 10_000), 20);
+    assert_eq!(g.craft(r, 5000), 20);
+    // One out of the middle: the rest is still made and nothing is lost.
+    g.cancel_job(7);
+    assert_eq!(g.s.player.jobs.len(), 19);
+    run(&mut g, 600);
+    while !g.s.player.jobs.is_empty() { if g.s.player.jobs.len() == 9 { g.cancel_job(8); } run(&mut g, 1); }
+    let worth = |g: &Game| (g.s.player.count(iron) + g.s.player.count(board), 2 * g.s.player.count(copper) + g.s.player.count(cable) + 3 * g.s.player.count(board));
+    assert_eq!((g.s.player.count(board), worth(&g)), (18, (20, 60)));
+    // Cancelled from the first on, everything comes back.
+    g.craft(r, 2); run(&mut g, 40); while !g.s.player.jobs.is_empty() { g.cancel_job(0); }
+    assert_eq!(worth(&g), (20, 60));
+}
+#[test]
+fn statistics_count_water_steam_and_fuel_but_not_catalysts() {
+    let mut g = flat();
+    let p = g.p.clone();
+    let c = put(&mut g, "centrifuge", 100, 100, 0);
+    let r = p.recipes.iter().position(|r| r.id == "kovarex-enrichment-process").unwrap();
+    g.set_recipe(c, Some(r)); put(&mut g, "substation", 104, 100, 0);
+    for k in 0..12 { cell(&mut g, 106 + 2 * (k % 4), 96 + 2 * (k / 4)); }
+    give(&mut g, c, "uranium-235", 40); give(&mut g, c, "uranium-238", 5);
+    run(&mut g, 6000);
+    let (a, b) = (p.item("uranium-235") as usize, p.item("uranium-238") as usize);
+    let st = &g.s.stats;
+    assert_eq!((st.machine_made[a], st.machine_used[a], st.machine_made[b], st.machine_used[b]), (1, 0, 0, 3));
+    let (w, v) = (p.water, p.steam);
+    g.ran(w, 700, true); g.ran(w, 700, true); g.ran(v, 2500, false);
+    assert_eq!((g.s.stats.machine_made[w as usize], g.s.stats.machine_used[v as usize]), (1, 2));
+}
+#[test]
+fn coal_liquefaction_uses_the_openings_of_advanced_processing() {
+    let g = flat();
+    let outs = |id: &str| g.p.recipes.iter().find(|r| r.id == id).unwrap().fluid_out.iter().map(|x| (x.0, x.1)).collect::<Vec<_>>();
+    assert_eq!(outs("coal-liquefaction"), outs("advanced-oil-processing"));
+}
+#[test]
+fn a_constant_combinator_needs_no_power() {
+    let mut g = flat();
+    let c = put(&mut g, "constant-combinator", 100, 100, 0);
+    run(&mut g, 5);
+    assert!(g.s.world.get(c).unwrap().status == Status::Working);
+}
+#[test]
+fn a_new_floor_leaves_the_old_one_when_the_bag_is_full() {
+    let mut g = stuffed(100, 100);
+    let b = g.p.item("stone-brick");
+    g.s.world.floor.insert((100, 100), b);
+    hold(&mut g, "concrete", 5, 0); g.s.player.brush = 1; g.s.player.left = true;
+    run(&mut g, 2);
+    assert_eq!((g.s.world.floor.get(&(100, 100)).copied(), lying(&g, "stone-brick")), (Some(g.p.item("concrete")), 1));
+}

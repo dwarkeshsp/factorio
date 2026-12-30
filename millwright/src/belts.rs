@@ -32,6 +32,16 @@ pub fn drop_on(lane: &mut Vec<(Id, i32)>, item: Id, len: i32) -> bool {
     false
 }
 
+/// An inserter lets go at one spot, the middle of the tile, or just ahead of what it put there a moment ago. Then it waits for the belt to move on.
+pub fn let_go(lane: &mut Vec<(Id, i32)>, item: Id, len: i32, speed: i32) -> bool {
+    let mid = len.min(T) / 2;
+    if insert(lane, item, mid) { return true; }
+    // Right behind the last one, if that is off the middle only because the belt moves by steps that a gap is no multiple of.
+    if let Some(x) = lane.iter().rev().find(|x| x.1 >= mid) { if x.1 - GAP >= mid - GAP % speed.max(1) && insert(lane, item, x.1 - GAP) { return true; } }
+    let ahead = lane.iter().rev().find(|x| x.1 >= mid).map_or(len, |x| x.1 + GAP);
+    ahead < (mid + 2 * GAP).min(len) && insert(lane, item, ahead) || squeeze(lane, item, mid)
+}
+
 /// The entity itself, without noting that it was changed.
 fn raw(w: &mut World, id: u32) -> Option<&mut Ent> { w.ents.get_mut(id as usize).and_then(|e| e.as_mut()) }
 

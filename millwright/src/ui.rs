@@ -252,7 +252,7 @@ impl Ui {
     fn recipes(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>, act: fn(usize) -> Act, counts: bool, fits: &dyn Fn(usize) -> bool) {
         let list: Vec<(Id, usize)> = (0..g.p.recipes.len()).filter(|r| g.s.research.enabled[*r] && fits(*r)).map(|r| (g.p.recipes[r].item, r)).collect();
         self.shelves(g, x, y, 306, v, list, &|r| g.p.recipes[r].name.clone(), &mut |i, k, r, v| {
-            let n = if counts { g.craftable(k, 100) } else { 0 };
+            let n = if counts { g.craftable(k, 10_000) } else { 0 };
             v.push(Elem::Slot { r, item: Some(i), n: n * g.p.recipes[k].count, act: act(k), dim: counts && n == 0, mark: false });
         });
     }
@@ -445,7 +445,8 @@ impl Ui {
             Kind::Drill => {
                 let sum = g.ore_under(e.p, e.x, e.y);
                 for (i, n) in sum { f.push(format!("{}: {} left", g.p.items[i as usize].name, n)); }
-                f.push(format!("Mines {}.{:02} a second", q.speed_pm / 1000, q.speed_pm % 1000 / 10));
+                let v = q.speed_pm * (100 + g.fx(e.id).speed) / 100;
+                f.push(format!("Mines {}.{:02} a second", v / 1000, v % 1000 / 10));
             }
             Kind::Engine | Kind::Turbine => { f.push(format!("Performance {}", kw(e.prog))); f.push(format!("Available performance {}", kw(g.could_make(e)))); if g.could_make(e) < q.power * 60 { f.push(format!("At most {}", kw(q.power * 60))); } }
             Kind::Pole if net >= 0 => { let (need, can) = g.s.power.get(net as usize).copied().unwrap_or((0, 0)); f.push(format!("Demand {}", kw(need))); f.push(format!("Production {} of {}", kw(g.made_now(net)), kw(can))); }
@@ -714,7 +715,7 @@ impl Ui {
             Act::Tech(t) => { self.panning = Some(self.mouse); self.card = Some((t, self.mouse)); }
             Act::StartResearch(t) => self.enqueue(g, t),
             Act::Unqueue(t) => if right { g.dequeue(t); } else { self.tech = t; },
-            Act::Recipe(r) => { let n = if self.shift { 1000 } else if right { 5 } else { 1 }; g.craft(r, n); }
+            Act::Recipe(r) => { let n = if self.shift { 5000 } else if right { 5 } else { 1 }; g.craft(r, n); }
             Act::Job(i) => { if self.shift { let Some(what) = g.s.player.jobs.get(i).map(|j| j.recipe) else { return }; let mut k = i; while g.s.player.jobs.get(k).map_or(false, |j| j.recipe == what) { g.cancel_job(k); if k == 0 { break; } k -= 1; } } else { for k in 0..if right { 5 } else { 1 } { if i >= k { g.cancel_job(i - k); } } } }
             Act::Quick(i) => {
                 let k = self.shown_bar(i / 10) * 10 + i % 10;

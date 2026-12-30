@@ -98,9 +98,11 @@ impl Game {
                 e.held = Stack::default();
             }
             if e.fuel.n == 0 { e.status = Status::NoFuel; e.active = false; return; }
-            let f = p.items[e.fuel.item as usize].fuel_j;
+            let i = e.fuel.item; let f = p.items[i as usize].fuel_j;
             e.held = Stack::new(e.fuel.item, 1); e.fuel.n -= 1; e.energy += f; e.energy_max = f;
+            self.burned(i);
         }
+        let e = self.s.world.get_mut(id).unwrap();
         e.energy -= power;
         e.heat = (e.heat + power * (1 + by)).min((MOST - COLD) * 1000 * capacity(Kind::Reactor));
         e.status = Status::Working; e.active = true;
@@ -116,7 +118,7 @@ impl Game {
             else if e.heat - need < (WORKS - COLD) * 1000 * capacity(Kind::Exchanger) { Status::TooCold }
             else if sa.amount < steam / 10 { Status::NoWater }
             else if sb.amount + steam > sb.cap { Status::OutputFull }
-            else { self.layout.segs[a].take(steam / 10); self.layout.segs[b].put(self.p.steam, steam, need); self.s.world.get_mut(id).unwrap().heat -= need; Status::Working };
+            else { self.layout.segs[a].take(steam / 10); self.layout.segs[b].put(self.p.steam, steam, need); let (w, v) = (self.p.water, self.p.steam); self.ran(w, steam / 10, false); self.ran(v, steam, true); self.s.world.get_mut(id).unwrap().heat -= need; Status::Working };
         let e = self.s.world.get_mut(id).unwrap();
         e.status = status; e.active = status == Status::Working;
     }

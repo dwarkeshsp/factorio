@@ -5725,6 +5725,12 @@
    "category": "oil",
    "enabled": true,
    "name": "Coal liquefaction",
+   "boxes": {
+    "heavy-oil": 0,
+    "steam": 1,
+    "light-oil": 1,
+    "petroleum-gas": 2
+   },
    "productivity": true
   },
   {
