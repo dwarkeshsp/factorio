@@ -30,7 +30,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 let hot = r.has(ui.mouse) && *act != Act::Panel;
                 cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if hot { rgb(0x5a6a76) } else if *mark { rgb(0x2f6f68) } else { SLOT });
                 if let Some(i) = item { let k = r.w - 8; let s = match act { Act::Recipe(q) | Act::Pick(q) | Act::Look(q) => sp.recipe(p, *q, k), _ => sp.icon(p, *i, k) }; cv.blit_a(&s, r.x + 4, r.y + 3, if *dim { 90 } else { 255 }, None); }
-                if *n > 0 && item.is_some() { let t = short(*n as u64); let tw = cv.text_width(&t, 11, true); cv.text_o(r.x + r.w - tw - 3, r.y + r.h - 16, &t, 11, TEXT); }
+                if *n > 0 && item.is_some() { let t = short(*n as u64); let tw = cv.text_width(&t, 11, true); cv.rect(r.x + r.w - tw - 5, r.y + r.h - 14, tw + 4, 13, [14, 18, 21, 165]); cv.text_o(r.x + r.w - tw - 3, r.y + r.h - 16, &t, 11, TEXT); }
             }
             Elem::Bar { r, k, c } => { cv.rect(r.x - 1, r.y - 1, r.w + 2, r.h + 2, EDGE); cv.rect(r.x, r.y, r.w, r.h, rgb(0x1a1f24)); cv.rect(r.x, r.y, r.w * k.clamp(&0, &100) / 100, r.h, *c); }
             Elem::Button { r, text, on, .. } => { let hot = r.has(ui.mouse); cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if !on { rgb(0x39424b) } else if hot { rgb(0x4fd0bd) } else { rgb(0x2b8a7d) }); let tw = cv.text_width(text, 12, true); cv.text(r.x + (r.w - tw) / 2, r.y + (r.h - 17) / 2, text, 12, true, if *on { TEXT } else { rgb(0x7f8a94) }); }

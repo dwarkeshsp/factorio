@@ -25,6 +25,7 @@ cargo build --release
 PYTHONPATH=python python3 -m millwright.hand /tmp/game new 1                  # start on map 1, writes /tmp/game/frame.png
 PYTHONPATH=python python3 -m millwright.hand /tmp/game '[{"action": "press", "key": "e"}]'
 cargo test --release
+cargo run --release --example same -- blue-1-shifts60 60    # must print the same as: node web/same.mjs blue-1-shifts60 60
 ```
 
 Browser version (needs the `wasm32-unknown-unknown` target): `web/build.sh`, then serve `web/dist`.

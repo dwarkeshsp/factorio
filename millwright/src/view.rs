@@ -336,7 +336,9 @@ fn throw(cv: &mut Canvas, from: (i32, i32), to: (i32, i32), z: i32) {
 /// A stand-in for something not yet built, to ask where its pipes would join.
 fn probe(p: Id, x: i32, y: i32, dir: u8) -> Ent { Ent { p, x, y, dir, entrance: true, ..Ent::default() } }
 
-fn map_color(g: &Game, x: i32, y: i32) -> C { if g.s.world.is_charted(x, y) { combat_view::haze(g, x, y, plain_color(g, x, y)) } else { rgb(0x0c0e10) } }
+/// Bare ground on the map. Smog reddens only this, so that ore, water and machines keep the colors they are known by.
+const LAND: C = [0x77, 0x80, 0x4d, 255];
+fn map_color(g: &Game, x: i32, y: i32) -> C { if g.s.world.is_charted(x, y) { let c = plain_color(g, x, y); if c == LAND { combat_view::haze(g, x, y, c) } else { c } } else { rgb(0x0c0e10) } }
 /// The oil well whose mark on the map, three tiles across, covers this tile.
 fn well_by(g: &Game, x: i32, y: i32) -> Option<(i32, i32)> {
     (0..9).map(|k| (x + k % 3 - 1, y + k / 3 - 1)).find(|q| World::ix(q.0, q.1).map_or(false, |i| { let o = g.s.world.ore[i]; o.n > 0 && o.item == g.p.crude }))
@@ -348,7 +350,7 @@ fn plain_color(g: &Game, x: i32, y: i32) -> C {
     if well_by(g, x, y).is_some() { return rgb(0xd63fd0); }
     let o = w.ore[World::ix(x, y).unwrap()];
     if o.n > 0 { return ore_color(&g.p, o.item); }
-    if w.is_water(x, y) { rgb(0x1f5573) } else { rgb(0x77804d) }
+    if w.is_water(x, y) { rgb(0x1f5573) } else { LAND }
 }
 fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
     let (x, y, n) = (cv.w - 211, 9, 200);
