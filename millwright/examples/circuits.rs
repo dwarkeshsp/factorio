@@ -16,6 +16,7 @@ fn main() {
     let mut put = |e: &str, x: i32, y: i32, d: u8| { let id = g.s.world.place_raw(&p, p.ent(e), cx + x, cy + y, d); if p.ents[p.ent(e) as usize].kind == Kind::Pole { g.s.world.wire_up(&p, id); } id };
     put("substation", 0, -4, 0);
     for k in 0..5 { put("solar-panel", -8 + k * 3, -9, 0); }
+    put("accumulator", 4, -6, 0); put("accumulator", 7, -6, 0);
     let c = put("iron-chest", -7, 2, 0);
     put("inserter", -6, 2, 1);
     for k in 0..5 { put("transport-belt", -5 + k, 2, 1); }

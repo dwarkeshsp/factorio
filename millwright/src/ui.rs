@@ -22,7 +22,7 @@ pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), /** The one thing a slot of the inventory is kept for, and the picture on a tag. */ Slot(usize), Tag, Trunk(usize), /** An enemy for a turret's list. */ Prey(usize) }
 /// The text box being typed in.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed, /** The settings of a map as text. */ Exchange }
+pub enum Field { Search, Name, Amount, Most, Group(usize), /** The multiplier of a group. */ Times(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed, /** The settings of a map as text. */ Exchange }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Glyph { Import, Book, Logi, RedWire, GreenWire, CopperWire, Circuit, Robots, Legs, Port, Spider, Zap, Alerts, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
@@ -445,7 +445,7 @@ impl Ui {
                 for (i, n) in sum { f.push(format!("{}: {} left", g.p.items[i as usize].name, n)); }
                 f.push(format!("Mines {}.{:02} a second", q.speed_pm / 1000, q.speed_pm % 1000 / 10));
             }
-            Kind::Engine | Kind::Turbine => f.push(format!("Output {} of {}", kw(e.prog), kw(q.power * 60))),
+            Kind::Engine | Kind::Turbine => { f.push(format!("Performance {}", kw(e.prog))); f.push(format!("Available performance {}", kw(g.could_make(e)))); if g.could_make(e) < q.power * 60 { f.push(format!("At most {}", kw(q.power * 60))); } }
             Kind::Pole if net >= 0 => { let (need, can) = g.s.power.get(net as usize).copied().unwrap_or((0, 0)); f.push(format!("Demand {}", kw(need))); f.push(format!("Production {} of {}", kw(g.made_now(net)), kw(can))); }
             Kind::Pipe | Kind::PipeGround | Kind::Pump | Kind::Boiler | Kind::Exchanger | Kind::Tank | Kind::Flame => for b in 0..e.fl.len() { if let Some(s) = g.layout.seg_of.get(&(e.id, b)) {
                 let s = &g.layout.segs[s];
@@ -736,6 +736,7 @@ impl Ui {
             Act::Focus(Field::Amount) => if let Some(k) = self.asking { self.ask_click(g, self.more.section, k, false); },
             Act::Focus(Field::Most) => { let most = self.asker().zip(self.asking).and_then(|(w, k)| g.sections(w).get(self.more.section)?.asks.get(k)?.max); self.search = most.map_or(String::new(), |m| m.to_string()); self.field = Some(Field::Most); self.all = most.is_some(); }
             Act::Focus(Field::Group(k)) => { if self.field != Some(Field::Group(k)) { self.search = self.asker().and_then(|w| g.sections(w).get(k).map(|s| s.name.clone())).unwrap_or_default(); self.field = Some(Field::Group(k)); self.all = !self.search.is_empty(); } }
+            Act::Focus(Field::Times(k)) => { if self.field != Some(Field::Times(k)) { self.leave_field(g); self.search = self.asker().and_then(|w| g.sections(w).get(k).map(|s| crate::personal::times_text(s.times))).unwrap_or_default(); self.field = Some(Field::Times(k)); self.all = true; } }
             Act::Rail(a) => self.rail_press(g, a, b),
             Act::Focus(Field::Rail(b)) => { self.rail_focus(g, b); if right { self.search.clear(); } }
             Act::Own(o) => self.own_press(g, o, right),
@@ -983,15 +984,22 @@ impl Ui {
         match k { "shift" => { self.shift = true; return; } "ctrl" => { self.ctrl = true; return; } "alt" => { self.alt_down = true; self.alt_used = false; return; } _ => {} }
         g.s.player.same_press = false;
         // Anything but a digit ends the typing of a number and does what it always does.
-        if matches!(self.field, Some(Field::Amount | Field::Most | Field::Seed)) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete") && !(k.len() == 1 && k.as_bytes()[0].is_ascii_digit()) { self.field = None; self.all = false; }
+        // Sums are typed in most boxes for numbers: digits, the signs of arithmetic, and k, M and G behind a number.
+        let begun = !self.all && !self.text_mut().is_empty();
+        let sums = { let c = if self.shift && k.len() == 1 { shifted(k) } else { k.to_string() }; k.len() == 1 && c.len() == 1 && (c.as_bytes()[0].is_ascii_digit() || "+-*/().^".contains(c.as_str()) || begun && matches!(k, "k" | "m" | "g")) };
+        if let (Some(Field::Times(_)), false, false) = (self.field, self.ctrl, sums || matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete")) { self.leave_field(g); }
+        if matches!(self.field, Some(Field::Amount | Field::Most)) && sums {}
+        else if matches!(self.field, Some(Field::Amount | Field::Most | Field::Seed)) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete") && !(k.len() == 1 && k.as_bytes()[0].is_ascii_digit()) { self.field = None; self.all = false; }
         let circuit = match self.field { Some(Field::Circuit(t)) => Some(t), _ => None };
-        if circuit.map_or(false, |t| t.number()) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete" | "-" | "k" | "g") && !(k.len() == 1 && k.as_bytes()[0].is_ascii_digit()) && !(k == "m" && !self.more.circuit.num.is_empty()) { self.field = None; self.all = false; }
+        if circuit.map_or(false, |t| t.number()) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete") && !sums { self.field = None; self.all = false; }
         if self.field.is_some() && !self.ctrl && !self.alt_down {
             let most = if self.field == Some(Field::Text) { 2_000_000 } else if self.field == Some(Field::Exchange) { 4_000 } else if circuit.is_some() { crate::circuits::LETTERS } else { 40 };
             match k {
                 "enter" if circuit == Some(crate::circuit_view::Text::Num) => return self.circuit_press(g, crate::circuit_view::Do::Set, false),
                 "escape" if circuit == Some(crate::circuit_view::Text::Num) => return self.circuit_close(),
                 "enter" if self.naming() => { self.field = None; self.press(g, Act::Rail(crate::train_ui::Rail::Typed), Mouse::Left); return; }
+                // The text of a display panel can have several lines.
+                "enter" if matches!(circuit, Some(crate::circuit_view::Text::Panel | crate::circuit_view::Text::Msg(_))) => { if std::mem::take(&mut self.all) { self.text_mut().clear(); } let t = self.text_mut(); if t.len() < most { t.push('\n'); } }
                 "enter" | "escape" | "tab" => self.leave_field(g), "backspace" | "delete" => if std::mem::take(&mut self.all) { self.text_mut().clear(); } else { self.text_mut().pop(); },
                 _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { shifted(k) } else { k.to_string() }, _ => return }; if self.digits_only(&c) { return; } let all = std::mem::take(&mut self.all); let t = self.text_mut(); if all { t.clear(); } if t.len() < most { *t += &c; } }
             }

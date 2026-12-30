@@ -814,7 +814,7 @@ fn set_up(g: &mut Game) -> u32 {
     let id = g.add_car(tank, C * T + 60, C * T + 30, 5000);
     let c = g.car_mut(id).unwrap();
     c.kept.insert(2, coal); c.limit = Some(20); c.name = "Mule".into();
-    c.logi.sections = vec![Section { name: String::new(), on: true, asks: vec![Ask { item: plate, min: 50, max: Some(100) }] }];
+    c.logi.sections = vec![Section { name: String::new(), on: true, times: 1000, asks: vec![Ask { item: plate, min: 50, max: Some(100) }] }];
     c.grid.put(legs, 1, 1);
     id
 }

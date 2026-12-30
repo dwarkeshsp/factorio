@@ -123,6 +123,14 @@ impl Game {
         for i in 0..nets { if !held[i].is_empty() || h.held.contains_key(&names[i]) { h.held.entry(names[i]).or_default().look(tick, &held[i].clone().into_iter().collect::<Vec<_>>()); } }
         self.s.player.history = h;
     }
+    /// Watts a steam engine or turbine could make with the steam it has.
+    pub fn could_make(&self, e: &crate::world::Ent) -> i64 {
+        let q = &self.p.ents[e.p as usize];
+        let Some(s) = self.layout.seg_of.get(&(e.id, 0)).map(|s| &self.layout.segs[s]).filter(|s| s.fluid == Some(self.p.steam) && !s.long) else { return 0 };
+        let top = if q.kind == Kind::Turbine { crate::heat::HOT_J } else { crate::heat::STEAM_J };
+        // Steam it has just used counts too: the pipe is refilled by the next tick.
+        (s.amount.min(q.power / top) * s.warmth().min(top) * 60).max(e.prog)
+    }
     /// Watts a network really makes now: what is drawn, as far as there is power, and what goes into accumulators.
     pub fn made_now(&self, net: i32) -> i64 {
         let (need, can) = usize::try_from(net).ok().and_then(|n| self.s.power.get(n)).copied().unwrap_or((0, 0));

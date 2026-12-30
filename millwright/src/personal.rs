@@ -20,8 +20,12 @@ pub const TRASH: usize = 30;
 pub struct Ask { pub item: Id, pub min: u32, #[serde(default)] pub max: Option<u32> }
 /// Requests that are switched on and off together. All groups of one name hold the same, wherever they are.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
-pub struct Section { pub name: String, pub on: bool, pub asks: Vec<Ask> }
-impl Section { pub fn new() -> Section { Section { name: String::new(), on: true, asks: vec![] } } }
+pub struct Section { pub name: String, pub on: bool, pub asks: Vec<Ask>, /** All its numbers are multiplied by this, in thousandths. */ #[serde(default = "once")] pub times: i32 }
+impl Section { pub fn new() -> Section { Section { name: String::new(), on: true, asks: vec![], times: 1000 } } }
+/// The multiplier of a group nobody has changed.
+pub fn once() -> i32 { 1000 }
+/// A multiplier as it is shown and typed.
+pub fn times_text(n: i32) -> String { let t = format!("{}{}.{:03}", if n < 0 { "-" } else { "" }, n.abs() / 1000, n.abs() % 1000); t.trim_end_matches('0').trim_end_matches('.').into() }
 
 /// The logistics of the player, or of a tank or spidertron.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
@@ -29,15 +33,21 @@ pub struct Logi { pub on: bool, /** Whatever is not asked for goes to the trash 
 impl Default for Logi { fn default() -> Logi { Logi { on: true, rid: false, sections: vec![Section::new()], trash: vec![Stack::default(); TRASH] } } }
 
 /// Several lists of requests as one: for each item the least and the most wanted.
-fn together<'a>(l: impl Iterator<Item = &'a Ask>) -> Vec<Ask> {
-    let mut m: BTreeMap<Id, Ask> = BTreeMap::new();
-    for a in l { m.entry(a.item).and_modify(|k| { k.min += a.min; k.max = match (k.max, a.max) { (Some(x), Some(y)) => Some(x + y), _ => None }; }).or_insert(*a); }
-    m.into_values().map(|a| Ask { max: a.max.map(|k| k.max(a.min)), ..a }).collect()
+fn together<'a>(l: impl Iterator<Item = &'a Section>) -> Vec<Ask> {
+    let mut m: BTreeMap<Id, (i64, Option<i64>)> = BTreeMap::new();
+    for s in l.filter(|s| s.on) { for a in &s.asks {
+        let by = |n: u32| n as i64 * s.times as i64 / 1000;
+        let (min, max) = (by(a.min), a.max.map(by));
+        m.entry(a.item).and_modify(|k| { k.0 += min; k.1 = match (k.1, max) { (Some(x), Some(y)) => Some(x + y), _ => None }; }).or_insert((min, max));
+    } }
+    // A group that counts below zero takes from what the others ask for.
+    let n = |n: i64| n.clamp(0, u32::MAX as i64) as u32;
+    m.into_iter().map(|(item, (min, max))| Ask { item, min: n(min), max: max.map(|k| n(k.max(min))) }).collect()
 }
 impl Setup {
     /// The requests set on a chest, groups and all, group by group. The first has no name.
     pub fn sections(&self) -> Vec<Section> {
-        let first = Section { name: String::new(), on: true, asks: self.asks.iter().map(|a| Ask { item: a.0, min: a.1, max: self.caps.iter().find(|c| c.0 == a.0).map(|c| c.1) }).collect() };
+        let first = Section { times: 1000, name: String::new(), on: true, asks: self.asks.iter().map(|a| Ask { item: a.0, min: a.1, max: self.caps.iter().find(|c| c.0 == a.0).map(|c| c.1) }).collect() };
         [first].into_iter().chain(self.groups.iter().cloned()).collect()
     }
     fn set_sections(&mut self, mut l: Vec<Section>) {
@@ -50,12 +60,12 @@ impl Setup {
     /// What a chest asks for in all.
     pub fn wanted(&self) -> Vec<Ask> {
         if self.groups.is_empty() && self.caps.is_empty() { let mut v: Vec<Ask> = vec![]; for (i, n) in &self.asks { match v.iter_mut().find(|a| a.item == *i) { Some(a) => a.min += n, None => v.push(Ask { item: *i, min: *n, max: None }) } } return v; }
-        together(self.sections().iter().filter(|s| s.on).flat_map(|s| &s.asks))
+        together(self.sections().iter())
     }
     pub fn asks_any(&self) -> bool { !self.asks.is_empty() || self.groups.iter().any(|s| s.on && !s.asks.is_empty()) }
 }
 impl Logi {
-    pub fn wanted(&self) -> Vec<Ask> { together(self.sections.iter().filter(|s| s.on).flat_map(|s| &s.asks)) }
+    pub fn wanted(&self) -> Vec<Ask> { together(self.sections.iter()) }
 }
 
 impl Game {
@@ -197,7 +207,9 @@ impl Ui {
             // A chest's first group is its own: it has no name and is always on.
             if who == ME || who & CAR != 0 || k > 0 {
                 let on = self.field == Some(Field::Group(k));
-                v.push(Elem::Field { r: R::new(x + 11, ly, 196, 24), text: if on { self.search.clone() } else { s.name.clone() }, hint: "No group: click to name it", field: Field::Group(k), on, all: self.all });
+                v.push(Elem::Field { r: R::new(x + 11, ly, 142, 24), text: if on { self.search.clone() } else { s.name.clone() }, hint: "Name this group", field: Field::Group(k), on, all: self.all });
+                let on = self.field == Some(Field::Times(k));
+                label(v, x + 157, ly + 4, "×"); v.push(Elem::Field { r: R::new(x + 167, ly, 40, 24), text: if on { self.search.clone() } else { times_text(s.times) }, hint: "1", field: Field::Times(k), on, all: self.all });
                 v.push(Elem::Button { r: R::new(x + 211, ly, 64, 24), text: "Groups".into(), act: Act::Own(Own::Names(k)), on: true });
                 v.push(Elem::Tab { r: R::new(x + 279, ly, 64, 24), text: if s.on { "On" } else { "Off" }.into(), act: Act::Own(Own::Switch(k)), on: s.on });
                 v.push(Elem::Button { r: R::new(x + 347, ly, 73, 24), text: "Remove".into(), act: Act::Own(Own::Drop(k)), on: true });
@@ -314,7 +326,7 @@ impl Ui {
     pub fn typed_amount(&mut self, g: &mut Game) {
         let (Some(who), Some(i)) = (self.asker(), self.asking) else { return };
         let (k, most) = (self.more.section, self.field == Some(Field::Most));
-        let n = self.search.parse::<u32>().ok().map(|n| n.min(999_999));
+        let n = crate::circuit_view::sum(&self.search, 1).map(|n| n.clamp(0, 999_999) as u32);
         g.edit_sections(who, |l| if let Some(a) = l.get_mut(k).and_then(|s| s.asks.get_mut(i)) { if most { a.max = n; } else { a.min = n.unwrap_or(0); } });
     }
     pub fn ask_more(&mut self, g: &mut Game, by: i32) {
@@ -335,6 +347,11 @@ impl Ui {
             let name = self.search.trim().to_string();
             let known = g.groups().get(&name).cloned();
             g.edit_sections(who, |l| if let Some(s) = l.get_mut(k) { if s.name != name { s.name = name; if let Some(a) = known { s.asks = a; } } });
+            self.search.clear();
+        }
+        if let (Some(Field::Times(k)), Some(who)) = (self.field, self.asker()) {
+            let n = crate::circuit_view::sum(&self.search, 1000).map_or(1000, |n| n.clamp(-1_000_000_000, 1_000_000_000) as i32);
+            g.edit_sections(who, |l| if let Some(s) = l.get_mut(k) { s.times = n; });
             self.search.clear();
         }
         let was = self.field.take(); self.all = false;

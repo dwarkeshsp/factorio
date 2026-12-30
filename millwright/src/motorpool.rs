@@ -295,7 +295,7 @@ impl Game {
             if let Some(n) = t.limit { v["trunk_inventory"]["bar"] = json!(n); }
         }
         if !t.asks.is_empty() || t.quiet || t.rid {
-            let list: Vec<Value> = t.asks.iter().enumerate().map(|(n, s)| { let mut q = json!({ "index": n + 1, "filters": s.asks.iter().enumerate().map(|(n, a)| { let mut q = json!({ "index": n + 1, "name": name(a.item), "count": a.min }); if let Some(m) = a.max { q["max_count"] = json!(m); } q }).collect::<Vec<_>>() }); if !s.name.is_empty() { q["group"] = json!(s.name); } if !s.on { q["active"] = json!(false); } q }).collect();
+            let list: Vec<Value> = t.asks.iter().enumerate().map(|(n, s)| { let mut q = json!({ "index": n + 1, "filters": s.asks.iter().enumerate().map(|(n, a)| { let mut q = json!({ "index": n + 1, "name": name(a.item), "count": a.min }); if let Some(m) = a.max { q["max_count"] = json!(m); } q }).collect::<Vec<_>>() }); if !s.name.is_empty() { q["group"] = json!(s.name); } if !s.on { q["active"] = json!(false); } if s.times != 1000 { q["multiplier"] = json!(s.times as f64 / 1000.0); } q }).collect();
             v["request_filters"] = json!({ "sections": list, "enabled": !t.quiet, "trash_not_requested": t.rid });
         }
         if !t.gear.is_empty() { v["grid"] = json!(t.gear.iter().map(|(i, x, y)| json!({ "equipment": { "name": name(*i) }, "position": { "x": x, "y": y } })).collect::<Vec<_>>()); }
@@ -311,7 +311,7 @@ impl Game {
         let at = |v: &Value| (v.as_f64().unwrap_or(0.0).clamp(-100_000.0, 100_000.0) * T as f64).round() as i32;
         let small = |v: &Value| v.as_u64().unwrap_or(0).min(65535);
         let req = &e["request_filters"];
-        let asks = req["sections"].as_array().into_iter().flatten().take(100).map(|s| Section { name: s["group"].as_str().unwrap_or("").chars().take(60).collect(), on: s["active"].as_bool() != Some(false), asks: s["filters"].as_array().into_iter().flatten().filter_map(|f| Some(Ask { item: item(&f["name"])?, min: f["count"].as_u64().unwrap_or(0).min(1_000_000) as u32, max: f["max_count"].as_u64().map(|n| n.min(1_000_000) as u32) })).take(100).collect() }).collect();
+        let asks = req["sections"].as_array().into_iter().flatten().take(100).map(|s| Section { name: s["group"].as_str().unwrap_or("").chars().take(60).collect(), on: s["active"].as_bool() != Some(false), times: s["multiplier"].as_f64().map_or(1000, |n| (n * 1000.0).round() as i32), asks: s["filters"].as_array().into_iter().flatten().filter_map(|f| Some(Ask { item: item(&f["name"])?, min: f["count"].as_u64().unwrap_or(0).min(1_000_000) as u32, max: f["max_count"].as_u64().map(|n| n.min(1_000_000) as u32) })).take(100).collect() }).collect();
         let auto = &e["automatic_targeting_parameters"];
         Some(CarPlan { item: i, x: at(&e["position"]["x"]), y: at(&e["position"]["y"]), heading: (e["orientation"].as_f64().unwrap_or(0.0).clamp(-8.0, 8.0) * 65536.0).round() as i32 & 65535, trim: Trim {
             only: e["trunk_inventory"]["filters"].as_array().into_iter().flatten().filter_map(|f| Some((small(&f["index"]).checked_sub(1)? as u16, item(&f["name"])?))).filter(|f| f.0 < 200).collect(),
