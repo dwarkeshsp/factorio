@@ -51,12 +51,29 @@ impl Signals {
     pub fn get(&self, s: Sig) -> i32 { self.0.binary_search_by_key(&s, |x| x.0).map_or(0, |i| self.0[i].1) }
     pub fn add(&mut self, s: Sig, n: i32) {
         if n == 0 || s.logic() { return; }
+        if self.0.last().map_or(true, |x| x.0 < s) { if self.0.capacity() == 0 { self.0.reserve(16); } self.0.push((s, n)); return; }
         match self.0.binary_search_by_key(&s, |x| x.0) {
             Ok(i) => { let v = self.0[i].1.wrapping_add(n); if v == 0 { self.0.remove(i); } else { self.0[i].1 = v; } }
             Err(i) => self.0.insert(i, (s, n)),
         }
     }
-    pub fn merge(&mut self, o: &Signals) { if self.0.is_empty() { self.0 = o.0.clone(); } else { for x in &o.0 { self.add(x.0, x.1); } } }
+    pub fn merge(&mut self, o: &Signals) {
+        if self.0.is_empty() { self.0.clone_from(&o.0); return; }
+        // A few more are put in one by one, and a long list in one pass over both.
+        if o.0.len() * 4 < self.0.len() { for x in &o.0 { self.add(x.0, x.1); } return; }
+        let (a, b) = (std::mem::take(&mut self.0), &o.0);
+        let mut v = Vec::with_capacity(a.len() + b.len());
+        let (mut i, mut j) = (0, 0);
+        while i < a.len() && j < b.len() {
+            match a[i].0.cmp(&b[j].0) {
+                std::cmp::Ordering::Less => { v.push(a[i]); i += 1; }
+                std::cmp::Ordering::Greater => { v.push(b[j]); j += 1; }
+                std::cmp::Ordering::Equal => { let n = a[i].1.wrapping_add(b[j].1); if n != 0 { v.push((a[i].0, n)); } i += 1; j += 1; }
+            }
+        }
+        v.extend_from_slice(&a[i..]); v.extend_from_slice(&b[j..]);
+        self.0 = v;
+    }
     pub fn plus(&self, o: &Signals) -> Signals { let mut s = self.clone(); s.merge(o); s }
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
     /// The signals in the order of the game's lists.
@@ -411,7 +428,7 @@ pub struct Memory {
 }
 /// Values on the networks after the last tick. Worked out again whenever the layout changes, so it is not saved.
 #[derive(Default)]
-pub struct Live { pub version: u64, pub nets: Vec<Signals>, /** By entity: switched off by a condition. */ pub off: Vec<bool>, /** The same by robots' network contents. */ stock: Vec<Option<Signals>> }
+pub struct Live { pub version: u64, pub nets: Vec<Signals>, /** Networks that carry what they carried a tick ago, and combinators that worked then: those need not work it out again. */ same: Vec<bool>, worked: std::collections::BTreeSet<u32>, /** By entity: switched off by a condition. */ pub off: Vec<bool>, /** The same by robots' network contents. */ stock: Vec<Option<Signals>> }
 
 /// The colors that color signals stand for, in the order in which a lamp looks for them.
 pub const HUES: [(&str, [u8; 3]); 9] = [("red", [255, 32, 24]), ("green", [40, 230, 60]), ("blue", [50, 90, 255]), ("yellow", [255, 220, 30]), ("pink", [255, 60, 220]), ("cyan", [40, 230, 240]), ("white", [255, 255, 255]), ("grey", [140, 140, 140]), ("black", [30, 30, 30])];
@@ -565,6 +582,7 @@ impl Game {
         if self.live.version != self.layout.version { self.circuits_add_up(); }
         for (id, i) in std::mem::take(&mut self.s.world.entered) { if self.s.world.get(id).and_then(|e| e.setup.circuit.as_ref()).map_or(false, |c| c.mode == 0) { self.pulse(id, Op::Contents, Some(Sig::Item(i)), 1); } }
         let mut sent = BTreeMap::new();
+        let (mut before, mut worked) = (std::mem::take(&mut self.s.circuits.sent), std::collections::BTreeSet::new());
         for id in self.layout.web.users.clone() {
             let Some(e) = self.s.world.get(id) else { continue };
             let k = self.p.ents[e.p as usize].kind;
@@ -573,10 +591,14 @@ impl Game {
             let q = &self.p.ents[e.p as usize];
             let n = self.layout.net.get(id as usize).copied().unwrap_or(-1);
             if q.power > 0 && (n < 0 || sat.get(n as usize).map_or(true, |s| *s == 0)) { continue; }
-            let o = self.combine(id);
+            let steady = self.live.worked.contains(&id) && !matches!(e.setup.circuit.as_deref().map(|c| &c.part), Some(Part::Selector(s)) if matches!(s.mode, Select::Random | Select::Time))
+                && self.layout.web.at.get(&id).map_or(true, |at| at[..2].iter().all(|k| *k < 0 || self.live.same.get(*k as usize) == Some(&true)));
+            let o = if steady { before.remove(&id).unwrap_or_default() } else { self.combine(id) };
+            worked.insert(id);
             if !o.is_empty() { sent.insert(id, o); }
         }
         self.s.circuits.sent = sent;
+        self.live.worked = worked;
         self.s.circuits.picks.retain(|id, _| self.layout.web.users.binary_search(id).is_ok());
         self.s.circuits.sensed.retain(|id| self.layout.web.at.contains_key(id));
         self.s.circuits.sounding.retain(|id, _| self.layout.web.users.binary_search(id).is_ok());
@@ -590,13 +612,15 @@ impl Game {
             let Some(e) = self.s.world.get(*id) else { continue };
             let k = self.p.ents[e.p as usize].kind;
             if k == Kind::Pole { continue; }
-            let (out, to) = if k == Kind::Combinator { (self.s.circuits.sent.get(id).cloned().unwrap_or_default(), if two_sided(&self.p, e.p) { 2 } else { 0 }) } else { (self.tells(e, &mut patches), 0) };
+            let told; let (out, to) = if k == Kind::Combinator { (self.s.circuits.sent.get(id).unwrap_or(&NOTHING), if two_sided(&self.p, e.p) { 2 } else { 0 }) } else { told = self.tells(e, &mut patches); (&told, 0) };
             if out.is_empty() { continue; }
-            for n in &at[to..to + 2] { if *n >= 0 { nets[*n as usize].merge(&out); } }
+            for n in &at[to..to + 2] { if *n >= 0 { nets[*n as usize].merge(out); } }
         }
         patches.retain(|id, _| self.layout.web.at.contains_key(id));
         self.s.circuits.patches = patches;
         for (id, s, n) in &self.s.circuits.pulses { if let Some(at) = self.layout.web.at.get(id) { for k in &at[..2] { if *k >= 0 { nets[*k as usize].add(*s, *n); } } } }
+        let known = self.live.version == self.layout.version && self.live.nets.len() == nets.len();
+        self.live.same = if known { nets.iter().zip(&self.live.nets).map(|(a, b)| a == b).collect() } else { self.live.worked.clear(); vec![false; nets.len()] };
         self.live.nets = nets;
         self.live.version = self.layout.version;
     }
