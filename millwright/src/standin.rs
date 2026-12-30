@@ -10,7 +10,7 @@ use crate::world::*;
 use std::collections::BTreeMap;
 
 /// The number of the stand-in.
-pub const STANDIN: u32 = u32::MAX - 7;
+pub const STANDIN: u32 = (1 << 31) - 8;
 
 impl Ui {
     /// Open the plan at this tile. Says whether there was one that has something to set.

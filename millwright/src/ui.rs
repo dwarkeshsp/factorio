@@ -43,6 +43,8 @@ pub enum Act {
     Car(crate::vehicle_view::Part),
     /// The shelves of a window with more on them than fits, and how many rows they can be scrolled.
     Shelf(i32),
+    /// More or fewer idle robots for a roboport to keep: those that carry, or those that build.
+    Berth(usize, i32),
     Pin(usize), Layer(usize), TagIcon, TagGone, Net(usize), NetShow, Pedia(crate::pedia::Topic), PediaTree(usize), Menu(crate::menu::Menu),
 }
 pub enum Elem {
@@ -111,7 +113,7 @@ pub struct More {
     /// The middle of the view while looking from afar, in world units.
     pub far: Option<(i32, i32)>, /** The map instead of the world itself. */ pub chart: bool, /** The switches for alerts are shown; the place the next click on an alert goes to. */ pub alerts: bool, pub next_alert: usize, pub keys: [bool; 4],
     /// Windows that were open before, and those gone back from; the tag being dragged and from where; the network shown; and how far the small map is zoomed in (-1: out).
-    pub trail: Vec<Open>, pub ahead: Vec<Open>, pub dragged: Option<(u32, (i32, i32))>, pub net: Option<usize>, pub small: i32, /** The plan whose window is open. */ pub ghost: Option<u32>, /** Layers the map leaves out, a bit each. */ pub layers_off: u32, /** Rows the shelves of a window are scrolled down. */ pub shelf: i32,
+    /** The card of a technology that was clicked last, and when. */ pub tapped: Option<(usize, u64)>, pub trail: Vec<Open>, pub ahead: Vec<Open>, pub dragged: Option<(u32, (i32, i32))>, pub net: Option<usize>, pub small: i32, /** The plan whose window is open. */ pub ghost: Option<u32>, /** Layers the map leaves out, a bit each. */ pub layers_off: u32, /** Rows the shelves of a window are scrolled down. */ pub shelf: i32,
     /// The menu: what the host allows, the names and playing times of the saved games, the name for the next one, and the world being made with its picture.
     pub host: crate::menu::Host, pub files: Vec<(String, u64)>, pub file: String, pub making: Option<crate::menu::Making>, pub glimpse: Option<crate::menu::Glimpse>, #[serde(skip)] pub order: Option<crate::menu::Order>,
     /// Preferences: quickbars on screen (0: the usual two), two more of them, and switches that are not as usual.
@@ -566,7 +568,7 @@ impl Ui {
     }
     pub fn mouse_up(&mut self, g: &mut Game, b: Mouse) {
         self.panning = None; self.bar = None; self.moving = None; self.more.rail.drag = None; self.tag_drop(g);
-        if let Some((t, m)) = self.card.take() { if (m.0 - self.mouse.0).abs().max((m.1 - self.mouse.1).abs()) <= 4 { self.tech = t; if self.shift { if self.ctrl { self.put_first(g, t); } else { self.enqueue(g, t); } } } } self.sweep = None;
+        if let Some((t, m)) = self.card.take() { if (m.0 - self.mouse.0).abs().max((m.1 - self.mouse.1).abs()) <= 4 { let now = g.s.world.tick; let twice = self.more.tapped.map_or(false, |x| x.0 == t && now < x.1 + 30); self.more.tapped = (!twice).then_some((t, now)); self.tech = t; if self.shift && self.ctrl { self.put_first(g, t); } else if self.shift || twice { self.enqueue(g, t); } } } self.sweep = None;
         let pl = &mut g.s.player;
         match b { Mouse::Right => pl.right = false, Mouse::Left => { pl.left = false; pl.last_built = None; pl.line = None; pl.planning = None; } Mouse::Middle => {} }
         pl.same_press = false;
@@ -748,6 +750,7 @@ impl Ui {
             Act::Rid => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.trash = !s.trash); },
             Act::Except(on) => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.except = on); },
             Act::Side(io, to) => if let Open::Entity(id) = self.open { g.adjust(id, |s| { s.prio[io] = to; if io == 1 && to == 0 { s.filters.clear(); } }); },
+            Act::Berth(k, d) => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.berths[k] = (s.berths[k] as i32 + d).clamp(0, 350) as u16); },
             Act::Hand(d) => if let Open::Entity(id) = self.open { let most = g.s.world.get(id).map_or(1, |e| g.hand_size(&p.ents[e.p as usize])) as i32; g.adjust(id, |s| { let now = if s.hand == 0 { most } else { s.hand as i32 }; let to = (now + d as i32).clamp(1, most); s.hand = if to == most { 0 } else { to as u8 }; }); },
             Act::Flush => if let Open::Entity(id) = self.open { g.flush(id); },
             Act::Limit => if let Open::Entity(id) = self.open { if self.limiting || right { g.adjust(id, |s| s.limit = None); self.limiting = false; } else { self.limiting = true; } },

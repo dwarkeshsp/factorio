@@ -348,6 +348,8 @@ fn every_window_draws_and_escape_leads_to_the_controls() {
     for k in ["e", "e", "t", "t", "p", "p", "b", "b", "m", "m", "tab", "tab", "l", "l", "escape", "escape"] { key(&mut s, k); s.frame(); }
     assert_eq!(s.ui.open, Open::None);
     ev(&mut s, r#"[{"t":"key_down","key":"escape"}]"#);
+    assert_eq!(s.ui.open, Open::Menu);
+    press(&mut s, |a| a == Act::Menu(millwright::menu::Menu::Go(Open::Help)), false);
     assert_eq!(s.ui.open, Open::Help);
 }
 

@@ -73,7 +73,10 @@ pub struct Setup {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub circuit: Option<Box<crate::circuits::Circuit>>,
     /// The most of each of those that may stay, and further groups of requests.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub caps: Vec<(Id, u32)>, #[serde(default, skip_serializing_if = "Vec::is_empty")] pub groups: Vec<crate::personal::Section>,
+    /// The fewest idle robots a roboport wants to have in it: those that carry, and those that build.
+    #[serde(default, skip_serializing_if = "idle")] pub berths: [u16; 2],
 }
+fn idle(b: &[u16; 2]) -> bool { *b == [0, 0] }
 pub fn no(b: &bool) -> bool { !*b }
 fn nil(n: &i64) -> bool { *n == 0 }
 fn none(n: &u32) -> bool { *n == 0 }

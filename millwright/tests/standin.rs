@@ -102,3 +102,22 @@ fn over_ore_q_takes_a_plan_of_the_best_drill_known() {
     let (x, y) = px(&s, 3, 3); s.event(&Event::Move { x, y, ticks: 1 }); key(&mut s, "q");
     assert_eq!(s.g.s.player.tool, Tool::Ghost(d));
 }
+#[test]
+fn two_clicks_on_a_technology_queue_it() {
+    let mut s = Session::new(include_str!("../data/base.json"), 1).unwrap();
+    for k in 0..s.g.p.techs.len() { if s.g.p.techs[k].trigger.is_some() { s.g.finish_tech(k); } }
+    let t = s.g.p.techs.iter().position(|t| t.id == "automation").unwrap();
+    key(&mut s, "t"); s.ui.tech = t; let p = s.g.p.clone(); s.ui.show_tech(&p); s.run(100);
+    assert!(s.g.s.research.current.is_none() && s.g.s.player.plans.queue.is_empty());
+    let twice = |s: &mut Session, gap: u32| { press(s, |a| a == Act::Tech(t), false); s.run(gap); press(s, |a| a == Act::Tech(t), false); };
+    twice(&mut s, 60); assert!(s.g.s.research.current.is_none() && s.g.s.player.plans.queue.is_empty(), "slow clicks only choose it");
+    s.run(60); twice(&mut s, 5); assert!(s.g.s.research.current == Some(t) || s.g.s.player.plans.queue.contains(&t));
+}
+#[test]
+fn the_roboport_window_sets_how_many_robots_it_keeps() {
+    let mut s = field();
+    let q = put(&mut s, "roboport", 3, 3, 0); power(&mut s, q);
+    click(&mut s, &[], "left", 4, 4);
+    for _ in 0..2 { press(&mut s, |a| a == Act::Berth(1, 10), false); } press(&mut s, |a| a == Act::Berth(1, -1), false); press(&mut s, |a| a == Act::Berth(0, 1), false);
+    assert_eq!(s.g.s.world.get(q).unwrap().setup.berths, [1, 19]); show(&mut s, "roboport");
+}

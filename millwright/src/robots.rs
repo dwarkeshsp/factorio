@@ -22,7 +22,7 @@ const BAYS: [(i32, i32); 4] = [(-14, -14), (14, -14), (-14, 14), (14, 14)];
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Debug)]
 pub enum Task { /** A ghost, by its number. */ Build(u32), /** The rest are about something that stands, by its id. */ Upgrade(u32), Fill(u32), Mend(u32), Remove(u32), Give(u32), /** A floor to lay or take up, or a thing on the ground, by its tile. */ Floor(u32), Lift(u32), Litter(u32), /** A fish, by the middle of its round. */ Fish(u32) }
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Job { Rest, Fetch { from: u32, item: Id, n: u32, task: Task }, Work(Task), Store(u32) }
+pub enum Job { Rest, Fetch { from: u32, item: Id, n: u32, task: Task }, Work(Task), Store(u32), /** To another port that wants idle robots. */ Move(u32) }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct Robot {
     pub id: u32, pub item: Id, pub x: i32, pub y: i32, pub energy: i64, pub load: Vec<Stack>, pub job: Job,
@@ -184,6 +184,11 @@ impl Game {
                 if matches!(task, Task::Build(_) | Task::Upgrade(_) | Task::Fill(_) | Task::Remove(_) | Task::Floor(_) | Task::Fish(_)) && self.s.world.tick % ACT != 0 { return true; }
                 if self.work(r, task) { self.go_on(r, task); }
             }
+            Job::Move(id) => {
+                let Some(o) = self.layout.robots.port(id).copied().filter(|_| self.port_room(id, r.item)) else { r.job = Job::Rest; return true };
+                r.home = id;
+                if self.fly(r, mid(o.cx, o.cy)) { if self.insert(id, r.item, 1, false) == 1 { return false; } r.job = Job::Rest; }
+            }
             Job::Store(id) => {
                 let Some(e) = self.s.world.get(id) else { r.job = Job::Rest; return true };
                 if !self.fly(r, mid(e.cx2(), e.cy2())) { return true; }
@@ -335,7 +340,7 @@ impl Game {
             for k in &r.more { let t = match kind { Some(Task::Floor(_)) => Task::Floor(*k), Some(Task::Lift(_)) => Task::Lift(*k), _ => Task::Litter(*k) }; *claims.entry(t).or_insert(0) += 1; }
             let mut bring = |id: u32, i: Id, n: u32| { *sh.coming.entry((id, i)).or_insert(0) += n; *sh.full.entry(id).or_insert(0) += n; };
             match r.job {
-                Job::Rest => {}
+                Job::Rest | Job::Move(_) => {}
                 Job::Fetch { from, item, n, task } => { *held.entry((from, item)).or_insert(0) += n; *claims.entry(task).or_insert(0) += 1; if let Task::Give(to) = task { bring(to, item, n); } }
                 Job::Work(task) => { *claims.entry(task).or_insert(0) += 1; if let Task::Give(to) = task { for s in &r.load { bring(to, s.item, s.n); } } }
                 Job::Store(to) => for s in &r.load { bring(to, s.item, s.n); },
@@ -378,7 +383,36 @@ impl Game {
         }
         if some[1] || !packs.is_empty() { self.send_builders(&mut sh, claims, packs, &mut stuck); }
         if some[0] { self.send_carriers(&mut sh); }
+        self.fill_berths(net);
         if let Some(i) = stuck { let t = self.s.world.tick; if t >= self.s.robots.told + 3600 || self.s.robots.told == 0 { self.s.robots.told = t; self.tell(format!("Robots have nowhere to put {}: they need a storage chest with room", p.items[i as usize].name.to_lowercase())); } }
+    }
+    /// Send idle robots from other ports to those that want more of them.
+    fn fill_berths(&mut self, net: usize) {
+        let ports: Vec<u32> = self.layout.robots.ports.iter().filter(|o| o.net == net).map(|o| o.id).collect();
+        if ports.iter().all(|i| self.s.world.get(*i).unwrap().setup.berths == [0, 0]) { return; }
+        let p = self.p.clone();
+        for builds in [false, true] {
+            let k = builds as usize;
+            let of = |i: Id| p.items[i as usize].robot.map_or(false, |q| q.builds == builds);
+            let mut have: Vec<(u32, u32, u32)> = ports.iter().map(|i| { let e = self.s.world.get(*i).unwrap(); let here: u32 = e.slots.iter().filter(|s| s.n > 0 && of(s.item)).map(|s| s.n).sum(); let come = self.s.robots.list.iter().filter(|r| r.job == Job::Move(*i) && of(r.item)).count() as u32; (*i, here, here + come) }).collect();
+            for a in 0..have.len() {
+                let want = self.s.world.get(have[a].0).unwrap().setup.berths[k] as u32;
+                let to = self.layout.robots.port(have[a].0).copied().unwrap();
+                // A few at a time, from the nearest port with more than it wants itself.
+                for _ in 0..8 {
+                    if have[a].2 >= want { break; }
+                    let from = (0..have.len()).filter(|b| *b != a && have[*b].1 > self.s.world.get(have[*b].0).unwrap().setup.berths[k] as u32).min_by_key(|b| { let o = self.layout.robots.port(have[*b].0).unwrap(); (dist2((o.cx, o.cy), (to.cx, to.cy)), *b) });
+                    let Some(b) = from else { break };
+                    let o = *self.layout.robots.port(have[b].0).unwrap();
+                    let s = self.s.world.get_mut(o.id).unwrap().slots.iter_mut().find(|s| s.n > 0 && of(s.item)).unwrap();
+                    s.n -= 1; let item = s.item;
+                    self.s.robots.next += 1;
+                    let (x, y) = mid(o.cx, o.cy);
+                    self.s.robots.list.push(Robot { id: self.s.robots.next, item, x, y, energy: self.robot(item).battery, load: vec![], job: Job::Move(to.id), home: to.id, charge: None, used: 0, more: vec![], hurt: 0 });
+                    have[b].1 -= 1; have[b].2 -= 1; have[a].2 += 1;
+                }
+            }
+        }
     }
     /// Plans in a network that has no construction robot at all.
     fn no_builders(&mut self, net: usize) {

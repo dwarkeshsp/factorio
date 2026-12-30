@@ -144,12 +144,20 @@ impl Ui {
             for i in 0..q.slots { let s = &e.slots[at + i]; v.push(Elem::Slot { r: R::new(x + 74 + i as i32 * (S + 2), ly, S, S), item: s.get(), n: s.n, act: Act::Ent(SlotRef::Slot(at + i)), dim: false, mark: false }); }
             ly += S + 6;
         }
+        // How many idle robots it wants to keep, drawn from other ports of the network.
+        for (k, t) in ["Idle logistic robots to keep here", "Idle construction robots to keep here"].into_iter().enumerate() {
+            label(v, x + 14, ly + 5, t);
+            for (j, (t, d)) in [("-10", -10), ("-1", -1), ("+1", 1), ("+10", 10)].into_iter().enumerate() { v.push(Elem::Button { r: R::new(x + [240, 276, 352, 388][j], ly, 34, 24), text: t.into(), act: Act::Berth(k, d), on: true }); }
+            v.push(Elem::Label { x: x + 318, y: ly + 3, size: 13, bold: true, text: e.setup.berths[k].to_string(), c: TEXT });
+            ly += 28;
+        }
+        ly += 4;
         v.push(Elem::Line { x0: x + 12, y0: ly + 2, x1: x + 420, y1: ly + 2, c: rgb(0x3a444e) });
         let stock = g.layout.robots.port(e.id).map_or(vec![], |o| g.robot_stock(o.net));
         label(v, x + 14, ly + 10, if stock.is_empty() { "Nothing in the network's logistic chests" } else { "In the network's logistic chests" });
         ly += 32;
-        for (k, (i, n)) in stock.iter().take(30).enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + (k as i32 % 10) * (S + 1), ly + k as i32 / 10 * (S + 1), S, S), item: Some(*i), n: *n, act: Act::Panel, dim: false, mark: false }); }
-        ly + (stock.len().min(30) as i32 + 9) / 10 * (S + 1) + 8
+        for (k, (i, n)) in stock.iter().take(20).enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + (k as i32 % 10) * (S + 1), ly + k as i32 / 10 * (S + 1), S, S), item: Some(*i), n: *n, act: Act::Panel, dim: false, mark: false }); }
+        ly + (stock.len().min(20) as i32 + 9) / 10 * (S + 1) + 8
     }
 }
 
