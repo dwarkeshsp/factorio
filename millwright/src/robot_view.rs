@@ -1,6 +1,5 @@
 //! What the player sees of robots: the areas of roboports, robots in the air, and the windows of roboports and logistic chests.
 use crate::gfx::*;
-use crate::hud::short;
 use crate::proto::*;
 use crate::robots::{asked, Job, F};
 use crate::sim::Game;
@@ -99,7 +98,7 @@ pub fn facts(g: &Game, e: &Ent, all: bool, f: &mut Vec<String>) {
     let Some(role) = q.role else { return };
     if g.layout.robots.chest_net(e.id).is_none() { f.push("No roboport reaches this chest".into()); }
     if !all { return; }
-    if role.asks() { for (i, n) in &e.setup.asks { f.push(format!("Asks for {n} {} (has {})", g.p.items[*i as usize].name.to_lowercase(), has(e, *i))); } if e.setup.asks.is_empty() { f.push("Asks for nothing yet".into()); } }
+    if role.asks() { for k in e.setup.wanted() { f.push(format!("Asks for {} {} (has {})", k.min, g.p.items[k.item as usize].name.to_lowercase(), has(e, k.item))); } if !e.setup.asks_any() { f.push("Asks for nothing yet".into()); } }
     if let (Role::Storage, Some(i)) = (role, e.setup.filters.first()) { f.push(format!("Only for {}", g.p.items[*i as usize].name.to_lowercase())); }
 }
 /// One line on what the logistic robots do with each chest.
@@ -124,27 +123,16 @@ impl Ui {
             return ly + S + 10 - y;
         }
         if !role.asks() { return ly - y; }
-        // A second row of requests comes once the first is full.
-        let n = if e.setup.asks.len() >= 10 { 20 } else { 10 };
-        for k in 0..n { let r = R::new(x + 11 + (k as i32 % 10) * (S + 1), ly + k as i32 / 10 * (S + 1), S, S); let a = e.setup.asks.get(k); v.push(Elem::Slot { r, item: a.map(|a| a.0), n: a.map_or(0, |a| a.1), act: Act::Ask(k), dim: false, mark: self.asking == Some(k) && a.is_some() }); }
-        ly += n as i32 / 10 * (S + 1) + 8;
-        match self.asking.and_then(|k| e.setup.asks.get(k)) {
-            Some((i, n)) => {
-                let name = &g.p.items[*i as usize].name;
-                label(v, x + 12, ly + 5, format!("{name}: has {}, asks for", short(has(e, *i) as u64)));
-                let on = self.field == Some(Field::Amount);
-                v.push(Elem::Button { r: R::new(x + 288, ly, 28, 26), text: "-".into(), act: Act::AskMore(-1), on: true });
-                v.push(Elem::Field { r: R::new(x + 320, ly, 66, 26), text: if on { self.search.clone() } else { n.to_string() }, hint: "0", field: Field::Amount, on, all: self.all });
-                v.push(Elem::Button { r: R::new(x + 390, ly, 28, 26), text: "+".into(), act: Act::AskMore(1), on: true });
-            }
-            None => label(v, x + 12, ly + 5, if e.setup.asks.is_empty() { "Click a slot to choose what robots bring here" } else { "Click a request to change how many.  Right-click: no more" }),
-        }
-        ly += 36;
+        // Many groups scroll, so that the window stays on the screen.
+        let (tall, most) = (self.groups_tall(g, e.id), 236);
+        if tall > most { v.push(Elem::Clip(Some(R::new(x + 1, ly, 430, most)))); self.groups_list(g, e.id, x, ly - self.rows[0] * 41, v); v.push(Elem::Clip(None)); ly += most + 4; }
+        else { ly += self.groups_list(g, e.id, x, ly, v) + 4; }
         let mut bx = x + 12;
         for (t, on, act) in [("From buffer chests", e.setup.from_buffers, Act::Buffers), ("Take the rest away", e.setup.trash, Act::Rid)] {
             if act == Act::Buffers && role != Role::Requester { continue; }
             v.push(Elem::Tab { r: R::new(bx, ly, 202, 26), text: format!("{t}: {}", if on { "on" } else { "off" }), act, on }); bx += 206;
         }
+        self.names(g, x, y + 60, v);
         ly + 36 - y
     }
     /// A roboport's robots and repair packs, and what its network holds. Returns where the next part goes.
@@ -162,40 +150,6 @@ impl Ui {
         ly += 32;
         for (k, (i, n)) in stock.iter().take(30).enumerate() { v.push(Elem::Slot { r: R::new(x + 11 + (k as i32 % 10) * (S + 1), ly + k as i32 / 10 * (S + 1), S, S), item: Some(*i), n: *n, act: Act::Panel, dim: false, mark: false }); }
         ly + (stock.len().min(30) as i32 + 9) / 10 * (S + 1) + 8
-    }
-    /// Clicks on a chest's requests.
-    pub fn ask_click(&mut self, g: &mut Game, id: u32, k: usize, right: bool) {
-        let Some(e) = g.s.world.get(id) else { return };
-        let now = e.setup.asks.get(k).copied();
-        match now {
-            Some(_) if right => { g.adjust(id, |s| { s.asks.remove(k); }); self.asking = None; }
-            Some((_, n)) => { self.asking = Some(k); self.field = Some(Field::Amount); self.search = n.to_string(); self.all = true; }
-            None if right => {}
-            None => { let held = g.s.player.hand.get(); self.pick = Some(Pick::Ask); self.search.clear(); if let Some(i) = held { self.ask_for(g, id, i); } }
-        }
-    }
-    /// Add an item to the requests, or go to it if it is there.
-    pub fn ask_for(&mut self, g: &mut Game, id: u32, i: Id) {
-        self.pick = None;
-        let n = g.p.stack(i);
-        let there = g.s.world.get(id).and_then(|e| e.setup.asks.iter().position(|a| a.0 == i));
-        if there.is_none() { g.adjust(id, |s| if s.asks.len() < 20 { s.asks.push((i, n)); }); }
-        if let Some(k) = g.s.world.get(id).and_then(|e| e.setup.asks.iter().position(|a| a.0 == i)) { self.ask_click(g, id, k, false); }
-    }
-    /// The number being typed goes into force as it is typed.
-    pub fn typed_amount(&mut self, g: &mut Game) {
-        let (Open::Entity(id), Some(k)) = (self.open, self.asking) else { return };
-        let n = self.search.parse::<u32>().unwrap_or(0).min(999_999);
-        if let Some(a) = g.s.world.get_mut(id).and_then(|e| e.setup.asks.get_mut(k)) { a.1 = n; }
-    }
-    pub fn ask_more(&mut self, g: &mut Game, by: i32) {
-        let (Open::Entity(id), Some(k)) = (self.open, self.asking) else { return };
-        let Some((i, n)) = g.s.world.get(id).and_then(|e| e.setup.asks.get(k).copied()) else { return };
-        // By stacks, or one at a time with Shift.
-        let step = if self.shift { 1 } else { (g.p.stack(i) as i32 / 2).max(1) };
-        let to = if self.shift { n as i32 + by } else { (n as i32 + if by > 0 { step } else { -1 }).div_euclid(step) * step }.max(0) as u32;
-        g.adjust(id, |s| s.asks[k].1 = to);
-        self.search = to.to_string();
     }
 }
 

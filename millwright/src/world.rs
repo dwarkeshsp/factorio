@@ -55,6 +55,8 @@ pub struct Setup {
     #[serde(default)] pub auto: bool,
     /// What a requester or buffer chest asks the logistic robots for, whether it may be served from buffer chests, and whether they take away the rest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub asks: Vec<(Id, u32)>, #[serde(default, skip_serializing_if = "no")] pub from_buffers: bool, #[serde(default, skip_serializing_if = "no")] pub trash: bool,
+    /// The most of each of those that may stay, and further groups of requests.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub caps: Vec<(Id, u32)>, #[serde(default, skip_serializing_if = "Vec::is_empty")] pub groups: Vec<crate::personal::Section>,
 }
 pub fn no(b: &bool) -> bool { !*b }
 fn nil(n: &i64) -> bool { *n == 0 }

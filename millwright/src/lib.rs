@@ -13,6 +13,7 @@ pub mod hud;
 pub mod layout;
 pub mod overlay;
 pub mod pack;
+pub mod personal;
 pub mod plans;
 pub mod player;
 pub mod proto;

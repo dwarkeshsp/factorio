@@ -427,9 +427,9 @@ impl Game {
         let t = self.s.world.tick;
         let r = self.p.combat.player.respawn;
         let pl = &mut self.s.player;
-        let mut items: Vec<Stack> = pl.inv.iter().copied().chain([pl.hand]).chain([pl.armor]).chain(pl.guns).chain(pl.ammo).filter(|s| s.n > 0).collect();
+        let mut items: Vec<Stack> = pl.inv.iter().copied().chain([pl.hand]).chain([pl.armor]).chain(pl.guns).chain(pl.ammo).chain(pl.logi.trash.iter().copied()).filter(|s| s.n > 0).collect();
         for j in pl.jobs.drain(..) { items.extend(j.used.iter().map(|u| Stack::new(u.0, u.1))); }
-        for s in pl.inv.iter_mut() { s.n = 0; }
+        for s in pl.inv.iter_mut().chain(&mut pl.logi.trash) { s.n = 0; }
         pl.hand.n = 0; pl.armor = Stack::default(); pl.guns = Default::default(); pl.ammo = Default::default(); pl.open_mag = Default::default(); pl.gun = 0;
         pl.left = false; pl.right = false; pl.mining = None; pl.trigger = None; pl.walking = false; pl.slow = (100, 0);
         pl.down = Some(t + r);
