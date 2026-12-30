@@ -318,6 +318,38 @@ impl Game {
         self.first(format!("built:{name}"));
     }
 
+    // ---- by hand ----
+
+    /// The robot nearest a place, in quarter tiles, no further from it than half a tile.
+    pub fn robot_near(&self, x: i32, y: i32) -> Option<u32> {
+        let at = (x * (F / T), y * (F / T));
+        self.s.robots.list.iter().map(|r| (dist2((r.x, r.y), at), r.id)).filter(|d| d.0 <= (F as i64 * 3 / 4).pow(2)).min().map(|d| d.1)
+    }
+    /// Take a robot out of the air, with what it carries. Says whether there was one.
+    pub fn catch_robot(&mut self, x: i32, y: i32) -> bool {
+        let Some(id) = self.robot_near(x, y) else { return false };
+        if self.dist_to(x, y) > self.p.character.reach * T { self.say("Too far away to catch"); return true; }
+        let k = self.s.robots.list.iter().position(|r| r.id == id).unwrap();
+        let (p, r) = (self.p.clone(), self.s.robots.list[k].clone());
+        let mut all: Vec<(Id, u32)> = r.load.iter().map(|s| (s.item, s.n)).collect(); all.push((r.item, 1));
+        if !self.s.player.fits(&p, &all) { self.say("Inventory is full"); return true; }
+        self.s.robots.list.remove(k);
+        for s in r.load { self.s.player.stow(&p, s); }
+        self.s.player.add(&p, r.item, 1);
+        self.gained(r.item, 1);
+        true
+    }
+    /// Let a robot in the hand go: it flies to the nearest roboport that has room, or stays where it is.
+    pub fn release_robot(&mut self, x: i32, y: i32) {
+        let Some(item) = self.s.player.hand.get().filter(|i| self.p.items[*i as usize].robot.is_some()) else { return };
+        if self.dist_to(x, y) > self.p.character.reach * T { self.say("Too far away to build: walk closer"); return; }
+        self.s.player.hand.n -= 1;
+        self.s.robots.next += 1;
+        let at = (x * (F / T), y * (F / T));
+        let r = Robot { id: self.s.robots.next, item, x: at.0, y: at.1, energy: self.robot(item).battery, load: vec![], job: Job::Rest, home: self.near_port(at, Some(item)).unwrap_or(0), charge: None, used: 0, more: vec![], hurt: 0 };
+        self.s.robots.list.push(r);
+    }
+
     // ---- handing out work ----
 
     fn send_out(&mut self, net: usize) {

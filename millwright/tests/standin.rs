@@ -121,3 +121,31 @@ fn the_roboport_window_sets_how_many_robots_it_keeps() {
     for _ in 0..2 { press(&mut s, |a| a == Act::Berth(1, 10), false); } press(&mut s, |a| a == Act::Berth(1, -1), false); press(&mut s, |a| a == Act::Berth(0, 1), false);
     assert_eq!(s.g.s.world.get(q).unwrap().setup.berths, [1, 19]); show(&mut s, "roboport");
 }
+#[test]
+fn a_robot_is_caught_in_the_air_and_let_go_again() {
+    let mut s = field();
+    let p = s.g.p.clone();
+    let r = p.item("logistic-robot");
+    give(&mut s.g, "logistic-robot", 1);
+    hold(&mut s, "logistic-robot");
+    click(&mut s, &[], "left", 3, -3);
+    assert_eq!((s.g.s.robots.list.len(), s.g.s.player.hand.n), (1, 0));
+    s.run(30);
+    assert_eq!(s.g.s.robots.list.len(), 1, "with no roboport it waits where it is");
+    s.g.s.world.tick += 0;
+    click(&mut s, &[], "right", 3, -3);
+    assert_eq!((s.g.s.robots.list.len(), s.g.s.player.count(r)), (0, 1));
+    // With a roboport about it goes home.
+    let port = put(&mut s, "roboport", -6, 2, 0);
+    s.g.s.world.get_mut(port).unwrap().energy = 50_000_000;
+    put(&mut s, "roboport", -20, 14, 0);
+    hold(&mut s, "logistic-robot");
+    click(&mut s, &[], "left", 3, -3);
+    let q = px(&s, -5, 3); s.event(&Event::Move { x: q.0, y: q.1, ticks: 1 });
+    show(&mut s, "ports");
+    s.run(900);
+    assert!(s.g.s.robots.list.is_empty());
+    assert_eq!(s.g.s.world.get(port).unwrap().slots.iter().filter(|k| k.n > 0 && k.item == r).count(), 1);
+    let night = (0..60 * 60 * 10).step_by(600).max_by_key(|t| millwright::view::darkness(*t)).unwrap();
+    s.g.s.world.tick = night; show(&mut s, "night");
+}

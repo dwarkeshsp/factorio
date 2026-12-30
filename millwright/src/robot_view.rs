@@ -30,6 +30,18 @@ fn areas(cv: &mut Canvas, g: &Game, at: &dyn Fn(i32, i32) -> (i32, i32), half: f
         }
         for o in &list { let r = if pick == 1 { o.3 } else { o.2 }; let q = at(o.0 - r, o.1 - r); let n = (2.0 * r as f32 * half) as i32; cv.frame(q.0, q.1, n, n, 2, a(c, 170)); }
     }
+    // Ports of one network are joined by dashes, as is the one in the hand to those it would join.
+    let ports = &g.layout.robots.ports;
+    for (i, o) in ports.iter().enumerate() {
+        for q in ports[i + 1..].iter().map(|q| (q.cx, q.cy, q.reach)).chain(more.map(|m| (m.0, m.1, m.2))) {
+            if (o.cx - q.0).abs().max((o.cy - q.1).abs()) > o.reach + q.2 { continue; }
+            let (p0, p1) = (at(o.cx, o.cy), at(q.0, q.1));
+            if p0.0.max(p1.0) < 0 || p0.1.max(p1.1) < 0 || p0.0.min(p1.0) > cv.w || p0.1.min(p1.1) > cv.h { continue; }
+            let n = (((p1.0 - p0.0).abs().max((p1.1 - p0.1).abs())) / 16).clamp(1, 400);
+            let on = |k: i32, d: i32| (p0.0 as f32 + (p1.0 - p0.0) as f32 * (k * 2 + d) as f32 / (2 * n) as f32, p0.1 as f32 + (p1.1 - p0.1) as f32 * (k * 2 + d) as f32 / (2 * n) as f32);
+            for k in 0..n { let (a0, b0) = (on(k, 0), on(k, 1)); cv.line(a0.0, a0.1, b0.0, b0.1, 2.0, rgb(0xffd75a)); }
+        }
+    }
 }
 
 /// On the world, under the pointer's outline.
