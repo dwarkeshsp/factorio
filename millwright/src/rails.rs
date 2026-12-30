@@ -372,9 +372,9 @@ pub fn moved(p: &Protos, g: &Ghost, how: u8) -> Option<u8> {
 }
 /// A blueprint with tracks in it goes down only where they meet the grid of tracks.
 pub fn on_grid(p: &Protos, pr: &Print, aim: (i32, i32), at: (i32, i32)) -> (i32, i32) {
-    let Some((g, odd)) = pr.parts.iter().find_map(|g| match p.ents[g.p as usize].kind { Kind::Rail => Some((g, shape(g.dir).odd)), Kind::TrainStop => Some((g, (0, 0))), _ => None }) else { return at };
+    let Some((g, odd)) = pr.parts.iter().find_map(|g| match p.ents[g.p as usize].kind { Kind::Rail => Some((g, shape(g.dir).odd)), Kind::TrainStop => Some((g, (0, 0))), _ => None }).map(|(g, o)| ((g.x, g.y), o)).or((!pr.cars.is_empty()).then_some(((0, 0), (0, 0)))) else { return at };
     let f = |at: i32, g: i32, odd: i32, n: i32, aim: i32| if (at + g - odd).rem_euclid(2) == 0 { at } else { [at - 1, at + 1].into_iter().min_by_key(|k| ((2 * k + n) * T / 2 - aim).abs()).unwrap() };
-    (f(at.0, g.x, odd.0, pr.w, aim.0), f(at.1, g.y, odd.1, pr.h, aim.1))
+    (f(at.0, g.0, odd.0, pr.w, aim.0), f(at.1, g.1, odd.1, pr.h, aim.1))
 }
 
 impl Game {

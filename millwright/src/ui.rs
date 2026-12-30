@@ -121,7 +121,7 @@ pub struct More {
     pub rows: u8, pub bars: [usize; 2], pub options: u32,
     pub folder: Option<usize>, pub planner: Option<usize>, pub sure: Option<usize>,
     /// Left out of the blueprint being set up; its questions are shown instead of its parts.
-    pub no_tiles: bool, pub no_mods: bool, pub params: bool,
+    pub no_tiles: bool, pub no_mods: bool, pub no_cars: bool, pub params: bool,
     /// The string in the window for them, what was last copied from a text box, and the blueprint waiting for answers.
     pub text: String, pub clipboard: String, pub asking: Option<crate::library::Asking>,
 }
@@ -586,7 +586,7 @@ impl Ui {
         if t == Tool::Spider { let r = if self.more.chart && from == (a.0.div_euclid(T), a.1.div_euclid(T)) { (8 * T / self.map_zoom).max(2 * T) } else { 0 }; g.pick_spiders((from.0 * T - r, from.1 * T - r), (a.0 + r, a.1 + r), self.shift); return; }
         let made = g.use_tool(t, self.shift || (right && t != Tool::Downgrade), from, (a.0.div_euclid(T), a.1.div_euclid(T)));
         if let Some(pr) = made {
-            if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { g.s.player.tool = Tool::None; self.show(Open::Draft); self.more.no_tiles = !pr.parts.is_empty(); self.draft = Some(pr); self.draft_of = None; }
+            if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { g.s.player.tool = Tool::None; self.show(Open::Draft); self.more.no_tiles = !pr.parts.is_empty() || !pr.cars.is_empty(); self.draft = Some(pr); self.draft_of = None; }
             else { g.keep_clip(pr); g.s.player.tool = Tool::Paste; }
         }
     }
@@ -648,7 +648,7 @@ impl Ui {
         else if g.hand_uses() == Some(true) { g.say("Right-click to use this"); }
     }
     /// Open a window, or close them all.
-    pub fn show(&mut self, o: Open) { self.leave_tag(); self.remember(o); self.more.ahead.clear(); self.more.shelf = 0; self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; self.more.circuit = Default::default(); let map = self.more.rail.map && matches!(o, Open::Coach(_)); self.more.rail = crate::train_ui::RailUi { map, zoom: self.more.rail.zoom, ..Default::default() }; self.more.sure = None; self.more.params = false; self.more.no_tiles = false; self.more.no_mods = false; if o != Open::Answers { self.more.asking = None; } if o != Open::World { self.more.making = None; self.more.glimpse = None; } }
+    pub fn show(&mut self, o: Open) { self.leave_tag(); self.remember(o); self.more.ahead.clear(); self.more.shelf = 0; self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; self.more.circuit = Default::default(); let map = self.more.rail.map && matches!(o, Open::Coach(_)); self.more.rail = crate::train_ui::RailUi { map, zoom: self.more.rail.zoom, ..Default::default() }; self.more.sure = None; self.more.params = false; self.more.no_tiles = false; self.more.no_mods = false; self.more.no_cars = false; if o != Open::Answers { self.more.asking = None; } if o != Open::World { self.more.making = None; self.more.glimpse = None; } }
 
     pub fn press(&mut self, g: &mut Game, act: Act, b: Mouse) {
         let right = b == Mouse::Right;

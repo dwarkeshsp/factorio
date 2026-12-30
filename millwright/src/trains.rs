@@ -55,6 +55,8 @@ pub struct Car {
     #[serde(default)] pub barrel: Barrel, /** An artillery wagon that only fires when told to. */ #[serde(default, skip_serializing_if = "no")] pub held: bool,
     /// It was painted by hand, and does not take the color of the stop it goes to.
     #[serde(default, skip_serializing_if = "no")] pub painted: bool,
+    /// The planned train it was built for, until that is complete, and the fuel it is to be given.
+    #[serde(default)] pub crew: u32, #[serde(default, skip_serializing_if = "Vec::is_empty")] pub want: Vec<(Id, u32)>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
@@ -91,6 +93,8 @@ pub struct Trains {
     pub rider: Option<u32>,
     /// What was copied from a car, to be given to others.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub copied: Option<crate::train_plans::CarSet>,
+    /// Cars that are planned, and those that are to be taken away.
+    pub plans: BTreeMap<u32, crate::train_plans::CarPlan>, pub marked: BTreeSet<u32>,
     /// The car driven from afar.
     #[serde(default)] pub pilot: Option<u32>,
 }
@@ -113,6 +117,8 @@ pub struct Yard {
     pub hoses: BTreeMap<(u32, u8), u32>,
     /// Gates to open for trains.
     pub gates: BTreeSet<u32>,
+    /// Tiles filled by trains that stand, each with its car, and which those are for each train: enemies look for a way around.
+    pub bulk: HashMap<(i32, i32), u32>, lying: BTreeMap<u32, Vec<(i32, i32)>>,
 }
 
 /// What moves a train and what holds it back, per tick.
@@ -164,7 +170,7 @@ impl Game {
     pub fn helm(&self) -> Option<u32> { self.s.trains.pilot.or(self.s.trains.rider) }
     pub fn spot_of(&self, car: u32) -> Option<&Spot> { self.yard.spots.values().flatten().find(|s| s.id == car) }
 
-    fn new_car(&mut self, item: Id) -> Car {
+    pub fn new_car(&mut self, item: Id) -> Car {
         let p = self.p.clone();
         let v = p.items[item as usize].vehicle.as_ref().unwrap();
         let k = car_kind(&p, item).unwrap();
@@ -181,7 +187,19 @@ impl Game {
         id
     }
     /// Work out where a train's cars are after it was changed by hand.
-    pub fn settle_train(&mut self, id: u32) { let v = self.train(id).map(|t| self.spots_of(t)); match v { Some(v) if !v.is_empty() => { self.yard.spots.insert(id, v); } _ => { self.yard.spots.remove(&id); } } self.yard.stale = true; }
+    pub fn settle_train(&mut self, id: u32) { self.clear_way(id); let v = self.train(id).map(|t| self.spots_of(t)); match v { Some(v) if !v.is_empty() => { self.yard.spots.insert(id, v); } _ => { self.yard.spots.remove(&id); } } self.yard.stale = true; }
+
+    fn clear_way(&mut self, id: u32) { for q in self.yard.lying.remove(&id).into_iter().flatten() { self.yard.bulk.remove(&q); } }
+    fn lie_down(&mut self, id: u32) {
+        if self.yard.lying.contains_key(&id) { return; }
+        let mut v = vec![];
+        for s in self.yard.spots.get(&id).into_iter().flatten() {
+            let (tx, ty) = (s.x.div_euclid(T), s.y.div_euclid(T));
+            for y in ty - 4..=ty + 4 { for x in tx - 4..=tx + 4 { let (f, side) = along_across(s, x * T + T / 2, y * T + T / 2); if f.abs() < HALF * T as i64 && side.abs() < T as i64 * 5 / 4 { v.push(((x, y), s.id)); } } }
+        }
+        self.yard.bulk.extend(v.iter().copied());
+        self.yard.lying.insert(id, v.into_iter().map(|q| q.0).collect());
+    }
 
     pub fn spots_of(&self, t: &Train) -> Vec<Spot> { let f = t.front(); (0..t.cars.len()).map(|k| self.spot_at(&t.way, f - (HALF + SPACING * k as i64) * FX, t.cars[k].id)).collect() }
     /// A car whose middle is `d` along a way.
@@ -239,7 +257,7 @@ impl Game {
         self.refresh();
         if self.yard.version != self.net.version { self.check_ways(); self.yard.version = self.net.version; for i in 0..self.s.trains.list.len() { let id = self.s.trains.list[i].id; self.settle_train(id); } }
         self.traffic();
-        if self.s.world.tick % 30 == 0 { self.dispatch_waiting(); }
+        if self.s.world.tick % 30 == 0 { self.dispatch_waiting(); self.crews_tick(); }
         let ids: Vec<u32> = self.s.trains.list.iter().map(|t| t.id).collect();
         for id in ids {
             let Some(mut t) = self.lift(id) else { continue };
@@ -249,11 +267,15 @@ impl Game {
             if t.docked() && !t.leaves { self.guns_of(&mut t); }
             if let Some(color) = t.stop.filter(|_| t.auto && t.cars.iter().any(|c| !c.painted)).and_then(|s| self.halt(s)).map(|h| h.color) { for c in t.cars.iter_mut().filter(|c| !c.painted && car_kind(&self.p, c.item) == Some(CarKind::Loco)) { c.color = color; } }
             if t.docked() != was { self.yard.stale = true; }
-            let moved = at != (t.tail, t.way.first().copied()) || !self.yard.spots.contains_key(&id);
+            let still = at == (t.tail, t.way.first().copied());
+            let moved = !still || !self.yard.spots.contains_key(&id);
             self.put(t);
             if moved { let stale = self.yard.stale; self.settle_train(id); self.yard.stale = stale; self.rest_guns(id); }
+            if still { self.lie_down(id); }
         }
         self.s.trains.list.retain(|t| !t.cars.is_empty());
+        let gone: Vec<u32> = self.yard.lying.keys().filter(|i| !self.yard.spots.contains_key(i)).copied().collect();
+        for id in gone { self.clear_way(id); }
         if self.yard.stale { self.list_docks(); }
         if self.s.world.tick % 60 == 0 { self.train_alarms(); }
         self.gates_for_trains();
@@ -648,6 +670,10 @@ impl Game {
     pub fn car_place(&self) -> Option<Berth> {
         let item = self.car_in_hand()?;
         let (ax, ay) = self.s.player.aim;
+        // On the plan for one like it, it goes just as planned.
+        if let Some((k, c)) = self.car_ghost_at(ax, ay).and_then(|k| Some((k, self.s.trains.plans.get(&k)?))).filter(|c| c.1.set.item == item) {
+            if let Some((way, d, back)) = self.berth_of(c) { let s = self.spot_at(&way, d, 0); return Some(Berth { item, spot: s, d, way, back, join: None, plan: k, wrong: if self.dist_to(s.x, s.y) > (self.p.character.reach + 3) * T { Some("Too far away to build") } else { None } }); }
+        }
         // By a train's end it is coupled on.
         let mut best: Option<(i64, Berth)> = None;
         for t in &self.s.trains.list { if t.speed > 0 { continue; } for front in [true, false] {
@@ -657,7 +683,7 @@ impl Game {
             for way in self.reach_out(&o.way, end + SPACING * FX) {
                 let s = self.spot_at(&way, end + (1 + HALF) * FX, 0);
                 let d = ((ax - s.x) as i64).pow(2) + ((ay - s.y) as i64).pow(2);
-                if d < (T as i64 * 3).pow(2) && best.as_ref().map_or(true, |b| d < b.0) { best = Some((d, Berth { item, way: way.clone(), d: end + (1 + HALF) * FX, back: false, join: Some((t.id, front)), spot: s, wrong: None })); }
+                if d < (T as i64 * 3).pow(2) && best.as_ref().map_or(true, |b| d < b.0) { best = Some((d, Berth { item, way: way.clone(), d: end + (1 + HALF) * FX, back: false, join: Some((t.id, front)), spot: s, plan: 0, wrong: None })); }
             }
         } }
         let mut b = match best {
@@ -690,7 +716,7 @@ impl Game {
                 let mut new = new;
                 while way.len() > 1 && self.net.len(way[0].0) <= d - HALF * FX { let l = self.net.len(way.remove(0).0); d -= l; new -= l; }
                 while way.len() > 1 && new - self.net.len(way.last().unwrap().0) >= d + HALF * FX { new -= self.net.len(way.pop().unwrap().0); }
-                Berth { item, spot: self.spot_at(&way, d, 0), d, way, back: false, join: None, wrong: if new < 2 * HALF * FX { Some("There is not enough track here") } else { None } }
+                Berth { item, spot: self.spot_at(&way, d, 0), d, way, back: false, join: None, plan: 0, wrong: if new < 2 * HALF * FX { Some("There is not enough track here") } else { None } }
             }
         };
         // It faces north or east, whichever end of a train it joins, until it is turned.
@@ -698,11 +724,23 @@ impl Game {
         if b.wrong.is_none() && b.join.is_some() && self.net.total(&b.way) < b.d + HALF * FX { b.wrong = Some("There is not enough track here"); }
         // Room between other cars.
         let s = b.spot;
-        let mine: Vec<(i32, i32)> = (-3..=3).map(|k| (s.x + (s.dir.0 * k * T as i64 / 65536) as i32, s.y + (s.dir.1 * k * T as i64 / 65536) as i32)).collect();
-        if b.wrong.is_none() && self.yard.spots.values().flatten().any(|o| (o.x - s.x).abs() < 8 * T && (o.y - s.y).abs() < 8 * T && mine.iter().any(|m| off_line(*m, o.a, o.b) < (T as i64 * 9 / 10).pow(2))) { b.wrong = Some("Another car is in the way"); }
+        if b.wrong.is_none() && self.car_hits(&s) { b.wrong = Some("Another car is in the way"); }
         if b.wrong.is_none() && self.dist_to(s.x, s.y) > (self.p.character.reach + 3) * T { b.wrong = Some("Too far away to build"); }
         Some(b)
     }
+    /// Would a car here touch one that is there?
+    pub fn car_hits(&self, s: &Spot) -> bool {
+        let mine: Vec<(i32, i32)> = (-3..=3).map(|k| (s.x + (s.dir.0 * k * T as i64 / 65536) as i32, s.y + (s.dir.1 * k * T as i64 / 65536) as i32)).collect();
+        self.yard.spots.values().flatten().any(|o| (o.x - s.x).abs() < 8 * T && (o.y - s.y).abs() < 8 * T && mine.iter().any(|m| off_line(*m, o.a, o.b) < (T as i64 * 9 / 10).pow(2)))
+    }
+    /// Every stretch of track with room for a car whose middle is `at` along a run, and how far along the stretch that is.
+    pub fn both_ways(&self, run: Run, at: i64) -> Vec<(Vec<Run>, i64)> {
+        let l = self.net.len(run.0);
+        let turned = |w: &[Run]| -> Vec<Run> { w.iter().rev().map(|r| (r.0, !r.1)).collect() };
+        self.reach_out(&[(run.0, !run.1)], l - at + HALF * FX).into_iter().flat_map(|back| { let d = self.net.total(&back) - l + at; self.reach_out(&turned(&back), d + HALF * FX).into_iter().map(move |w| (w, d)) }).collect()
+    }
+    /// Let go of track that no part of a train stands on.
+    pub fn trim_train(&mut self, id: u32) { let Some(mut t) = self.lift(id) else { return }; self.trim(&mut t); self.put(t); self.settle_train(id); }
     /// Where the middles of the first four cars of a train would be along some track, for every stop beside it.
     fn stands_on(&self, way: &[Run]) -> Vec<i64> {
         let (mut d, mut v) = (0, vec![]);
@@ -741,7 +779,7 @@ impl Game {
         let mut c = self.new_car(b.item);
         let id = c.id;
         match b.join {
-            None => { self.new_train(vec![c], b.way, b.d - HALF * FX); }
+            None => { c.back = b.back; let t = self.new_train(vec![c], b.way, b.d - HALF * FX); self.trim_train(t); if b.plan != 0 { self.fill_car_ghost(b.plan, id); } }
             Some((tid, front)) => {
                 let i = self.s.trains.list.iter().position(|t| t.id == tid).unwrap();
                 let mut t = std::mem::take(&mut self.s.trains.list[i]);
@@ -758,7 +796,7 @@ impl Game {
             }
         }
         // It couples to whatever stands right at its other end as well.
-        if let Some(t) = self.car_at(id).map(|x| x.0.id) { while self.join_up(t, FX + FX / 16) {} }
+        if let Some(t) = self.car_at(id).map(|x| x.0.id) { while self.join_up(t, if b.plan != 0 { FX * 3 / 2 } else { FX + FX / 16 }) {} }
         let pl = &mut self.s.player;
         pl.hand.n -= 1;
         let p = self.p.clone();
@@ -815,7 +853,7 @@ impl Game {
         true
     }
     /// Couple a standing train to one at either end of it that is no farther off than this.
-    fn join_up(&mut self, id: u32, most: i64) -> bool {
+    pub fn join_up(&mut self, id: u32, most: i64) -> bool {
         for front in [true, false] {
             let mut a = self.train(id).unwrap().clone();
             if !front { self.flip_train(&mut a); }
@@ -912,7 +950,7 @@ impl Game {
 
 /// A place on the track for a car: see `Game::car_place`.
 #[derive(Clone, Debug)]
-pub struct Berth { pub item: Id, pub way: Vec<Run>, pub d: i64, pub back: bool, pub join: Option<(u32, bool)>, pub spot: Spot, pub wrong: Option<&'static str> }
+pub struct Berth { pub item: Id, pub way: Vec<Run>, pub d: i64, pub back: bool, pub join: Option<(u32, bool)>, pub spot: Spot, /** The plan it carries out, or 0. */ pub plan: u32, pub wrong: Option<&'static str> }
 
 /// How far a point lies ahead of a car's middle, and to its right, in 1/256 tiles.
 pub fn along_across(s: &Spot, x: i32, y: i32) -> (i64, i64) { let (dx, dy) = ((x - s.x) as i64, (y - s.y) as i64); ((dx * s.dir.0 + dy * s.dir.1) / 65536, (dy * s.dir.0 - dx * s.dir.1) / 65536) }
@@ -920,6 +958,7 @@ pub fn along_across(s: &Spot, x: i32, y: i32) -> (i64, i64) { let (dx, dy) = ((x
 pub fn blow(weight: i64, speed: i64) -> i64 { let v = speed / (FX / 4096); weight * 500 * (v * v / 4096) / 4096 }
 /// Marks a robot's task as being about a car of a train, not a building.
 pub const COACH: u32 = 1 << 29;
+pub fn is_coach(id: u32) -> bool { id & COACH != 0 && id & crate::vehicles::CAR == 0 }
 /// The way a wagon's gun points when it is put away, in 64ths of a turn.
 fn rest_way(s: &Spot, back: bool) -> i32 { (crate::artillery::way64(s.dir.0 as i32, s.dir.1 as i32) + if back { 32 } else { 0 }) % 64 }
 /// A train's speed in km/h, as the game shows it.

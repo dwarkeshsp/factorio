@@ -8,17 +8,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 /// Things without an item of their own that a deconstruction planner can be set to, with their names in strings.
-pub const SORTS: [(&str, &str); 7] = [("Trees", "tree"), ("Rocks", "big-rock"), ("Cliffs", "cliff"), ("Fish", "fish"), ("Dropped", "item-on-ground"), ("Ghosts", "entity-ghost"), ("Floor ghosts", "tile-ghost")];
+pub const SORTS: [(&str, &str); 8] = [("Trees", "tree"), ("Rocks", "big-rock"), ("Cliffs", "cliff"), ("Fish", "fish"), ("Dropped", "item-on-ground"), ("Ghosts", "entity-ghost"), ("Floor ghosts", "tile-ghost"), ("Trains", "locomotive")];
 /// What a deconstruction planner takes. Tiles: 0 if nothing else is in the area, 1 always, 2 never, 3 nothing but tiles.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, Debug)]
 #[serde(default)]
-pub struct Decon { pub only: Vec<Id>, /** Filters that are not buildings, from `SORTS`, a bit each. */ pub sorts: u8, pub except: bool, pub wild: bool, pub tiles: Vec<Id>, pub tiles_except: bool, pub mode: u8 }
+pub struct Decon { pub only: Vec<Id>, /** Filters that are not buildings, from `SORTS`, a bit each. */ pub sorts: u16, pub except: bool, pub wild: bool, pub tiles: Vec<Id>, pub tiles_except: bool, pub mode: u8 }
 impl Decon {
     fn set(&self) -> bool { !self.only.is_empty() || self.sorts != 0 }
     pub fn takes(&self, p: &Protos, e: Id) -> bool {
         let k = p.ents[e as usize].kind;
         if self.wild { return self.mode != 3 && matches!(k, Kind::Tree | Kind::Rock) != self.except; }
-        let sort = match k { Kind::Tree => 0, Kind::Rock => 1, Kind::Cliff => 2, _ => 7 };
+        let sort = match k { Kind::Tree => 0, Kind::Rock => 1, Kind::Cliff => 2, _ => 15 };
         self.mode != 3 && (!self.set() || (self.only.contains(&e) || self.sorts >> sort & 1 == 1) != self.except)
     }
     /// The same for things that are not buildings.
@@ -143,6 +143,8 @@ impl Game {
             let (w, h) = World::dims(&self.p, g.p, g.dir);
             let half = |n: i32| if n % 2 == 0 { json!(n / 2) } else { json!(n as f64 / 2.0) };
             let mut v = json!({ "entity_number": k + 1, "name": q.id, "position": { "x": half(2 * g.x + w), "y": half(2 * g.y + h) } });
+            // Tracks and their signals have more ways to lie than there are directions.
+            if matches!(q.kind, Kind::Rail | Kind::Signal | Kind::ChainSignal) { v["millwright-lie"] = json!(g.dir); }
             // An inserter of the real game faces what it takes from.
             let d = if q.kind == Kind::Inserter { (g.dir + 2) % 4 } else { g.dir };
             if d > 0 { v["direction"] = json!(d * 4); }
@@ -153,6 +155,8 @@ impl Game {
             if !g.mods.is_empty() { let mut at: Vec<(Id, Vec<usize>)> = vec![]; for (n, m) in g.mods.iter().enumerate() { match at.iter_mut().find(|a| a.0 == *m) { Some(a) => a.1.push(n), None => at.push((*m, vec![n])) } } v["items"] = json!(at.iter().map(|(i, l)| json!({ "id": { "name": self.p.items[*i as usize].id }, "items": { "in_inventory": l.iter().map(|n| json!({ "inventory": 4, "stack": n })).collect::<Vec<_>>() } })).collect::<Vec<_>>()); }
             v
         }).collect();
+        // Trains the way the real game notes them: a turn is one, and north is nought.
+        let ents: Vec<Value> = ents.into_iter().chain(p.cars.iter().enumerate().map(|(k, c)| json!({ "entity_number": p.parts.len() + k + 1, "name": self.p.items[c.set.item as usize].id, "position": { "x": c.x as f64 / T as f64, "y": c.y as f64 / T as f64 }, "orientation": ((c.way + 16) % 64) as f64 / 64.0, "millwright": self.names_in(json!(c)) }))).collect();
         let mut v = json!({ "item": "blueprint", "label": p.name, "icons": self.icons_json(&p.icons), "entities": ents, "version": VERSION });
         if !p.tiles.is_empty() { v["tiles"] = json!(p.tiles.iter().map(|(x, y, i)| json!({ "position": { "x": x, "y": y }, "name": self.p.items[*i as usize].id })).collect::<Vec<_>>()); }
         if let Some(g) = &p.grid { v["snap-to-grid"] = json!({ "x": g.w, "y": g.h }); if g.fixed { v["absolute-snapping"] = json!(true); if (g.dx, g.dy) != (0, 0) { v["position-relative-to-grid"] = json!({ "x": g.dx, "y": g.dy }); } } if (g.ox, g.oy) != (0, 0) { v["millwright-offset"] = json!([g.ox, g.oy]); } }
@@ -160,7 +164,8 @@ impl Game {
         v
     }
     /// Settings with items by name, since their numbers may change.
-    fn setup_names(&self, s: &Setup) -> Value {
+    fn setup_names(&self, s: &Setup) -> Value { self.names_in(json!(s)) }
+    fn names_in(&self, mut v: Value) -> Value {
         fn walk(g: &Game, v: &mut Value, key: &str) {
             let name = |g: &Game, n: &Value| n.as_u64().and_then(|i| g.p.items.get(i as usize)).map_or(n.clone(), |i| json!(i.id));
             match v {
@@ -169,9 +174,9 @@ impl Game {
                 _ => {}
             }
         }
-        let mut v = json!(s); walk(self, &mut v, ""); v
+        walk(self, &mut v, ""); v
     }
-    fn setup_ids(&self, v: &Value) -> Setup {
+    fn setup_ids<S: serde::de::DeserializeOwned + Default>(&self, v: &Value) -> S {
         fn walk(g: &Game, v: &mut Value, key: &str) {
             let num = |g: &Game, n: &Value| n.as_str().and_then(|i| g.p.find_item(i)).map_or(n.clone(), |i| json!(i));
             match v {
@@ -220,19 +225,28 @@ impl Game {
         // Directions came in eighths before version 2, and in sixteenths since.
         let step = if b["version"].as_u64().map_or(true, |v| v >> 48 >= 2) { 4 } else { 2 };
         let mut parts: Vec<Ghost> = vec![];
+        let mut cars: Vec<crate::train_plans::CarPlan> = vec![];
+        for e in b["entities"].as_array().into_iter().flatten() {
+            let Some(i) = e["name"].as_str().and_then(|n| p.find_item(n)).filter(|i| crate::trains::car_kind(p, *i).is_some()) else { continue };
+            let mut c: crate::train_plans::CarPlan = self.setup_ids(&e["millwright"]);
+            let place = |v: &Value| (v.as_f64().unwrap_or(0.0).clamp(-100_000.0, 100_000.0) * T as f64).round() as i32;
+            (c.x, c.y, c.way, c.set.item) = (place(&e["position"]["x"]), place(&e["position"]["y"]), ((e["orientation"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * 64.0).round() as i32 + 48) % 64, i);
+            cars.push(c);
+        }
         for e in b["entities"].as_array().into_iter().flatten() {
             let Some(id) = e["name"].as_str().and_then(|n| p.ents.iter().position(|q| q.id == n)).map(|i| i as Id) else { continue };
             let q = &p.ents[id as usize];
             if q.item.is_none() { continue; }
             let d = (e["direction"].as_u64().unwrap_or(0) / step % 4) as u8;
             let dir = if q.kind == Kind::Inserter { (d + 2) % 4 } else { d };
+            let dir = e["millwright-lie"].as_u64().map_or(dir, |k| (k as u8).min(if q.kind == Kind::Rail { crate::rails::shapes().len() as u8 - 1 } else { 15 }));
             let (w, h) = World::dims(p, id, dir);
             let place = |v: &Value, n: i32| ((v.as_f64().unwrap_or(0.0).clamp(-100_000.0, 100_000.0) * 2.0).round() as i32 - n).div_euclid(2);
             let recipe = e["recipe"].as_str().and_then(|n| p.recipes.iter().position(|r| r.id == n)).filter(|r| p.makes(id, *r)).map(|r| r as u16);
             let mut mods = vec![];
             match &e["items"] { Value::Array(l) => for x in l { if let Some(i) = x["id"]["name"].as_str().and_then(|n| p.find_item(n)).filter(|i| p.items[*i as usize].module.is_some()) { for _ in 0..x["items"]["in_inventory"].as_array().map_or(0, |l| l.len()) { mods.push(i); } } }, Value::Object(m) => for (n, k) in m { if let Some(i) = p.find_item(n).filter(|i| p.items[*i as usize].module.is_some()) { for _ in 0..k.as_u64().unwrap_or(0).min(8) { mods.push(i); } } }, _ => {} }
             mods.truncate(q.modules);
-            let mut setup = self.setup_ids(&e["millwright"]);
+            let mut setup: Setup = self.setup_ids(&e["millwright"]);
             // Requests and filters as the real game writes them.
             if e["millwright"].is_null() {
                 for s in e["request_filters"]["sections"].as_array().into_iter().flatten() { for f in s["filters"].as_array().into_iter().flatten() { if let Some(i) = f["name"].as_str().and_then(|n| p.find_item(n)) { setup.asks.push((i, f["count"].as_u64().unwrap_or(0) as u32)); } } }
@@ -245,8 +259,8 @@ impl Game {
             parts.push(Ghost { p: id, x: place(&e["position"]["x"], w), y: place(&e["position"]["y"], h), dir, entrance: e["type"].as_str() != Some("output"), set: Settings { recipe, setup }, mods, flip: e["mirror"].as_bool() == Some(true), ties: vec![] });
         }
         let tiles: Vec<(i32, i32, Id)> = b["tiles"].as_array().into_iter().flatten().filter_map(|t| Some((t["position"]["x"].as_f64()? as i32, t["position"]["y"].as_f64()? as i32, tile_item(p, t["name"].as_str()?)?))).collect();
-        if parts.is_empty() && tiles.is_empty() { return None; }
-        let mut d = Print { parts, tiles, ..Default::default() };
+        if parts.is_empty() && tiles.is_empty() && cars.is_empty() { return None; }
+        let mut d = Print { parts, tiles, cars, ..Default::default() };
         d.square(p);
         let g = &b["snap-to-grid"];
         if let (Some(w), Some(h)) = (g["x"].as_i64(), g["y"].as_i64()) { let o = &b["position-relative-to-grid"]; let f = &b["millwright-offset"]; d.grid = Some(Grid { w: w.clamp(1, 1000) as i32, h: h.clamp(1, 1000) as i32, fixed: b["absolute-snapping"].as_bool() == Some(true), dx: o["x"].as_i64().unwrap_or(0) as i32, dy: o["y"].as_i64().unwrap_or(0) as i32, ox: f[0].as_i64().unwrap_or(0) as i32, oy: f[1].as_i64().unwrap_or(0) as i32 }); }

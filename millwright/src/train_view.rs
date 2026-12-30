@@ -283,6 +283,23 @@ pub fn cars(sp: &mut Sprites, g: &Game, ui: &Ui) -> Vec<(i32, crate::view::Pic, 
     } }
     out
 }
+/// Planned cars, with tile (0, 0) at a point. `look` gives each its strength and tint.
+pub fn planned(cv: &mut Canvas, sp: &mut Sprites, p: &crate::proto::Protos, list: &[crate::train_plans::CarPlan], x0: i32, y0: i32, z: i32, alpha: u32, tint: Option<C>) {
+    for c in list { let s = car_pic(sp, &p.items[c.set.item as usize].id, c.dir(), c.set.color, z); cv.blit_a(&s.0, x0 + c.x * z / T, y0 + c.y * z / T, alpha, tint); }
+}
+/// Everything planned for trains: ghosts of cars, crosses on those to be taken away, and what a planning tool has hold of.
+pub fn plans(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, drag: Option<(crate::plans::Tool, bool, (i32, i32), (i32, i32), C)>) {
+    let tr = &g.s.trains;
+    let z = ui.scale();
+    let (tx, ty) = g.s.player.tile(); let o = ui.to_screen(g, tx * T, ty * T);
+    let list: Vec<_> = tr.plans.values().map(|c| c.moved(-tx * T, -ty * T)).filter(|c| { let q = (o.0 + c.x * z / T, o.1 + c.y * z / T); q.0 > -5 * z && q.1 > -5 * z && q.0 < ui.w + 5 * z && q.1 < ui.h + 5 * z }).collect();
+    planned(cv, sp, &g.p, &list, o.0, o.1, z, 135, Some(rgb(0x6fb7ff)));
+    for s in tr.marked.iter().filter_map(|i| g.spot_of(*i)) { let q = ui.to_screen(g, s.x, s.y); let (x, y, k) = (q.0 as f32, q.1 as f32, z as f32 * 1.1); for (w, c) in [(0.42, INK), (0.22, rgb(0xf0453a))] { for m in [k, -k] { cv.line(x - k, y - m, x + k, y + m, w * z as f32, c); } } }
+    let Some((t, other, a, b, c)) = drag else { return };
+    let (cars, ghosts) = g.chosen_cars(t, other, a, b);
+    for s in cars.iter().filter_map(|i| g.spot_of(*i)) { outline(cv, g, ui, s, c, 2.0); }
+    for q in ghosts.iter().map(|i| &tr.plans[i]) { let d = q.dir(); let e = |k: i64| ((q.x as i64 + d.0 * k * T as i64 / 65536) as i32, (q.y as i64 + d.1 * k * T as i64 / 65536) as i32); outline(cv, g, ui, &crate::trains::Spot { id: 0, x: q.x, y: q.y, a: e(3), b: e(-3), dir: d }, c, 2.0); }
+}
 /// Light that locomotives throw ahead of them.
 pub fn beams(g: &Game, ui: &Ui, out: &mut Vec<(f32, f32, f32, f32)>) {
     let u = ui.scale() as f32;

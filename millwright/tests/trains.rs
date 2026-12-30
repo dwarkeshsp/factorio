@@ -1041,6 +1041,229 @@ fn a_wrecked_car_raises_an_alarm() {
     assert_eq!(g.s.alerts.count(millwright::alerts::Alarm::NoFuel), 1);
 }
 
+// ---- trains in plans ----
+
+/// A loop with a stop and a train on it that has a schedule, colors and filters. Returns the train and a copy of it all.
+fn planned_loop(g: &mut Game) -> (u32, millwright::plans::Print) {
+    use millwright::plans::*;
+    let p = g.p.clone();
+    lay(g, (301, 300, 0), &[0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1]);
+    stop(g, (301, 296, 0), "Here");
+    let id = put(g, "locomotive", 301.0, 299.0, false);
+    put(g, "cargo-wagon", 303.5, 306.5, false);
+    let c: Vec<u32> = g.train(id).unwrap().cars.iter().map(|c| c.id).collect();
+    assert_eq!(c.len(), 2);
+    fuel(g, id, "coal", 20);
+    g.edit_plan(id, |q| q.orders = vec![with("Here", What::Time(120)), with("There", What::Full)]);
+    { let l = g.coach_mut(c[0]).unwrap(); l.color = Some([10, 200, 30]); l.painted = true; }
+    { let w = g.coach_mut(c[1]).unwrap(); w.limit = Some(3); if w.sieve.is_empty() { w.sieve = vec![None; 40]; } w.sieve[1] = Some(p.item("coal")); }
+    let pr = g.use_tool(Tool::Copy, false, (270, 270), (350, 330)).unwrap();
+    assert_eq!((pr.cars.len(), pr.count_cars().len()), (2, 2));
+    (id, pr)
+}
+/// Every plan for a building carried out at once.
+fn raise_all(g: &mut Game) -> Vec<u32> {
+    let ghosts: Vec<millwright::plans::Ghost> = g.s.player.plans.ghosts.values().cloned().collect();
+    let ids: Vec<u32> = ghosts.iter().map(|o| { assert_eq!(g.no_room(o.p, o.x, o.y, o.dir, o.flip), None); g.raise(o.p, o.x, o.y, o.dir, true, false).0 }).collect();
+    for i in &ids { g.fill_ghosts(*i, false); }
+    g.refresh();
+    ids
+}
+
+#[test]
+fn headings_go_there_and_back() {
+    use millwright::train_plans::*;
+    for way in 0..64 { let c = CarPlan { way, ..Default::default() }; let d = c.dir(); assert_eq!(heading(d), way); assert!((d.0 * d.0 + d.1 * d.1 - (1 << 32)).abs() < 1 << 18, "{d:?}"); }
+}
+
+#[test]
+fn a_train_in_a_blueprint_turns_and_flips_with_its_track() {
+    let mut g = flat();
+    let p = g.p.clone();
+    let (id, pr) = planned_loop(&mut g);
+    let was = g.train(id).unwrap().plan.clone();
+    for k in 0..6 {
+        let mut q = pr.clone();
+        match k { 0 => {} 1..=3 => for _ in 0..k { q.turn(&p, false); }, 4 => q.flip(&p, false), _ => q.flip(&p, true) }
+        aim(&mut g, 900.3, 901.2);
+        let (x, y) = g.print_corner(&q);
+        assert!(g.place_print(&q, x, y, 0, "Planned"));
+        assert_eq!(g.s.trains.plans.len(), 2, "way {k}");
+        let ids = raise_all(&mut g);
+        // By hand, clicking roughly on each ghost, last car first.
+        let cars: Vec<_> = g.s.trains.plans.values().cloned().collect();
+        for c in cars.iter().rev() {
+            stand(&mut g, c.x / T + 3, c.y / T + 3);
+            g.s.player.aim = (c.x + T / 2, c.y - T / 2);
+            g.s.player.hand = Stack::new(c.set.item, 1);
+            assert!(g.place_coach(), "way {k}: {:?}", g.car_place().map(|b| b.wrong));
+        }
+        assert!(g.s.trains.plans.is_empty());
+        let t = g.s.trains.list.iter().find(|t| t.id != id).unwrap();
+        assert_eq!(t.cars.len(), 2, "both cars are coupled, way {k}");
+        assert_eq!((t.plan == was, t.auto), (true, false));
+        for (c, s) in t.cars.iter().zip(g.spots_of(t)) {
+            let o = cars.iter().find(|o| o.set.item == c.item).unwrap();
+            assert!((s.x - o.x).abs() < T / 2 && (s.y - o.y).abs() < T / 2, "way {k}: {:?} for {:?}", (s.x, s.y), (o.x, o.y));
+            let d = if c.back { (-s.dir.0, -s.dir.1) } else { s.dir };
+            let turn = (millwright::train_plans::heading(d) - o.way).rem_euclid(64);
+            assert!(turn.min(64 - turn) <= 3, "way {k}: faces {:?}, wanted {}", d, o.way);
+            assert_eq!((c.color, c.limit, &c.sieve), (o.set.color, o.set.limit, &o.set.sieve));
+        }
+        // It has its schedule but waits for its fuel, and then sets out by itself.
+        for _ in 0..40 { g.tick(); }
+        let t = g.s.trains.list.iter().find(|t| t.id != id).unwrap();
+        let (n, l) = (t.id, t.cars.iter().find(|c| !c.want.is_empty()).unwrap().id);
+        assert!(!t.auto);
+        assert_eq!(g.coach(l).unwrap().want, [(p.item("coal"), 20)]);
+        g.load_coach(l, p.item("coal"), 20, true);
+        for _ in 0..40 { g.tick(); }
+        assert!(g.train(n).unwrap().auto, "way {k}");
+        let c: Vec<u32> = g.train(n).unwrap().cars.iter().map(|c| c.id).collect();
+        for i in c { g.take_car(i); }
+        for i in ids { g.s.world.remove(i); }
+        g.refresh();
+    }
+}
+
+#[test]
+fn a_train_in_a_blueprint_goes_through_text() {
+    let mut g = flat();
+    let (_, pr) = planned_loop(&mut g);
+    let text = g.export_print(&pr);
+    let id = g.import(&text, None).unwrap();
+    let millwright::sheets::What::Print(q) = &g.s.player.plans.shelf[&id].what else { panic!() };
+    for (a, b) in q.parts.iter().zip(&pr.parts) { assert_eq!((a.p, a.x, a.y, a.dir), (b.p, b.x, b.y, b.dir)); }
+    assert_eq!(q.cars, pr.cars);
+    assert_eq!((q.w, q.h, q.parts.len()), (pr.w, pr.h, pr.parts.len()));
+}
+
+#[test]
+fn a_train_without_track_is_not_planned_and_one_that_stands_takes_the_settings() {
+    use millwright::plans::*;
+    let mut g = flat();
+    let (id, pr) = planned_loop(&mut g);
+    let only = Print { parts: vec![], tiles: vec![], ..pr.clone() };
+    aim(&mut g, 900.0, 900.0);
+    let (x, y) = g.print_corner(&only);
+    g.place_print(&only, x, y, 0, "Planned");
+    assert!(g.s.trains.plans.is_empty());
+    // Over itself: nothing new, but what has changed since is as it was copied.
+    let c = g.train(id).unwrap().cars[0].id;
+    g.coach_mut(c).unwrap().color = None;
+    let at = pr.cars.iter().find(|q| q.set.item == g.coach(c).unwrap().item).unwrap(); let s = *g.spot_of(c).unwrap();
+    g.place_print(&pr, (s.x - at.x) / T, (s.y - at.y) / T, 0, "Planned");
+    assert!(g.s.trains.plans.is_empty());
+    assert_eq!(g.coach(c).unwrap().color, Some([10, 200, 30]));
+}
+
+/// A robot port by the long track, with robots, and a storage chest.
+fn yard(g: &mut Game) -> (u32, u32) {
+    let p = g.p.clone();
+    for t in ["construction-robotics", "logistic-robotics"] { g.finish_tech(tech(&p, t)); }
+    let q = g.s.world.place_raw(&p, p.ent("roboport"), 310, 478, 0);
+    { let e = g.s.world.get_mut(q).unwrap(); e.energy = 100_000_000; e.slots[0] = Stack::new(p.item("construction-robot"), 5); }
+    let s = g.s.world.place_raw(&p, p.ent("storage-chest"), 308, 484, 0);
+    g.refresh();
+    (q, s)
+}
+fn held(g: &Game, e: u32, item: &str) -> u32 { let i = g.p.item(item); g.s.world.get(e).unwrap().slots.iter().filter(|s| s.n > 0 && s.item == i).map(|s| s.n).sum() }
+
+#[test]
+fn robots_take_a_train_away_and_build_it_again() {
+    use millwright::plans::*;
+    let mut g = flat();
+    let p = g.p.clone();
+    let (_, _, id) = two_stops(&mut g);
+    let (_, chest) = yard(&mut g);
+    g.edit_plan(id, |q| q.orders = vec![with("A", What::Time(1)), with("B", What::Time(1))]);
+    let w = g.train(id).unwrap().cars[1].id;
+    g.load_coach(w, p.item("iron-plate"), 130, true);
+    let pr = g.use_tool(Tool::Cut, false, (298, 465), (303, 482)).unwrap();
+    assert_eq!((pr.cars.len(), g.s.trains.marked.len()), (2, 2));
+    // Keep the track: only the marks on the cars stay.
+    g.s.player.plans.decon.clear();
+    // Undone and redone the marks go and come.
+    g.undo(); assert!(g.s.trains.marked.is_empty()); g.redo(); assert_eq!(g.s.trains.marked.len(), 2);
+    g.s.player.plans.decon.clear();
+    for _ in 0..20000 { g.tick(); if g.s.trains.list.is_empty() && g.s.robots.list.is_empty() { break; } }
+    assert!(g.s.trains.list.is_empty());
+    assert_eq!(["locomotive", "cargo-wagon", "coal", "iron-plate"].map(|i| held(&g, chest, i)), [1, 1, 20, 130]);
+    // The same train pasted on the same track.
+    let at = (301 * T - pr.cars.iter().find(|c| c.set.item == p.item("locomotive")).unwrap().x) / T;
+    let y = 470 - pr.cars.iter().find(|c| c.set.item == p.item("locomotive")).unwrap().y / T;
+    let only = Print { parts: vec![], ..pr.clone() };
+    assert!(g.place_print(&only, at, y, 0, "Planned"));
+    assert_eq!(g.s.trains.plans.len(), 2);
+    g.undo(); assert!(g.s.trains.plans.is_empty()); g.redo(); assert_eq!(g.s.trains.plans.len(), 2);
+    let mut went = false;
+    for _ in 0..20000 { g.tick(); if g.s.trains.list.iter().any(|t| t.auto) { went = true; break; } }
+    assert!(went, "{:?} {:?}", g.s.trains.plans, g.s.trains.list.iter().map(|t| (t.cars.len(), t.speed)).collect::<Vec<_>>());
+    let t = &g.s.trains.list[0];
+    assert_eq!((t.cars.len(), t.plan.orders.len(), g.s.trains.list.len()), (2, 2, 1));
+    let n = t.id;
+    let mut far = 0; for _ in 0..2500 { g.tick(); far = far.max(470 - nose(&g, n).1 as i32); }
+    assert!(far > 50, "it goes as far as B, not {far}: {} {:?}", g.train_status(g.train(n).unwrap()), { let t = g.train(n).unwrap(); (t.auto, t.doing, t.stop, t.at, &t.plan, &g.s.trains.marked, g.s.player.plans.decon.len(), g.net.stop_at.len()) });
+}
+
+#[test]
+fn a_marked_train_stops_and_the_filter_for_trains_holds() {
+    use millwright::plans::*;
+    let mut g = flat();
+    let (_, _, id) = two_stops(&mut g);
+    g.edit_plan(id, |q| q.orders = vec![with("A", What::Time(1)), with("B", What::Time(1))]);
+    g.set_auto(id, true);
+    for _ in 0..400 { g.tick(); }
+    assert!(g.train(id).unwrap().speed > 0);
+    let trains = millwright::sheets::SORTS.iter().position(|s| s.0 == "Trains").unwrap();
+    g.s.player.plans.decon_rules.sorts = 1 << trains;
+    g.use_tool(Tool::Decon, false, (290, 380), (310, 510));
+    assert_eq!((g.s.trains.marked.len(), g.s.player.plans.decon.len()), (2, 0), "trains only");
+    for _ in 0..600 { g.tick(); }
+    let at = nose(&g, id);
+    assert_eq!(g.train(id).unwrap().speed, 0);
+    for _ in 0..300 { g.tick(); }
+    assert_eq!(nose(&g, id), at);
+    // Let go of it and it drives on.
+    g.use_tool(Tool::Decon, true, (290, 380), (310, 510));
+    assert!(g.s.trains.marked.is_empty());
+    for _ in 0..300 { g.tick(); }
+    assert_ne!(nose(&g, id), at);
+    g.s.player.plans.decon_rules.sorts = 0; g.s.player.plans.decon_rules.only = vec![g.p.ent("rail")];
+    g.use_tool(Tool::Decon, false, (290, 380), (310, 510));
+    assert!(g.s.trains.marked.is_empty() && !g.s.player.plans.decon.is_empty());
+}
+
+#[test]
+fn enemies_go_around_a_standing_train_or_break_through() {
+    for walled in [false, true] {
+        let mut g = flat();
+        let p = g.p.clone();
+        lay(&mut g, (301, 500, 0), &[0; 40]);
+        let id = put(&mut g, "locomotive", 301.0, 470.0, false);
+        for y in [477.0, 484.0] { assert_eq!(put(&mut g, "cargo-wagon", 301.0, y, false), id); }
+        // The player stands right behind the middle of the train, in the second case with water all around the rest.
+        stand(&mut g, 305, 477);
+        if walled {
+            let mut wet: Vec<(i32, i32)> = (0..60).flat_map(|k| [(302 + k, 440), (302 + k, 499), (361, 440 + k)]).collect();
+            wet.extend((441..475).chain(480..499).flat_map(|y| [(302, y), (303, y)]));
+            for (x, y) in wet { g.s.world.water[(y * SIZE + x) as usize] = true; }
+        }
+        let k = p.combat.units.iter().position(|u| u.id == "medium-biter").unwrap() as u8;
+        g.hatch(k, 294, 477, 0);
+        g.tick(); g.tick();
+        let (mut bit, mut hurt, mut inside) = (false, false, false);
+        for _ in 0..1500 {
+            g.tick();
+            let u = &g.s.combat.units[0]; inside |= g.coach_blocks(u.x, u.y);
+            bit |= g.s.player.harm > 0; hurt |= g.train(id).map_or(true, |t| t.cars.iter().any(|c| c.hurt > 0));
+            if bit { break; }
+        }
+        assert!(!inside, "it never stands in a car");
+        if walled { assert!(hurt, "with no way around it bites through the train: {bit} {:?}", g.s.combat.units.iter().map(|u| (u.x / T, u.y / T, u.stuck, u.path.len(), u.patience, format!("{:?} {:?}", u.mode, u.target))).collect::<Vec<_>>()); } else { assert!(bit && !hurt, "it goes around: {bit} {hurt}"); }
+    }
+}
+
 /// Sixty trains on thirty loops, each loop with its own signals. `BUSY=dir cargo test --release --test trains busy -- --ignored --nocapture` times it and leaves a save to look at.
 #[test]
 #[ignore]

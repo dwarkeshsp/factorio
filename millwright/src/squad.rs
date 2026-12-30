@@ -109,6 +109,7 @@ impl Game {
         for id in l.decon.keys() { if let Some(e) = self.s.world.get(*id) { if !matches!(p.ents[e.p as usize].kind, Kind::Nest | Kind::Worm) { if let Some(d) = near(e.cx2(), e.cy2()) { let bomb = if p.ents[e.p as usize].kind == Kind::Cliff { let Some(b) = self.blaster() else { continue }; Some(b) } else { None }; jobs.push((d, Task::Remove(*id), bomb, 1)); } } } }
         for (id, m) in &l.upgrade { if let (Some(i), Some(e)) = (p.ents[m.3 as usize].item, self.s.world.get(*id)) { if !l.decon.contains_key(id) { if let Some(d) = near(e.cx2(), e.cy2()) { jobs.push((d, Task::Upgrade(*id), Some(i), 1)); } } } }
         for (id, g) in &l.ghosts { let (w, h) = World::dims(&p, g.p, g.dir); if let (Some(i), Some(d)) = (p.ents[g.p as usize].item, near(2 * g.x + w, 2 * g.y + h)) { jobs.push((d, Task::Build(*id), Some(i), 1)); } }
+        for (t, need) in self.car_jobs() { if let Some(d) = self.car_task(t).flatten().and_then(|q| near(q.0 * 2 / T, q.1 * 2 / T)) { jobs.push((d, t, need.map(|n| n.0), need.map_or(1, |n| n.1))); } }
         for id in l.wants.keys() { if let Some(e) = self.s.world.get(*id) { if let Some(d) = near(e.cx2(), e.cy2()) { let k = self.lacks(*id); if let Some(i) = k.first() { jobs.push((d, Task::Fill(*id), Some(*i), k.iter().filter(|x| *x == i).count() as u32)); } } } }
         // Floors, things on the ground and fish.
         let tile = |t: u32| { let q = untile(t); near(2 * q.0 + 1, 2 * q.1 + 1) };
@@ -125,7 +126,7 @@ impl Game {
         for (_, task, item, n) in jobs {
             if free == 0 { break; }
             if let Some(i) = item { if self.owner_has(o, i) == 0 { continue; } }
-            if let Task::Build(k) = task { let g = &self.s.player.plans.ghosts[&k]; if self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { continue; } }
+            if let Some(g) = if let Task::Build(k) = task { self.s.player.plans.ghosts.get(&k) } else { None } { if self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { continue; } }
             if self.owner_take(o, robot, 1).n == 0 { break; }
             let mut load = vec![];
             if let Some(i) = item { let k = self.owner_take(o, i, n.min(cargo)); load.push(k); }
