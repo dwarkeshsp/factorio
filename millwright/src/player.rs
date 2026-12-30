@@ -164,7 +164,7 @@ impl Game {
         }
         if !ride { self.s.player.speed = (self.s.player.x - was.0, self.s.player.y - was.1); }
         let (tx, ty) = self.s.player.tile();
-        if let Some(e) = self.s.world.at(tx, ty).filter(|_| !ride && !self.s.garage.aid.still) { let q = &self.p.ents[e.p as usize]; if q.kind == Kind::Belt { let (d, v) = (e.dir as usize, q.speed); self.shift(DX[d] * v, DY[d] * v); } }
+        if let Some(e) = self.s.world.at(tx, ty).filter(|_| !ride && !self.s.garage.aid.still) { let q = &self.p.ents[e.p as usize]; if self.on_belt(e) { let (d, v) = (e.dir as usize, q.speed); self.shift(DX[d] * v, DY[d] * v); } }
         if self.s.world.tick % 15 == 0 { self.s.world.chart(tx, ty); }
         if self.s.player.left && self.s.player.aim_world { self.build_at_aim(); }
         if self.s.player.picking && self.s.world.tick % 4 == 0 { self.pick_ground(); }
@@ -174,6 +174,12 @@ impl Game {
         self.history_tick();
         self.mine_tick();
         self.craft_tick();
+    }
+
+    /// Does the player stand on moving belt? Of an underground belt only the open half moves things.
+    fn on_belt(&self, e: &Ent) -> bool {
+        let along = [T - 1 - self.s.player.y.rem_euclid(T), self.s.player.x.rem_euclid(T), self.s.player.y.rem_euclid(T), T - 1 - self.s.player.x.rem_euclid(T)][e.dir as usize];
+        match self.p.ents[e.p as usize].kind { Kind::Belt | Kind::Splitter => true, Kind::Underground => (along < T / 2) == e.entrance, _ => false }
     }
 
     /// The entity under a world position, or None.
@@ -670,7 +676,7 @@ impl Game {
                 let (fx, fy) = (ax.rem_euclid(T) - T / 2, ay.rem_euclid(T) - T / 2);
                 let side = [fx, fy, -fx, -fy][e.dir as usize];
                 let lane = (side > 0) as usize;
-                let len = self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[i].len[lane]);
+                let len = if e.tracks.len() == 2 { crate::belts::MID } else { self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[i].len[lane]) };
                 crate::belts::drop_on(&mut self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane], item, len)
             } else { let k = self.insert_worn(id, self.s.player.hand.some(1), true) == 1; if !k { let why = self.why_not(id, item); self.say(why); return; } k }
         };

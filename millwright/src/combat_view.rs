@@ -214,10 +214,8 @@ pub fn haze(g: &Game, x: i32, y: i32, c: C) -> C { let s = g.s.combat.smog(x, y)
 pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm => rgb(0xff2a1e), Kind::Turret => rgb(0xd6b02a), Kind::Laser => rgb(0xe05a4a), Kind::Flame => rgb(0xe08a2a), Kind::Artillery => rgb(0xd68a2a), Kind::Gate => rgb(0x9aa89a), Kind::Mine => rgb(0xa8a04a), Kind::Pad => rgb(0x60b2e8), Kind::Wall => rgb(0xd2dcd0), Kind::Radar => rgb(0x2f8fc0), _ => return None }) }
 /// Creatures in sight of the player or a radar, bodies with things in them, and flashing alarms, as (tile, colour, size).
 pub fn dots(g: &Game) -> Vec<((i32, i32), C, i32)> {
-    let (px, py) = g.s.player.tile();
     let mut v = crate::vehicle_view::dots(g);
-    let radars: Vec<(i32, i32)> = g.guns.1.iter().filter_map(|i| g.s.world.get(*i)).filter(|e| g.p.ents[e.p as usize].kind == Kind::Radar && e.status == Status::Working).map(|e| (e.x, e.y)).collect();
-    for u in &g.s.combat.units { let (x, y) = (u.x / T, u.y / T); let near = |a: i32, b: i32, d: i32| (a - x).abs() < d && (b - y).abs() < d; if g.s.world.is_charted(x, y) && (near(px, py, 80) || radars.iter().any(|r| near(r.0, r.1, 112))) { v.push(((x, y), rgb(0xff5a48), 2)); } }
+    for u in &g.s.combat.units { let (x, y) = (u.x / T, u.y / T); if g.s.world.in_sight(x, y) { v.push(((x, y), rgb(0xff5a48), 2)); } }
     for c in &g.s.combat.corpses { v.push(((c.x / T, c.y / T), rgb(0xffffff), 5)); }
     v
 }

@@ -299,6 +299,8 @@ impl Ui {
                 let ox = x + 420 - (outs.len() + fl_out.len()) as i32 * (S + 2) + 2;
                 let need = rec.map_or(1, |r| r.ticks * 1000).max(1);
                 c.push(Elem::Bar { r: R::new(ax + 10, ly + 14, (ox - ax - 22).max(20), 12), k: if e.active { (e.prog * 100 / need) as i32 } else { 0 }, c: ACCENT });
+                // How near the next free product is, once modules give any.
+                if g.fx(id).productivity > 0 || e.bonus > 0 { c.push(Elem::Bar { r: R::new(ax + 10, ly + 30, (ox - ax - 22).max(20), 7), k: (e.bonus / 100) as i32, c: rgb(0xb56be0) }); }
                 let mut ax = ox;
                 for (i, hint) in outs { slot(&mut c, ax, ly, &e.out[i], hint, SlotRef::Out(i)); ax += S + 2; }
                 let mut below = 0;

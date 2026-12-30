@@ -318,6 +318,8 @@ fn settle(w: &mut World, p: &Protos, e: Id, x: i32, y: i32) -> u32 {
     for ty in y - 1..y + q.h + 1 { for tx in x - 1..x + q.w + 1 { let id = w.id_at(tx, ty); if id != 0 { w.remove(id); } } }
     let id = w.place_raw(p, e, x, y, 0);
     w.get_mut(id).unwrap().status = Status::Working;
+    // The map goes on showing what it did until somebody looks again.
+    if w.is_charted(x, y) && w.tick > 0 && !w.in_sight(x, y) { w.unseen.push(id); }
     id
 }
 

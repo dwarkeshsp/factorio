@@ -459,7 +459,7 @@
   {"id": "lab", "type": "lab", "w": 3, "h": 3, "mine_ms": 200, "speed_pm": 1000, "power_w": 60000, "modules": 2},
   {"id": "beacon", "type": "beacon", "w": 3, "h": 3, "mine_ms": 200, "power_w": 0, "drain_w": 480000, "modules": 2, "area": 9},
   {"id": "rocket-silo", "type": "silo", "w": 9, "h": 9, "mine_ms": 1000, "speed_pm": 1000, "power_w": 4000000, "drain_w": 133000, "modules": 4, "crafts": ["rocket"]},
-  {"id": "cargo-landing-pad", "type": "pad", "w": 8, "h": 8, "mine_ms": 1000, "slots": 80},
+  {"id": "cargo-landing-pad", "type": "pad", "w": 8, "h": 8, "mine_ms": 1000, "slots": 80, "logistic": "passive"},
   {"id": "stone-wall", "type": "wall", "w": 1, "h": 1, "mine_ms": 200},
   {"id": "gun-turret", "type": "turret", "w": 2, "h": 2, "mine_ms": 500},
   {"id": "laser-turret", "type": "laser", "w": 2, "h": 2, "mine_ms": 500, "power_w": 1200000, "drain_w": 24000, "store_kj": 801},

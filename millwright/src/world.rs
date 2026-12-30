@@ -132,6 +132,8 @@ pub struct World {
     /// Paving, by the item it was laid from; and how rich each oil well was when it was first pumped.
     pub floor: BTreeMap<(i32, i32), Id>, pub wells: BTreeMap<(i32, i32), u32>,
     pub charted: Vec<bool>,
+    /// When each area was last looked at, and nests that have come where nobody looked since.
+    pub seen: BTreeMap<u32, u64>, pub unseen: Vec<u32>,
     pub start: (i32, i32),
     /// Bumped whenever something is built or removed, so cached layouts know to refresh.
     pub version: u64,
@@ -151,7 +153,7 @@ struct Saved {
     seed: u64, tick: u64, water: Vec<(u32, bool)>, ore: Vec<(u32, Id, u32)>, count: u32, ents: Vec<Ent>, wild: Vec<(u32, Id, i32, i32, i32)>, free: Vec<u32>,
     ground: Vec<(i32, i32, Id)>, charted: Vec<(u32, bool)>, start: (i32, i32), version: u64,
     /// Nests and worms, which remember more than trees do, and damage.
-    #[serde(default)] nests: Vec<Ent>, #[serde(default)] hurt: BTreeMap<u32, i64>,
+    #[serde(default)] seen: Vec<(u32, u64)>, #[serde(default)] unseen: Vec<u32>, #[serde(default)] nests: Vec<Ent>, #[serde(default)] hurt: BTreeMap<u32, i64>,
     #[serde(default)] floor: Vec<(i32, i32, Id)>, #[serde(default)] wells: Vec<(i32, i32, u32)>,
 }
 fn runs<T: Copy + PartialEq>(v: &[T]) -> Vec<(u32, T)> { let mut o: Vec<(u32, T)> = vec![]; for x in v { match o.last_mut() { Some(l) if l.1 == *x => l.0 += 1, _ => o.push((1, *x)) } } o }
@@ -161,7 +163,7 @@ impl From<World> for Saved {
         let is_built: std::collections::HashSet<u32> = w.built.iter().copied().collect();
         Saved { seed: w.seed, tick: w.tick, water: runs(&w.water), ore: runs(&w.ore.iter().map(|o| (o.item, o.n)).collect::<Vec<_>>()).into_iter().map(|x| (x.0, x.1 .0, x.1 .1)).collect(), count: w.ents.len() as u32,
             wild: w.ents.iter().flatten().filter(|e| !is_built.contains(&e.id) && e.status == Status::Idle).map(|e| (e.id, e.p, e.x, e.y, e.w)).collect(), ents: w.built.iter().filter_map(|i| w.get(*i).cloned()).collect(), free: w.free,
-            ground: w.ground.iter().map(|(k, v)| (k.0, k.1, *v)).collect(), charted: runs(&w.charted), start: w.start, version: w.version,
+            ground: w.ground.iter().map(|(k, v)| (k.0, k.1, *v)).collect(), charted: runs(&w.charted), seen: w.seen.into_iter().collect(), unseen: w.unseen, start: w.start, version: w.version,
             nests: w.ents.iter().flatten().filter(|e| !is_built.contains(&e.id) && e.status != Status::Idle).cloned().collect(), hurt: w.hurt,
             floor: w.floor.iter().map(|(k, v)| (k.0, k.1, *v)).collect(), wells: w.wells.iter().map(|(k, v)| (k.0, k.1, *v)).collect() }
     }
@@ -178,7 +180,7 @@ impl From<Saved> for World {
             s.charted = runs(&widen(unrun(&s.charted), a / 32, b / 32, false));
         }
         let mut w = World { seed: s.seed, tick: s.tick, water: unrun(&s.water), ore: s.ore.iter().flat_map(|x| std::iter::repeat(Ore { item: x.1, n: x.2 }).take(x.0 as usize)).collect(), grid: vec![0; (SIZE * SIZE) as usize], ents: vec![None; s.count as usize], free: s.free,
-            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect(), touched: vec![], hurt: s.hurt, entered: vec![], last_moved: None,
+            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), seen: s.seen.into_iter().collect(), unseen: s.unseen, start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect(), touched: vec![], hurt: s.hurt, entered: vec![], last_moved: None,
             floor: s.floor.iter().map(|x| ((x.0, x.1), x.2)).collect(), wells: s.wells.iter().map(|x| ((x.0, x.1), x.2)).collect() };
         let wild = s.wild.into_iter().map(|(id, p, x, y, n)| Ent { id, p, x, y, w: n, h: n, ..Ent::default() });
         for e in s.ents.into_iter().chain(s.nests).chain(wild) { for y in e.y..e.y + e.h { for x in e.x..e.x + e.w { w.grid[(y * SIZE + x) as usize] = e.id; } } let i = e.id as usize; w.ents[i] = Some(e); }
@@ -231,7 +233,7 @@ impl World {
         let n = (SIZE * SIZE) as usize;
         let c = SIZE / 2;
         let mut w = World { seed, tick: 0, water: vec![false; n], ore: vec![Ore::default(); n], grid: vec![0; n], ents: vec![None], free: vec![], ground: BTreeMap::new(), floor: BTreeMap::new(), wells: BTreeMap::new(),
-            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1, built: vec![], touched: vec![], hurt: BTreeMap::new(), entered: vec![], last_moved: None };
+            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], seen: BTreeMap::new(), unseen: vec![], start: (c, c), version: 1, built: vec![], touched: vec![], hurt: BTreeMap::new(), entered: vec![], last_moved: None };
         // Eight compass points, shuffled by the seed, hold the starting lake and the starting ore fields.
         let mut spots: Vec<usize> = (0..8).collect();
         for i in (1..8).rev() { spots.swap(i, hash(seed ^ 77, i as i32, 3) as usize % (i + 1)); }
@@ -314,10 +316,16 @@ impl World {
 
     /// Reveal the map around a tile, as a walking character does.
     pub fn chart(&mut self, x: i32, y: i32) {
-        let k = SIZE / 32;
-        for cy in y / 32 - 2..=y / 32 + 2 { for cx in x / 32 - 2..=x / 32 + 2 { if cx >= 0 && cy >= 0 && cx < k && cy < k { self.charted[(cy * k + cx) as usize] = true; } } }
+        for cy in y / 32 - 2..=y / 32 + 2 { for cx in x / 32 - 2..=x / 32 + 2 { self.chart_one(cx, cy); } }
     }
-    pub fn chart_one(&mut self, cx: i32, cy: i32) { let k = SIZE / 32; if cx >= 0 && cy >= 0 && cx < k && cy < k { self.charted[(cy * k + cx) as usize] = true; } }
+    pub fn chart_one(&mut self, cx: i32, cy: i32) { let k = SIZE / 32; if cx >= 0 && cy >= 0 && cx < k && cy < k {
+        let i = (cy * k + cx) as usize;
+        self.charted[i] = true; self.seen.insert(i as u32, self.tick);
+        if !self.unseen.is_empty() { let mut u = std::mem::take(&mut self.unseen); u.retain(|id| self.get(*id).map_or(false, |e| (e.x / 32, e.y / 32) != (cx, cy))); self.unseen = u; }
+    } }
+    pub fn last_seen(&self, x: i32, y: i32) -> u64 { self.seen.get(&((y / 32 * (SIZE / 32) + x / 32) as u32)).copied().unwrap_or(0) }
+    /// Is this place seen as it is now? What has been looked at stays in sight for ten seconds.
+    pub fn in_sight(&self, x: i32, y: i32) -> bool { World::ix(x, y).is_some() && self.seen.get(&((y / 32 * (SIZE / 32) + x / 32) as u32)).map_or(false, |t| self.tick < t + 600) }
     pub fn is_charted(&self, x: i32, y: i32) -> bool { World::ix(x, y).is_some() && self.charted[(y / 32 * (SIZE / 32) + x / 32) as usize] }
 
     pub fn dims(p: &Protos, e: Id, dir: u8) -> (i32, i32) { let q = &p.ents[e as usize]; if dir % 2 == 1 { (q.h, q.w) } else { (q.w, q.h) } }
@@ -393,7 +401,7 @@ impl World {
         }).collect();
         near.sort();
         let mut linked: Vec<u32> = vec![];
-        for (_, o) in near { if !self.get(o).unwrap().wires.iter().any(|k| linked.contains(k)) { linked.push(o); } }
+        for (_, o) in near { if linked.len() < WIRES && self.get(o).unwrap().wires.len() < WIRES && !self.get(o).unwrap().wires.iter().any(|k| linked.contains(k)) { linked.push(o); } }
         linked
     }
     /// Connect a new pole to the poles in reach.
@@ -405,5 +413,7 @@ impl World {
     }
 }
 
+/// Wires a pole gets by itself at most.
+const WIRES: usize = 5;
 /// The land tile of an offshore pump.
 pub fn pump_outlet(x: i32, y: i32, dir: u8) -> (i32, i32) { match dir { 0 => (x, y), 1 => (x + 1, y), 2 => (x, y + 1), _ => (x, y) } }

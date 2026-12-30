@@ -237,9 +237,8 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         }
     }
     // A rocket on its way up, gathering speed, in front of every sign and lit by its own fire.
-    for e in list.iter().filter(|e| p.ents[e.p as usize].kind == Kind::Silo && e.cursor > 0) {
-        if Game::BACK - e.cursor > Game::RISE { continue; }
-        let t = (Game::BACK - e.cursor) as f32 / 60.0;
+    for e in list.iter().filter(|e| p.ents[e.p as usize].kind == Kind::Silo && e.cursor > Game::READY) {
+        let t = Game::TURN.saturating_sub(e.cursor) as f32 / 60.0;
         let (sx, sy) = at(e.x + 3, e.y + 3);
         if let Some(s) = pack::load("rocket", z) { cv.blit(&s.0, sx, sy - (t * t * 0.14 * u) as i32); }
     }
@@ -364,7 +363,7 @@ fn well_by(g: &Game, x: i32, y: i32) -> Option<(i32, i32)> {
 fn plain_color(g: &Game, x: i32, y: i32) -> C {
     let w = &g.s.world;
     if !w.is_charted(x, y) { return rgb(0x0c0e10); }
-    if let Some(e) = w.at(x, y) { return match g.p.ents[e.p as usize].kind { Kind::Tree => rgb(0x46683a), Kind::Rock => rgb(0x8d867a), Kind::Cliff => rgb(0xb09c74), Kind::HeatPipe => rgb(0xe08a5a), k if is_belt(k) => rgb(0xe0c05a), Kind::Pipe | Kind::PipeGround => rgb(0x9fc3d8), Kind::Pole => rgb(0xf08a4a), k if combat_view::map_color(k).is_some() => combat_view::map_color(k).unwrap(), _ => rgb(0x4fd0ff) }; }
+    if let Some(e) = w.at(x, y).filter(|e| w.unseen.is_empty() || !w.unseen.contains(&e.id)) { return match g.p.ents[e.p as usize].kind { Kind::Tree => rgb(0x46683a), Kind::Rock => rgb(0x8d867a), Kind::Cliff => rgb(0xb09c74), Kind::HeatPipe => rgb(0xe08a5a), k if is_belt(k) => rgb(0xe0c05a), Kind::Pipe | Kind::PipeGround => rgb(0x9fc3d8), Kind::Pole => rgb(0xf08a4a), k if combat_view::map_color(k).is_some() => combat_view::map_color(k).unwrap(), _ => rgb(0x4fd0ff) }; }
     if well_by(g, x, y).is_some() { return rgb(0xd63fd0); }
     let o = w.ore[World::ix(x, y).unwrap()];
     if o.n > 0 { return ore_color(&g.p, o.item); }
