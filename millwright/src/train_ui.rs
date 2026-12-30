@@ -65,7 +65,7 @@ pub fn bits(p: &Protos, s: &str) -> Vec<Bit> {
     let mut say = String::new();
     while !rest.is_empty() {
         if rest.starts_with('[') { if let Some(end) = rest.find(']') { if let Some((k, v)) = rest[1..end].split_once('=') {
-            let sig = match k { "item" | "fluid" => p.find_item(v).map(Sig::Item), "virtual-signal" => VIRTUAL.iter().position(|x| x.0 == v).map(|i| Sig::Virt(i as u8)), _ => None };
+            let sig = match k { "item" | "fluid" => p.find_item(v).map(Sig::Item), "entity" => p.ents.iter().find(|e| e.id == v).and_then(|e| e.item).map(Sig::Item).or_else(|| VIRTUAL.iter().position(|x| x.0 == v).map(|i| Sig::Virt(i as u8))), "virtual-signal" => VIRTUAL.iter().position(|x| x.0 == v.strip_prefix("signal-").unwrap_or(v)).map(|i| Sig::Virt(i as u8)), _ => None };
             if let Some(x) = sig { if !say.is_empty() { out.push(Bit::Text(std::mem::take(&mut say))); } out.push(Bit::Sign(x)); rest = &rest[end + 1..]; continue; }
         } } }
         let c = rest.chars().next().unwrap(); say.push(c); rest = &rest[c.len_utf8()..];
@@ -296,7 +296,7 @@ impl Ui {
             if signs { for (k, (n, on)) in [("Items and fluids", false), ("Signals", true)].into_iter().enumerate() { v.push(Elem::Tab { r: R::new(x + 11 + k as i32 * 142, y + 40, 140, 26), text: n.into(), act: if self.rail().signs == on { Act::Panel } else { act(Rail::Signs) }, on: self.rail().signs == on }); } }
             if signs && self.rail().signs {
                 let wild = self.rail().editing.is_some();
-                for (n, k) in (0..VIRTUAL.len()).filter(|k| wild || !VIRTUAL[*k].0.ends_with("-parameter")).enumerate() { self.sign(v, R::new(x + 11 + (n as i32 % 13) * 31, y + 76 + (n as i32 / 13) * 31, 30, 30), Some(Sig::Virt(k as u8)), Rail::Sign(Sig::Virt(k as u8))); }
+                for (n, k) in (0..VIRTUAL.len()).filter(|k| wild || !VIRTUAL[*k].0.ends_with("-parameter")).enumerate() { self.sign(v, R::new(x + 11 + (n as i32 % 14) * 29, y + 76 + (n as i32 / 14) * 29, 28, 28), Some(Sig::Virt(k as u8)), Rail::Sign(Sig::Virt(k as u8))); }
             } else {
                 let only = self.wanted(g).map(|w| w.1);
                 let list: Vec<(Id, usize)> = (0..g.p.items.len() as Id).filter(|i| { let it = &g.p.items[*i as usize]; match only { Some(5) => !it.fluid, Some(6) => it.fluid, Some(8 | 9) => it.fuel_j > 0 && it.fuel_kind != "nuclear", _ => !matches!(m, Menu::Sieve(_)) || !it.fluid } }).map(|i| (i, i as usize)).collect();

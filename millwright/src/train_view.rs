@@ -174,6 +174,7 @@ pub fn rich(cv: &mut Canvas, sp: &mut Sprites, p: &crate::proto::Protos, r: R, s
         }
         Bit::Sign(Sig::Item(i)) => { if x + k > end { return; } let s = sp.icon(p, i, k); cv.blit(&s, x, r.y - 1); x += k + 1; }
         Bit::Sign(Sig::Virt(v)) => {
+            if !VIRTUAL[v as usize].0.ends_with("-parameter") { if x + k > end + 4 { return; } crate::circuit_draw::sign(cv, sp, p, Sig::Virt(v), x, r.y - 1, k); x += k + 1; continue; }
             let t = crate::train_ui::short_sign(v);
             // Colors are shown as such.
             let own = match VIRTUAL[v as usize].0 { "red" => Some(rgb(0xd8443a)), "green" => Some(rgb(0x4fb35a)), "blue" => Some(rgb(0x4a86d8)), "yellow" => Some(rgb(0xe0c23c)), "pink" => Some(rgb(0xd860b0)), "cyan" => Some(rgb(0x4fc0c8)), "white" => Some(rgb(0xe6e6e6)), "grey" => Some(rgb(0x8d9399)), "black" => Some(rgb(0x1a1c1e)), _ => None };

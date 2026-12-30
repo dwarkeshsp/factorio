@@ -801,7 +801,7 @@ fn a_named_group_of_constants_is_shared_with_requests() {
     let mut s = hands();
     let (a, b, c) = (put(&mut s.g, "constant-combinator", 94, 95, 0), put(&mut s.g, "constant-combinator", 97, 95, 0), put(&mut s.g, "requester-chest", 100, 95, 0));
     let (plate, coal) = (it(&s.g, "iron-plate"), it(&s.g, "coal"));
-    s.g.edit_sections(c, |l| l.push(millwright::personal::Section { name: "Train".into(), on: true, asks: vec![millwright::personal::Ask { item: plate.item().unwrap(), min: 50, max: Some(80) }] }));
+    s.g.edit_sections(c, |l| l.push(millwright::personal::Section { times: 1000, name: "Train".into(), on: true, asks: vec![millwright::personal::Ask { item: plate.item().unwrap(), min: 50, max: Some(80) }] }));
     let group = |s: &Session, id: u32| match set_of(s, id).part { Part::Constant { groups, .. } => groups[0].clone(), _ => unreachable!() };
     // Typing a name that is in use brings what it holds.
     for x in [94, 97] {
@@ -971,4 +971,99 @@ fn the_electric_window_tells_what_is_made_and_held() {
     let list = s.g.s.player.history.held.values().next().unwrap().totals(0);
     assert_eq!(list.len(), 1); assert!(list[0].1 > 0);
     assert!(s.ui.facts(&s.g, s.g.s.world.get(pole).unwrap(), true).iter().any(|f| f.starts_with(&format!("Production {watts} of "))));
+}
+
+#[test]
+fn number_boxes_take_sums() {
+    use millwright::circuit_view::{number, sum};
+    for (t, n) in [("60*5", 300), ("3*7+7k", 7021), ("(2+3)*4", 20), ("7/2", 3), ("-7/2", -3), ("1.5k", 1500), ("2^10", 1024), ("2*-3", -6), ("10-4-3", 3), ("60*", 60), ("", 0), ("1/0", 0), ("9g", i32::MAX), ("0.1*30", 3), ("1/3*3", 1)] { assert_eq!(number(t), n, "{t}"); }
+    assert_eq!(sum("1.5", 1000), Some(1500));
+    // Typed in a window with the keys as they are.
+    let mut s = hands();
+    let l = put(&mut s.g, "small-lamp", 100, 95, 0); let c = put(&mut s.g, "iron-chest", 96, 95, 0); red(&mut s.g, l, c); s.run(1);
+    click(&mut s, 100, 95); tap(&mut s, Do::Enable);
+    tap(&mut s, Do::Spot(Spot::Right(At::Main)));
+    for k in ["6", "0", "shift+8", "shift+9", "2", "shift+=", "3", "shift+0", "k", "enter"] { key(&mut s, k); }
+    assert_eq!(set_of(&s, l).cond.right, Value::Num(300_000));
+}
+#[test]
+fn sums_and_multipliers_of_requests() {
+    let mut s = hands();
+    let c = put(&mut s.g, "requester-chest", 96, 95, 0); let plate = s.g.p.item("iron-plate"); let gear = s.g.p.item("iron-gear-wheel");
+    let ask = |item, min| millwright::personal::Ask { item, min, max: None };
+    s.g.edit_sections(c, |l| { l.push(millwright::personal::Section { name: "Build".into(), on: true, asks: vec![ask(plate, 40), ask(gear, 3)], times: 1000 }); l.push(millwright::personal::Section { name: "Less".into(), on: true, asks: vec![ask(plate, 30)], times: -1000 }); });
+    s.run(1); click(&mut s, 96, 95);
+    let find = |s: &Session, f: millwright::ui::Field| s.ui.scene(&s.g).iter().find_map(|e| match e { Elem::Field { r, field, .. } if *field == f => Some((r.x + r.w / 2, r.y + r.h / 2)), _ => None }).unwrap();
+    let q = find(&s, millwright::ui::Field::Times(1)); mouse(&mut s, &[], "left", q);
+    for k in ["2", ".", "5", "enter"] { key(&mut s, k); }
+    let want = |s: &Session| { let mut v: Vec<(Id, u32)> = s.g.s.world.get(c).unwrap().setup.wanted().iter().map(|a| (a.item, a.min)).collect(); v.sort(); v };
+    let mut now = vec![(plate, 70), (gear, 7)]; now.sort();
+    assert_eq!(want(&s), now, "2.5 times 40 less 30; 2.5 times 3 cut off");
+    // What two groups of one name hold is the same, the multiplier is each one's own.
+    let d = put(&mut s.g, "requester-chest", 99, 95, 0);
+    s.g.edit_sections(d, |l| l.push(millwright::personal::Section { name: "Build".into(), on: true, asks: vec![ask(plate, 50)], times: 1000 }));
+    assert_eq!(s.g.sections(c)[1].asks, vec![ask(plate, 50)]);
+    assert_eq!((s.g.sections(c)[1].times, s.g.sections(d)[1].times), (2500, 1000));
+}
+#[test]
+fn a_group_of_constants_has_a_multiplier_and_holds_a_signal_once() {
+    let mut s = hands();
+    let (a, b) = (v("A"), v("B"));
+    let c = constant(&mut s.g, 98, 95, &[(a, 5), (b, i32::MAX)]); let p = put(&mut s.g, "small-lamp", 100, 95, 0); red(&mut s.g, c, p); s.run(1);
+    click(&mut s, 98, 95);
+    let q = s.ui.scene(&s.g).iter().find_map(|e| match e { Elem::Field { r, field, .. } if *field == millwright::ui::Field::Circuit(Text::Times(0)) => Some((r.x + 10, r.y + 10)), _ => None }).unwrap();
+    mouse(&mut s, &[], "left", q); text(&mut s, "-2"); key(&mut s, "enter"); s.run(3);
+    assert_eq!(s.g.signals(p), Signals::of(&[(a, -10), (b, 2)]), "values wrap around");
+    // B is there already: a second one is refused.
+    choose(&mut s, Spot::Const(0, 2), "signal b", b); key(&mut s, "enter");
+    assert!(s.g.messages.iter().any(|m| m.0.contains("already in this group")));
+    let Part::Constant { groups, .. } = set_of(&s, c).part else { panic!() };
+    assert_eq!(groups[0].rows.iter().flatten().count(), 2);
+}
+#[test]
+fn guns_tell_of_the_open_magazine_and_flamethrowers_of_their_oil() {
+    let mut g = powered();
+    let (t, q) = (put(&mut g, "gun-turret", 100, 97, 0), probe(&mut g, 104, 97)); red(&mut g, t, q);
+    let m = g.p.item("firearm-magazine");
+    { let e = g.s.world.get_mut(t).unwrap(); e.slots[0] = Stack::new(m, 4); e.held = Stack::new(m, 7); }
+    change(&mut g, t, |c| c.set(Op::Ammo, true, None)); run(&mut g, 2);
+    assert_eq!(g.signals(q), Signals::of(&[(Sig::Item(m), 5)]));
+    let (f, tank, q) = (put(&mut g, "flamethrower-turret", 100, 90, 0), put(&mut g, "storage-tank", 102, 90, 0), probe(&mut g, 106, 93));
+    let _ = tank; red(&mut g, f, q); change(&mut g, f, |c| c.set(Op::Ammo, true, None)); run(&mut g, 1);
+    let oil = g.p.item("crude-oil"); let s = g.layout.seg_of.get(&(f, 0)).unwrap(); g.layout.segs[s].fluid = Some(oil); g.layout.segs[s].amount = g.layout.segs[s].cap / 2; run(&mut g, 2);
+    assert_eq!(g.signals(q).get(Sig::Item(oil)), 50);
+}
+#[test]
+fn both_kinds_of_condition_are_in_one_window() {
+    let mut s = hands();
+    let (i, c) = (put(&mut s.g, "inserter", 98, 95, 1), put(&mut s.g, "iron-chest", 96, 95, 0)); red(&mut s.g, i, c); s.run(1);
+    click(&mut s, 98, 95);
+    let r = s.ui.scene(&s.g).iter().find_map(|e| match e { Elem::Glyph { r, act, .. } if *act == Act::Circuit(Do::Page(1)) => Some(*r), _ => None }).unwrap();
+    mouse(&mut s, &[], "left", (r.x + 5, r.y + 5));
+    tap(&mut s, Do::Enable); tap(&mut s, Do::Robots);
+    number(&mut s, Spot::Right(At::Main), "4"); number(&mut s, Spot::Right(At::Stock), "9");
+    let k = set_of(&s, i);
+    assert!(k.enable && k.robots && k.cond.right == Value::Num(4) && k.stock.right == Value::Num(9));
+}
+#[test]
+fn a_panel_has_pictures_and_several_lines() {
+    let mut s = hands();
+    let p = put(&mut s.g, "display-panel", 98, 95, 0); s.run(1);
+    click(&mut s, 98, 95);
+    let q = s.ui.scene(&s.g).iter().find_map(|e| match e { Elem::Field { r, field, .. } if *field == millwright::ui::Field::Circuit(Text::Panel) => Some((r.x + 10, r.y + 10)), _ => None }).unwrap();
+    mouse(&mut s, &[], "left", q); text(&mut s, "low: "); key(&mut s, "escape");
+    let plate = it(&s.g, "iron-plate"); tap(&mut s, Do::Spot(Spot::Into(None))); tap(&mut s, Do::Tab(2)); key(&mut s, "ctrl+f"); text(&mut s, "iron plate"); tap(&mut s, Do::Sig(plate));
+    mouse(&mut s, &[], "left", q); key(&mut s, "enter"); text(&mut s, "second"); key(&mut s, "escape");
+    let Part::Panel(l) = set_of(&s, p).part else { panic!() };
+    assert_eq!(l.text, "low: [item=iron-plate]\nsecond");
+}
+#[test]
+fn a_steam_engine_tells_what_it_makes_and_could_make() {
+    let mut g = powered();
+    let e = put(&mut g, "steam-engine", 105, 90, 0); put(&mut g, "small-electric-pole", 104, 95, 0); run(&mut g, 1);
+    let s = g.layout.seg_of.get(&(e, 0)).unwrap(); let steam = g.p.steam;
+    { let q = &mut g.layout.segs[s]; q.fluid = Some(steam); q.amount = q.cap; q.hot = q.cap * millwright::heat::STEAM_J; }
+    let ui = millwright::ui::Ui::new(1280, 720);
+    let f = ui.facts(&g, g.s.world.get(e).unwrap(), true);
+    assert!(f.contains(&"Performance 0 kW".to_string()) && f.contains(&"Available performance 900 kW".to_string()), "{f:?}");
 }
