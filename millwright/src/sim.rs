@@ -332,6 +332,7 @@ impl Game {
         belts::step(&mut self.s.world, &mut self.layout);
         self.combat_tick();
         self.robots_tick();
+        self.squad_tick();
         if self.s.world.tick % 3600 == 0 {
             let st = &mut self.s.stats;
             st.value_by_minute.push(st.value);

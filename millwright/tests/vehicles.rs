@@ -456,3 +456,68 @@ fn a_fixed_seed_gives_the_same_ride() {
     let ride = || { let mut g = flat(); let id = drive(&mut g, "car", "coal"); for y in 0..30 { put(&mut g, "tree", C + 20 + y, C + y % 5 - 2, 0); } g.s.player.keys = [true, false, false, false]; for t in 0..600 { g.s.player.keys[1] = t % 50 < 7; g.tick(); } let c = g.car(id).unwrap(); (c.x, c.y, c.heading, c.speed, c.harm) };
     assert_eq!(ride(), ride());
 }
+
+// ---- personal roboports ----
+
+fn builder(g: &mut Game, robots: u32) { suit(g, "power-armor-mk2", &[("fission-reactor-equipment", 2), ("personal-roboport-equipment", 1), ("battery-mk2-equipment", 2)]); give(g, "construction-robot", robots); run(g, 60 * 12); }
+fn ghosts(g: &mut Game, e: &str, n: i32) { let id = g.p.ent(e); for k in 0..n { let (x, y) = (C + 3 + k % 5, C - 5 + k / 5); let e = Ent { p: id, x, y, w: 1, h: 1, ..Ent::default() }; let k = g.as_ghost(&e); g.leave_ghost(k); } }
+#[test]
+fn a_personal_roboport_builds_from_the_inventory() {
+    let mut g = flat();
+    builder(&mut g, 15);
+    let chest = give(&mut g, "iron-chest", 12);
+    ghosts(&mut g, "iron-chest", 20);
+    run(&mut g, 11);
+    assert_eq!(g.s.garage.squad.len(), 10, "ten at a time");
+    run(&mut g, 60 * 30);
+    assert_eq!(g.s.world.iter().filter(|e| g.p.ents[e.p as usize].id == "iron-chest").count(), 12, "as many as there were chests");
+    assert_eq!(g.s.player.plans.ghosts.len(), 8);
+    assert!(g.s.garage.squad.is_empty());
+    let r = g.p.item("construction-robot");
+    assert_eq!(g.s.player.count(r), 15, "all back"); assert_eq!(g.s.player.count(chest), 0);
+}
+#[test]
+fn a_personal_roboport_switched_off_sends_nobody() {
+    let mut g = flat();
+    builder(&mut g, 5);
+    give(&mut g, "iron-chest", 12);
+    g.s.garage.port_off = true;
+    ghosts(&mut g, "iron-chest", 5);
+    run(&mut g, 120);
+    assert!(g.s.garage.squad.is_empty());
+}
+#[test]
+fn personal_roboport_areas_add_up_like_the_wiki_says() {
+    let mut g = flat();
+    let i = g.p.item("power-armor-mk2"); g.wear(i);
+    let r = g.p.item("personal-roboport-equipment");
+    for (n, side) in [30, 42, 52, 60, 67, 73, 79, 85, 90].iter().enumerate() { g.grid_fill(GridOf::Suit, r, 1); let k = g.port_of(&g.s.garage.suit); assert_eq!(k, (10 * (n as u32 + 1), *side, 2 * (n as u32 + 1))); }
+}
+#[test]
+fn personal_robots_clear_trees_and_mend_the_tank() {
+    let mut g = flat();
+    builder(&mut g, 5);
+    give(&mut g, "repair-pack", 20);
+    let t = put(&mut g, "tree", C + 5, C + 5, 0);
+    let e = g.s.world.get(t).unwrap().clone(); g.s.player.plans.decon.insert(t, (e.p, e.x, e.y));
+    let tank = g.p.item("tank"); let id = g.add_car(tank, C * T - 6 * T, C * T, 0);
+    g.hurt_car(id, Harm::Explosion, 300_000);
+    run(&mut g, 60 * 60);
+    assert!(g.s.world.get(t).is_none());
+    assert!(g.s.player.count(g.p.item("wood")) > 0);
+    assert_eq!(g.car(id).unwrap().harm, 0);
+    assert!(g.s.garage.squad.is_empty());
+}
+#[test]
+fn a_spidertron_builds_with_its_own_roboport() {
+    let mut g = flat();
+    let i = g.p.item("spidertron");
+    let id = g.add_car(i, C * T, C * T, 0);
+    for (e, n) in [("fission-reactor-equipment", 1), ("personal-roboport-mk2-equipment", 1)] { let e = g.p.item(e); assert_eq!(g.grid_fill(GridOf::Car(id), e, n).1, n); }
+    let (r, c) = (g.p.item("construction-robot"), g.p.item("iron-chest")); g.load_car(id, r, 10, true); g.load_car(id, c, 10, true);
+    run(&mut g, 60 * 15);
+    ghosts(&mut g, "iron-chest", 10);
+    run(&mut g, 60 * 20);
+    assert!(g.s.player.plans.ghosts.is_empty());
+    assert_eq!(g.car(id).unwrap().count(r), 10);
+}

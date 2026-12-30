@@ -27,6 +27,7 @@ pub mod score;
 pub mod session;
 pub mod sim;
 pub mod ui;
+pub mod squad;
 pub mod vehicle_view;
 pub mod vehicles;
 pub mod view;

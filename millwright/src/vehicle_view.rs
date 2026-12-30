@@ -391,6 +391,9 @@ pub fn over(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         // Why it stands still.
         if g.make(c.item) != Some(Make::Spider) && g.driven() == Some(c.id) && c.energy <= 0 && c.fuel.iter().all(|s| s.n == 0) { let t = "Out of fuel"; let w = cv.text_width(t, 12, true); cv.text_o(q.0 as i32 - w / 2, q.1 as i32 - z * 3 / 2, t, 12, rgb(0xffb45a)); }
     }
+    // How far the player's own robots work, while something is being planned.
+    use crate::plans::Tool;
+    if !matches!(g.s.player.tool, Tool::None | Tool::Artillery | Tool::Spider | Tool::Zap) { for ((x, y), side) in g.squad_areas() { let q = at(x, y); let n = (side as f32 * u) as i32; cv.frame(q.0 as i32 - n / 2, q.1 as i32 - n / 2, n, n, 2, [120, 230, 140, 170]); } }
     let picked = &g.s.garage.picked;
     let remote = g.s.player.tool == crate::plans::Tool::Spider;
     for c in g.s.garage.cars.iter().filter(|c| picked.contains(&c.id)) {
