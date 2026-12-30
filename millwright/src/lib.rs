@@ -27,6 +27,7 @@ pub mod ordnance;
 pub mod ordnance_view;
 pub mod overlay;
 pub mod pack;
+pub mod params;
 pub mod pedia;
 pub mod personal;
 pub mod plans;

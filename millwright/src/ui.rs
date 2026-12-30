@@ -19,7 +19,7 @@ pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32)
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 /// What the item selection window is choosing for.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), Answer(usize), /** The one thing a slot of the inventory is kept for, and the picture on a tag. */ Slot(usize), Tag, Trunk(usize) }
+pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask, SheetIcon(usize), /** The one thing a slot of the inventory is kept for, and the picture on a tag. */ Slot(usize), Tag, Trunk(usize) }
 /// The text box being typed in.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Field { Search, Name, Amount, Most, Group(usize), /** The name of a sheet of the library, a string, and the boxes of a blueprint that asks. */ Title(usize), Text, ParamName(usize), ParamVar(usize), ParamRule(usize), Answer(usize), Rail(crate::train_ui::Box_), Circuit(crate::circuit_view::Text), /** The name of a save, and the number of a new map. */ File, Seed, /** The settings of a map as text. */ Exchange }
@@ -570,6 +570,7 @@ impl Ui {
         else if self.more.rail.menu.is_some() || (matches!(self.open, Open::Coach(_) | Open::Trains) && self.under(g).is_some()) { self.rail_scroll(g, -n); }
         else if matches!(self.open, Open::Entity(_)) && self.under(g).is_some() && self.circuit_scroll(g, -n) {}
         else if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
+        else if self.open == Open::Draft && self.more.params && self.pick.is_none() { self.param_scroll(g, -n); }
         else if self.open == Open::Library && self.pick.is_none() { let n0 = g.s.player.plans.sheets_in(self.more.folder).len() as i32; self.rows[0] = (self.rows[0] - n).clamp(0, ((n0 + 6) / 7 - 3).max(0)); }
         else if self.pick.is_none() && self.under(g).is_some() && match self.open { Open::Character => self.more.page == 1, Open::Car(_) => self.asker().is_some(), Open::Entity(id) => g.s.world.get(id).and_then(|e| g.p.ents[e.p as usize].role).map_or(false, |r| r.asks()), _ => false } { self.move_groups(g, -n); }
         else if self.shift && self.alt_down && self.under(g) == Some(Act::Small) { self.alt_used = true; self.more.small = (self.more.small + n).clamp(-1, 2); }
@@ -741,7 +742,7 @@ impl Ui {
                 Some(Pick::Only(k)) => if let Some(e) = e { let l = &mut g.decon_of(self.more.planner).only; if k < l.len() { l[k] = e; } else { l.push(e); } },
                 Some(Pick::From(k)) => { let to = e.and_then(|e| better(&p, e)).and_then(|e| p.ents[e as usize].item); let l = g.pairs_of(self.more.planner); if k < l.len() { l[k] = (i, to); } else { l.push((i, to)); } }
                 Some(Pick::To(k)) => if let Some(r) = g.pairs_of(self.more.planner).get_mut(k) { r.1 = Some(i); },
-                Some(Pick::SheetIcon(_) | Pick::Answer(_)) => self.lib_choose(g, i),
+                Some(Pick::SheetIcon(_)) => self.lib_choose(g, i),
                 Some(Pick::Set(k)) => if let Open::Entity(id) = self.open {
                     let one = g.s.world.get(id).map_or(false, |e| p.ents[e.p as usize].kind == Kind::Splitter);
                     g.adjust(id, |s| { if one && s.prio[1] == 0 { s.prio[1] = -1; } s.filters.retain(|x| *x != i); if k < s.filters.len() { s.filters[k] = i; } else { s.filters.push(i); } });

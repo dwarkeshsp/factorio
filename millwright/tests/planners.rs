@@ -88,3 +88,56 @@ fn the_deconstruction_planner_has_thirty_slots_for_floors() {
     let n = s.ui.scene(&s.g).iter().filter_map(|e| e.target()).filter(|t| matches!(t.1, Act::Filter(k) if k >= 100)).count();
     assert_eq!(n, 30);
 }
+#[test]
+fn a_blueprint_asks_for_signals_conditions_numbers_and_pictures_in_names() {
+    use millwright::{circuits::*, dispatch::Halt, library::Lib, train_ui::Rail};
+    let mut s = field();
+    let p = s.g.p.clone();
+    let (iron, copper, a, b) = (p.item("iron-plate"), p.item("copper-plate"), Sig::virt("A"), Sig::virt("B"));
+    let c = put(&mut s, "constant-combinator", 1, 1, 0); let m = put(&mut s, "arithmetic-combinator", 2, 1, 0); let l = put(&mut s, "small-lamp", 3, 1, 0); let t = put(&mut s, "train-stop", 4, 1, 0);
+    let on = |s: &mut Session, id: u32, c: Circuit| s.g.s.world.get_mut(id).unwrap().setup.circuit = Some(Box::new(c));
+    on(&mut s, c, Circuit { part: Part::Constant { on: true, groups: vec![Group { rows: vec![Some((Sig::Item(iron), -5)), None, Some((a, 10))], ..Default::default() }] }, ..Default::default() });
+    on(&mut s, m, Circuit { part: Part::Arith(Arith { a: Value::Sig(EACH), sum: Sum::Times, b: Value::Num(10), out: Some(a), ..Default::default() }), ..Default::default() });
+    on(&mut s, l, Circuit { enable: true, cond: Cond::new(a, Cmp::More, Value::Num(70)), ..Default::default() });
+    s.g.s.world.get_mut(t).unwrap().setup.stop = Some(Box::new(Halt { name: "Load [item=iron-plate]".into(), limit: Some(3), ..Halt::fresh(0) }));
+    key(&mut s, "alt+b"); drag(&mut s, &[], "left", &[(0, 0), (6, 3)]);
+    let d = s.ui.draft.clone().unwrap();
+    assert_eq!(d.askable(&p), [Asked::Item(iron), Asked::Count(-5), Asked::Count(3), Asked::Count(10), Asked::Count(70), Asked::Virt(match a { Sig::Virt(v) => v, _ => 0 })]);
+    // Ask for the plate, for the number that stands in two places, and for the signal.
+    let lib = |s: &mut Session, l: Lib| press(s, |k| k == Act::Lib(l), false);
+    lib(&mut s, Lib::Params); lib(&mut s, Lib::Param(0)); lib(&mut s, Lib::Param(3)); lib(&mut s, Lib::Param(5)); show(&mut s, "asks");
+    press(&mut s, |k| k == Act::SaveDraft, false);
+    for id in [c, m, l, t] { s.g.s.world.remove(id); }
+    click(&mut s, &[], "left", 4, 2); show(&mut s, "answers");
+    lib(&mut s, Lib::Answer(0)); key(&mut s, "ctrl+f"); word(&mut s, "copper plate"); press(&mut s, |k| k == Act::Rail(Rail::Sign(Sig::Item(copper))), false);
+    press(&mut s, |k| k == Act::Focus(Field::Answer(1)), false); for k in ["ctrl+a", "4", "4", "enter"] { key(&mut s, k); }
+    lib(&mut s, Lib::Answer(2)); press(&mut s, |k| k == Act::Rail(Rail::Signs), false); show(&mut s, "sign"); press(&mut s, |k| k == Act::Rail(Rail::Sign(b)), false);
+    lib(&mut s, Lib::Build);
+    let of = |s: &Session, id: &str| s.g.s.player.plans.ghosts.values().find(|g| p.ents[g.p as usize].id == id).unwrap().set.setup.clone();
+    let part = |s: &Session, id: &str| of(s, id).circuit.unwrap().part;
+    let Part::Constant { groups, .. } = part(&s, "constant-combinator") else { panic!() };
+    assert_eq!(groups[0].rows, [Some((Sig::Item(copper), -5)), None, Some((b, 44))]);
+    let Part::Arith(x) = part(&s, "arithmetic-combinator") else { panic!() };
+    assert_eq!((x.a, x.b, x.out), (Value::Sig(EACH), Value::Num(44), Some(b)));
+    assert_eq!(of(&s, "small-lamp").circuit.unwrap().cond, Cond::new(b, Cmp::More, Value::Num(70)));
+    assert_eq!(of(&s, "train-stop").stop.unwrap().name, "Load [item=copper-plate]");
+}
+#[test]
+fn a_long_list_of_parameters_scrolls() {
+    use millwright::library::Lib;
+    let mut s = field();
+    let p = s.g.p.clone();
+    let c = put(&mut s, "requester-chest", 2, 2, 0);
+    for (k, i) in ["iron-plate", "copper-plate", "coal", "stone", "steel-plate", "pipe"].iter().enumerate() { s.g.s.world.get_mut(c).unwrap().setup.asks.push((p.item(i), 100 + k as u32)); }
+    key(&mut s, "alt+b"); drag(&mut s, &[], "left", &[(1, 1), (3, 3)]);
+    press(&mut s, |k| k == Act::Lib(Lib::Params), false);
+    for _ in 0..20 { s.event(&Event::Scroll { up: false }); }
+    press(&mut s, |k| k == Act::Lib(Lib::Param(11)), false);
+    assert_eq!(s.ui.draft.as_ref().unwrap().params[0].what, Asked::Count(105));
+}
+#[test]
+fn every_signal_can_stand_in_a_name() {
+    use millwright::{circuits::*, train_ui::*};
+    let p = millwright::proto::Protos::base();
+    for v in 0..VIRTUAL.len() as u8 { let b = bits(&p, &format!("a{}b", token(&p, Sig::Virt(v)))); assert!(matches!(&b[..], [Bit::Text(_), Bit::Sign(Sig::Virt(k)), Bit::Text(t)] if *k == v && t == "b"), "{}", VIRTUAL[v as usize].0); }
+}
