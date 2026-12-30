@@ -56,3 +56,13 @@ fn a_notice_waits_for_a_player_who_only_waits() {
     s.event(&Event::Wait { ticks: 10700 }); assert!(shown(&mut s));
     s.event(&Event::Wait { ticks: 200 }); assert!(!shown(&mut s));
 }
+#[test]
+fn a_world_without_enemies_shows_no_nests() {
+    let nests = |enemies: bool| {
+        let mut s = Session::planned(RULES, 1, &format!(r#"{{"enemies":{enemies}}}"#)).unwrap();
+        s.run(120);
+        s.g.s.world.ents.iter().flatten().filter(|e| s.g.p.combat.nest_of[e.p as usize].is_some() || s.g.p.combat.worm_of[e.p as usize].is_some()).count()
+    };
+    assert_eq!(nests(false), 0);
+    assert!(nests(true) > 0);
+}

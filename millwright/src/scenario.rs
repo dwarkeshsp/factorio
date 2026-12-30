@@ -81,6 +81,8 @@ pub fn begin(s: &mut Session, text: &str) -> Result<(), String> {
     let plan: Plan = serde_json::from_str(text).map_err(|e| format!("plan: {e}"))?;
     // Nothing attacks while the past is played out, nor afterwards unless the plan asks for it.
     s.g.s.combat.calm = true;
+    // Where nothing will ever attack there are no nests either: a player who sees one plans around it.
+    if !plan.enemies { crate::combat::no_nests(&mut s.g.s.world, &s.g.p); s.g.s.combat = crate::combat::Combat { calm: true, ..Default::default() }; s.g.s.world.version += 1; }
     for step in plan.setup { prepare(s, step)?; }
     s.g.s.combat.calm = !plan.enemies;
     if plan.enemies { crate::combat::make_room(&mut s.g.s.world, &s.g.p); s.g.s.world.version += 1; }

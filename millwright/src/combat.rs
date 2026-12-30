@@ -251,6 +251,12 @@ pub fn make_room(w: &mut World, p: &Protos) {
     for id in out { w.remove(id); }
 }
 
+/// A map without enemies.
+pub fn no_nests(w: &mut World, p: &Protos) {
+    let out: Vec<u32> = w.ents.iter().flatten().filter(|e| matches!(p.ents[e.p as usize].kind, Kind::Nest | Kind::Worm)).map(|e| e.id).collect();
+    for id in out { w.remove(id); }
+}
+
 // ---- the running game ----
 
 impl Game {
