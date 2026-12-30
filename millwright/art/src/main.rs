@@ -3,6 +3,7 @@
 mod ground;
 mod models;
 mod solid;
+mod trains;
 use solid::*;
 use std::io::Write;
 use std::sync::{atomic::{AtomicUsize, Ordering}, Mutex};

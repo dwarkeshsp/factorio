@@ -30,6 +30,7 @@ pub mod scenario;
 pub mod score;
 pub mod session;
 pub mod sim;
+pub mod train_ui;
 pub mod train_view;
 pub mod trains;
 pub mod terrain;

@@ -19,7 +19,7 @@ const HUNGER: i64 = 10_000;
 /// The top speed on coal or wood: 1.2 tiles a tick, 259.2 km/h.
 pub const TOP: i64 = FX * 12 / 10;
 /// Slots of shells in an artillery wagon, all in one stack.
-const SHELLS: u32 = 100;
+pub const SHELLS: u32 = 100;
 pub const PAINT: [u8; 3] = [234, 60, 12];
 /// The colors a train or a stop can be painted.
 pub const PAINTS: [[u8; 3]; 12] = [PAINT, [240, 150, 30], [242, 212, 48], [120, 190, 60], [40, 150, 90], [50, 180, 180], [60, 130, 220], [70, 80, 190], [150, 90, 200], [222, 110, 170], [225, 225, 222], [70, 74, 80]];
@@ -480,7 +480,7 @@ impl Game {
         self.touch_train(id);
         Some(i)
     }
-    fn touch_train(&mut self, car: u32) { let t = self.s.world.tick; if let Some(t2) = self.s.trains.list.iter_mut().find(|t| t.cars.iter().any(|c| c.id == car)) { t2.moved = t; } }
+    pub fn touch_train(&mut self, car: u32) { let t = self.s.world.tick; if let Some(t2) = self.s.trains.list.iter_mut().find(|t| t.cars.iter().any(|c| c.id == car)) { t2.moved = t; } }
 
     /// The fluid wagon at a pump's end, if one of its three tanks is there and no other pump has it.
     pub fn hose(&mut self, pump: u32, out: bool) -> Option<u32> {
@@ -641,6 +641,14 @@ impl Game {
             for r in n.into_iter().rev() { let mut v = w.clone(); v.push(r); open.push(v); }
         }
         out
+    }
+    /// Where up to `n` cars of a train would stand at a stop put here, the first of them the locomotive.
+    pub fn stands_at(&self, (x, y, dir): (i32, i32, u8), n: i64) -> Vec<Spot> {
+        let (s, px, py, rev, _) = stop_piece(x, y, dir);
+        let Some(id) = self.s.world.rail_at(s, px, py).filter(|i| self.net.at.contains_key(i)) else { return vec![] };
+        let Some(way) = self.reach_out(&[(id, !rev)], (SPACING * n) * FX).into_iter().min_by_key(|w| w.iter().map(|r| self.net.bear(*r).abs()).sum::<i32>()) else { return vec![] };
+        let total = self.net.total(&way);
+        (0..n).map(|k| (SPACING * k + HALF) * FX).take_while(|d| d + HALF * FX <= total).map(|d| self.spot_at(&way, d, 0)).collect()
     }
     /// Put the car in the hand on the track.
     pub fn place_car(&mut self) -> bool {

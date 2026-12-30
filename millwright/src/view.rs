@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 pub type Pic = Rc<(Sprite, Shade)>;
 #[derive(Default)]
-pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, creatures: HashMap<(u8, u8, u8, i32), Pic>, pub rails: HashMap<(u8, u8, i32), Rc<Sprite>> }
+pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, pub cars: HashMap<(String, [u8; 3], i32), Pic>, creatures: HashMap<(u8, u8, u8, i32), Pic>, pub rails: HashMap<(u8, u8, i32), Rc<Sprite>> }
 
 impl Sprites {
     pub fn creature(&mut self, q: &crate::combat::UnitP, kind: u8, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((kind, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::creature(q, face, step, z))).clone() }
@@ -122,7 +122,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             Kind::Tree => (hash(3, e.x, e.y) % 8) as u8, Kind::Rock => (hash(3, e.x, e.y) % 4) as u8, Kind::Silo => (e.phase >= Game::PARTS) as u8, Kind::Turret => e.phase as u8, Kind::Laser => ((e.phase + 1) / 2 % 8) as u8, _ => if e.flip { e.dir + 4 } else { e.dir },
         };
         let frame = if q.kind == Kind::Flame { combat_view::sweep(e) } else if on && q.kind != Kind::Laser { ph } else { 0 };
-        (e, sp.entity(p, e.p, pose, frame, on || q.kind.guard(), z))
+        (e, if q.kind == Kind::TrainStop { crate::train_view::stop_pic(sp, e, z) } else { sp.entity(p, e.p, pose, frame, on || q.kind.guard(), z) })
     }).collect();
     solid.sort_by_key(|(e, _)| (e.y + e.h, e.x));
     for (e, s) in &solid { let (sx, sy) = at(e.x, e.y); cv.cast(&s.1, sx, sy); }
@@ -144,7 +144,8 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let pic = sp.person(g.s.player.face % 8, if g.s.player.walking { (w.tick / 3 % 8) as u8 } else { 9 }, z);
     let feet = (ui.w / 2 - z / 2, ui.h / 2 - z / 2);
     let mut walkers = combat_view::walkers(sp, g, ui);
-    if g.s.player.down.is_none() { walkers.push((g.s.player.y, pic, feet.0, feet.1)); }
+    walkers.extend(crate::train_view::cars(sp, g, ui));
+    if g.s.player.down.is_none() && !g.riding() { walkers.push((g.s.player.y, pic, feet.0, feet.1)); }
     walkers.sort_by_key(|k| k.0);
     for k in &walkers { cv.cast(&k.1 .1, k.2, k.3); }
     cv.settle();
@@ -194,8 +195,10 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         for e in &list { let q = &p.ents[e.p as usize]; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); let on = e.status == Status::Working || e.status == Status::LowPower;
             let l = match q.kind { Kind::Furnace | Kind::Boiler => (3.2, 0.6), Kind::Lab => (3.6, 0.5), Kind::Lamp => (6.5, 0.95), Kind::Assembler | Kind::Drill | Kind::Pumpjack | Kind::Silo => (2.6, 0.22), _ => continue };
             if on { lights.push((c.0 as f32, c.1 as f32, l.0 * u, l.1)); } }
+        crate::train_view::beams(g, ui, &mut lights);
         cv.night(dark, &lights);
     }
+    crate::train_view::above(cv, sp, g, ui);
     // What each machine makes, and what is wrong with it.
     for e in &list {
         let q = &p.ents[e.p as usize];
@@ -264,6 +267,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let just_built = w.at(x, y).map_or(false, |o| o.p == e && (o.x, o.y) == (x, y));
         if let (Some(why), false) = (g.problem_text(), just_built) { let tw = cv.text_width(&why, 12, true); let up = if q.kind == Kind::Inserter && dir % 2 == 0 { q.range * z } else { 0 }; let (wx, wy) = ((sx + gw * z / 2 - tw / 2).max(8), (sy - up - 24).max(6)); cv.rect(wx - 5, wy - 2, tw + 10, 20, [18, 22, 26, 215]); cv.text(wx, wy, &why, 12, true, rgb(0xff9a8c)); }
     } else if over_world && g.track_in_hand().is_some() { crate::train_view::hand(cv, sp, g, ui);
+    } else if over_world && g.car_in_hand().is_some() { crate::train_view::hand_car(cv, sp, g, ui);
     } else if let (Some(i), true) = (g.paving(), over_world) {
         let (x, y, n) = g.brush();
         let bad = g.paving_problem();
@@ -340,7 +344,7 @@ fn probe(p: Id, x: i32, y: i32, dir: u8) -> Ent { Ent { p, x, y, dir, entrance: 
 
 /// Bare ground on the map. Smog reddens only this, so that ore, water and machines keep the colors they are known by.
 const LAND: C = [0x77, 0x80, 0x4d, 255];
-fn map_color(g: &Game, x: i32, y: i32) -> C { if g.s.world.is_charted(x, y) { let c = plain_color(g, x, y); if c == LAND { combat_view::haze(g, x, y, c) } else { c } } else { rgb(0x0c0e10) } }
+pub fn map_color(g: &Game, x: i32, y: i32) -> C { if g.s.world.is_charted(x, y) { let c = plain_color(g, x, y); if c == LAND { combat_view::haze(g, x, y, c) } else { c } } else { rgb(0x0c0e10) } }
 /// The oil well whose mark on the map, three tiles across, covers this tile.
 fn well_by(g: &Game, x: i32, y: i32) -> Option<(i32, i32)> {
     (0..9).map(|k| (x + k % 3 - 1, y + k / 3 - 1)).find(|q| World::ix(q.0, q.1).map_or(false, |i| { let o = g.s.world.ore[i]; o.n > 0 && o.item == g.p.crude }))
@@ -363,6 +367,7 @@ fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
     cv.rect(x - 3, y - 3, n + 6, n + 6, EDGE);
     let v = &sp.small_map.as_ref().unwrap().1;
     for j in 0..n { for i in 0..n { cv.dot(x + i, y + j, v[(j * n + i) as usize]); } }
+    { let was = cv.clip; cv.clip = (x, y, x + n, y + n); let (ox, oy) = (g.s.player.x, g.s.player.y); crate::train_view::on_map(cv, g, &|a, b| (x + n / 2 + (a - ox).div_euclid(T), y + n / 2 + (b - oy).div_euclid(T)), 1, false, None); cv.clip = was; }
     for (t, c, s) in combat_view::dots(g) { let (i, j) = ((t.0 - px + n / 2).clamp(0, n - 1), (t.1 - py + n / 2).clamp(0, n - 1)); if s < 7 && (i, j) != (t.0 - px + n / 2, t.1 - py + n / 2) { continue; } cv.rect((x + i - s / 2).max(x), (y + j - s / 2).max(y), s, s, c); }
     cv.rect(x + n / 2 - 2, y + n / 2 - 2, 5, 5, EDGE);
     cv.rect(x + n / 2 - 1, y + n / 2 - 1, 3, 3, rgb(0xffffff));
@@ -371,6 +376,7 @@ pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let z = ui.map
 fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
     crate::robot_view::map(cv, g, ui);
+    { let z = ui.map_zoom; let mid = (g.s.player.x - ui.map_pan.0, g.s.player.y - ui.map_pan.1); crate::train_view::on_map(cv, g, &|x, y| (ui.w / 2 + ((x - mid.0) * z).div_euclid(T), ui.h / 2 + ((y - mid.1) * z).div_euclid(T)), z, z >= 2, g.s.trains.rider.and_then(|c| g.car_at(c)).map(|x| x.0.id)); }
     crate::ordnance_view::map(cv, g, ui);
     let z = ui.map_zoom;
     let (cx, cy) = (ui.w / 2 + ui.map_pan.0 * z / T, ui.h / 2 + ui.map_pan.1 * z / T);

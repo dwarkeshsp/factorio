@@ -653,5 +653,6 @@ pub fn all(icons: &[(String, String, u32)]) -> Jobs {
     for (t, n) in ["small", "medium", "big", "behemoth"].iter().enumerate() { beast(format!("{n}-dead"), [1.0, 1.0, 1.8, 2.5][t], 0.4, dead(t)); } beast("fallen".into(), 1.0, 0.5, fallen());
     for k in 0..8 { put(&mut j, format!("decal:{k}"), 1.0, 1.0, 0.6, decal(k)); }
     for (id, kind, c) in icons { if let Some(s) = item(kind, *c) { j.push(Job { key: format!("item:{id}"), w: 1.0, h: 1.0, top: 1.0, s, shadow: false, scale: 1.0 }); } }
+    crate::trains::all(&mut j);
     j
 }

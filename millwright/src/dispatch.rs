@@ -509,9 +509,11 @@ impl Game {
     }
     pub fn train_groups(&self) -> BTreeMap<String, usize> { let mut m = BTreeMap::new(); for t in &self.s.trains.list { if let Some(g) = &t.group { *m.entry(g.clone()).or_insert(0) += 1; } } m }
     /// A stop on the open track, for once: it goes there next and waits five seconds.
-    pub fn send_to_spot(&mut self, id: u32, j: Joint) {
+    pub fn send_to_spot(&mut self, id: u32, j: Joint) { self.send_to(id, Place::Spot(j)); }
+    /// The same for a stop: once, and before anything else.
+    pub fn send_to(&mut self, id: u32, to: Place) {
         let Some(t) = self.train_mut(id) else { return };
-        t.extra.insert(0, Order { to: Place::Spot(j), waits: vec![Term { or: false, what: What::Time(5) }] });
+        t.extra.insert(0, Order { to, waits: vec![Term { or: false, what: What::Time(5) }] });
         let e = std::mem::take(&mut t.extra);
         self.set_auto(id, true);
         if let Some(t) = self.train_mut(id) { t.extra = e; }
@@ -530,6 +532,10 @@ impl Game {
         let fix = |o: &mut Order| if o.to == Place::Named(old.clone()) { o.to = Place::Named(name.into()); };
         for t in &mut self.s.trains.list { t.plan.orders.iter_mut().for_each(fix); t.extra.iter_mut().for_each(fix); }
         for i in self.s.trains.interrupts.values_mut() { i.orders.iter_mut().for_each(fix); }
+    }
+    /// What a stop is doing, in words.
+    pub fn stop_status(&self, id: u32) -> String {
+        match self.lamps(id) { Lamps::Broken => "Not beside a track".into(), Lamps::Closed => "Switched off".into(), Lamps::Here => "A train is here".into(), Lamps::Coming => "A train is on its way".into(), Lamps::Free => "No train is coming".into() }
     }
     /// What a train is doing, in words.
     pub fn train_status(&self, t: &Train) -> String {

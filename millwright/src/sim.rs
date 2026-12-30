@@ -716,6 +716,7 @@ impl Game {
     /// What a machine is doing, naming what it waits for or what is in its way.
     pub fn status_text(&self, e: &Ent) -> String {
         let p = &self.p;
+        if p.ents[e.p as usize].kind == Kind::TrainStop { return self.stop_status(e.id); }
         let net = self.layout.net.get(e.id as usize).copied().unwrap_or(-1);
         if e.status == Status::LowPower && net >= 0 {
             if let Some((need, can)) = self.s.power.get(net as usize) {

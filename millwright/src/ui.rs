@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 pub const ZOOMS: [i32; 8] = [6, 8, 12, 16, 24, 32, 48, 64];
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory }
+pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory, /** A locomotive or wagon. */ Car(u32), Trains }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 /// What the item selection window is choosing for.
@@ -21,7 +21,7 @@ pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask }
 /// The text box being typed in.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Field { Search, Name, Amount, Most, Group(usize) }
+pub enum Field { Search, Name, Amount, Most, Group(usize), Rail(crate::train_ui::Box_) }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Glyph { Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
@@ -36,6 +36,8 @@ pub enum Act {
     /// A chest's requests: a slot, more or fewer, and the two switches.
     Ask(usize, usize), AskMore(i32), Buffers, Rid,
     Own(crate::personal::Own),
+    /// Anything in the windows of trains and stops.
+    Rail(crate::train_ui::Rail),
 }
 pub enum Elem {
     Panel { r: R, title: String },
@@ -55,6 +57,10 @@ pub enum Elem {
     /// A live picture of a machine.
     Portrait { r: R, id: u32 },
     Box { r: R, c: C },
+    /// Words with pictures of items and signals among them, cut off at the right side.
+    Rich { r: R, size: u8, bold: bool, text: String, c: C },
+    /// The map in a train's window.
+    RailMap { r: R },
     TechCard { r: R, t: usize, sel: bool },
     Line { x0: i32, y0: i32, x1: i32, y1: i32, c: C },
     Area { r: R, act: Act },
@@ -88,6 +94,7 @@ pub struct More {
     pub page: u8,
     /// The group of requests the chosen request is in, and the group for which the list of names is open.
     pub section: usize, pub names: Option<usize>,
+    pub rail: crate::train_ui::RailUi,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Ui {
@@ -132,7 +139,7 @@ pub const S: i32 = 40;
 
 /// Tabs of the crafting window, in order.
 pub const TABS: [(&str, &str); 5] = [("logistics", "Logistics"), ("production", "Production"), ("intermediate", "Products"), ("combat", "Combat"), ("fluid", "Fluids")];
-pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Pad | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter | Kind::Laser | Kind::Flame | Kind::Turret | Kind::Artillery | Kind::Roboport | Kind::Reactor | Kind::Exchanger | Kind::Turbine) }
+pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Pad | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter | Kind::Laser | Kind::Flame | Kind::Turret | Kind::Artillery | Kind::Roboport | Kind::Reactor | Kind::Exchanger | Kind::Turbine | Kind::TrainStop) }
 
 /// Pipes and tanks: their window can empty them. With something to build in hand, a click on a pipe goes on building.
 pub fn holds_fluid(k: Kind) -> bool { matches!(k, Kind::Pipe | Kind::PipeGround | Kind::Tank) }
@@ -165,7 +172,10 @@ impl Ui {
             Open::Map => { v.push(Elem::Area { r: R::new(0, 0, w, h), act: Act::MapArea }); v.push(Elem::Label { x: 14, y: 10, size: 14, bold: true, text: "Map. Drag to move, scroll to zoom, M or E to close".into(), c: TEXT }); }
             Open::Stats => self.stats(g, &mut v), Open::Power(id) => self.power(g, id, &mut v),
             Open::Help => self.help(&mut v), Open::Victory => self.victory(g, &mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v),
+            Open::Car(id) => if g.car(id).is_some() { let (ax, ay) = self.place(868, crate::train_ui::HEIGHT); if self.more.rail.map { self.map_panel(ax, ay, &mut v); } else { self.inventory(g, ax, ay, &mut v, "Inventory"); } self.car_window(g, id, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); },
+            Open::Trains => self.trains_window(g, &mut v),
         }
+        self.rail_menu(g, &mut v);
         if self.pick.is_some() { self.picker(g, &mut v); }
         v
     }
@@ -247,7 +257,7 @@ impl Ui {
         let lx = x + 14;
         c.push(Elem::Portrait { r: R::new(lx, y + 44, 104, 104), id });
         let on_belt = q.kind == Kind::Splitter;
-        c.push(Elem::Box { r: R::new(lx + 118, y + 49, 9, 9), c: if e.status.bad() || e.status == Status::Marked { BAD } else if on_belt || e.status == Status::Working || matches!(q.kind, Kind::Pipe | Kind::PipeGround) || (q.kind == Kind::Tank && crate::layout::joined(&g.s.world, p, e, 0)) { GOOD } else { rgb(0xd9a52f) } });
+        c.push(Elem::Box { r: R::new(lx + 118, y + 49, 9, 9), c: if e.status.bad() || e.status == Status::Marked { BAD } else if on_belt || (q.kind == Kind::TrainStop && g.net.stop_at.contains_key(&id) && !g.off(id)) || e.status == Status::Working || matches!(q.kind, Kind::Pipe | Kind::PipeGround) || (q.kind == Kind::Tank && crate::layout::joined(&g.s.world, p, e, 0)) { GOOD } else { rgb(0xd9a52f) } });
         let said = if on_belt { "Working".into() } else if matches!(q.kind, Kind::Pipe | Kind::PipeGround) { "All the pipes joined here hold".into() } else { g.status_text(e) };
         let mut fy = y + 44;
         for t in crate::windows::wrap(&said, 36) { c.push(Elem::Label { x: lx + 134, y: fy, size: 13, bold: true, text: t, c: TEXT }); fy += 17; }
@@ -321,6 +331,7 @@ impl Ui {
                 label(&mut c, lx + 166, ly + 4, "Goes only to the preferred output,"); label(&mut c, lx + 166, ly + 20, "and everything else to the other");
                 ly += 54;
             }
+            Kind::TrainStop => { rule(&mut c, &mut ly); ly = self.stop_window(g, e, x, ly, &mut c); }
             Kind::Roboport => { rule(&mut c, &mut ly); ly = self.roboport(g, e, x, ly, &mut c); }
             Kind::Artillery => {
                 rule(&mut c, &mut ly); label(&mut c, lx, ly + 12, "Shells"); slot(&mut c, lx + 90, ly, &e.slots[0], None, SlotRef::Slot(0)); ly += 54;
@@ -464,6 +475,7 @@ impl Ui {
         self.mouse = (x.clamp(0, self.w - 1), y.clamp(0, self.h - 1));
         let by = |f: (i32, i32)| (self.mouse.0 - f.0, self.mouse.1 - f.1);
         if let Some(f) = self.moving { let d = by(f); self.off = (self.off.0 + d.0, self.off.1 + d.1); self.moving = Some(self.mouse); }
+        if let Some(f) = self.more.rail.drag { let (d, z) = (by(f), self.more.rail.zoom_now()); self.more.rail.pan.0 += d.0 * T / z; self.more.rail.pan.1 += d.1 * T / z; self.more.rail.drag = Some(self.mouse); }
         if let Some(f) = self.panning {
             let d = by(f);
             if let (Open::Tech, Some(down)) = (self.open, self.bar) { self.move_bar(&g.p, down, d); } else if self.open == Open::Tech { self.move_tree(&g.p, d.0, d.1); } else { self.map_pan.0 += d.0 * T / self.map_zoom; self.map_pan.1 += d.1 * T / self.map_zoom; }
@@ -473,7 +485,8 @@ impl Ui {
     }
     pub fn scroll(&mut self, g: &mut Game, up: bool) {
         let n = if up { 1 } else { -1 };
-        if self.open == Open::Map { self.map_zoom = (self.map_zoom + n).clamp(1, 10); }
+        if self.more.rail.menu.is_some() || (matches!(self.open, Open::Car(_) | Open::Trains) && self.under(g).is_some()) { self.rail_scroll(g, -n); }
+        else if self.open == Open::Map { self.map_zoom = (self.map_zoom + n).clamp(1, 10); }
         else if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
         else if self.pick.is_none() && self.under(g).is_some() && match self.open { Open::Character => self.more.page == 1, Open::Entity(id) => g.s.world.get(id).and_then(|e| g.p.ents[e.p as usize].role).map_or(false, |r| r.asks()), _ => false } { self.move_groups(g, -n); }
         else if matches!(self.open, Open::Stats | Open::Power(_)) { let i = self.list_side(); self.move_list(g, i, -n); }
@@ -482,7 +495,7 @@ impl Ui {
         else if up { self.zoom = (self.zoom + 1).min(ZOOMS.len() - 1); } else { self.zoom = self.zoom.saturating_sub(1); }
     }
     pub fn mouse_up(&mut self, g: &mut Game, b: Mouse) {
-        self.panning = None; self.bar = None; self.moving = None;
+        self.panning = None; self.bar = None; self.moving = None; self.more.rail.drag = None;
         if let Some((t, m)) = self.card.take() { if (m.0 - self.mouse.0).abs().max((m.1 - self.mouse.1).abs()) <= 4 { self.tech = t; if self.shift { if self.ctrl { self.put_first(g, t); } else { self.enqueue(g, t); } } } } self.sweep = None;
         let pl = &mut g.s.player;
         match b { Mouse::Right => pl.right = false, Mouse::Left => { pl.left = false; pl.last_built = None; pl.line = None; pl.planning = None; } Mouse::Middle => {} }
@@ -517,6 +530,8 @@ impl Ui {
         if tool.selects() { if self.select.is_none() { self.select = Some(((ax.div_euclid(T), ay.div_euclid(T)), right)); } return; }
         if let (false, Some(pr)) = (right, g.held_print().cloned()) { let (x, y) = g.print_corner(&pr); g.place_print(&pr, x, y, force, "Planned"); return; }
         if !right && g.track_in_hand().is_some() { g.rail_click(self.shift, self.ctrl); return; }
+        if !right && g.car_in_hand().is_some() && !self.ctrl && !self.shift { g.place_car(); return; }
+        if let Some(c) = g.car_under(ax, ay) { if !right && g.ghost().is_none() && !self.shift { if self.ctrl { self.quick_car(g, c, false); } else if g.car_near(c) { self.show(Open::Car(c)); } else { g.say("Too far away to open: walk closer"); } return; } if right && self.ctrl { self.quick_car(g, c, true); return; } }
         let id = g.entity_under(ax, ay);
         let reach = id != 0 && g.in_reach(id);
         let kind = g.s.world.get(id).map(|e| g.p.ents[e.p as usize].kind);
@@ -543,10 +558,11 @@ impl Ui {
         if id != 0 && kind.map_or(false, |k| openable(k) || holds_fluid(k)) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
     }
     /// Open a window, or close them all.
-    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; }
+    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; let map = self.more.rail.map && matches!(o, Open::Car(_)); self.more.rail = crate::train_ui::RailUi { map, zoom: self.more.rail.zoom, ..Default::default() }; }
 
     pub fn press(&mut self, g: &mut Game, act: Act, b: Mouse) {
         let right = b == Mouse::Right;
+        if let (Mouse::Middle, Act::Rail(a)) = (b, act) { self.rail_press(g, a, b); return; }
         if b == Mouse::Middle { if let Act::Quick(i) = act { let k = self.bars[i / 10] * 10 + i % 10; g.s.player.quick[k] = g.s.player.quick[k].is_none().then(|| g.s.player.hand.get().map(Link::Item)).flatten(); } return; }
         let p = g.p.clone();
         match act {
@@ -554,8 +570,10 @@ impl Ui {
             Act::Armor => g.armor_click(self.shift || self.ctrl),
             Act::Gun(i) | Act::Ammo(i) => g.rack_click(i, matches!(act, Act::Gun(_)), self.shift || self.ctrl),
             Act::Title => self.moving = Some(self.mouse),
+            Act::Close if self.more.rail.menu.is_some() => self.shut_menu(),
             Act::Close => if self.pick.is_some() { self.pick = None; self.search.clear(); } else { self.show(Open::None); },
             Act::MapArea if g.s.player.tool == Tool::Artillery && !right => { let (x, y) = crate::view::map_tile(g, self, self.mouse); g.call_fire(x * T + T / 2, y * T + T / 2); }
+            Act::MapArea if (self.ctrl || self.shift) && g.riding() => { let t = g.s.trains.rider.and_then(|c| g.car_at(c)).map(|x| x.0.id); let (x, y) = crate::view::map_tile(g, self, self.mouse); if let Some(t) = t { self.map_order(g, t, (x * T + T / 2, y * T + T / 2)); } }
             Act::MapArea | Act::TechArea => self.panning = Some(self.mouse),
             Act::TechBar(down) => { self.panning = Some(self.mouse); self.bar = Some(down); }
             Act::OpenTech => self.toggle(g, Open::Tech),
@@ -583,6 +601,8 @@ impl Ui {
             Act::Focus(Field::Amount) => if let Some(k) = self.asking { self.ask_click(g, self.more.section, k, false); },
             Act::Focus(Field::Most) => { let most = self.asker().zip(self.asking).and_then(|(w, k)| g.sections(w).get(self.more.section)?.asks.get(k)?.max); self.search = most.map_or(String::new(), |m| m.to_string()); self.field = Some(Field::Most); self.all = most.is_some(); }
             Act::Focus(Field::Group(k)) => { if self.field != Some(Field::Group(k)) { self.search = self.asker().and_then(|w| g.sections(w).get(k).map(|s| s.name.clone())).unwrap_or_default(); self.field = Some(Field::Group(k)); self.all = !self.search.is_empty(); } }
+            Act::Rail(a) => self.rail_press(g, a, b),
+            Act::Focus(Field::Rail(b)) => { self.rail_focus(g, b); if right { self.search.clear(); } }
             Act::Own(o) => self.own_press(g, o, right),
             Act::Focus(f) => { self.field = Some(f); if right { self.text_mut().clear(); } }
             Act::Only(i) => if let Some(k) = self.only.iter().position(|x| *x == i) { self.only.remove(k); } else { self.only.push(i); },
@@ -635,6 +655,7 @@ impl Ui {
             Act::Inv(i) => {
                 let s = g.s.player.inv.get(i).copied().unwrap_or_default();
                 g.s.player.tool = Tool::None;
+                if let (Open::Car(id), true) = (self.open, (s.n > 0 && self.shift) || self.ctrl) { self.give_car(g, id, s, right); return; }
                 // An empty slot stands for everything carried.
                 if s.n == 0 && self.ctrl { if let Open::Entity(id) = self.open { for s in g.s.player.inv.clone() { if s.n > 0 { let k = g.insert(id, s.item, if right { (s.n + 1) / 2 } else { s.n }, true); g.s.player.take(s.item, k); } } } return; }
                 if s.n > 0 && (self.shift || self.ctrl) {
@@ -788,17 +809,18 @@ impl Ui {
         if self.field.is_some() && !self.ctrl && !self.alt_down {
             match k {
                 "enter" | "escape" | "tab" => self.leave_field(g), "backspace" | "delete" => if std::mem::take(&mut self.all) { self.text_mut().clear(); } else { self.text_mut().pop(); },
-                _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { k.to_uppercase() } else { k.to_string() }, _ => return }; let all = std::mem::take(&mut self.all); let t = self.text_mut(); if all { t.clear(); } if t.len() < 40 { *t += &c; } }
+                _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { k.to_uppercase() } else { k.to_string() }, _ => return }; if self.digits_only(&c) { return; } let all = std::mem::take(&mut self.all); let t = self.text_mut(); if all { t.clear(); } if t.len() < 40 { *t += &c; } }
             }
             if matches!(self.field, Some(Field::Amount | Field::Most)) { self.typed_amount(g); }
             return;
         }
         if self.ctrl {
             match k {
+                "enter" if matches!(self.field, Some(Field::Rail(_))) => { let Some(Field::Rail(b)) = self.field.take() else { return }; self.all = false; self.rail_typed(g, b, true); return; }
                 "a" if self.field.is_some() => { self.all = !self.text_mut().is_empty(); return; }
                 "c" => return self.shortcut(g, Glyph::Copy, false), "x" => return self.shortcut(g, Glyph::Cut, false), "v" => return self.shortcut(g, Glyph::Paste, false),
                 "z" => return if self.shift { g.redo() } else { g.undo() }, "y" => return g.redo(),
-                "f" => { if matches!(self.open, Open::Character | Open::Entity(_) | Open::Tech) || self.pick.is_some() { self.field = Some(Field::Search); self.all = !self.search.is_empty(); } return; }
+                "f" => { if matches!(self.open, Open::Character | Open::Entity(_) | Open::Tech) || self.pick.is_some() || self.more.rail.menu.is_some() { self.field = Some(Field::Search); self.all = !self.search.is_empty(); } return; }
                 _ => {}
             }
         }
@@ -809,6 +831,7 @@ impl Ui {
         }
         match k {
             "w" => g.s.player.keys[0] = true, "d" => g.s.player.keys[1] = true, "s" => g.s.player.keys[2] = true, "a" => g.s.player.keys[3] = true,
+            "e" | "escape" if self.more.rail.menu.is_some() => self.shut_menu(),
             "e" | "escape" if self.pick.is_some() => { self.pick = None; self.search.clear(); }
             "e" => self.show(if self.open == Open::None { Open::Character } else { Open::None }),
             "escape" => { if self.select.is_some() { self.select = None; } else { self.show(if self.open == Open::None { Open::Help } else { Open::None }); } }
@@ -817,6 +840,10 @@ impl Ui {
                 let (dx, dy) = match k { "up" => (0, 1), "down" => (0, -1), "left" => (1, 0), "right" => (-1, 0), "pageup" => (0, 6), "pagedown" => (0, -6), "home" => (99, 99), _ => (0, -99) };
                 match self.open { Open::Stats | Open::Power(_) => { let i = self.list_side(); self.move_list(g, i, -dy); } Open::Tech => self.move_tree(&g.p, dx * 95, dy * 84), Open::Map => { self.map_pan.0 += dx * 60 * T / self.map_zoom; self.map_pan.1 += dy * 60 * T / self.map_zoom; } _ => {} }
             }
+            "enter" => { if g.board() { self.show(Open::None); } else { g.say("Nothing to get into here"); } }
+            "g" => { if !g.couple() { g.say("Point at a train, or ride in it, to couple it"); } }
+            "v" if g.ghost().is_none() && g.held_print().is_none() && (g.riding() || g.car_under(g.s.player.aim.0, g.s.player.aim.1).is_some()) => { g.uncouple(); }
+            "o" => self.toggle(g, Open::Trains),
             "m" => self.shortcut(g, Glyph::Map, false),
             "space" => g.s.player.trigger = Some(self.shift),
             "tab" | "c" => g.next_gun(),
@@ -832,6 +859,7 @@ impl Ui {
                 let back = self.shift;
                 if let Some(pr) = g.held_print_mut() { pr.turn(&p, back); }
                 else if g.turn_track(back) {}
+                else if g.car_in_hand().is_some() { g.s.player.rail.turn ^= 1; }
                 else if g.ghost().is_some() { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; g.turn_line(); }
                 else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && g.in_reach(id) { g.rotate_entity(id, self.shift); } else { self.turn(g, |_, d, f| ((d + by) % 4, f)); } }
             }
@@ -873,6 +901,7 @@ impl Ui {
         let (ax, ay) = g.s.player.aim;
         let (x, y) = (ax.div_euclid(T), ay.div_euclid(T));
         let p = g.p.clone();
+        if let Some(i) = g.car_under(ax, ay).and_then(|c| g.car(c)).map(|c| c.item) { self.take(g, Link::Item(i), false); return; }
         let from = g.s.world.get(g.entity_under(ax, ay)).map(|e| (e.p, e.dir, e.flip)).or(g.s.player.plans.ghost_at(x, y).map(|o| (o.1.p, o.1.dir, o.1.flip)));
         if let Some((e, d, f)) = from { if let Some(i) = p.ents[e as usize].item { if crate::plans::turns(p.ents[e as usize].kind) { if p.ents[e as usize].kind.rail() { g.s.player.rail.turn = d; } else { g.s.player.hand_dir = d; g.s.player.hand_flip = f; } } self.take(g, Link::Item(i), false); } return; }
         // Over ore: the best drill carried.
@@ -883,6 +912,7 @@ impl Ui {
     }
 
     pub fn tidy(&mut self, g: &Game) {
+        if let Open::Car(id) = self.open { if g.car(id).is_none() { self.show(Open::None); } }
         // Also when a silo launched by itself.
         if self.won == 0 && g.s.stats.rockets > 0 { self.won = g.s.world.tick; }
         if self.won > 0 && g.s.world.tick == self.won + 300 { self.show(Open::Victory); }
