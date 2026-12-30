@@ -65,7 +65,7 @@ fn tree(p: &Protos) -> Vec<(i32, i32)> {
 }
 pub fn bonus(k: &str, n: i64) -> String { match k { "mining_speed_pct" => format!("Character mines {n}% faster"), "inventory_slots" => format!("{n} more inventory slots"), "lab_speed_pct" => format!("Labs work {n}% faster"), "hand" => format!("Inserters carry {n} more"), "bulk_hand" => format!("Bulk inserters carry {n} more"), "drill_productivity_pct" => format!("{n}% more from every drill and pumpjack"),
     "robot_speed_pct" => format!("Robots fly {n}% faster"), "robot_cargo" => format!("Robots carry {n} more"), "leave_plans" => "Destroyed buildings leave plans to rebuild them".into(),
-    "bullet_damage_pct" => format!("Bullets do {n}% more damage"), "turret_damage_pct" => format!("Gun turrets do {n}% more damage"), "shooting_speed_pct" => format!("Guns fire {n}% faster"), "laser_damage_pct" => format!("Lasers do {n}% more damage"), "laser_speed_pct" => format!("Laser turrets fire {n}% faster"), "fire_damage_pct" => format!("Fire does {n}% more damage"), "grenade_damage_pct" => format!("Grenades do {n}% more damage"), k => format!("{}: +{n}", k.replace("_pct", " (%)").replace('_', " ")) } }
+    "bullet_damage_pct" => format!("Bullets do {n}% more damage"), "turret_damage_pct" => format!("Gun turrets do {n}% more damage"), "shooting_speed_pct" => format!("Guns fire {n}% faster"), "laser_damage_pct" => format!("Lasers do {n}% more damage"), "destroyer_damage_pct" => format!("Destroyers do {n}% more damage"), "discharge_damage_pct" => format!("Discharge defense does {n}% more damage"), "laser_speed_pct" => format!("Laser turrets fire {n}% faster"), "fire_damage_pct" => format!("Fire does {n}% more damage"), "grenade_damage_pct" => format!("Grenades do {n}% more damage"), k => format!("{}: +{n}", k.replace("_pct", " (%)").replace('_', " ")) } }
 
 /// Each point averaged with its neighbours, so that single items leaving a machine read as a rate.
 fn smooth(v: Vec<i64>) -> Vec<i64> { (0..v.len()).map(|i| { let s = &v[i.saturating_sub(4)..(i + 5).min(v.len())]; s.iter().sum::<i64>() / s.len() as i64 }).collect() }
@@ -87,7 +87,7 @@ impl Ui {
     fn graphs<'a>(&self, g: &'a Game) -> [Option<&'a Series>; 2] {
         let h = &g.s.player.history;
         match self.open {
-            Open::Stats if self.stat_tab == 0 => [Some(&h.made), Some(&h.used)], Open::Stats => [Some(&h.built), Some(&h.removed)],
+            Open::Stats if self.stat_tab == 0 => [Some(&h.made), Some(&h.used)], Open::Stats if self.stat_tab == 2 => [Some(&h.killed), Some(&h.lost)], Open::Stats => [Some(&h.built), Some(&h.removed)],
             Open::Power(id) => { let s = g.net_name(g.layout.net.get(id as usize).copied().unwrap_or(-1)).and_then(|n| h.power.get(&n)); [s.map(|s| &s.0), s.map(|s| &s.1)] }
             _ => [None, None],
         }
@@ -314,7 +314,7 @@ impl Ui {
         let top = lines.iter().flat_map(|l| l.1.iter().copied()).max().unwrap_or(0);
         v.push(Elem::Graph { r: R::new(x, y + 24, 420, 170), lines, top, unit: show(top) });
         let most = all.first().map_or(1, |t| t.1).max(1);
-        let side = (title == "Consumption" && matches!(self.open, Open::Stats) || title == "Removed" || title == "Production" && matches!(self.open, Open::Power(_))) as usize;
+        let side = (title == "Consumption" && matches!(self.open, Open::Stats) || title == "Removed" || title == "Lost" || title == "Production" && matches!(self.open, Open::Power(_))) as usize;
         let total = (all.len() as i32 + 1) / 2;
         let from = self.rows[side].clamp(0, (total - ROWS).max(0));
         for (k, (i, n)) in all.iter().enumerate().skip(from as usize * 2).take(ROWS as usize * 2) {
@@ -340,7 +340,7 @@ impl Ui {
     pub fn stats(&self, g: &Game, v: &mut Vec<Elem>) {
         let (x, y) = self.place(890, 590);
         panel(v, R::new(x, y, 890, 590), "Production");
-        for (k, t) in ["Items", "Buildings"].iter().enumerate() { v.push(Elem::Tab { r: R::new(x + 14 + k as i32 * 112, y + 42, 110, 26), text: t.to_string(), act: Act::Tab(k), on: k == self.stat_tab }); }
+        for (k, t) in ["Items", "Buildings", "Kills"].iter().enumerate() { v.push(Elem::Tab { r: R::new(x + 14 + k as i32 * 112, y + 42, 110, 26), text: t.to_string(), act: Act::Tab(k), on: k == self.stat_tab }); }
         self.spans(v, x + 574, y + 43);
         if !self.only.is_empty() { v.push(Elem::Button { r: R::new(x + 450, y + 43, 100, 24), text: "Show all".into(), act: Act::AllLines, on: true }); }
         let h = &g.s.player.history;
@@ -349,6 +349,14 @@ impl Ui {
         if self.stat_tab == 0 {
             let name = |i: Id| (Some(i), p.items[i as usize].name.clone());
             self.side(v, x + 14, y + 80, "Production", Some(&h.made), &name, &rate, 3_600_000); self.side(v, x + 456, y + 80, "Consumption", Some(&h.used), &name, &rate, 3_600_000);
+        } else if self.stat_tab == 2 {
+            let n = p.combat.units.len();
+            let name = |i: Id| match (i as usize).checked_sub(n) { None => (None, p.combat.units[i as usize].name.clone()), Some(e) => (p.ents[e].item, p.ents[e].name.clone()) };
+            let lost = |i: Id| (p.ents[i as usize].item, p.ents[i as usize].name.clone());
+            self.side(v, x + 14, y + 80, "Killed", Some(&h.killed), &name, &rate, 3_600_000); self.side(v, x + 456, y + 80, "Lost", Some(&h.lost), &lost, &rate, 3_600_000);
+            let c = &g.s.combat; let all = c.evo.iter().map(|v| *v as i128).sum::<i128>().max(1); let pct = |k: usize| c.evo[k] as i128 * 100 / all;
+            let e = c.evolution();
+            label(v, x + 456, y + 570, 11, false, SOFT, format!("Evolution of enemies 0.{e:03}: time {}%, pollution {}%, nests destroyed {}%", pct(0), pct(1), pct(2)));
         } else {
             let name = |i: Id| (p.ents[i as usize].item, p.ents[i as usize].name.clone());
             self.side(v, x + 14, y + 80, "Built", Some(&h.built), &name, &rate, 3_600_000); self.side(v, x + 456, y + 80, "Removed", Some(&h.removed), &name, &rate, 3_600_000);

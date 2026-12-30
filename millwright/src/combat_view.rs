@@ -216,12 +216,22 @@ pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm 
 pub fn dots(g: &Game) -> Vec<((i32, i32), C, i32)> {
     let (px, py) = g.s.player.tile();
     let mut v = vec![];
-    let radars: Vec<(i32, i32)> = g.guns.1.iter().filter_map(|i| g.s.world.get(*i)).filter(|e| g.p.ents[e.p as usize].kind == Kind::Radar && e.status == Status::Working).map(|e| (e.x, e.y)).collect();
+    let radars: Vec<(i32, i32)> = g.arms.radars.iter().filter_map(|i| g.s.world.get(*i)).filter(|e| matches!(e.status, Status::Working | Status::LowPower)).map(|e| (e.x, e.y)).collect();
     for u in &g.s.combat.units { let (x, y) = (u.x / T, u.y / T); let near = |a: i32, b: i32, d: i32| (a - x).abs() < d && (b - y).abs() < d; if g.s.world.is_charted(x, y) && (near(px, py, 80) || radars.iter().any(|r| near(r.0, r.1, 112))) { v.push(((x, y), rgb(0xff5a48), 2)); } }
     for c in &g.s.combat.corpses { v.push(((c.x / T, c.y / T), rgb(0xffffff), 5)); }
     let t = g.s.world.tick;
     for a in &g.s.combat.alarms { if t - a.2 < 600 && t / 20 % 2 == 0 { v.push(((a.0 / T, a.1 / T), if a.3 == Alarm::NoAmmo { rgb(0xffc832) } else { rgb(0xff3020) }, 7)); } }
     v
+}
+
+/// The things in a body, beside the inventory.
+pub fn body(g: &Game, at: (i32, i32), x: i32, y: i32, v: &mut Vec<Elem>) {
+    let Some(c) = g.body_at(at).map(|k| &g.s.combat.corpses[k]) else { return };
+    let h = (c.items.len() as i32 + 9) / 10 * (crate::ui::S + 1);
+    panel(v, R::new(x, y, 432, h + 72), "Your body");
+    for (i, s) in c.items.iter().enumerate() { let r = R::new(x + 11 + i as i32 % 10 * (crate::ui::S + 1), y + 40 + i as i32 / 10 * (crate::ui::S + 1), crate::ui::S, crate::ui::S); v.push(Elem::Slot { r, item: s.get(), n: s.n, act: Act::Body(i), dim: false, mark: false }); worn(g, v, r, s); }
+    let left = c.until.saturating_sub(g.s.world.tick) / 60;
+    v.push(Elem::Label { x: x + 14, y: y + h + 48, size: 12, bold: false, text: if c.until > 0 { format!("Shift+click moves a stack.  Gone in {}:{:02}", left / 60, left % 60) } else { "Shift+click moves a stack".into() }, c: SOFT });
 }
 
 /// The gun rack beside the quickbar, the health bar and the alarms.
@@ -238,6 +248,10 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
         v.push(Elem::Slot { r: r(0), item: pl.guns[i].get(), n: 0, act: Act::Gun(i), dim: false, mark: i == pl.gun && pl.guns[i].n > 0 });
         v.push(Elem::Slot { r: r(1), item: pl.ammo[i].get().or(pl.open_mag[i].get()), n: pl.ammo[i].n, act: Act::Ammo(i), dim: pl.ammo[i].n == 0, mark: false });
         if pl.open_mag[i].n > 0 { let most = g.p.combat.ammo_of[pl.open_mag[i].item as usize].map_or(10, |a| a.shots) as i32; v.push(Elem::Bar { r: R::new(r(1).x + 3, r(1).y + S - 5, S - 6, 3), k: pl.open_mag[i].n as i32 * 100 / most, c: rgb(0xe0b036) }); }
+    }
+    // Robots that follow the player, counted above the rack.
+    if let Some(item) = g.s.combat.helpers.iter().filter(|h| g.p.combat.helpers[h.kind as usize].follows).last().and_then(|h| (0..g.p.items.len()).find(|i| g.p.combat.capsule_of[*i].as_ref().map_or(false, |c| c.helper == g.p.combat.helpers[h.kind as usize].id))) {
+        v.push(Elem::Slot { r: R::new(x + 3 * (S + 2) + 4, y - S - 14, S, S), item: Some(item as Id), n: g.followers() as u32, act: Act::Followers, dim: false, mark: false });
     }
     let (now, most) = g.player_health();
     if now < most { let k = (now * 100 / most) as i32; v.push(Elem::Bar { r: R::new(ui.w / 2 - 210, if pl.tool == crate::plans::Tool::None { y - 18 } else { y - 46 }, 420, 9), k, c: if k > 50 { rgb(0x4fc25a) } else if k > 25 { rgb(0xe0b036) } else { RED } }); }
@@ -293,7 +307,7 @@ pub fn describe(g: &Game, x: i32, y: i32) -> Option<(String, Vec<(Option<Id>, St
         return Some((q.name.clone(), vec![(None, format!("Health {} of {}", (u.health.max(0) + 999) / 1000, q.health / 1000), TEXT)]));
     }
     if let Some(k) = g.corpse_under() {
-        let mut v = vec![(None, "Hold right click to take what fits".to_string(), SOFT)];
+        let mut v = vec![(None, "Click to open it, hold right click to take what fits".to_string(), SOFT)];
         for s in g.s.combat.corpses[k].items.iter().take(10) { v.push((Some(s.item), format!("{} {}", s.n, p.items[s.item as usize].name.to_lowercase()), TEXT)); }
         return Some(("Your body".into(), v));
     }

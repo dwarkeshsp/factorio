@@ -33,7 +33,7 @@ pub struct Scar { pub x: i32, pub y: i32 }
 
 /// Things that need a look every tick, listed again whenever something is built or lost.
 #[derive(Default)]
-pub struct Arms { pub mines: Vec<u32>, pub gates: Vec<Vec<u32>>, pub big: Vec<u32> }
+pub struct Arms { pub mines: Vec<u32>, pub gates: Vec<Vec<u32>>, pub big: Vec<u32>, pub radars: Vec<u32>, /** Harm done now angers nobody. */ pub hush: bool }
 
 const NUKE_IN: i32 = 7;
 const NUKE_OUT: i32 = 35;
@@ -373,7 +373,10 @@ impl Game {
         let t = self.s.world.tick;
         let wide = r.radius_x100 * T / 100;
         for u in self.s.combat.units.iter_mut() { if dist((u.x, u.y), (x, y)) <= wide as i64 { u.stunned = t + r.stun; } }
+        // Nobody comes looking for who laid it.
+        self.arms.hush = true;
         self.goes_off(x, y, wide, &r.area.pct(100 + self.bonus_of("mine_damage_pct")), true);
+        self.arms.hush = false;
     }
 }
 /// How far a cannon shell flies in a tick, in 1/256 tiles.

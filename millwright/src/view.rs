@@ -376,7 +376,7 @@ fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
 }
 pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let z = ui.map_zoom; ((g.s.player.x - ui.map_pan.0 + (m.0 - ui.w / 2) * T / z).div_euclid(T), (g.s.player.y - ui.map_pan.1 + (m.1 - ui.h / 2) * T / z).div_euclid(T)) }
 fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
-    for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
+    for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, if ui.more.no_smog { plain_color(g, t.0, t.1) } else { map_color(g, t.0, t.1) }); } cv.dot(x, y, last.1); } }
     crate::robot_view::map(cv, g, ui);
     crate::ordnance_view::map(cv, g, ui);
     let z = ui.map_zoom;

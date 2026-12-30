@@ -35,6 +35,8 @@ impl Series {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct History {
     pub made: Series, pub used: Series, pub built: Series, pub removed: Series,
+    /// Enemies, trees and rocks destroyed (creatures by number, then buildings), and what the player lost.
+    #[serde(default)] pub killed: Series, #[serde(default)] pub lost: Series, #[serde(default)] tally: [Vec<u64>; 2],
     /// Joules drawn and supplied by kind of machine, for each network, named by its lowest-numbered pole.
     pub power: BTreeMap<u32, (Series, Series)>,
     pub hand_used: Vec<u64>, pub taken: Vec<u64>, pub placed: Vec<u64>,
@@ -60,6 +62,15 @@ impl Game {
             s.add(tick, &d);
         }
         h.last = now;
+        let c = &self.s.combat;
+        let of = |m: &BTreeMap<String, u64>, id: &str| m.get(id).copied().unwrap_or(0);
+        let now = [self.p.combat.units.iter().map(|u| of(&c.kills, &u.id)).chain(self.p.ents.iter().map(|e| of(&c.kills, &e.id))).collect::<Vec<u64>>(), self.p.ents.iter().map(|e| of(&c.lost, &e.id)).collect()];
+        for (k, s) in [&mut h.killed, &mut h.lost].into_iter().enumerate() {
+            h.tally[k].resize(now[k].len(), 0);
+            let d: Vec<(Id, i64)> = (0..now[k].len()).filter(|i| now[k][*i] > h.tally[k][*i]).map(|i| (i as Id, (now[k][i] - h.tally[k][i]) as i64)).collect();
+            s.add(tick, &d);
+        }
+        h.tally = now;
         // Power, a network at a time.
         let nets = self.layout.nets;
         let mut names = vec![0u32; nets];

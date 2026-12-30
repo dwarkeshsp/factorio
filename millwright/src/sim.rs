@@ -54,7 +54,7 @@ fn catch_up(p: &Protos, s: &mut State) {
     for (i, x) in p.techs.iter().enumerate() { if r.done[i] { for u in &x.unlocks { r.enabled[*u] = true; } for (k, v) in &x.bonus { if ADDED.contains(&k.as_str()) { *r.bonus.entry(k.clone()).or_insert(0) += v; } } } }
 }
 /// Bonuses that came with the rest of the game and are kept in `Research::bonus`.
-const ADDED: [&str; 11] = ["shotgun_damage_pct", "cannon_damage_pct", "shotgun_speed_pct", "rocket_speed_pct", "cannon_speed_pct", "mine_damage_pct", "rocket_damage_pct", "braking_pct", "followers", "artillery_range_pct", "artillery_speed_pct"];
+const ADDED: [&str; 13] = ["destroyer_damage_pct", "discharge_damage_pct", "shotgun_damage_pct", "cannon_damage_pct", "shotgun_speed_pct", "rocket_speed_pct", "cannon_speed_pct", "mine_damage_pct", "rocket_damage_pct", "braking_pct", "followers", "artillery_range_pct", "artillery_speed_pct"];
 
 enum SlotAt { Slot(usize), Fuel }
 
@@ -162,7 +162,7 @@ impl Game {
             }
             Kind::Lab => { let i = p.packs.iter().position(|x| *x == item)?; let t = self.s.research.current.map_or(600, |t| p.techs[t].unit_ticks); Some((SlotAt::Slot(i), crafts(t * 100 / self.s.research.lab_speed_pct))) }
             Kind::Turret => p.combat.ammo_of[item as usize].map_or(false, |a| a.fits == crate::combat::Fits::Bullet).then_some((SlotAt::Slot(0), p.combat.turret.magazines)),
-            Kind::Artillery => (Some(item) == p.combat.shell_item).then_some((SlotAt::Slot(0), p.combat.artillery.holds)),
+            Kind::Artillery => (Some(item) == p.combat.shell_item).then_some((SlotAt::Slot(0), 5.min(p.combat.artillery.holds))),
             Kind::Drill | Kind::Boiler | Kind::Inserter | Kind::Reactor => fuel.then_some((SlotAt::Fuel, 5)),
             _ => None,
         }
@@ -198,10 +198,11 @@ impl Game {
         }
         if let Some((at, cap)) = self.place_for(e, item) {
             let e = self.s.world.get_mut(id).unwrap();
+            let most = if self.p.ents[e.p as usize].kind == Kind::Artillery { self.p.combat.artillery.holds } else { stack.max(cap) };
             let s = match at { SlotAt::Slot(i) => &mut e.slots[i], SlotAt::Fuel => &mut e.fuel };
             if s.n > 0 && s.item != item { return 0; }
             // A hand that arrives while there is room empties itself.
-            let k = if cap == 1 { n.min(1 - s.n.min(1)) } else if by_hand { n.min(stack.max(cap).saturating_sub(s.n)) } else if s.n < cap { n } else { 0 };
+            let k = if cap == 1 { n.min(1 - s.n.min(1)) } else if by_hand { n.min(most.saturating_sub(s.n)) } else if s.n < cap { n } else { 0 };
             if k > 0 { s.pour(more, k); }
             return k;
         }
@@ -304,7 +305,7 @@ impl Game {
             return None;
         }
         let from_out = matches!(kind, Kind::Furnace | Kind::Assembler | Kind::Silo | Kind::Reactor);
-        if !from_out && !matches!(kind, Kind::Chest | Kind::Pad | Kind::Lab | Kind::Roboport | Kind::Artillery) { return None; }
+        if !from_out && !matches!(kind, Kind::Chest | Kind::Pad | Kind::Lab | Kind::Roboport | Kind::Artillery | Kind::Turret) { return None; }
         let list = if from_out { &e.out } else { &e.slots };
         let j = list.iter().position(|s| s.n > 0 && (kind != Kind::Roboport || self.p.items[s.item as usize].robot.is_some()) && ok(self, s.item))?;
         let e = self.s.world.get_mut(id).unwrap();

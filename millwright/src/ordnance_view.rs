@@ -33,7 +33,7 @@ pub fn about(g: &Game, item: Id) -> Vec<String> {
         if matches!(q.fits, Fits::Shell | Fits::Flame) { v.push("Shoots towards the pointer, and hits your own things too".into()); }
     }
     if let Some(c) = &p.combat.capsule_of[item as usize] {
-        v.push(format!("Hold it and click to throw, up to {} tiles", c.range));
+        v.push(format!("Hold it and right-click to throw, up to {} tiles", c.range));
         if c.area.sum() > 0 { v.push(format!("{} damage to everything within {} tiles", harms(&c.area, 100 + g.s.combat.grenade_pct), r100(c.radius_x100))); }
         if c.splits > 0 { v.push(format!("Bursts into {} grenades over {} tiles", c.splits, r100(c.radius_x100))); }
         if c.cloud.sum() > 0 { v.push(format!("Poisons all that lives within {} tiles:", r100(c.radius_x100))); v.push(format!("{} damage a second for {} s, you included", c.cloud.sum() / 1000 * 60 / c.every as i64, c.ticks / 60)); }

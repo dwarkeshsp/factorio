@@ -101,6 +101,7 @@ def add(it, things, r, e, t, T, I, fluids):
     for i, v in [(1, 10), (2, 20), (3, 20), (4, 30), (5, 40), (6, 40)]: more(f'weapon-shooting-speed-{i}', shotgun_speed_pct=v)
     for i, v in [(3, 50), (4, 70), (5, 90), (6, 130)]: more(f'weapon-shooting-speed-{i}', rocket_speed_pct=v)
     more('weapon-shooting-speed-5', cannon_speed_pct=80); more('weapon-shooting-speed-6', cannon_speed_pct=150)
+    more('laser-weapons-damage-5', destroyer_damage_pct=40); more('laser-weapons-damage-6', destroyer_damage_pct=60, discharge_damage_pct=70)
     more('stronger-explosives-2', mine_damage_pct=20)
     def levels(id, name, first, rows):
         for i, (n, sec, packs, pre, bonus) in enumerate(rows): t(f'{id}-{i + first}', f'{name} {i + first}', pre + ([f'{id}-{i + first - 1}'] if i + first > 1 else []), [], n=n, sec=sec, packs=packs, **bonus)
@@ -161,10 +162,10 @@ def add(it, things, r, e, t, T, I, fluids):
     t('spidertron', 'Spidertron', ['efficiency-module-3', 'exoskeleton-equipment', 'fission-reactor-equipment', 'military-4', 'radar', 'rocketry'], ['spidertron'], n=2500, sec=30, packs='RGMBPY')
     # Without end
     endless('mining-productivity', 'Mining productivity', 4, W, 60, 'RGBPYW', [0, 1, 2500, 2500], drill_productivity_pct=10)
-    endless('physical-projectile-damage', 'Physical projectile damage', 7, W, 60, 'RGMBYW', twice, bullet_damage_pct=40, turret_damage_pct=40, shotgun_damage_pct=40, cannon_damage_pct=70)
-    endless('stronger-explosives', 'Stronger explosives', 7, W, 60, 'RGMBYW', twice, grenade_damage_pct=20, mine_damage_pct=20, rocket_damage_pct=60)
+    endless('physical-projectile-damage', 'Physical projectile damage', 7, W, 60, 'RGMBYW', twice, bullet_damage_pct=40, turret_damage_pct=70, shotgun_damage_pct=40, cannon_damage_pct=100)
+    endless('stronger-explosives', 'Stronger explosives', 7, W, 60, 'RGMBYW', twice, grenade_damage_pct=20, mine_damage_pct=20, rocket_damage_pct=50)
     endless('refined-flammables', 'Refined flammables', 7, W, 60, 'RGMBYW', twice, fire_damage_pct=20)
-    endless('laser-weapons-damage', 'Laser weapons damage', 7, W, 60, 'RGMBYW', twice, laser_damage_pct=70)
+    endless('laser-weapons-damage', 'Energy weapons damage', 7, W, 60, 'RGMBYW', twice, laser_damage_pct=70, destroyer_damage_pct=30, discharge_damage_pct=70)
     endless('follower-robot-count', 'Follower robot count', 5, W, 30, 'RGMBPYW', [0, 1, 1000, 1000], followers=25)
     endless('artillery-shell-range', 'Artillery shell range', 1, ['artillery'] + W, 60, 'RGMBYW', [2000, 2, 0, 0], artillery_range_pct=30)
     endless('artillery-shell-speed', 'Artillery shell shooting speed', 1, ['artillery'] + W, 60, 'RGMBYW', [1000, 3, 0, 1000], artillery_speed_pct=100)

@@ -170,6 +170,7 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     let it = &p.items[item as usize];
     let recipe = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) => Some(r), Act::Panel | Act::Quick(_) | Act::Choose(_) => p.recipe_for(item), _ => None };
     let mut lines: Vec<(Option<Id>, String, C)> = vec![];
+    if act == Act::Followers { for (k, h) in p.combat.helpers.iter().enumerate().filter(|h| h.1.follows) { let n = g.s.combat.helpers.iter().filter(|q| q.kind as usize == k).count(); if n > 0 { lines.push((None, format!("{n} x {}", h.name), TEXT)); } } lines.push((None, format!("{} of {} robots", g.followers(), g.most_followers()), SOFT)); }
     if let Act::Inv(i) = act { if let (Some(s), Some(e)) = (g.s.player.inv.get(i).filter(|s| s.hurt > 0), it.place) { let most = p.combat.hp[e as usize] / 1000; lines.push((None, format!("Damaged: health {} of {most}", most - (s.hurt as i64 + 999) / 1000), rgb(0xe0b030))); } }
     if let Some(r) = recipe {
         let rec = &p.recipes[r];
@@ -182,9 +183,9 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     if let Some(r) = recipe { let rec = &p.recipes[r]; if rec.products.len() > 1 { for (i, n) in &rec.products { lines.push((Some(*i), format!("makes {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); } } }
     if let Some(m) = it.module { for (n, t) in [(m.speed, "speed"), (m.power, "energy use"), (m.productivity, "productivity"), (m.pollution, "pollution")] { if n != 0 { lines.push((None, format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t), TEXT)); } } }
     if it.module.map_or(false, |m| m.productivity > 0) { lines.push((None, "Only for intermediate products, and not in beacons".into(), SOFT)); }
-    for t in crate::ordnance_view::about(g, item) { lines.push((None, t, SOFT)); }
+    if act != Act::Followers { for t in crate::ordnance_view::about(g, item) { lines.push((None, t, SOFT)); } }
     if let Some(a) = p.combat.armor_of[item as usize] { for (k, n) in ["physical", "explosion", "acid", "fire", "laser", "impact", "electric", "poison"].iter().enumerate() { let (flat, pct) = a.0[k]; if flat + pct > 0 { lines.push((None, if flat > 0 { format!("{n}: {} less, then {pct}% less", flat / 1000) } else { format!("{n}: {pct}% less") }, SOFT)); } } }
-    if it.id == "raw-fish" { lines.push((None, "Left click heals 80; with five in hand, a click on water sets a fish free".into(), SOFT)); }
+    if it.id == "raw-fish" { lines.push((None, "Right-click to eat it and heal 80; with five in hand, a right-click on water sets a fish free".into(), SOFT)); }
     if Some(item) == p.combat.repair_item { lines.push((None, "Hold left click on a damaged building to mend it".into(), SOFT)); }
     if let Some(q) = it.robot {
         lines.push((None, if q.builds { "Builds plans, removes, upgrades and repairs" } else { "Carries things between logistic chests" }.into(), SOFT));
@@ -206,7 +207,7 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
         if q.power > 0 && !q.turns_steam() && !matches!(q.kind, Kind::Solar | Kind::Accumulator) { lines.push((None, format!("Uses {} {}", crate::windows::watts(q.power * 60), if q.burner || q.kind == Kind::Reactor { "of fuel" } else if q.kind == Kind::Exchanger { "of heat" } else { "of electricity" }), SOFT)); }
     }
     // A recipe goes by its own name: there may be several for one product.
-    let name = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) => &p.recipes[r].name, _ => &it.name };
+    let name = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) => &p.recipes[r].name, Act::Followers => "Following you", _ => &it.name };
     let tw = lines.iter().map(|l| cv.text_width(&l.1, 12, false) + if l.0.is_some() { 26 } else { 0 }).max().unwrap_or(0).max(cv.text_width(name, 14, true)) + 24;
     let th = 34 + lines.len() as i32 * 22;
     // Clear of what the hand holds, which is drawn beside the pointer.

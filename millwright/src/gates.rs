@@ -12,8 +12,8 @@ impl Game {
     pub fn list_arms(&mut self) {
         let p = self.p.clone();
         let kind = |e: &Ent| p.ents[e.p as usize].kind;
-        let (mut mines, mut big, mut gates) = (vec![], vec![], vec![]);
-        for e in self.s.world.iter() { match kind(e) { Kind::Mine => mines.push(e.id), Kind::Artillery => big.push(e.id), Kind::Gate => gates.push(e.id), _ => {} } }
+        let (mut mines, mut big, mut gates, mut radars) = (vec![], vec![], vec![], vec![]);
+        for e in self.s.world.iter() { match kind(e) { Kind::Mine => mines.push(e.id), Kind::Artillery => big.push(e.id), Kind::Gate => gates.push(e.id), Kind::Radar => radars.push(e.id), _ => {} } }
         let mut done = std::collections::BTreeSet::new();
         let mut rows = vec![];
         for id in gates {
@@ -27,7 +27,7 @@ impl Game {
             }
             rows.push(row);
         }
-        self.arms = crate::ordnance::Arms { mines, gates: rows, big };
+        self.arms = crate::ordnance::Arms { mines, gates: rows, big, radars, hush: false };
     }
     /// Whoever gates open for: where they are and how far they move in a tick. Vehicles and trains add themselves here.
     fn comers(&self) -> Vec<((i32, i32), (i32, i32))> {
