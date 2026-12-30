@@ -387,8 +387,30 @@ fn a_chest_takes_requests_from_signals() {
     change(&mut g, c, |c| { c.set(Op::Contents, false, None); c.set(Op::SetRequests, true, None); });
     let (coal, iron) = (g.p.item("coal"), g.p.item("iron-plate"));
     tell(&mut g, k, &[(Sig::Item(coal), 40), (Sig::Item(iron), 7), (v("A"), 3)]); run(&mut g, 3);
-    let mut a = g.s.world.get(c).unwrap().setup.asks.clone(); a.sort(); let mut b = vec![(coal, 40), (iron, 7)]; b.sort();
-    assert_eq!(a, b);
+    let asks = |g: &Game| { let mut a: Vec<_> = g.s.world.get(c).unwrap().setup.wanted().iter().map(|a| (a.item, a.min)).collect(); a.sort(); a };
+    let mut b = vec![(coal, 40), (iron, 7)]; b.sort();
+    assert_eq!(asks(&g), b);
+    // They come on top of those set by hand, which stay when the wire goes.
+    g.adjust(c, |s| s.asks = vec![(iron, 100)]); run(&mut g, 3);
+    let mut b = vec![(coal, 40), (iron, 107)]; b.sort(); assert_eq!(asks(&g), b);
+    let e = g.s.world.get(c).unwrap(); assert_eq!(g.settings(e).setup.asks, vec![(iron, 100)], "copies carry only what was set by hand"); assert!(g.settings(e).setup.told.is_none());
+    g.s.world.remove(k); run(&mut g, 3); assert_eq!(asks(&g), vec![(iron, 100)]);
+}
+
+#[test]
+fn what_signals_choose_goes_when_the_wire_goes() {
+    let mut g = powered();
+    let (_, i, _, k) = arm(&mut g, "bulk-inserter");
+    let (coal, iron) = (g.p.item("coal"), g.p.item("iron-plate"));
+    g.adjust(i, |s| { s.filters = vec![iron]; s.hand = 5; });
+    change(&mut g, i, |c| { c.set(Op::SetFilters, true, None); c.set(Op::SetHand, true, Some(v("S"))); });
+    tell(&mut g, k, &[(Sig::Item(coal), 1), (v("S"), 3)]); run(&mut g, 3);
+    let now = |g: &Game| { let s = &g.s.world.get(i).unwrap().setup; (s.filters.clone(), s.hand) };
+    assert_eq!(now(&g), (vec![coal], 3));
+    // Switching one of them off gives back what was set by hand, and a game that was saved meanwhile still knows it.
+    change(&mut g, i, |c| c.set(Op::SetHand, false, None)); run(&mut g, 3); assert_eq!(now(&g), (vec![coal], 5));
+    let s = serde_json::to_string(&g.s.world.get(i).unwrap().setup).unwrap(); let back: millwright::world::Setup = serde_json::from_str(&s).unwrap(); assert_eq!(back.by_hand().filters, vec![iron]);
+    g.s.world.remove(k); run(&mut g, 3); assert_eq!(now(&g), (vec![iron], 5)); assert!(g.s.world.get(i).unwrap().setup.told.is_none());
 }
 
 #[test]

@@ -357,6 +357,8 @@ impl Circuit {
     /// The signal of something that is switched on.
     pub fn sig(&self, op: Op) -> Option<Sig> { self.ops.iter().find(|o| o.0 == op).and_then(|o| o.1) }
     pub fn set(&mut self, op: Op, on: bool, sig: Option<Sig>) { self.ops.retain(|o| o.0 != op); if on { self.ops.push((op, sig)); self.ops.sort_by_key(|o| o.0); } }
+    /// Do signals choose a setting of it?
+    fn rules(&self) -> bool { self.ops.iter().any(|o| o.0 >= Op::SetRecipe) }
     /// Does it listen to its wires or to the robots at all?
     fn listens(&self) -> bool { self.enable || self.robots || !matches!(self.part, Part::None) || self.ops.iter().any(|o| o.0 >= Op::SetRecipe) }
 }
@@ -433,6 +435,8 @@ pub struct Memory {
     pub anchor: Option<crate::wires::End>,
     /// Walls whose gates someone is coming to.
     pub sensed: std::collections::BTreeSet<u32>,
+    /// Buildings with a setting that signals choose just now.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")] pub ruled: std::collections::BTreeSet<u32>,
     /// Speakers sounding: since when, the last time a note began, and its pitch.
     pub sounding: BTreeMap<u32, (u64, u64, i32)>,
 }
@@ -506,6 +510,14 @@ impl Game {
 
     /// At the start of a tick: every building heeds the signals as they stood after the last one.
     pub fn circuits_heed(&mut self) {
+        // Whoever has lost the wire, or no longer lets signals rule, goes back to what was set by hand.
+        if !self.s.circuits.ruled.is_empty() { let mut ruled = std::mem::take(&mut self.s.circuits.ruled); ruled.retain(|id| {
+            let stays = self.layout.web.any && self.wired(*id);
+            let Some(e) = self.s.world.get_mut(*id) else { return false };
+            if e.setup.told.is_none() { return false; }
+            if !stays || !e.setup.circuit.as_ref().map_or(false, |c| c.rules()) { e.setup = e.setup.by_hand(); return false; }
+            true
+        }); self.s.circuits.ruled = ruled; }
         if !self.layout.web.any { self.s.circuits.pulses.clear(); if !self.live.off.is_empty() { self.live = Live::default(); } return; }
         if self.live.version != self.layout.version { self.circuits_add_up(); }
         self.s.circuits.pulses.clear();
@@ -543,10 +555,12 @@ impl Game {
     fn heed_settings(&mut self, id: u32, k: Kind, sig: &Signals) {
         let e = self.s.world.get(id).unwrap();
         let c = e.setup.circuit.as_deref().unwrap();
-        if !c.ops.iter().any(|o| o.0 >= Op::SetRecipe) { return; }
+        if !c.rules() { return; }
         let p = self.p.clone();
         let items = |fluid: bool, most: usize| -> Vec<Id> { let mut v: Vec<Sig> = sig.0.iter().filter(|x| x.1 > 0 && x.0.item().map_or(false, |i| p.fluid(i) == fluid)).map(|x| x.0).collect(); v.sort_by_key(|s| s.rank(&p)); v.truncate(most); v.into_iter().filter_map(|s| s.item()).collect() };
-        let mut set = e.setup.clone();
+        let mut set = e.setup.by_hand();
+        let own = set.clone();
+        let mut t = Told::default();
         let hand = self.hand_size(&p.ents[e.p as usize]);
         match k {
             Kind::Inserter => {
@@ -554,7 +568,7 @@ impl Game {
                 if let Some(s) = c.sig(Op::SetHand) { set.hand = sig.get(s).clamp(1, hand.max(1) as i32) as u8; }
             }
             Kind::Mover if c.has(Op::SetFilter) => set.filters = items(true, 1),
-            Kind::Chest | Kind::Pad if c.has(Op::SetRequests) => { let mut v: Vec<(Sig, i32)> = sig.listed(&p); v.retain(|x| x.1 > 0 && x.0.item().map_or(false, |i| !p.fluid(i))); set.asks = v.iter().map(|x| (x.0.item().unwrap(), x.1 as u32)).collect(); set.caps.clear(); set.groups.clear(); }
+            Kind::Chest | Kind::Pad if c.has(Op::SetRequests) => { let mut v: Vec<(Sig, i32)> = sig.listed(&p); v.retain(|x| x.1 > 0 && x.0.item().map_or(false, |i| !p.fluid(i))); t.asks = v.iter().map(|x| (x.0.item().unwrap(), x.1 as u32)).collect(); }
             Kind::Splitter => {
                 let side = |a: &Cond, b: &Cond| match (a.test(sig), b.test(sig)) { (true, _) => -1, (_, true) => 1, _ => 0 };
                 if c.has(Op::InSides) { set.prio[0] = side(&c.sides[0], &c.sides[1]); }
@@ -583,6 +597,13 @@ impl Game {
             }
             _ => return,
         }
+        let c = own.circuit.as_deref().unwrap();
+        if c.has(Op::SetFilters) || c.has(Op::SetFilter) { t.filters = Some(own.filters); }
+        if set.hand != own.hand { t.hand = Some(own.hand); }
+        for k in 0..2 { if set.prio[k] != own.prio[k] { t.prio[k] = Some(own.prio[k]); } }
+        if c.has(Op::SetTargets) { t.targets = Some(own.targets); }
+        if set.only_targets != own.only_targets { t.only_targets = Some(own.only_targets); }
+        if t != Told::default() { set.told = Some(Box::new(t)); self.s.circuits.ruled.insert(id); }
         let e = self.s.world.get_mut(id).unwrap();
         if e.setup != set { e.setup = set; }
     }
@@ -723,7 +744,7 @@ impl Game {
     /// Requests that a logistic network has not met.
     fn unmet(&self, net: usize) -> Vec<(Id, u32)> {
         let mut m: BTreeMap<Id, u32> = BTreeMap::new();
-        for (id, _) in self.layout.robots.chests.iter().filter(|c| c.1 == net) { let e = self.s.world.get(*id).unwrap(); for (i, n) in &e.setup.asks { let has: u32 = e.slots.iter().filter(|s| s.n > 0 && s.item == *i).map(|s| s.n).sum(); if *n > has { *m.entry(*i).or_insert(0) += n - has; } } }
+        for (id, _) in self.layout.robots.chests.iter().filter(|c| c.1 == net) { let e = self.s.world.get(*id).unwrap(); for (i, n) in &e.setup.wanted().iter().map(|a| (a.item, a.min)).collect::<Vec<_>>() { let has: u32 = e.slots.iter().filter(|s| s.n > 0 && s.item == *i).map(|s| s.n).sum(); if *n > has { *m.entry(*i).or_insert(0) += n - has; } } }
         m.into_iter().collect()
     }
     /// An inserter has picked this up.

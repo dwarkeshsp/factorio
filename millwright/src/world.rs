@@ -81,6 +81,17 @@ pub struct Setup {
     #[serde(default, skip_serializing_if = "idle")] pub berths: [u16; 2],
     /// Roboports with the same name here want the same.
     #[serde(default, skip_serializing_if = "String::is_empty")] pub berth_name: String,
+    /// What its wires have it do just now, and what was set by hand meanwhile.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub told: Option<Box<Told>>,
+}
+/// Signals rule only while the wire is there: what they cover up is kept here, and what they ask for comes on top of the chest's own requests.
+#[derive(Clone, PartialEq, Default, Serialize, Deserialize, Debug)]
+#[serde(default)]
+pub struct Told {
+    #[serde(skip_serializing_if = "Vec::is_empty")] pub asks: Vec<(Id, u32)>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub filters: Option<Vec<Id>>, #[serde(skip_serializing_if = "Option::is_none")] pub hand: Option<u8>,
+    pub prio: [Option<i8>; 2],
+    #[serde(skip_serializing_if = "Option::is_none")] pub targets: Option<Vec<crate::aims::Prey>>, #[serde(skip_serializing_if = "Option::is_none")] pub only_targets: Option<bool>,
 }
 fn idle(b: &[u16; 2]) -> bool { *b == [0, 0] }
 pub fn no(b: &bool) -> bool { !*b }
@@ -88,6 +99,18 @@ fn level(n: &(i16, i16)) -> bool { *n == (0, 0) }
 fn nil(n: &i64) -> bool { *n == 0 }
 fn none(n: &u32) -> bool { *n == 0 }
 impl Setup {
+    /// The settings as they were made by hand, without what the wires say.
+    pub fn by_hand(&self) -> Setup {
+        let mut s = self.clone();
+        if let Some(t) = s.told.take() {
+            if let Some(v) = t.filters { s.filters = v; }
+            if let Some(v) = t.hand { s.hand = v; }
+            for k in 0..2 { if let Some(v) = t.prio[k] { s.prio[k] = v; } }
+            if let Some(v) = t.targets { s.targets = v; }
+            if let Some(v) = t.only_targets { s.only_targets = v; }
+        }
+        s
+    }
     pub fn plain(&self) -> bool { *self == Setup::default() }
     /// Does an inserter's filter let this through?
     pub fn passes(&self, i: Id) -> bool { (self.filters.is_empty() && (self.except || !self.told_filters())) || !self.filters.is_empty() && self.filters.contains(&i) != self.except }

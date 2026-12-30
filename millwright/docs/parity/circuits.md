@@ -56,11 +56,11 @@ Each row is something the real base game (2.0 and 2.1, no Space Age) does, the w
 |---|---|---|---|
 | Belts: enable, read pulse, hold, hold all belts; yellow cage | Belt transport system | same | belts_stop_and_start_and_splitters_take_sides, belts_tell_each_thing_once_or_all_that_lies_on_them |
 | Splitters: input side, output side, filter | Splitters | same | belts_stop_and_start_and_splitters_take_sides |
-| Inserters: enable, filters, stack size, read hand | Inserters | same | an_inserter_heeds_a_condition, inserters_take_filters_and_hand_size_from_signals, an_inserter_tells_what_is_in_its_hand |
+| Inserters: enable, filters, stack size, read hand | Inserters | same; what was set by hand comes back when the wire goes, as for pumps, splitters and turrets | what_signals_choose_goes_when_the_wire_goes, an_inserter_heeds_a_condition, inserters_take_filters_and_hand_size_from_signals, an_inserter_tells_what_is_in_its_hand |
 | Assemblers, refineries, chemical plants, centrifuges: enable, set recipe, read contents, ingredients, finished, working | Assembling machine | same | an_assembler_takes_its_recipe_from_signals, machines_tell_what_they_do |
 | Furnaces: the same without a recipe | Furnace | same | machines_tell_what_they_do |
 | Chests, landing pad: contents, empty slots | Chests | same | chests_tell_what_they_hold_and_how_much_is_free |
-| Requester and buffer chests: requests from signals; all logistic chests can be switched off | Requester chest | same | a_chest_takes_requests_from_signals |
+| Requester and buffer chests: requests from signals; all logistic chests can be switched off | Requester chest | same; they come on top of those set by hand and go with the wire | a_chest_takes_requests_from_signals |
 | Pipes and tanks: contents, whole pipeline, temperature | Storage tank | same | tanks_accumulators_drills_and_labs_tell |
 | Pump: enable, filter; offshore pump: enable | Pump | same | pumps_boilers_guns_and_silos_tell_and_heed |
 | Boiler: enable, fuel; heat exchanger: enable; heat pipe: temperature | Boiler | same | pumps_boilers_guns_and_silos_tell_and_heed |
