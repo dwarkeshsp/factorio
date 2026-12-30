@@ -20,7 +20,7 @@ pub fn short(n: u64) -> String { if n >= 10_000_000 { format!("{}M", n / 1_000_0
 pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[Elem]) {
     let p = &*g.p;
     // Research box and quickbar backs.
-    for e in scene { if let Elem::Area { r, act } = e { if *act == Act::OpenTech || (*act == Act::Panel && r.y > 600) { cv.rect(r.x, r.y, r.w, r.h, a(PANEL, 235)); cv.frame(r.x, r.y, r.w, r.h, 1, EDGE); } } }
+    for e in scene { if let Elem::Area { r, act } = e { if *act == Act::OpenTech || (*act == Act::Panel && r.y > 530 && r.h < 190) { cv.rect(r.x, r.y, r.w, r.h, a(PANEL, 235)); cv.frame(r.x, r.y, r.w, r.h, 1, EDGE); } } }
     crate::keys::draw(cv, sp, g, ui);
     for e in scene { crate::combat_view::backs(cv, g, e); if let Elem::Area { r, act: Act::Alert(a, i) } = e { crate::alerts::back(cv, sp, g, ui, r, *a, *i); } }
     hover_panel(cv, sp, g, ui);
@@ -53,6 +53,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 for (k, i) in tech.packs.iter().enumerate() { let s = sp.icon(p, *i, 18); cv.blit(&s, r.x + 48 + k as i32 * step, r.y + 50); }
             }
             Elem::Area { .. } => {}
+            Elem::Glimpse { r } => crate::menu::glimpse(cv, ui, r),
             Elem::Box { r, c } => cv.rect(r.x, r.y, r.w, r.h, *c),
             Elem::Piece { r, item, .. } => {
                 cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if r.has(ui.mouse) { rgb(0x5a6a76) } else { SLOT });
@@ -119,7 +120,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     // Messages lie over any window, on a dark strip of their own so that they can be read there.
     // News is at the top left already, unless a window covers it.
     let news: Vec<&str> = if ui.open == Open::None { g.news.iter().rev().filter(|m| g.s.world.tick - m.1 < 3600).take(6).map(|m| m.0.as_str()).collect() } else { vec![] };
-    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 600 && !news.contains(&m.0.as_str())).take(6).enumerate() {
+    for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 600 && ui.open != Open::World && !news.contains(&m.0.as_str())).take(6).enumerate() {
         let y = ui.h - 112 - i as i32 * 22;
         if ui.open != Open::None { let tw = cv.text_width(&m.0, 13, true); cv.rect(6, y - 2, tw + 14, 21, [18, 22, 26, 235]); }
         cv.text_o(12, y, &m.0, 13, rgb(0xffe9b0));

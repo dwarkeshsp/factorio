@@ -377,6 +377,7 @@ impl Ui {
         match self.field {
             Some(Field::Amount | Field::Most) => self.typed_amount(g),
             Some(Field::Text) => self.tag_typed(g),
+            Some(Field::File) => self.more.file = t, Some(Field::Seed) => self.seed_typed(),
             Some(Field::Search) => self.more.shelf = 0,
             Some(Field::Title(i)) => if let Some(s) = g.s.player.plans.shelf.get_mut(&i) { *s.name_mut() = t; },
             Some(Field::Answer(k)) => if let Some(a) = &mut self.more.asking { a.said[k] = Asked::Count(t.parse().unwrap_or(0)); follow(&g.p, a); },

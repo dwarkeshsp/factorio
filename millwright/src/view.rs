@@ -49,7 +49,7 @@ fn ore_color(p: &Protos, i: Id) -> C { if p.items[i as usize].id == "iron-ore" {
 pub fn draw(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     if ui.more.chart { map(cv, g, ui); crate::remote::chart(cv, g, ui); } else { world(cv, sp, g, ui); }
     let scene = ui.scene(g);
-    if !ui.more.chart { minimap(cv, sp, g, ui); }
+    if !ui.more.chart && ui.option(0) { minimap(cv, sp, g, ui); }
     interface(cv, sp, g, ui, &scene);
 }
 

@@ -1,9 +1,11 @@
 //! One seat at the game: input goes in, time passes, a frame comes out. People and models both use exactly this.
 use crate::gfx::Canvas;
+use crate::menu::{Glimpse, Host, Order, Slot, SLOTS};
 use crate::proto::Protos;
 use crate::scenario::{self, Shift};
 use crate::score::Score;
 use crate::sim::{Game, State};
+use crate::terms::Terms;
 use crate::ui::{Mouse, Ui};
 use crate::view::{draw, Sprites};
 use serde::{Deserialize, Serialize};
@@ -27,15 +29,26 @@ struct Save { rules: String, state: State, ui: Ui, #[serde(default)] shifts: Vec
 
 pub struct Session { pub g: Game, pub ui: Ui, pub cv: Canvas, sp: Sprites, pub rules: String, pub shifts: Vec<Shift>, pub score: Score,
     /// The world's tick when play began: more than nothing when the player took over somebody's game.
-    pub start: u64 }
+    pub start: u64,
+    /// What the menu may do, and the games saved with it.
+    pub host: Host, pub slots: Vec<Slot> }
 
+/// Ticks between automatic saves.
+const AUTO: u64 = 36_000;
+/// The rules with other settings for the world.
+pub fn with_terms(rules: &str, t: &Terms) -> String {
+    let Ok(mut v) = serde_json::from_str::<serde_json::Value>(rules) else { return rules.into() };
+    let to = serde_json::to_value(t).unwrap_or_default();
+    if v.get("world").map_or(to.as_object().map_or(true, |o| o.is_empty()), |w| *w == to) { return rules.into(); }
+    v["world"] = to; v.to_string()
+}
 fn which(b: &str) -> Mouse { match b { "right" => Mouse::Right, "middle" => Mouse::Middle, _ => Mouse::Left } }
 
 impl Session {
     pub fn new(rules: &str, seed: u64) -> Result<Session, String> {
         let p = Protos::parse(rules)?;
         let score = Score::new(&p);
-        Ok(Session { g: Game::new(p, seed), ui: Ui::new(W, H), cv: Canvas::new(W, H), sp: Sprites::default(), rules: rules.to_string(), shifts: vec![], score, start: 0 })
+        Ok(Session { g: Game::new(p, seed), ui: Ui::new(W, H), cv: Canvas::new(W, H), sp: Sprites::default(), rules: rules.to_string(), shifts: vec![], score, start: 0, host: Host::default(), slots: vec![] })
     }
     /// A new game with a plan: a prepared world, shifts to come, or both.
     pub fn planned(rules: &str, seed: u64, plan: &str) -> Result<Session, String> { let mut s = Session::new(rules, seed)?; scenario::begin(&mut s, plan)?; s.score.begin(&s.g); Ok(s) }
@@ -51,7 +64,12 @@ impl Session {
     }
     /// Ticks of play so far.
     pub fn now(&self) -> u64 { self.g.s.world.tick - self.start }
-    pub fn tick(&mut self) { self.ui.aim(&mut self.g); self.g.tick(); self.ui.keep_ghost(&mut self.g); self.ui.tidy(&self.g); scenario::step(self); if self.now() % 3600 == 0 { let k = self.score.now(&self.g); self.score.by_minute.push(k); } }
+    pub fn tick(&mut self) {
+        // With the menu open the whole game stands still, where the host wants that.
+        if self.host.pause && self.ui.in_menu() { return; }
+        if self.host.saves && self.now() > 0 && self.now() % AUTO == 0 { let k = self.now() / AUTO % 3 + 1; self.keep(&format!("Autosave {k}"), true); }
+        self.ui.aim(&mut self.g); self.g.tick(); self.ui.keep_ghost(&mut self.g); self.ui.tidy(&self.g); scenario::step(self); if self.now() % 3600 == 0 { let k = self.score.now(&self.g); self.score.by_minute.push(k); }
+    }
     pub fn run(&mut self, ticks: u32) { for _ in 0..ticks { self.tick(); } }
     pub fn event(&mut self, e: &Event) {
         let now = self.now();
@@ -70,6 +88,33 @@ impl Session {
             Event::Wait { ticks } => self.run(*ticks),
         }
         self.ui.keep_ghost(&mut self.g);
+        if let Some(o) = self.ui.more.order.take() { self.obey(o); }
+    }
+    /// Let the menu do more than play: save and load, begin new worlds, stop the clock.
+    pub fn allow(&mut self, h: Host) { self.host = h; self.show_slots(); }
+    fn show_slots(&mut self) { self.ui.more.host = self.host; self.ui.more.files = self.slots.iter().map(|s| (s.name.clone(), s.tick)).collect(); }
+    /// Go on with another game in the same seat.
+    fn go_on(&mut self, mut n: Session) { n.host = self.host; n.slots = std::mem::take(&mut self.slots); let (open, m, mouse) = (n.ui.open, &self.ui.more, self.ui.mouse); n.ui.mouse = mouse; if self.ui.in_menu() && matches!(open, crate::ui::Open::Files(_) | crate::ui::Open::Menu) { n.ui.show(crate::ui::Open::None); } (n.ui.more.file, n.ui.more.options) = (m.file.clone(), m.options); n.ui.set_quickbars(self.ui.quickbars()); *self = n; self.show_slots(); }
+    /// Save under a name, over an older save of that name.
+    pub fn keep(&mut self, name: &str, auto: bool) -> bool {
+        let at = self.slots.iter().position(|s| s.name == name);
+        if at.is_none() && !auto && self.slots.iter().filter(|s| !s.name.starts_with("Autosave")).count() >= SLOTS { return false; }
+        let text = miniz_oxide::deflate::compress_to_vec(self.save().as_bytes(), 4);
+        if let Some(i) = at { self.slots.remove(i); }
+        self.slots.insert(0, Slot { name: name.into(), tick: self.now(), text });
+        self.show_slots();
+        true
+    }
+    fn obey(&mut self, o: Order) {
+        let h = self.host;
+        match o {
+            Order::Save(name) if h.saves => if self.keep(&name, false) { self.ui.show(crate::ui::Open::None); self.g.say(format!("Saved as {name}")); } else { self.g.say(format!("{SLOTS} games are saved already: overwrite or delete one")); },
+            Order::Load(k) if h.saves => { let Some(s) = self.slots.get(k) else { return }; let name = s.name.clone(); match miniz_oxide::inflate::decompress_to_vec(&s.text).map_err(|e| e.to_string()).and_then(|b| String::from_utf8(b).map_err(|e| e.to_string())).and_then(|t| Session::load(&t)) { Ok(n) => { self.go_on(n); self.g.say(format!("{name} loaded")); } Err(_) => self.g.say("This save cannot be read") } }
+            Order::Drop(k) if h.saves => { if k < self.slots.len() { self.slots.remove(k); } self.show_slots(); }
+            Order::Look if h.worlds => if let Some(m) = &self.ui.more.making { if let Ok(p) = Protos::parse(&with_terms(&self.rules, &m.terms)) { let q = Glimpse::of(&p, m.seed); self.ui.more.glimpse = Some(q); } },
+            Order::New if h.worlds => if let Some(m) = self.ui.more.making.take() { match Session::new(&with_terms(&self.rules, &m.terms), m.seed as u64) { Ok(n) => self.go_on(n), Err(e) => self.g.say(e) } },
+            _ => {}
+        }
     }
     pub fn frame(&mut self) -> &[u8] { self.g.refresh(); self.ui.aim(&mut self.g); draw(&mut self.cv, &mut self.sp, &self.g, &self.ui); scenario::notices(&mut self.cv, &self.shifts, self.g.s.world.tick - self.start); &self.cv.px }
     pub fn save(&mut self) -> String {
@@ -81,8 +126,8 @@ impl Session {
         let mut s: Save = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let (mut p, mut rules) = (Protos::parse(&s.rules)?, s.rules);
         // A normal game saved before the rules grew goes on under the rules of today: what was there has kept its place in the lists.
-        if p.name == "base" { let now = Protos::base(); if now.raw_items > p.raw_items && p.items[..p.raw_items].iter().zip(&now.items).all(|(a, b)| a.id == b.id) && p.ents.iter().zip(&now.ents).all(|(a, b)| a.id == b.id) && p.recipes.iter().zip(&now.recipes).all(|(a, b)| a.id == b.id) && p.techs.iter().zip(&now.techs).all(|(a, b)| a.id == b.id) { crate::equipment::move_kept(&mut s.state, p.raw_items, now.raw_items as i64 - p.raw_items as i64); p = now; rules = include_str!("../data/base.json").to_string(); } }
-        Ok(Session { g: Game::from_state(p, s.state), ui: s.ui, cv: Canvas::new(W, H), sp: Sprites::default(), rules, shifts: s.shifts, score: s.score, start: s.start })
+        if p.name == "base" { let now = Protos::base(); if now.raw_items > p.raw_items && p.items[..p.raw_items].iter().zip(&now.items).all(|(a, b)| a.id == b.id) && p.ents.iter().zip(&now.ents).all(|(a, b)| a.id == b.id) && p.recipes.iter().zip(&now.recipes).all(|(a, b)| a.id == b.id) && p.techs.iter().zip(&now.techs).all(|(a, b)| a.id == b.id) { crate::equipment::move_kept(&mut s.state, p.raw_items, now.raw_items as i64 - p.raw_items as i64); rules = with_terms(include_str!("../data/base.json"), &p.terms); p = if now.terms == p.terms { now } else { Protos::parse(&rules)? }; } }
+        Ok(Session { g: Game::from_state(p, s.state), ui: s.ui, cv: Canvas::new(W, H), sp: Sprites::default(), rules, shifts: s.shifts, score: s.score, start: s.start, host: Host::default(), slots: vec![] })
     }
     /// What a harness records and a player never sees.
     pub fn report(&self) -> serde_json::Value {

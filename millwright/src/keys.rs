@@ -37,7 +37,7 @@ pub fn settle(inv: &mut [Stack], only: &BTreeMap<usize, Id>) {
 impl Ui {
     /// Remember a window that opens, for the way back.
     pub fn remember(&mut self, o: Open) {
-        if matches!(o, Open::None | Open::Map | Open::Tag(_) | Open::Draft | Open::Answers | Open::Victory) { return; }
+        if matches!(o, Open::None | Open::Map | Open::Menu | Open::Files(_) | Open::Settings | Open::World | Open::Tag(_) | Open::Draft | Open::Answers | Open::Victory) { return; }
         let m = &mut self.more;
         if m.trail.last() != Some(&o) { m.trail.push(o); if m.trail.len() > 30 { m.trail.remove(0); } }
     }
