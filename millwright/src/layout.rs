@@ -43,7 +43,7 @@ pub struct Layout {
     /// Roboports and logistic chests, with the robot network each belongs to.
     pub robots: crate::robots::Net,
     /// Red and green networks, and the tracks of belts that a condition has stopped.
-    pub web: crate::circuits::Web, pub held: Vec<bool>,
+    pub web: crate::circuits::Web, pub held: Vec<bool>, pub any_held: bool,
 }
 
 pub fn is_belt(k: Kind) -> bool { matches!(k, Kind::Belt | Kind::Underground | Kind::Splitter) }
@@ -222,7 +222,7 @@ impl Layout {
         l
     }
     /// Stop a belt, or let it run.
-    pub fn hold(&mut self, id: u32, on: bool) { if let Some(i) = self.link_ix.get(&(id, 0)) { if self.held[i] != on { self.held[i] = on; self.wake(i); } } }
+    pub fn hold(&mut self, id: u32, on: bool) { if let Some(i) = self.link_ix.get(&(id, 0)) { if self.held[i] != on { self.held[i] = on; self.any_held = self.held.contains(&true); self.wake(i); } } }
 
     fn pair_undergrounds(&self, w: &mut World, p: &Protos) {
         let ids: Vec<u32> = w.iter().filter(|e| matches!(p.ents[e.p as usize].kind, Kind::Underground | Kind::PipeGround)).map(|e| e.id).collect();

@@ -735,7 +735,7 @@ impl Game {
                 let list = both.listed(&p);
                 let mut k = self.s.circuits.picks.get(&id).copied().unwrap_or((s.every, None));
                 k.0 -= 1;
-                if k.0 <= 0 || k.0 > s.every { k = (s.every.max(1), if list.is_empty() { None } else { Some(list[hash(seed ^ tick, id as i32, 17) as usize % list.len()].0) }); }
+                if k.0 <= 0 || k.0 > s.every || k.1.is_none() { k = (s.every.max(1), if list.is_empty() { None } else { Some(list[hash(seed ^ tick, id as i32, 17) as usize % list.len()].0) }); }
                 self.s.circuits.picks.insert(id, k);
                 Signals::of(&k.1.map(|x| (x, both_get(&list, x))).into_iter().collect::<Vec<_>>())
             }
