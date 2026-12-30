@@ -51,6 +51,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 for (k, i) in tech.packs.iter().enumerate() { let s = sp.icon(p, *i, 18); cv.blit(&s, r.x + 48 + k as i32 * step, r.y + 50); }
             }
             Elem::Area { .. } => {}
+            Elem::Circuit(b) => crate::circuit_draw::bit(cv, sp, p, b, ui.mouse),
             Elem::Box { r, c } => cv.rect(r.x, r.y, r.w, r.h, *c),
             Elem::Icon { r, item } => { let s = sp.icon(p, *item, r.w.min(r.h)); cv.blit(&s, r.x, r.y); }
             Elem::Portrait { r, id } => {
@@ -114,14 +115,17 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
         if ui.open != Open::None { let tw = cv.text_width(&m.0, 13, true); cv.rect(6, y - 2, tw + 14, 21, [18, 22, 26, 235]); }
         cv.text_o(12, y, &m.0, 13, rgb(0xffe9b0));
     }
+    if ui.open == Open::None { crate::circuit_draw::alerts(cv, sp, g, ui); }
     // News stays for a minute under the top left corner, for whoever was not looking.
     let below = 34 + 30 * scene.iter().filter(|e| matches!(e, Elem::Area { act: Act::Alarm, .. })).count() as i32;
     if ui.open == Open::None { for (i, m) in g.news.iter().rev().filter(|m| g.s.world.tick - m.1 < 3600).take(6).enumerate() { cv.text_o(12, below + i as i32 * 22, &m.0, 13, rgb(0x9fe8b8)); } }
     // What was just mined or made by hand rises beside the character, with how many are carried now.
     if ui.open == Open::None { let have = g.stock(); for (i, x) in g.gains.iter().rev().filter(|x| g.s.world.tick - x.2 < 600).take(5).enumerate() { let s = sp.icon(p, x.0, 18); let y = ui.h / 2 - 64 - i as i32 * 21; cv.blit(&s, ui.w / 2 + 26, y); cv.text_o(ui.w / 2 + 48, y, &format!("+{} {} ({})", x.1, p.items[x.0 as usize].name.to_lowercase(), have[x.0 as usize]), 12, rgb(0xffffff)); } }
-    // Tooltip for the slot under the pointer.
+    // Tooltip for the slot under the pointer, unless a window that takes the whole screen lies over it.
+    let over = scene.iter().rposition(|e| matches!(e, Elem::Area { r, act: Act::Panel } if r.w == ui.w)).unwrap_or(0);
+    let scene = &scene[over..];
     let tip = scene.iter().rev().find_map(|e| match e { Elem::Slot { r, item: Some(i), act, .. } if r.has(ui.mouse) => Some((*i, *act)), _ => None });
-    let word = scene.iter().rev().find_map(|e| match e { Elem::Glyph { r, tip, .. } if r.has(ui.mouse) => Some(tip.to_string()), Elem::Paper { r, name, .. } if r.has(ui.mouse) => Some(name.clone()), _ => None }).filter(|t| !t.is_empty());
+    let word = scene.iter().rev().find_map(|e| match e { Elem::Glyph { r, tip, .. } if r.has(ui.mouse) => Some(tip.to_string()), Elem::Paper { r, name, .. } if r.has(ui.mouse) => Some(name.clone()), Elem::Circuit(b) if b.target().map_or(false, |t| t.0.has(ui.mouse)) => crate::circuit_draw::tip(p, b), _ => None }).filter(|t| !t.is_empty());
     if let Some(t) = word { let tw = cv.text_width(&t, 12, true) + 16; let (x, y) = ((ui.mouse.0 + 16).min(ui.w - tw - 4), (ui.mouse.1 - 30).max(4)); cv.rect(x - 1, y - 1, tw + 2, 26, ACCENT); cv.rect(x, y, tw, 24, rgb(0x1b2025)); cv.text(x + 8, y + 3, &t, 12, true, TEXT); }
     if let Some((i, act)) = tip { tooltip(cv, sp, g, ui, i, act); }
     // The pointer, with what is in the hand beside it.
@@ -130,7 +134,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     match g.s.player.tool {
         crate::plans::Tool::None => {}
         crate::plans::Tool::Ghost(i) => { let s = sp.icon(p, i, 28); cv.blit_a(&s, mx + 12, my + 12, 150, Some(rgb(0x6fb7ff))); }
-        t => { use crate::plans::Tool::*; let k = match t { Copy => Glyph::Copy, Cut => Glyph::Cut, Paste => Glyph::Paste, Decon => Glyph::Decon, Upgrade => Glyph::Upgrade, Artillery => Glyph::Artillery, _ => Glyph::Print }; cv.rect(mx + 12, my + 12, 26, 26, [20, 24, 28, 210]); glyph(cv, k, mx + 25, my + 25, 22.0); }
+        t => { use crate::plans::Tool::*; let k = match t { Copy => Glyph::Copy, Cut => Glyph::Cut, Paste => Glyph::Paste, Decon => Glyph::Decon, Upgrade => Glyph::Upgrade, Wire(crate::circuits::Hue::Red) => Glyph::RedWire, Wire(crate::circuits::Hue::Green) => Glyph::GreenWire, Wire(_) => Glyph::CopperWire, Artillery => Glyph::Artillery, _ => Glyph::Print }; cv.rect(mx + 12, my + 12, 26, 26, [20, 24, 28, 210]); glyph(cv, k, mx + 25, my + 25, 22.0); }
     }
     for (c, o) in [(EDGE, 1), (rgb(0xffffff), 0)] { for k in 0..14 { let len = if k < 11 { k * 7 / 10 + 1 } else { (13 - k).max(1) }; cv.rect(mx - o, my + k - o, len + 2 * o, 1 + 2 * o, c); } }
 }
@@ -143,6 +147,7 @@ fn glyph(cv: &mut Canvas, g: Glyph, x: i32, y: i32, s: f32) {
     let mut l = |pts: &[(f32, f32)], c: C| for k in pts.windows(2) { cv.line(x + k[0].0 * s, y + k[0].1 * s, x + k[1].0 * s, y + k[1].1 * s, w, c); };
     let sheet = |l: &mut dyn FnMut(&[(f32, f32)], C), dx: f32, dy: f32, c: C| l(&[(dx - 0.2, dy - 0.28), (dx + 0.2, dy - 0.28), (dx + 0.2, dy + 0.28), (dx - 0.2, dy + 0.28), (dx - 0.2, dy - 0.28)], c);
     match g {
+        Glyph::RedWire | Glyph::GreenWire | Glyph::CopperWire | Glyph::Circuit | Glyph::Robots => crate::circuit_draw::glyph(cv, g, x, y, s),
         Glyph::Undo | Glyph::Redo => { let m = if g == Glyph::Undo { 1.0 } else { -1.0 }; l(&[(-0.4 * m, -0.12), (0.15 * m, -0.12), (0.36 * m, 0.0), (0.36 * m, 0.2), (0.15 * m, 0.32), (-0.2 * m, 0.32)], white); l(&[(-0.18 * m, -0.34), (-0.4 * m, -0.12), (-0.18 * m, 0.1)], white); }
         Glyph::Artillery => { l(&[(0.0, -0.42), (0.0, 0.42)], red); l(&[(-0.42, 0.0), (0.42, 0.0)], red); l(&[(-0.3, 0.0), (-0.21, -0.21), (0.0, -0.3), (0.21, -0.21), (0.3, 0.0), (0.21, 0.21), (0.0, 0.3), (-0.21, 0.21), (-0.3, 0.0)], white); }
         Glyph::Copy => { sheet(&mut l, -0.12, -0.1, white); sheet(&mut l, 0.14, 0.12, blue); }
@@ -251,6 +256,7 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if stands(g, e) { lines.push((None, "Nothing on it is moving".into(), rgb(0xffd75a))); }
         if q.burner || q.kind == Kind::Reactor { lines.push(match e.fuel.get() { Some(i) => (Some(i), format!("{} as fuel", e.fuel.n), TEXT), None => (None, "No fuel in stock".into(), SOFT) }); }
         for f in ui.facts(g, e, true) { lines.push((None, f, SOFT)); }
+        crate::circuit_draw::told(g, e, &mut lines);
         for (i, n) in &q.drops { lines.push((Some(*i), format!("Gives {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); }
     } else if let Some((e, x, y, _)) = g.ghost().filter(|e| p.ents[e.0 as usize].kind == Kind::Drill) {
         title = format!("{} here", p.ents[e as usize].name);

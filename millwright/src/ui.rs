@@ -21,10 +21,10 @@ pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 pub enum Pick { Quick(usize), From(usize), To(usize), Only(usize), Icon(usize), Set(usize), Ask }
 /// The text box being typed in.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Field { Search, Name, Amount, Most, Group(usize) }
+pub enum Field { Search, Name, Amount, Most, Group(usize), Circuit(crate::circuit_view::Text) }
 /// Buttons that carry a drawing: the shortcut bar and the row under the small map.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Glyph { Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
+pub enum Glyph { RedWire, GreenWire, CopperWire, Circuit, Robots, Artillery, Undo, Redo, Copy, Cut, Paste, Info, Print, Decon, Upgrade, Library, Tech, Stats, Map, Help, Trash }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Panel, Title, Close, Inv(usize), Ent(SlotRef), Recipe(usize), Pick(usize), ClearRecipe, Tech(usize), StartResearch(usize), Unqueue(usize), Quick(usize), Job(usize), OpenTech, MapArea, TechArea,
@@ -36,8 +36,10 @@ pub enum Act {
     /// A chest's requests: a slot, more or fewer, and the two switches.
     Ask(usize, usize), AskMore(i32), Buffers, Rid,
     Own(crate::personal::Own),
+    Circuit(crate::circuit_view::Do),
 }
 pub enum Elem {
+    Circuit(crate::circuit_view::Bit),
     Panel { r: R, title: String },
     Label { x: i32, y: i32, size: u8, bold: bool, text: String, c: C },
     Slot { r: R, item: Option<Id>, n: u32, act: Act, dim: bool, mark: bool },
@@ -64,6 +66,7 @@ pub enum Elem {
 impl Elem {
     pub fn target(&self) -> Option<(R, Act)> {
         match self {
+            Elem::Circuit(b) => b.target(),
             Elem::Slot { r, act, .. } | Elem::Button { r, act, .. } | Elem::Area { r, act } | Elem::Tab { r, act, .. } | Elem::Glyph { r, act, .. } | Elem::Paper { r, act, .. } => Some((*r, *act)),
             Elem::TechCard { r, t, .. } => Some((*r, Act::Tech(*t))), Elem::Field { r, field, .. } => Some((*r, Act::Focus(*field))),
             Elem::Panel { r, .. } => Some((*r, Act::Panel)), _ => None,
@@ -88,6 +91,7 @@ pub struct More {
     pub page: u8,
     /// The group of requests the chosen request is in, and the group for which the list of names is open.
     pub section: usize, pub names: Option<usize>,
+    pub circuit: crate::circuit_view::View,
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Ui {
@@ -160,13 +164,14 @@ impl Ui {
         match self.open {
             Open::None => {}
             Open::Character => { self.inventory(g, ax, ay, &mut v, "Character"); self.person(g, ax + 436, ay, full, &mut v); v.push(close(ax + 864, ay)); }
-            Open::Entity(id) => if g.s.world.get(id).is_some() { self.inventory(g, ax, ay, &mut v, "Inventory"); self.entity(g, id, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); },
+            Open::Entity(id) => if g.s.world.get(id).is_some() && !self.circuit_window(g, id, &mut v) { if self.more.circuit.page > 0 { self.connection(g, id, ax, ay, &mut v); } else { self.inventory(g, ax, ay, &mut v, "Inventory"); } self.entity(g, id, ax + 436, ay, &mut v); self.connect_buttons(g, id, ax + 864, ay, &mut v); v.push(close(ax + 864, ay)); },
             Open::Tech => self.techs(g, &mut v),
             Open::Map => { v.push(Elem::Area { r: R::new(0, 0, w, h), act: Act::MapArea }); v.push(Elem::Label { x: 14, y: 10, size: 14, bold: true, text: "Map. Drag to move, scroll to zoom, M or E to close".into(), c: TEXT }); }
             Open::Stats => self.stats(g, &mut v), Open::Power(id) => self.power(g, id, &mut v),
             Open::Help => self.help(&mut v), Open::Victory => self.victory(g, &mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v),
         }
         if self.pick.is_some() { self.picker(g, &mut v); }
+        self.signals(g, &mut v);
         v
     }
     /// Where a window of this size stands: in the middle, or wherever its title bar has been dragged to.
@@ -181,17 +186,17 @@ impl Ui {
     }
 
     /// Tabs and a search box, then the recipes of the open tab a family to a row. While searching, all tabs together.
-    fn recipes(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>, act: fn(usize) -> Act, counts: bool, fits: &dyn Fn(usize) -> bool) {
+    fn recipes(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>, act: fn(usize) -> Act, counts: bool, fits: &dyn Fn(usize) -> bool) -> i32 {
         let list: Vec<(Id, usize)> = (0..g.p.recipes.len()).filter(|r| g.s.research.enabled[*r] && fits(*r)).map(|r| (g.p.recipes[r].item, r)).collect();
         self.shelves(g, x, y, v, list, &|r| g.p.recipes[r].name.clone(), &mut |i, k, r, v| {
             let n = if counts { g.craftable(k, 100) } else { 0 };
             v.push(Elem::Slot { r, item: Some(i), n: n * g.p.recipes[k].count, act: act(k), dim: counts && n == 0, mark: false });
-        });
+        })
     }
     /// What a search would have found, were it researched.
     fn locked_name(&self, g: &Game, words: &str) -> Option<String> { g.p.recipes.iter().enumerate().find(|(k, r)| !g.s.research.enabled[*k] && r.name.to_lowercase().contains(words)).map(|(_, r)| r.name.clone()) }
-    /// Lay things out on the tabbed shelves that the crafting, recipe and item selection windows share. Each is an item, for its picture and place, and a number of the caller's.
-    pub fn shelves(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>, mut list: Vec<(Id, usize)>, name: &dyn Fn(usize) -> String, slot: &mut dyn FnMut(Id, usize, R, &mut Vec<Elem>)) {
+    /// Lay things out on the tabbed shelves that the crafting, recipe and item selection windows share, and make the window taller where they need it: returns where its last line of text goes. Each is an item, for its picture and place, and a number of the caller's.
+    pub fn shelves(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>, mut list: Vec<(Id, usize)>, name: &dyn Fn(usize) -> String, slot: &mut dyn FnMut(Id, usize, R, &mut Vec<Elem>)) -> i32 {
         let searching = !self.search.is_empty();
         let tab_of = |i: Id| TABS.iter().position(|t| t.0 == g.p.items[i as usize].tab).unwrap_or(2);
         let used: Vec<usize> = (0..TABS.len()).filter(|k| list.iter().any(|x| tab_of(x.0) == *k)).collect();
@@ -209,11 +214,14 @@ impl Ui {
             last = Some(row); col += 1;
         }
         if last.is_none() { v.push(Elem::Label { x, y: yy + 4, size: 12, bold: false, text: if searching { self.locked_name(g, &words).map_or("Nothing by that name".into(), |t| format!("{t} is not researched yet")) } else { "Nothing here yet".into() }, c: SOFT }); }
+        let foot = (yy + S + 6).max(y + 376);
+        if let Some(Elem::Panel { r, .. }) = v.iter_mut().rev().find(|e| matches!(e, Elem::Panel { .. })) { r.h = r.h.max(foot + 24 - r.y); }
+        foot
     }
     pub fn crafting(&self, g: &Game, x: i32, y: i32, full: bool, v: &mut Vec<Elem>) {
         panel(v, R::new(x, y, 432, 440), "Crafting");
-        self.recipes(g, x + 11, y + 40, v, Act::Recipe, full, &|r| g.p.recipes[r].hand);
-        v.push(Elem::Label { x: x + 11, y: y + 416, size: 11, bold: false, text: "Click: craft 1.  Right-click: 5.  Shift+click: all.".into(), c: SOFT });
+        let foot = self.recipes(g, x + 11, y + 40, v, Act::Recipe, full, &|r| g.p.recipes[r].hand);
+        v.push(Elem::Label { x: x + 11, y: foot, size: 11, bold: false, text: "Click: craft 1.  Right-click: 5.  Shift+click: all.".into(), c: SOFT });
     }
 
     fn entity(&self, g: &Game, id: u32, x: i32, y: i32, v: &mut Vec<Elem>) {
@@ -224,8 +232,8 @@ impl Ui {
         let label = |v: &mut Vec<Elem>, x: i32, y: i32, t: &str| v.push(Elem::Label { x, y, size: 12, bold: false, text: t.into(), c: SOFT });
         if q.kind == Kind::Assembler && e.recipe.is_none() {
             panel(v, R::new(x, y, 432, 440), &q.name);
-            self.recipes(g, x + 11, y + 40, v, Act::Pick, false, &|r| p.makes(e.p, r));
-            label(v, x + 11, y + 416, "Choose what this machine makes");
+            let foot = self.recipes(g, x + 11, y + 40, v, Act::Pick, false, &|r| p.makes(e.p, r));
+            label(v, x + 11, foot, "Choose what this machine makes");
             return;
         }
         if matches!(q.kind, Kind::Chest | Kind::Pad) {
@@ -474,6 +482,7 @@ impl Ui {
     pub fn scroll(&mut self, g: &mut Game, up: bool) {
         let n = if up { 1 } else { -1 };
         if self.open == Open::Map { self.map_zoom = (self.map_zoom + n).clamp(1, 10); }
+        else if matches!(self.open, Open::Entity(_)) && self.under(g).is_some() && self.circuit_scroll(g, -n) {}
         else if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
         else if self.pick.is_none() && self.under(g).is_some() && match self.open { Open::Character => self.more.page == 1, Open::Entity(id) => g.s.world.get(id).and_then(|e| g.p.ents[e.p as usize].role).map_or(false, |r| r.asks()), _ => false } { self.move_groups(g, -n); }
         else if matches!(self.open, Open::Stats | Open::Power(_)) { let i = self.list_side(); self.move_list(g, i, -n); }
@@ -514,6 +523,7 @@ impl Ui {
         let force = if self.shift { 1 + self.ctrl as u8 } else { 0 };
         let tool = g.s.player.tool;
         if tool == Tool::Artillery { if right { g.s.player.tool = Tool::None; } else { g.call_fire(ax, ay); } return; }
+        if let Tool::Wire(h) = tool { if right { g.s.circuits.anchor = None; } else { g.wire_click(h); } return; }
         if tool.selects() { if self.select.is_none() { self.select = Some(((ax.div_euclid(T), ay.div_euclid(T)), right)); } return; }
         if let (false, Some(pr)) = (right, g.held_print().cloned()) { let (x, y) = g.print_corner(&pr); g.place_print(&pr, x, y, force, "Planned"); return; }
         let id = g.entity_under(ax, ay);
@@ -539,10 +549,10 @@ impl Ui {
         if building && g.upgrade_too_far() { g.say("Too far away to build: walk closer"); return; }
         if building && (id == 0 || g.ghost_problem().is_none() || !kind.map_or(false, openable)) { g.s.player.left = true; g.s.player.last_built = None; g.build(false); return; }
         if kind == Some(Kind::Pole) { if reach { self.show(Open::Power(id)); } else { g.say("Too far away to open: walk closer"); } return; }
-        if id != 0 && kind.map_or(false, |k| openable(k) || holds_fluid(k)) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
+        if id != 0 && kind.map_or(false, |k| openable(k) || holds_fluid(k)) || crate::circuit_view::opens(g, id) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
     }
     /// Open a window, or close them all.
-    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; }
+    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; self.more.circuit = Default::default(); }
 
     pub fn press(&mut self, g: &mut Game, act: Act, b: Mouse) {
         let right = b == Mouse::Right;
@@ -553,7 +563,9 @@ impl Ui {
             Act::Armor => g.armor_click(self.shift || self.ctrl),
             Act::Gun(i) | Act::Ammo(i) => g.rack_click(i, matches!(act, Act::Gun(_)), self.shift || self.ctrl),
             Act::Title => self.moving = Some(self.mouse),
-            Act::Close => if self.pick.is_some() { self.pick = None; self.search.clear(); } else { self.show(Open::None); },
+            Act::Circuit(d) => self.circuit_press(g, d, right),
+            Act::Focus(Field::Circuit(t)) => self.circuit_focus(g, t),
+            Act::Close => if self.more.circuit.want.is_some() { self.circuit_close(); } else if self.pick.is_some() { self.pick = None; self.search.clear(); } else { self.show(Open::None); },
             Act::MapArea if g.s.player.tool == Tool::Artillery && !right => { let (x, y) = crate::view::map_tile(g, self, self.mouse); g.call_fire(x * T + T / 2, y * T + T / 2); }
             Act::MapArea | Act::TechArea => self.panning = Some(self.mouse),
             Act::TechBar(down) => { self.panning = Some(self.mouse); self.bar = Some(down); }
@@ -758,6 +770,7 @@ impl Ui {
     pub fn shortcut(&mut self, g: &mut Game, k: Glyph, right: bool) {
         let tool = |ui: &mut Ui, g: &mut Game, t: Tool| { if g.s.player.tool == t { g.s.player.tool = Tool::None; } else { ui.show(Open::None); ui.hold(g, t); } };
         match k {
+            Glyph::RedWire => self.take_wire(g, crate::circuits::Hue::Red), Glyph::GreenWire => self.take_wire(g, crate::circuits::Hue::Green), Glyph::CopperWire => self.take_wire(g, crate::circuits::Hue::Copper), Glyph::Circuit | Glyph::Robots => {}
             Glyph::Undo => g.undo(), Glyph::Redo => g.redo(), Glyph::Info => self.alt = !self.alt,
             Glyph::Copy => tool(self, g, Tool::Copy), Glyph::Cut => tool(self, g, Tool::Cut), Glyph::Print => tool(self, g, Tool::NewPrint),
             Glyph::Paste => if g.s.player.plans.clips.is_empty() { g.say("Nothing copied yet") } else { tool(self, g, Tool::Paste) },
@@ -768,7 +781,7 @@ impl Ui {
             Glyph::Trash => {}
         }
     }
-    fn text_mut(&mut self) -> &mut String { if self.field == Some(Field::Name) { if let Some(d) = &mut self.draft { return &mut d.name; } } &mut self.search }
+    fn text_mut(&mut self) -> &mut String { match self.field { Some(Field::Circuit(crate::circuit_view::Text::Num)) => return &mut self.more.circuit.num, Some(Field::Circuit(_)) => return &mut self.more.circuit.text, _ => {} } if self.field == Some(Field::Name) { if let Some(d) = &mut self.draft { return &mut d.name; } } &mut self.search }
 
     pub fn key_up(&mut self, g: &mut Game, k: &str) {
         match k {
@@ -784,12 +797,17 @@ impl Ui {
         g.s.player.same_press = false;
         // Anything but a digit ends the typing of a number and does what it always does.
         if matches!(self.field, Some(Field::Amount | Field::Most)) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete") && !(k.len() == 1 && k.as_bytes()[0].is_ascii_digit()) { self.field = None; self.all = false; }
+        let circuit = match self.field { Some(Field::Circuit(t)) => Some(t), _ => None };
+        if circuit.map_or(false, |t| t.number()) && !self.ctrl && !matches!(k, "enter" | "escape" | "tab" | "backspace" | "delete" | "-" | "k" | "g") && !(k.len() == 1 && k.as_bytes()[0].is_ascii_digit()) && !(k == "m" && !self.more.circuit.num.is_empty()) { self.field = None; self.all = false; }
         if self.field.is_some() && !self.ctrl && !self.alt_down {
             match k {
+                "enter" if circuit == Some(crate::circuit_view::Text::Num) => return self.circuit_press(g, crate::circuit_view::Do::Set, false),
+                "escape" if circuit == Some(crate::circuit_view::Text::Num) => return self.circuit_close(),
                 "enter" | "escape" | "tab" => self.leave_field(g), "backspace" | "delete" => if std::mem::take(&mut self.all) { self.text_mut().clear(); } else { self.text_mut().pop(); },
-                _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { k.to_uppercase() } else { k.to_string() }, _ => return }; let all = std::mem::take(&mut self.all); let t = self.text_mut(); if all { t.clear(); } if t.len() < 40 { *t += &c; } }
+                _ => { let c = match k { "space" => " ".to_string(), k if k.len() == 1 => if self.shift { k.to_uppercase() } else { k.to_string() }, _ => return }; let all = std::mem::take(&mut self.all); let t = self.text_mut(); if all { t.clear(); } if t.chars().count() < if circuit.is_some() { crate::circuits::LETTERS } else { 40 } { *t += &c; } }
             }
             if matches!(self.field, Some(Field::Amount | Field::Most)) { self.typed_amount(g); }
+            self.circuit_typed(g);
             return;
         }
         if self.ctrl {
@@ -797,17 +815,18 @@ impl Ui {
                 "a" if self.field.is_some() => { self.all = !self.text_mut().is_empty(); return; }
                 "c" => return self.shortcut(g, Glyph::Copy, false), "x" => return self.shortcut(g, Glyph::Cut, false), "v" => return self.shortcut(g, Glyph::Paste, false),
                 "z" => return if self.shift { g.redo() } else { g.undo() }, "y" => return g.redo(),
-                "f" => { if matches!(self.open, Open::Character | Open::Entity(_) | Open::Tech) || self.pick.is_some() { self.field = Some(Field::Search); self.all = !self.search.is_empty(); } return; }
+                "f" => { if matches!(self.open, Open::Character | Open::Entity(_) | Open::Tech) || self.pick.is_some() || self.more.circuit.want.is_some() { self.field = Some(Field::Search); self.all = !self.search.is_empty(); } return; }
                 _ => {}
             }
         }
         if self.alt_down {
             self.alt_used = true;
-            match k { "b" => self.shortcut(g, Glyph::Print, false), "d" => self.shortcut(g, Glyph::Decon, false), "u" => self.shortcut(g, Glyph::Upgrade, false), "t" => self.shortcut(g, Glyph::Artillery, false), _ => {} }
+            match k { "b" => self.shortcut(g, Glyph::Print, false), "d" => self.shortcut(g, Glyph::Decon, false), "u" => self.shortcut(g, Glyph::Upgrade, false), "t" => self.shortcut(g, Glyph::Artillery, false), "r" => self.shortcut(g, Glyph::RedWire, false), "g" => self.shortcut(g, Glyph::GreenWire, false), "c" => self.shortcut(g, Glyph::CopperWire, false), _ => {} }
             return;
         }
         match k {
             "w" => g.s.player.keys[0] = true, "d" => g.s.player.keys[1] = true, "s" => g.s.player.keys[2] = true, "a" => g.s.player.keys[3] = true,
+            "e" | "escape" if self.more.circuit.want.is_some() || self.more.circuit.menu.is_some() => self.circuit_close(),
             "e" | "escape" if self.pick.is_some() => { self.pick = None; self.search.clear(); }
             "e" => self.show(if self.open == Open::None { Open::Character } else { Open::None }),
             "escape" => { if self.select.is_some() { self.select = None; } else { self.show(if self.open == Open::None { Open::Help } else { Open::None }); } }
@@ -858,7 +877,7 @@ impl Ui {
     /// Q: put away what is carried, or take one like whatever is under the pointer.
     fn pipette(&mut self, g: &mut Game) {
         self.select = None;
-        if g.s.player.hand.n > 0 || g.s.player.tool != Tool::None { g.put_hand_away(); g.s.player.tool = Tool::None; return; }
+        if g.s.player.hand.n > 0 || g.s.player.tool != Tool::None { g.put_hand_away(); g.s.player.tool = Tool::None; g.s.circuits.anchor = None; return; }
         if !g.s.player.aim_world {
             let sc = self.list(g, false);
             // Not what is worn or slung: a second suit from the inventory in the hand would only be in the way.
@@ -897,7 +916,7 @@ impl Game {
 }
 
 /// Families that share a shelf in the item windows.
-fn shelf(p: &Protos, i: Id) -> u32 {
+pub fn shelf(p: &Protos, i: Id) -> u32 {
     let it = &p.items[i as usize];
     match it.place.map(|e| p.ents[e as usize].kind) {
         Some(Kind::Roboport) => 7, Some(Kind::Chest) if p.ents[it.place.unwrap() as usize].role.is_some() => 7, Some(Kind::Chest | Kind::Tank) => 0, Some(Kind::Belt | Kind::Underground | Kind::Splitter) => 1, Some(Kind::Inserter) => 2, Some(Kind::Pole) => 3, Some(Kind::Pipe | Kind::PipeGround | Kind::Mover) => 4, Some(Kind::Lamp) => 3,

@@ -39,12 +39,12 @@ impl Sprites {
 /// How dark it is, 0 to 255.
 pub fn darkness(tick: u64) -> u32 { ((1000 - daylight(tick)) * 255 / 1000) as u32 }
 /// How high the wires hang on a pole, in tiles.
-fn pole_top(id: &str) -> f32 { match id { "small-electric-pole" => 2.2, "medium-electric-pole" => 2.75, "big-electric-pole" => 4.5, _ => 2.0 } }
+pub fn pole_top(id: &str) -> f32 { match id { "small-electric-pole" => 2.2, "medium-electric-pole" => 2.75, "big-electric-pole" => 4.5, _ => 2.0 } }
 
 fn ore_color(p: &Protos, i: Id) -> C { if p.items[i as usize].id == "iron-ore" { return rgb(0xa3b2bc); } let c = p.items[i as usize].color; [c[0], c[1], c[2], 255] }
 
 pub fn draw(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
-    if ui.open == Open::Map { map(cv, g, ui); } else { world(cv, sp, g, ui); }
+    if ui.open == Open::Map { map(cv, sp, g, ui); } else { world(cv, sp, g, ui); }
     let scene = ui.scene(g);
     if ui.open != Open::Map { minimap(cv, sp, g); }
     interface(cv, sp, g, ui, &scene);
@@ -186,6 +186,8 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             for i in 1..=12 { let t = i as f32 / 12.0; let q = (a0.0 + (b0.0 - a0.0) * t, a0.1 + (b0.1 - a0.1) * t + 4.0 * sag * t * (1.0 - t)); cv.line(last.0, last.1, q.0, q.1, (u / 22.0).max(1.0), rgb(0xb06a38)); last = q; }
         } }
     }
+    crate::circuit_draw::wires(cv, g, ui);
+    crate::circuit_draw::above(cv, sp, g, ui, &list);
     crate::robot_view::flying(cv, sp, g, ui);
     let dark = darkness(w.tick);
     if dark > 0 {
@@ -195,6 +197,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             if on { lights.push((c.0 as f32, c.1 as f32, l.0 * u, l.1)); } }
         cv.night(dark, &lights);
     }
+    crate::circuit_draw::lights(cv, g, ui, &list, dark);
     // What each machine makes, and what is wrong with it.
     for e in &list {
         let q = &p.ents[e.p as usize];
@@ -366,13 +369,14 @@ fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
     cv.rect(x + n / 2 - 1, y + n / 2 - 1, 3, 3, rgb(0xffffff));
 }
 pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let z = ui.map_zoom; ((g.s.player.x - ui.map_pan.0 + (m.0 - ui.w / 2) * T / z).div_euclid(T), (g.s.player.y - ui.map_pan.1 + (m.1 - ui.h / 2) * T / z).div_euclid(T)) }
-fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
+fn map(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
     crate::robot_view::map(cv, g, ui);
     crate::ordnance_view::map(cv, g, ui);
     let z = ui.map_zoom;
     let (cx, cy) = (ui.w / 2 + ui.map_pan.0 * z / T, ui.h / 2 + ui.map_pan.1 * z / T);
     for (t, c, s) in combat_view::dots(g) { let (x, y) = (ui.w / 2 + ((t.0 * T + T / 2 - g.s.player.x + ui.map_pan.0) * z).div_euclid(T), ui.h / 2 + ((t.1 * T + T / 2 - g.s.player.y + ui.map_pan.1) * z).div_euclid(T)); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
+    crate::circuit_draw::map(cv, sp, g, ui);
     cv.rect(cx - 5, cy - 5, 11, 11, EDGE); cv.rect(cx - 3, cy - 3, 7, 7, rgb(0xffffff));
     cv.text_o(cx + 9, cy - 8, "You", 12, TEXT);
     let t = map_tile(g, ui, ui.mouse);

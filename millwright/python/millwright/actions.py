@@ -105,8 +105,9 @@ def compile_action(a):
         k = _key(k)
         return _with(mods, [{"t": "key_down", "key": k}, wait(PRESS), {"t": "key_up", "key": k}, wait(GAP)])
     if kind == "type":
-        keys = [_key(c) for c in str(a["text"])[:40]]
-        return [e for k in keys for e in ({"t": "key_down", "key": k}, wait(PRESS), {"t": "key_up", "key": k}, wait(GAP))]
+        text = str(a["text"])[:40]
+        one = lambda k: [{"t": "key_down", "key": k}, wait(PRESS), {"t": "key_up", "key": k}, wait(GAP)]
+        return [e for c in text for e in (_with(["shift"], one(_key(c))) if c.isupper() else one(_key(c)))]
     if kind == "scroll":
         return move + _with(a.get("modifiers"), [{"t": "scroll", "up": a["direction"] == "up"}, wait(2)] * max(1, min(int(a.get("amount", 1)), 20)))
     if kind == "wait":

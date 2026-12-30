@@ -1,5 +1,6 @@
 //! Usage: millwright-art <icons.tsv> <out.bin> [only-these-prefixes...]
 //! Renders on every core. With prefixes, writes <out>.d/*.ppm-like raw files for looking at instead of the packed file.
+mod circuits;
 mod ground;
 mod models;
 mod solid;

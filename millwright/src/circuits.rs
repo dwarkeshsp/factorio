@@ -322,7 +322,7 @@ impl Circuit {
         let q = &p.ents[e as usize];
         let part = match q.kind {
             Kind::Combinator => match q.id.split('-').next() { Some("arithmetic") => Part::Arith(Arith::default()), Some("decider") => Part::Decide(Decide::default()), Some("selector") => Part::Selector(Selector::default()), _ => Part::Constant { on: true, groups: vec![Group::default()] } },
-            Kind::Lamp => Part::Lamp(Lamp::default()), Kind::Speaker => Part::Speaker(Speaker::default()), Kind::Panel => Part::Panel(Panel::default()), Kind::Switch => Part::Switch { on: true }, _ => Part::None,
+            Kind::Lamp => Part::Lamp(Lamp::default()), Kind::Speaker => Part::Speaker(Speaker::default()), Kind::Panel => Part::Panel(Panel::default()), Kind::Switch => Part::Switch { on: false }, _ => Part::None,
         };
         Circuit { ops: rows(p, e).iter().filter(|r| r.on).map(|r| (r.op, r.sig.map(Sig::virt))).collect(), part, enable: q.kind == Kind::Speaker, mode: (q.kind == Kind::Belt || q.kind == Kind::Inserter) as u8, ..Default::default() }
     }
