@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum Lib {
     /// Look into a book, or at the top shelf; put what is in the hand down here; the book itself: take, copy, throw away, upgrade, string.
     Into(Option<usize>), Here, Take(usize), Copy(usize), Throw(usize), UpgradeAll(usize), String(usize),
-    NewBook, NewDecon, NewUpgrade, Import, Read,
+    /** The player's own sheets, or those of this game. */ Shelf(bool), NewBook, NewDecon, NewUpgrade, Import, Read,
     /// The blueprint being set up.
     DraftString, DraftCopy, Tiles, Modules, Part(usize), Snap, Fixed, Cell(u8, i32), Params, Setup, Param(usize), Of(usize), Order(usize),
     /// Planners: which list says all but these, how floors are treated, and keeping one in the library.
@@ -110,6 +110,13 @@ impl Ui {
             for k in 0..4 { v.push(Elem::Slot { r: R::new(x + 216 + k * 30, top, 28, 28), item: s.icons().get(k as usize).copied(), n: 0, act: Act::Lib(Lib::Icon(k as usize)), dim: false, mark: false }); }
             let mut bx = x + 342;
             for (w, t, act) in [(50, "Take", Lib::Take(b)), (50, "Copy", Lib::Copy(b)), (54, "String", Lib::String(b)), (64, "Upgrade", Lib::UpgradeAll(b))] { button(v, bx, top, w, t, Act::Lib(act)); bx += w + 4; }
+            top += 34;
+        }
+        if book.is_none() {
+            for (k, (t, game)) in [("My blueprints: in every game", false), ("Game blueprints: only here", true)].into_iter().enumerate() {
+                let n = l.shelf.iter().filter(|s| s.1.within.is_none() && (*s.0 < OWN) == game).count();
+                tab(v, x + 14 + k as i32 * 296, top, 292, &format!("{t} ({n})"), Act::Lib(Lib::Shelf(game)), l.game_tab == game);
+            }
             top += 34;
         }
         let held = if let Tool::Print(i) = g.s.player.tool { Some(i) } else { None };
@@ -287,7 +294,7 @@ impl Ui {
         let Some(s) = g.s.player.plans.shelf.get(&i) else { return };
         let kind = s.kind();
         if right { self.open_sheet(g, i); return; }
-        if let (Tool::Print(h), 3) = (g.s.player.tool, kind) { if h != i { if g.s.player.plans.move_to(h, Some(i)) { g.s.player.tool = Tool::None; g.say("Put in the book"); } return; } }
+        if let (Tool::Print(h), 3) = (g.s.player.tool, kind) { if h != i { if let Some(n) = g.s.player.plans.move_to(h, Some(i)) { g.moved_sheet(h, n); g.s.player.tool = Tool::None; g.say("Put in the book"); } return; } }
         self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None);
     }
     /// Open whatever kind of sheet it is.
@@ -319,8 +326,9 @@ impl Ui {
     pub fn lib_press(&mut self, g: &mut Game, a: Lib, right: bool) {
         let sure = self.more.sure.take();
         match a {
+            Lib::Shelf(game) => { g.s.player.plans.game_tab = game; self.more.folder = None; self.rows = [0; 3]; }
             Lib::Into(b) => { self.more.folder = b; self.rows = [0; 3]; }
-            Lib::Here => if let Tool::Print(h) = g.s.player.tool { if g.s.player.plans.move_to(h, self.more.folder) { g.s.player.tool = Tool::None; } },
+            Lib::Here => if let Tool::Print(h) = g.s.player.tool { if let Some(n) = g.s.player.plans.move_to(h, self.more.folder) { g.moved_sheet(h, n); g.s.player.tool = Tool::None; } },
             Lib::Take(i) => { self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None); }
             Lib::Copy(i) => { let to = g.s.player.plans.shelf.get(&i).and_then(|s| s.within); if g.s.player.plans.copy(i, to).is_some() { g.say("Copied: the copy lies beside it in the library"); } }
             Lib::Throw(i) => if sure == Some(i) { let up = g.s.player.plans.shelf.get(&i).and_then(|s| s.within); let gone = g.s.player.plans.throw(i); self.unpin(g, &gone); self.show(Open::Library); self.more.folder = up; } else { self.more.sure = Some(i); },
@@ -378,7 +386,7 @@ impl Ui {
         match self.field {
             Some(Field::Amount | Field::Most) => self.typed_amount(g),
             Some(Field::Text) => self.tag_typed(g),
-            Some(Field::File) => self.more.file = t, Some(Field::Seed) => self.seed_typed(),
+            Some(Field::File) => self.more.file = t, Some(Field::Seed) => self.seed_typed(), Some(Field::Exchange) => self.exchange_typed(),
             Some(Field::Search) => self.more.shelf = 0,
             Some(Field::Title(i)) => if let Some(s) = g.s.player.plans.shelf.get_mut(&i) { *s.name_mut() = t; },
             Some(Field::Answer(k)) => if let Some(a) = &mut self.more.asking { a.said[k] = Asked::Count(t.parse().unwrap_or(0)); follow(&g.p, a); },

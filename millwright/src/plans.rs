@@ -68,6 +68,8 @@ pub struct Plans {
     #[serde(skip)] pub twist: u8,
     /// The library, and what it was before it had books.
     #[serde(default)] pub shelf: BTreeMap<usize, Sheet>, #[serde(default, skip_serializing_if = "Vec::is_empty")] prints: Vec<Print>,
+    /// The library is open at the sheets of this game instead of the player's own.
+    #[serde(default)] pub game_tab: bool,
     /// Floors to be laid and taken up, and things on the ground to be picked up, by tile.
     #[serde(default)] pub floors: BTreeMap<u32, Id>, #[serde(default)] pub lifts: BTreeSet<u32>, #[serde(default)] pub litter: BTreeSet<u32>,
     /// Machines whose modules are to be exchanged for those they wait for.

@@ -79,6 +79,9 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
             Elem::Clip(c) => cv.clip = c.map_or((0, 0, cv.w, cv.h), |c| (c.x, c.y, c.x + c.w, c.y + c.h)),
             Elem::Tab { r, text, on, .. } => { let hot = r.has(ui.mouse); cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if *on { rgb(0x2f6f68) } else if hot { rgb(0x4a5660) } else { rgb(0x343d46) }); let tw = cv.text_width(text, 12, true); cv.text(r.x + (r.w - tw) / 2, r.y + (r.h - 17) / 2, text, 12, true, if *on { TEXT } else { SOFT }); }
             Elem::Field { r, text, hint, on, all, .. } => {
+                // Of a long text the end is shown while it is typed, and the beginning otherwise.
+                let mut text = text.as_str();
+                while text.len() > 1 && cv.text_width(text, 12, false) > r.w - 14 { let k = text.chars().count() * (r.w - 14) as usize / cv.text_width(text, 12, false).max(1) as usize; let n = text.chars().count(); let k = k.clamp(1, n - 1); text = if *on && !*all { let (i, _) = text.char_indices().nth(n - k).unwrap(); &text[i..] } else { let (i, _) = text.char_indices().nth(k).unwrap(); &text[..i] }; }
                 cv.rect(r.x, r.y, r.w, r.h, if *on { ACCENT } else { EDGE }); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, rgb(0x15191d));
                 if *on && *all { let tw = cv.text_width(text, 12, false); cv.rect(r.x + 5, r.y + 4, tw + 4, r.h - 8, rgb(0x2b6f9d)); }
                 let w = if text.is_empty() && !*on { cv.text(r.x + 7, r.y + (r.h - 17) / 2, hint, 12, false, rgb(0x74828b)); 0 } else { cv.text(r.x + 7, r.y + (r.h - 17) / 2, text, 12, false, TEXT) };

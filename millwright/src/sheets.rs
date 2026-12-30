@@ -7,6 +7,7 @@ use crate::sim::Game;
 use crate::world::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 
 /// Things without an item of their own that a deconstruction planner can be set to, with their names in strings.
 pub const SORTS: [(&str, &str); 7] = [("Trees", "tree"), ("Rocks", "big-rock"), ("Cliffs", "cliff"), ("Fish", "fish"), ("Dropped", "item-on-ground"), ("Ghosts", "entity-ghost"), ("Floor ghosts", "tile-ghost")];
@@ -44,17 +45,27 @@ impl Sheet {
     pub fn title(&self) -> String { if self.name().trim().is_empty() { ["Blueprint", "Deconstruction planner", "Upgrade planner", "Blueprint book"][self.kind() as usize].into() } else { self.name().into() } }
 }
 
+/// Sheets with this number or a higher one are the player's own and belong to all games; the others stay with the game.
+pub const OWN: usize = 1 << 20;
+
 impl Plans {
     /// Put a sheet at the end of its book, or of the library. Returns its number.
     pub fn file(&mut self, mut s: Sheet) -> usize {
-        let id = self.shelf.keys().last().map_or(0, |k| k + 1);
-        s.at = self.shelf.values().filter(|o| o.within == s.within).map(|o| o.at + 1).max().unwrap_or(0);
+        let own = s.within.map_or(!self.game_tab, |b| b >= OWN);
+        let id = self.free(own);
+        s.at = self.last_in(s.within, own);
         if let Some(What::Book(open)) = s.within.and_then(|b| self.shelf.get_mut(&b)).map(|b| &mut b.what) { if open.is_none() { *open = Some(id); } }
         self.shelf.insert(id, s);
         id
     }
-    /// What lies in a book, or at the top, in its order.
-    pub fn sheets_in(&self, within: Option<usize>) -> Vec<usize> { let mut v: Vec<(u32, usize)> = self.shelf.iter().filter(|s| s.1.within == within).map(|s| (s.1.at, *s.0)).collect(); v.sort(); v.into_iter().map(|x| x.1).collect() }
+    fn free(&self, own: bool) -> usize { if own { self.shelf.keys().last().map_or(OWN, |k| (k + 1).max(OWN)) } else { self.shelf.range(..OWN).last().map_or(0, |k| k.0 + 1) } }
+    fn last_in(&self, within: Option<usize>, own: bool) -> u32 { self.shelf.iter().filter(|o| o.1.within == within && (*o.0 >= OWN) == own).map(|o| o.1.at + 1).max().unwrap_or(0) }
+    /// The player's own sheets, which go along into every game.
+    pub fn own(&self) -> BTreeMap<usize, Sheet> { self.shelf.range(OWN..).map(|(k, s)| (*k, s.clone())).collect() }
+    /// Bring them into this game, in place of those it was saved with.
+    pub fn bring(&mut self, own: BTreeMap<usize, Sheet>) { self.shelf.retain(|k, _| *k < OWN); self.shelf.extend(own.into_iter().filter(|s| s.0 >= OWN)); }
+    /// What lies in a book, or at the top of the open tab, in its order.
+    pub fn sheets_in(&self, within: Option<usize>) -> Vec<usize> { let mut v: Vec<(u32, usize)> = self.shelf.iter().filter(|s| s.1.within == within && (within.is_some() || (*s.0 >= OWN) != self.game_tab)).map(|s| (s.1.at, *s.0)).collect(); v.sort(); v.into_iter().map(|x| x.1).collect() }
     /// Follow books to the sheet that is meant.
     pub fn meant(&self, id: usize) -> Option<usize> { let mut id = id; for _ in 0..12 { match &self.shelf.get(&id)?.what { What::Book(open) => id = (*open)?, _ => return Some(id) } } None }
     /// Throw a sheet away, a book with all that is in it.
@@ -68,11 +79,16 @@ impl Plans {
     }
     /// A book whose chosen sheet has gone stands for its first.
     fn settle(&mut self, b: Option<usize>) { let Some(b) = b else { return }; let l = self.sheets_in(Some(b)); if let Some(What::Book(open)) = self.shelf.get_mut(&b).map(|s| &mut s.what) { if open.map_or(true, |o| !l.contains(&o)) { *open = l.first().copied(); } } }
-    /// Move a sheet into a book, or to the top. A book cannot go into itself.
-    pub fn move_to(&mut self, id: usize, to: Option<usize>) -> bool {
+    /// Move a sheet into a book, or to the top of the open tab. A book cannot go into itself. From one library to the other it gets a new number, which comes back.
+    pub fn move_to(&mut self, id: usize, to: Option<usize>) -> Option<usize> {
+        let own = to.map_or(!self.game_tab, |b| b >= OWN);
+        if (id >= OWN) != own && self.shelf.contains_key(&id) { let new = self.copy(id, to)?; self.throw(id); return Some(new); }
+        self.shift(id, to).then_some(id)
+    }
+    fn shift(&mut self, id: usize, to: Option<usize>) -> bool {
         let mut up = to;
         while let Some(b) = up { if b == id { return false; } up = self.shelf.get(&b).and_then(|s| s.within); }
-        let at = self.shelf.values().filter(|o| o.within == to).map(|o| o.at + 1).max().unwrap_or(0);
+        let at = self.last_in(to, id >= OWN);
         let Some(s) = self.shelf.get_mut(&id) else { return false };
         let from = std::mem::replace(&mut s.within, to); s.at = at;
         self.settle(from); self.settle(to);
@@ -99,6 +115,8 @@ impl Plans {
 }
 
 impl Game {
+    /// A sheet went to the other library under a new number: the quickbar follows it.
+    pub fn moved_sheet(&mut self, old: usize, new: usize) { let pl = &mut self.s.player; for q in pl.quick.iter_mut() { if let Some(crate::player::Link::Tool(Tool::Print(i))) = q { if *i == old { *i = new; } else if !pl.plans.shelf.contains_key(i) { *q = None; } } } }
     /// The sheet the pointer carries, with books followed to the one that is meant.
     pub fn held_sheet(&self) -> Option<(usize, &Sheet)> { let Tool::Print(i) = self.s.player.tool else { return None }; let l = &self.s.player.plans; let id = l.meant(i)?; l.shelf.get(&id).map(|s| (id, s)) }
     /// What the pointer does: a planner out of the library works as the tool it is.
@@ -302,13 +320,13 @@ const VERSION: u64 = 2 << 48;
 fn tile_item(p: &Protos, n: &str) -> Option<Id> { p.find_item(match n { "stone-path" => "stone-brick", "hazard-concrete-left" | "hazard-concrete-right" => "hazard-concrete", "refined-hazard-concrete-left" | "refined-hazard-concrete-right" => "refined-hazard-concrete", n => n }).filter(|i| { let k = &p.items[*i as usize]; k.floor > 0 || k.fills }) }
 
 const CODE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-fn pack(v: &Value) -> String {
+pub fn pack(v: &Value) -> String {
     let z = miniz_oxide::deflate::compress_to_vec_zlib(v.to_string().as_bytes(), 9);
     let mut s = String::from("0");
     for c in z.chunks(3) { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; for k in 0..4 { s.push(if k <= c.len() { CODE[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' }); } }
     s
 }
-fn unpack(t: &str) -> Result<Value, String> {
+pub fn unpack(t: &str) -> Result<Value, String> {
     let t = t.trim();
     let bad = || "This is not a blueprint string".to_string();
     let rest = t.strip_prefix('0').ok_or_else(bad)?;

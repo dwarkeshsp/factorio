@@ -1,5 +1,6 @@
 //! The mouse and keyboard, used as a player would, on an empty flat field.
 use millwright::{plans::*, player::Link, proto::Id, session::*, sim::*, ui::*, world::*};
+use millwright::sheets::OWN;
 
 fn field() -> Session {
     let mut s = Session::new(include_str!("../data/base.json"), 1).unwrap();
@@ -295,7 +296,7 @@ fn blueprints_are_named_kept_and_placed() {
     for k in ["shift+r", "o", "w", "space", "2", "enter"] { key(&mut s, k); }
     assert!(s.g.s.player.keys == [false; 4], "typing must not walk");
     s.ui.press(&mut s.g, Act::SaveDraft, Mouse::Left);
-    assert_eq!((s.g.s.player.plans.shelf[&0].name(), s.g.s.player.tool, s.ui.open), ("Row 2", Tool::Print(0), Open::None));
+    assert_eq!((s.g.s.player.plans.shelf[&OWN].name(), s.g.s.player.tool, s.ui.open), ("Row 2", Tool::Print(OWN), Open::None));
     click(&mut s, &[], "left", 4, 3);
     assert_eq!(s.g.s.player.plans.ghosts.len(), 3);
 }

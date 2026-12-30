@@ -94,7 +94,16 @@ impl Session {
     pub fn allow(&mut self, h: Host) { self.host = h; self.show_slots(); }
     fn show_slots(&mut self) { self.ui.more.host = self.host; self.ui.more.files = self.slots.iter().map(|s| (s.name.clone(), s.tick)).collect(); }
     /// Go on with another game in the same seat.
-    fn go_on(&mut self, mut n: Session) { n.host = self.host; n.slots = std::mem::take(&mut self.slots); let (open, m, mouse) = (n.ui.open, &self.ui.more, self.ui.mouse); n.ui.mouse = mouse; if self.ui.in_menu() && matches!(open, crate::ui::Open::Files(_) | crate::ui::Open::Menu) { n.ui.show(crate::ui::Open::None); } (n.ui.more.file, n.ui.more.options) = (m.file.clone(), m.options); n.ui.set_quickbars(self.ui.quickbars()); *self = n; self.show_slots(); }
+    fn go_on(&mut self, mut n: Session) { n.host = self.host; n.slots = std::mem::take(&mut self.slots); let (open, m, mouse) = (n.ui.open, &self.ui.more, self.ui.mouse); n.ui.mouse = mouse; if self.ui.in_menu() && matches!(open, crate::ui::Open::Files(_) | crate::ui::Open::Menu) { n.ui.show(crate::ui::Open::None); } (n.ui.more.file, n.ui.more.options) = (m.file.clone(), m.options); n.ui.set_quickbars(self.ui.quickbars()); n.bring(self.g.s.player.plans.own()); *self = n; self.show_slots(); }
+    /// The player's own blueprints come along; what the quickbar pointed at may no longer be there.
+    pub fn bring(&mut self, own: std::collections::BTreeMap<usize, crate::sheets::Sheet>) {
+        use crate::{plans::Tool, player::Link};
+        let pl = &mut self.g.s.player;
+        pl.plans.bring(own);
+        let gone = |t: &Tool| matches!(t, Tool::Print(i) if !pl.plans.shelf.contains_key(i));
+        for q in pl.quick.iter_mut() { if matches!(q, Some(Link::Tool(t)) if gone(t)) { *q = None; } }
+        if gone(&pl.tool) { pl.tool = Tool::None; }
+    }
     /// Save under a name, over an older save of that name.
     pub fn keep(&mut self, name: &str, auto: bool) -> bool {
         let at = self.slots.iter().position(|s| s.name == name);
@@ -110,6 +119,7 @@ impl Session {
         match o {
             Order::Save(name) if h.saves => if self.keep(&name, false) { self.ui.show(crate::ui::Open::None); self.g.say(format!("Saved as {name}")); } else { self.g.say(format!("{SLOTS} games are saved already: overwrite or delete one")); },
             Order::Load(k) if h.saves => { let Some(s) = self.slots.get(k) else { return }; let name = s.name.clone(); match miniz_oxide::inflate::decompress_to_vec(&s.text).map_err(|e| e.to_string()).and_then(|b| String::from_utf8(b).map_err(|e| e.to_string())).and_then(|t| Session::load(&t)) { Ok(n) => { self.go_on(n); self.g.say(format!("{name} loaded")); } Err(_) => self.g.say("This save cannot be read") } }
+            Order::Tell(k) if h.saves => { let Some(s) = self.slots.get(k) else { return }; if let Ok((seed, t)) = map_of(&s.text) { let u = &mut self.ui; u.more.map_text = crate::terms::exchange(seed, &t); u.search = u.more.map_text.clone(); u.field = Some(crate::ui::Field::Exchange); u.all = true; self.g.say(format!("The map of {}: Ctrl+C copies its text", s.name)); } }
             Order::Drop(k) if h.saves => { if k < self.slots.len() { self.slots.remove(k); } self.show_slots(); }
             Order::Look if h.worlds => if let Some(m) = &self.ui.more.making { if let Ok(p) = Protos::parse(&with_terms(&self.rules, &m.terms)) { let q = Glimpse::of(&p, m.seed); self.ui.more.glimpse = Some(q); } },
             Order::New if h.worlds => if let Some(m) = self.ui.more.making.take() { match Session::new(&with_terms(&self.rules, &m.terms), m.seed as u64) { Ok(n) => self.go_on(n), Err(e) => self.g.say(e) } },
@@ -139,4 +149,12 @@ impl Session {
             "research": g.p.techs.iter().enumerate().filter(|(i, _)| g.s.research.progress[*i] > 0).map(|(i, t)| (t.id.clone(), g.s.research.progress[i] as f64 / (g.cost(i) * t.unit_ticks * 1000) as f64)).collect::<std::collections::BTreeMap<_, _>>(),
             "shifts": self.shifts, "score": self.score.now(g), "score_by_minute": self.score.by_minute, "rockets": st.rockets, "combat": g.combat_report() })
     }
+}
+/// The number and the settings of the map of a save.
+fn map_of(packed: &[u8]) -> Result<(u32, Terms), String> {
+    #[derive(serde::Deserialize)] struct S { rules: String, state: G } #[derive(serde::Deserialize)] struct G { world: W } #[derive(serde::Deserialize)] struct W { seed: u64 }
+    let t = miniz_oxide::inflate::decompress_to_vec(packed).map_err(|e| e.to_string())?;
+    let s: S = serde_json::from_slice(&t).map_err(|e| e.to_string())?;
+    let r: serde_json::Value = serde_json::from_str(&s.rules).map_err(|e| e.to_string())?;
+    Ok((s.state.world.seed as u32, r.get("world").map_or(Ok(Terms::default()), |w| serde_json::from_value(w.clone()).map_err(|e| e.to_string()))?))
 }

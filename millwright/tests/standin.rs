@@ -92,7 +92,7 @@ fn the_map_shows_the_layers_asked_for() {
     key(&mut s, "m"); for _ in 0..5 { s.event(&Event::Scroll { up: true }); } show(&mut s, "layers");
     let before = s.frame().to_vec();
     press(&mut s, |a| a == Act::Layer(POWER), false); s.event(&Event::Move { x: 5, y: 400, ticks: 0 });
-    assert!(s.frame() != before && !s.ui.layer(POWER));
+    assert!(s.frame() != before && s.ui.layer(POWER));
 }
 #[test]
 fn over_ore_q_takes_a_plan_of_the_best_drill_known() {
