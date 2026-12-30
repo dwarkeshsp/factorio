@@ -64,6 +64,8 @@ pub struct Plans {
     /// Modules that machines built from a plan still wait for, with what and where the machines are.
     #[serde(default)] pub wants: BTreeMap<u32, (Id, i32, i32, Vec<Id>)>,
     pub clips: Vec<Print>, pub clip: usize,
+    /// While the deconstruction planner is dragged: 1 for its filters the other way round, 2 for floors along with things.
+    #[serde(skip)] pub twist: u8,
     /// The library, and what it was before it had books.
     #[serde(default)] pub shelf: BTreeMap<usize, Sheet>, #[serde(default, skip_serializing_if = "Vec::is_empty")] prints: Vec<Print>,
     /// Floors to be laid and taken up, and things on the ground to be picked up, by tile.
@@ -169,13 +171,18 @@ impl Print {
 }
 
 /// Things of one family can be swapped for each other: belts with belts, inserters with inserters.
-pub fn family(p: &Protos, a: Id, b: Id) -> bool { let (a, b) = (&p.ents[a as usize], &p.ents[b as usize]); a.item.is_some() && b.item.is_some() && a.kind == b.kind && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler) && (a.w, a.h) == (b.w, b.h) && a.burner == b.burner | matches!(a.kind, Kind::Inserter | Kind::Furnace) }
+pub fn family(p: &Protos, a: Id, b: Id) -> bool {
+    let (a, b) = (&p.ents[a as usize], &p.ents[b as usize]);
+    // Belts change places with undergrounds, signals with chain signals, engines with turbines.
+    let group = |k: Kind| match k { Kind::Belt | Kind::Underground => 1, Kind::Signal | Kind::ChainSignal => 2, Kind::Engine | Kind::Turbine => 3, Kind::Splitter => 4, Kind::Inserter => 5, Kind::Chest => 6, Kind::Furnace => 7, Kind::Assembler => 8, Kind::Pole => 9, _ => 0 };
+    a.item.is_some() && b.item.is_some() && group(a.kind) != 0 && group(a.kind) == group(b.kind) && a.crafts.first() == b.crafts.first() && (a.w, a.h) == (b.w, b.h)
+}
 /// The next better version of a thing, as a blank upgrade planner sees it.
 pub fn better(p: &Protos, e: Id) -> Option<Id> {
     let id = p.ents[e as usize].id.as_str();
     let up = match id {
         "transport-belt" => "fast-transport-belt", "fast-transport-belt" => "express-transport-belt", "underground-belt" => "fast-underground-belt", "fast-underground-belt" => "express-underground-belt",
-        "splitter" => "fast-splitter", "fast-splitter" => "express-splitter", "burner-inserter" => "inserter", "inserter" => "fast-inserter", "fast-inserter" => "bulk-inserter",
+        "splitter" => "fast-splitter", "fast-splitter" => "express-splitter", "inserter" => "fast-inserter", "fast-inserter" => "bulk-inserter",
         "assembling-machine-1" => "assembling-machine-2", "assembling-machine-2" => "assembling-machine-3", "stone-furnace" => "steel-furnace", _ => return None,
     };
     p.ents.iter().position(|x| x.id == up).map(|i| i as Id)
@@ -283,7 +290,7 @@ impl Game {
         if let Some(o) = self.s.world.at(g.x, g.y) {
             if (o.x, o.y, o.w, o.h) == (g.x, g.y, w, h) && !self.s.player.plans.decon.contains_key(&o.id) {
                 if o.p == g.p && (o.dir, o.flip) == (g.dir, g.flip) { return Fit::Same; }
-                if (o.p == g.p || family(p, o.p, g.p)) && p.ents[o.p as usize].kind != Kind::Underground { return if (o.dir, o.flip) == (g.dir, g.flip) { Fit::Swap } else { Fit::Turn }; }
+                if (o.p == g.p || p.ents[o.p as usize].kind == p.ents[g.p as usize].kind && family(p, o.p, g.p)) && p.ents[o.p as usize].kind != Kind::Underground { return if (o.dir, o.flip) == (g.dir, g.flip) { Fit::Swap } else { Fit::Turn }; }
             }
         }
         let mut worst = Fit::Free;
@@ -381,6 +388,7 @@ impl Game {
         if force == 0 && floors.iter().any(|t| t.3 == Fit::Blocked) { self.say("Some of the floor cannot go there. Hold Shift to lay the rest"); return false; }
         if force == 0 && fits.iter().any(|f| matches!(f, Fit::Wild | Fit::Turn | Fit::Blocked | Fit::Fill)) { self.say("Something is in the way. Hold Shift to build around it"); return false; }
         let mut steps = vec![];
+        let ducks = if force == 2 { self.ducks(&parts, &fits) } else { vec![] };
         for (x, y, i, f) in floors { if f != Fit::Blocked { self.plan_floor(x, y, Wish::Lay(i), &mut steps); } }
         for (g, f) in parts.into_iter().zip(fits) {
             let on = cover(&p, &g);
@@ -411,10 +419,35 @@ impl Game {
                 }
             }
         }
+        // Belts that were cut go on below ground.
+        for g in ducks {
+            if let Some(o) = self.stands(&g).map(|o| o.id) { if self.mark(o) { steps.push(Step::Del(self.as_ghost(self.s.world.get(o).unwrap()))); } }
+            for o in self.s.player.plans.clear(&p, &g) { steps.push(Step::Del(o)); }
+            self.s.player.plans.add(&p, g.clone()); steps.push(Step::Add(g));
+        }
         if steps.is_empty() { return false; }
         let n = steps.len();
         self.did(&format!("{verb} {}", if pr.w == 0 && !pr.parts.is_empty() { p.ents[pr.parts[0].p as usize].name.to_lowercase() } else { format!("{n} thing{}", if n == 1 { "" } else { "s" }) }), steps);
         true
+    }
+    /// Straight belts that a print forced down would cut: the undergrounds that lead them below it, where one pair reaches far enough.
+    fn ducks(&self, parts: &[Ghost], fits: &[Fit]) -> Vec<Ghost> {
+        let p = &self.p;
+        let over: BTreeSet<(i32, i32)> = parts.iter().flat_map(|g| cover(p, g)).collect();
+        let belt = |x: i32, y: i32| self.s.world.at(x, y).filter(|o| p.ents[o.p as usize].kind == Kind::Belt && !self.s.player.plans.decon.contains_key(&o.id)).map(|o| (o.p, o.dir));
+        let mut out: Vec<Ghost> = vec![];
+        for (g, _) in parts.iter().zip(fits).filter(|k| *k.1 == Fit::Blocked && !crate::layout::is_belt(p.ents[k.0.p as usize].kind)) { for (x, y) in cover(p, g) {
+            let Some((b, dir)) = belt(x, y) else { continue };
+            let Some(under) = p.ents.iter().position(|e| e.id == p.ents[b as usize].id.replace("transport-belt", "underground-belt")) else { continue };
+            let d = (DX[dir as usize], DY[dir as usize]);
+            // The first tile each way that stays free, with another free one behind it.
+            let end = |s: i32| (1..=p.ents[under].range).map(|k| (x + d.0 * k * s, y + d.1 * k * s)).find(|q| !over.contains(q) && !over.contains(&(q.0 + d.0 * s, q.1 + d.1 * s)));
+            let (Some(i), Some(o)) = (end(-1), end(1)) else { continue };
+            let far = (o.0 - i.0).abs() + (o.1 - i.1).abs();
+            if far > p.ents[under].range || !(0..=far).all(|k| belt(i.0 + d.0 * k, i.1 + d.1 * k) == Some((b, dir))) { continue; }
+            for (q, entrance) in [(i, true), (o, false)] { if !out.iter().any(|g| (g.x, g.y) == q) { out.push(Ghost { p: under as Id, x: q.0, y: q.1, dir, entrance, set: Settings::default(), mods: vec![], flip: false, ties: vec![] }); } }
+        } }
+        out
     }
     fn plan_upgrade(&mut self, id: u32, to: Id) -> bool { let Some(e) = self.s.world.get(id) else { return false }; let m = (e.p, e.x, e.y, to); self.s.player.plans.upgrade.insert(id, m) != Some(m) }
 

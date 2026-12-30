@@ -102,7 +102,13 @@ impl Game {
     pub fn held_sheet(&self) -> Option<(usize, &Sheet)> { let Tool::Print(i) = self.s.player.tool else { return None }; let l = &self.s.player.plans; let id = l.meant(i)?; l.shelf.get(&id).map(|s| (id, s)) }
     /// What the pointer does: a planner out of the library works as the tool it is.
     pub fn tool(&self) -> Tool { match self.held_sheet().map(|s| s.1.kind()) { Some(1) => Tool::Decon, Some(2) => Tool::Upgrade, _ => self.s.player.tool } }
-    pub fn decon_rules(&self) -> &Decon { match self.held_sheet().map(|s| &s.1.what) { Some(What::Decon(d)) => d, _ => &self.s.player.plans.decon_rules } }
+    pub fn decon_rules(&self) -> Decon {
+        let mut d = match self.held_sheet().map(|s| &s.1.what) { Some(What::Decon(d)) => d.clone(), _ => self.s.player.plans.decon_rules.clone() };
+        let t = self.s.player.plans.twist;
+        if t & 1 != 0 { if d.wild || d.set() { d.except ^= true; } if !d.tiles.is_empty() { d.tiles_except ^= true; } }
+        if t & 2 != 0 && d.mode == 0 { d.mode = 1; }
+        d
+    }
     pub fn upgrade_rules(&self) -> &Pairs { match self.held_sheet().map(|s| &s.1.what) { Some(What::Upgrade(d)) => d, _ => &self.s.player.plans.upgrade_rules } }
     /// A planner's rules, to be changed: those of a sheet, or of the tool on the shortcut bar.
     pub fn decon_of(&mut self, id: Option<usize>) -> &mut Decon { let l = &mut self.s.player.plans; match id.and_then(|i| l.shelf.get_mut(&i)).map(|s| &mut s.what) { Some(What::Decon(d)) => d, _ => &mut l.decon_rules } }

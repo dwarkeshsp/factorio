@@ -185,6 +185,9 @@ pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Pad | Kind::F
 /// Pipes and tanks: their window can empty them. With something to build in hand, a click on a pipe goes on building.
 pub fn holds_fluid(k: Kind) -> bool { matches!(k, Kind::Pipe | Kind::PipeGround | Kind::Tank) }
 
+/// Whether a drag with a planning tool takes its marks off again.
+pub fn other_way(t: Tool, right: bool, shift: bool, ctrl: bool) -> bool { match t { Tool::Decon => shift && !ctrl, Tool::Upgrade | Tool::Downgrade => shift, Tool::NewPrint => false, _ => shift || right } }
+
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
         Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, alt_down: false, alt_used: false, tech: 0, tech_pan: (0, 0), map_zoom: 3, panning: None,
@@ -510,6 +513,7 @@ impl Ui {
     pub fn aim(&mut self, g: &mut Game) {
         let over = self.under(g).map_or(false, |a| a != Act::MapArea);
         g.s.player.afar = self.afar();
+        g.s.player.plans.twist = match self.select { Some((_, right)) if g.tool() == Tool::Decon => right as u8 | ((self.shift && self.ctrl) as u8) << 1, _ => 0 };
         let a = self.to_world(g, self.mouse);
         let busy = g.s.player.left || self.sweep.is_some();
         // A fast drag is filled in half a tile at a time so that rows have no gaps.
@@ -583,6 +587,7 @@ impl Ui {
         match b { Mouse::Right => pl.right = false, Mouse::Left => { pl.left = false; pl.last_built = None; pl.line = None; pl.planning = None; } Mouse::Middle => {} }
         pl.same_press = false;
         let Some((from, right)) = self.select else { return };
+        self.aim(g);
         if right != (b == Mouse::Right) || b == Mouse::Middle { return; }
         self.select = None;
         let mut t = g.tool();
@@ -590,9 +595,11 @@ impl Ui {
         if t == Tool::Upgrade && right { t = Tool::Downgrade; }
         let a = g.s.player.aim;
         if t == Tool::Spider { let r = if self.more.chart && from == (a.0.div_euclid(T), a.1.div_euclid(T)) { (8 * T / self.map_zoom).max(2 * T) } else { 0 }; g.pick_spiders((from.0 * T - r, from.1 * T - r), (a.0 + r, a.1 + r), self.shift); return; }
-        let made = g.use_tool(t, self.shift || (right && t != Tool::Downgrade), from, (a.0.div_euclid(T), a.1.div_euclid(T)));
+        let made = g.use_tool(t, other_way(t, right, self.shift, self.ctrl), from, (a.0.div_euclid(T), a.1.div_euclid(T)));
         if let Some(pr) = made {
-            if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { g.s.player.tool = Tool::None; self.show(Open::Draft); self.more.no_tiles = !pr.parts.is_empty(); self.draft = Some(pr); self.draft_of = None; }
+            // With Shift the new blueprint is in the hand at once, without its window.
+            if t == Tool::NewPrint && self.shift { let id = g.s.player.plans.file(crate::sheets::Sheet::new(crate::sheets::What::Print(pr), None)); g.s.player.tool = Tool::Print(id); }
+            else if t == Tool::NewPrint || (t == Tool::Copy && self.shift) { g.s.player.tool = Tool::None; self.show(Open::Draft); self.more.no_tiles = !pr.parts.is_empty(); self.draft = Some(pr); self.draft_of = None; }
             else { g.keep_clip(pr); g.s.player.tool = Tool::Paste; }
         }
     }
