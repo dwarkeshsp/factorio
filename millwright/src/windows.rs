@@ -145,6 +145,7 @@ impl Ui {
             let row = if k < 10 { k as i32 / 5 } else { -1 };
             v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + row * (S + 2) - if row < 0 { 6 } else { 0 }, S, S), g: gl, act: Act::Do(gl), on, tip });
         }
+        for (k, (gl, on, tip)) in self.vehicle_buttons(g).into_iter().enumerate() { let k = k as i32 + 1; v.push(Elem::Glyph { r: R::new(sx + k % 5 * (S + 2), qy - (S + 2) - 6 - k / 5 * (S + 2), S, S), g: gl, act: Act::Do(gl), on, tip }); }
         // What the buttons do with the tool in hand.
         let hint = match t {
             Tool::None => "",
@@ -153,6 +154,8 @@ impl Ui {
             Tool::NewPrint => "New blueprint: drag over buildings.  Q: stop", Tool::Print(_) => "Blueprint: click to plan it here.  R: turn.  H, V: flip.  Shift: build around obstacles.  Q: stop",
             Tool::Decon => "Mark for removal: drag over things.  Shift or right button: take marks off.  Q: stop", Tool::Upgrade => "Mark for upgrade: drag over things.  Shift or right button: take marks off.  Q: stop",
             Tool::Artillery => "Artillery remote: click a spot, here or on the map (M), for one shell.  Q or right button: stop",
+            Tool::Spider => "Spidertron remote: drag over spidertrons, then right-click where they go.  Shift: one place after another.  Q: stop",
+            Tool::Zap => "Discharge defense remote: right-click to set it off.  Q: stop",
             Tool::Ghost(_) => "You have none, so this places a ghost to fill in later.  R: turn.  Q: stop",
         };
         if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, qy - 34, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, qy - 31, 12, false, TEXT, hint); }
@@ -433,10 +436,10 @@ impl Ui {
     pub fn picker(&self, g: &Game, v: &mut Vec<Elem>) {
         let p = &g.p;
         let (x, y) = ((self.w - 432) / 2, 130);
-        let title = match self.pick { Some(Pick::To(_)) => "What it becomes", Some(Pick::From(_)) => "What to change", Some(Pick::Only(_)) => "What to mark", Some(Pick::Set(_)) => "What to filter", Some(Pick::Ask) => "What to ask for", _ => "Choose an item" };
+        let title = match self.pick { Some(Pick::To(_)) => "What it becomes", Some(Pick::From(_)) => "What to change", Some(Pick::Only(_)) => "What to mark", Some(Pick::Set(_)) => "What to filter", Some(Pick::Ask) => "What to ask for", Some(Pick::Trunk(_)) => "What to keep the slot for", _ => "Choose an item" };
         v.push(Elem::Area { r: R::new(0, 0, self.w, self.h), act: Act::Panel });
         v.push(Elem::Panel { r: R::new(x, y, 432, 440), title: title.into() });
-        let list: Vec<(Id, usize)> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; match self.pick {
+        let list: Vec<(Id, usize)> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; p.items[*i as usize].like.is_none() && match self.pick {
             Some(Pick::Only(_) | Pick::From(_)) => e.is_some(), Some(Pick::To(k)) => match (e, g.s.player.plans.rules.get(k)) { (Some(e), Some(r)) => e != r.0 && family(p, r.0, e), _ => false }, Some(Pick::Set(_) | Pick::Ask) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
         self.shelves(g, x + 11, y + 40, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
         v.push(close(x + 428, y));

@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 pub type Pic = Rc<(Sprite, Shade)>;
 #[derive(Default)]
-pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, creatures: HashMap<(u8, u8, u8, i32), Pic> }
+pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, creatures: HashMap<(u8, u8, u8, i32), Pic>, rigs: HashMap<(String, i32), Option<Pic>> }
 
 impl Sprites {
     pub fn creature(&mut self, q: &crate::combat::UnitP, kind: u8, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((kind, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::creature(q, face, step, z))).clone() }
@@ -33,6 +33,8 @@ impl Sprites {
     pub fn belt(&mut self, dir: u8, bend: Option<u8>, frame: u8, tier: usize, part: u8, z: i32) -> Rc<Sprite> {
         self.belts.entry((dir as u16 | bend.map_or(7, |b| b as u16) << 2 | (frame as u16) << 5 | (tier as u16) << 9 | (part as u16) << 11, z)).or_insert_with(|| Rc::new(art::belt(dir, bend, frame, tier, part, z))).clone()
     }
+    /// A picture made for a box `side` tiles wide, to be put at its middle; None until it is baked.
+    pub fn rig(&mut self, key: String, side: f32, z: i32) -> Option<Pic> { self.rigs.entry((key, z)).or_insert_with_key(|k| pack::load(&k.0, z).map(|mut s| { let h = (side * z as f32 / 2.0) as i32; s.0.ox -= h; s.0.oy -= h; s.1.ox -= h; s.1.oy -= h; Rc::new(s) })).clone() }
     fn person(&mut self, face: u8, step: u8, z: i32) -> Pic { self.people.entry((face, step, z)).or_insert_with(|| Rc::new(pack::load(&if step > 7 { format!("person/{face}/idle") } else { format!("person/{face}/{step}") }, z).unwrap())).clone() }
 }
 
@@ -141,9 +143,12 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     }).collect();
     for (e, j) in &arms { let (sx, sy) = at(e.x, e.y); let g = j.map(|q| (sx as f32 + (0.5 + q.0 + q.2 * art::SUN.0) * u, sy as f32 + (0.5 + q.1 + q.2 * art::SUN.1) * u)); for i in 0..2 { cv.cast_line(g[i].0, g[i].1, g[i + 1].0, g[i + 1].1, 0.13 * u, 110); } }
     let pic = sp.person(g.s.player.face % 8, if g.s.player.walking { (w.tick / 3 % 8) as u8 } else { 9 }, z);
-    let feet = (ui.w / 2 - z / 2, ui.h / 2 - z / 2);
+    let step = if g.s.player.walking { (w.tick / 3 % 8).to_string() } else { "idle".into() };
+    let (pic, half) = match crate::vehicle_view::suit(g) { "person" => (pic, z / 2), s => sp.rig(format!("{s}/{}/{step}", g.s.player.face % 8), 1.0, z).map_or((pic, z / 2), |s| (s, 0)) };
+    let feet = ui.to_screen(g, g.s.player.x, g.s.player.y); let feet = (feet.0 - half, feet.1 - half);
     let mut walkers = combat_view::walkers(sp, g, ui);
-    if g.s.player.down.is_none() { walkers.push((g.s.player.y, pic, feet.0, feet.1)); }
+    walkers.append(&mut crate::vehicle_view::rollers(sp, g, ui));
+    if g.s.player.down.is_none() && g.s.garage.riding.is_none() { walkers.push((g.s.player.y, pic, feet.0, feet.1)); }
     walkers.sort_by_key(|k| k.0);
     for k in &walkers { cv.cast(&k.1 .1, k.2, k.3); }
     cv.settle();
@@ -186,10 +191,12 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             for i in 1..=12 { let t = i as f32 / 12.0; let q = (a0.0 + (b0.0 - a0.0) * t, a0.1 + (b0.1 - a0.1) * t + 4.0 * sag * t * (1.0 - t)); cv.line(last.0, last.1, q.0, q.1, (u / 22.0).max(1.0), rgb(0xb06a38)); last = q; }
         } }
     }
+    crate::vehicle_view::spiders(cv, sp, g, ui);
     crate::robot_view::flying(cv, sp, g, ui);
-    let dark = darkness(w.tick);
+    let dark = crate::vehicle_view::dark(g, darkness(w.tick));
     if dark > 0 {
         let mut lights = vec![(ui.w as f32 / 2.0, ui.h as f32 / 2.0, 9.0 * u, 0.75)];
+        crate::vehicle_view::lights(g, ui, &mut lights);
         for e in &list { let q = &p.ents[e.p as usize]; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); let on = e.status == Status::Working || e.status == Status::LowPower;
             let l = match q.kind { Kind::Furnace | Kind::Boiler => (3.2, 0.6), Kind::Lab => (3.6, 0.5), Kind::Lamp => (6.5, 0.95), Kind::Assembler | Kind::Drill | Kind::Pumpjack | Kind::Silo => (2.6, 0.22), _ => continue };
             if on { lights.push((c.0 as f32, c.1 as f32, l.0 * u, l.1)); } }
@@ -230,6 +237,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     crate::robot_view::ground(cv, g, ui);
     crate::overlay::plans(cv, sp, g, ui);
     combat_view::above(cv, g, ui);
+    crate::vehicle_view::over(cv, sp, g, ui);
     let over_world = g.s.player.aim_world && g.s.player.down.is_none();
     // The hand: an outline of what would be built.
     if let (Some((e, x, y, dir)), true) = (g.ghost(), over_world) {
@@ -354,7 +362,7 @@ fn plain_color(g: &Game, x: i32, y: i32) -> C {
 }
 fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game) {
     let (x, y, n) = (cv.w - 211, 9, 200);
-    let (px, py) = g.s.player.tile();
+    let (px, py) = { let e = g.eye(); (e.0.div_euclid(T), e.1.div_euclid(T)) };
     // Redrawn a few times a second; it covers 200 tiles each way at one pixel a tile.
     let key = g.s.world.tick / 20 * 1_000_003 + (px * 1000 + py) as u64;
     if sp.small_map.as_ref().map_or(true, |m| m.0 != key) { let mut v = Vec::with_capacity((n * n) as usize); for j in 0..n { for i in 0..n { v.push(map_color(g, px + i - n / 2, py + j - n / 2)); } } sp.small_map = Some((key, v)); }
@@ -370,6 +378,7 @@ fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
     crate::robot_view::map(cv, g, ui);
     crate::ordnance_view::map(cv, g, ui);
+    crate::vehicle_view::map(cv, g, ui);
     let z = ui.map_zoom;
     let (cx, cy) = (ui.w / 2 + ui.map_pan.0 * z / T, ui.h / 2 + ui.map_pan.1 * z / T);
     for (t, c, s) in combat_view::dots(g) { let (x, y) = (ui.w / 2 + ((t.0 * T + T / 2 - g.s.player.x + ui.map_pan.0) * z).div_euclid(T), ui.h / 2 + ((t.1 * T + T / 2 - g.s.player.y + ui.map_pan.1) * z).div_euclid(T)); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
