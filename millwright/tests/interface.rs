@@ -305,7 +305,7 @@ fn blueprints_are_named_kept_and_placed() {
 fn four_turns_or_two_flips_change_nothing() {
     let s = field();
     let p = &s.g.p;
-    let part = |id: &str, x, y, dir| Ghost { p: p.ent(id), x, y, dir, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![] };
+    let part = |id: &str, x, y, dir| Ghost { p: p.ent(id), x, y, dir, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![], strung: false };
     let a = Print { parts: vec![part("splitter", 0, 0, 1), part("boiler", 2, 0, 0), part("steam-engine", 0, 3, 1), part("transport-belt", 5, 1, 2)], w: 6, h: 6, ..Default::default() };
     let mut b = a.clone();
     for _ in 0..4 { b.turn(p, false); } assert_eq!(a.parts, b.parts);
@@ -897,7 +897,7 @@ fn a_grenade_goes_with_the_right_button_and_a_body_opens_with_the_left() {
     s.g.put_hand_away();
     let iron = s.g.p.item("iron-plate");
     let (x, y) = (s.g.s.player.x + 2 * T, s.g.s.player.y);
-    s.g.s.combat.corpses.push(millwright::combat::Corpse { x, y, items: vec![Stack::new(iron, 40)], until: 1 << 40 });
+    s.g.s.combat.corpses.push(millwright::combat::Corpse { x, y, items: vec![Stack::new(iron, 40)] });
     let q = (2, 0);
     click(&mut s, &[], "left", q.0, q.1);
     assert!(matches!(s.ui.open, Open::Body(..)), "{:?}", s.ui.open);

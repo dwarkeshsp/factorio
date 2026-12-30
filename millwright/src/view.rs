@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 pub type Pic = Rc<(Sprite, Shade)>;
 #[derive(Default)]
-pub struct Sprites { rigs: HashMap<(String, i32), Option<Pic>>, map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, pub cars: HashMap<(String, [u8; 3], i32), Pic>, creatures: HashMap<(u8, u8, u8, i32), Pic>, pub rails: HashMap<(u8, u8, i32), Rc<Sprite>> }
+pub struct Sprites { preys: HashMap<(crate::aims::Prey, i32), Option<Rc<Sprite>>>, rigs: HashMap<(String, i32), Option<Pic>>, map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, pub cars: HashMap<(String, [u8; 3], i32), Pic>, creatures: HashMap<(u8, u8, u8, i32), Pic>, pub rails: HashMap<(u8, u8, i32), Rc<Sprite>> }
 
 impl Sprites {
     pub fn creature(&mut self, q: &crate::combat::UnitP, kind: u8, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((kind, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::creature(q, face, step, z))).clone() }
@@ -28,6 +28,7 @@ impl Sprites {
     /// A robot in the air; None until its picture is baked.
     pub fn flyer(&mut self, item: Id, id: &str, frame: u8, z: i32) -> Option<Pic> { if !pack::has(&format!("{id}/fly/0")) { return None; } Some(self.creatures.entry((210 + (item % 40) as u8, frame, 0, z)).or_insert_with(|| Rc::new(pack::load(&format!("{id}/fly/{frame}"), z).unwrap())).clone()) }
     pub fn icon(&mut self, p: &Protos, i: Id, px: i32) -> Rc<Sprite> { self.icons.entry((i, px)).or_insert_with(|| Rc::new(art::icon(p, i, px))).clone() }
+    pub fn prey(&mut self, p: &Protos, q: crate::aims::Prey, px: i32) -> Option<Rc<Sprite>> { self.preys.entry((q, px)).or_insert_with(|| q.icon(p, px).map(Rc::new)).clone() }
     /// A recipe's picture: its product, marked so that recipes for the same thing can be told apart.
     pub fn recipe(&mut self, p: &Protos, r: usize, px: i32) -> Rc<Sprite> { self.recipes.entry((r, px)).or_insert_with(|| Rc::new(crate::windows::recipe_art(p, r, px))).clone() }
     pub fn entity(&mut self, p: &Protos, id: Id, pose: u8, frame: u8, on: bool, z: i32) -> Pic { self.map.entry((id, pose as u16 | (frame as u16) << 5 | (on as u16) << 10, z)).or_insert_with(|| Rc::new(art::entity(p, id, pose, frame, on, z))).clone() }
@@ -134,7 +135,8 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         (e, if q.kind == Kind::TrainStop { crate::train_view::stop_pic(sp, e, z) } else { sp.entity(p, e.p, pose, frame, on, z) })
     }).collect();
     solid.sort_by_key(|(e, _)| (e.y + e.h, e.x));
-    for (e, s) in &solid { let (sx, sy) = at(e.x, e.y); cv.cast(&s.1, sx, sy); }
+    let lies = |e: &Ent| { let (n, q) = (e.setup.nudge, at(e.x, e.y)); (q.0 + n.0 as i32 * z / T, q.1 + n.1 as i32 * z / T) };
+    for (e, s) in &solid { let (sx, sy) = lies(e); cv.cast(&s.1, sx, sy); }
     // Assembling machines grow a pipe stub at each opening their recipe uses.
     let stubs = |cv: &mut Canvas, e: &Ent, north: bool| if p.ents[e.p as usize].kind == Kind::Assembler && layout_free(p, e.p) || p.ents[e.p as usize].kind == Kind::Drill && !e.fl.is_empty() { for (_, x, y, d) in layout::ports(p, e) { if (d == 0) == north { if let Some(s) = pack::load(&format!("nozzle/{d}/0"), z) { let (sx, sy) = at(x, y); cv.blit(&s.0, sx, sy); } } } };
     let u = z as f32;
@@ -164,7 +166,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let mut next = 0;
     for (e, s) in &solid {
         while next < walkers.len() && (e.y + e.h) * T > walkers[next].0 + T / 4 { let k = &walkers[next]; cv.blit(&k.1 .0, k.2, k.3); next += 1; }
-        let (sx, sy) = at(e.x, e.y);
+        let (sx, sy) = lies(e);
         stubs(cv, e, true);
         match if p.ents[e.p as usize].kind == Kind::Tree { combat_view::withered(g, e) } else { None } { Some(c) => cv.blit_a(&s.0, sx, sy, 255, Some(c)), None => cv.blit(&s.0, sx, sy) }
         stubs(cv, e, false);
@@ -270,6 +272,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let tint = if bad { rgb(0xff3a2a) } else { rgb(0x58f08a) };
         let (gw, gh) = World::dims(p, e, dir);
         let (sx, sy) = at(x, y);
+        let (sx, sy) = if q.kind == Kind::Mine { let n = g.nudge(); (sx + n.0 as i32 * z / T, sy + n.1 as i32 * z / T) } else { (sx, sy) };
         if q.kind == Kind::Drill { let (ax, ay, a0) = g.drill_area(e, x, y); let (qx, qy) = at(ax, ay); cv.rect(qx, qy, a0 * z, a0 * z, [90, 160, 255, 50]); cv.frame(qx, qy, a0 * z, a0 * z, 1, [150, 200, 255, 200]); }
         // Where power already reaches, for whatever carries or uses it, and the wires a new pole would get.
         if q.kind == Kind::Pole || (q.power > 0 && !q.burner) {

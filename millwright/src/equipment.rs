@@ -9,8 +9,9 @@ use crate::weapons::Foe;
 use crate::world::*;
 use serde::{Deserialize, Serialize};
 
-/// Armors and vehicles of one kind that can lie about with things in them at the same time.
+/// Stand-ins of each kind of armor and vehicle to begin with. More are made whenever fewer than `LOW` are free, so there is no limit.
 const SPARE: usize = 16;
+const LOW: usize = 8;
 
 /// A piece of equipment in a grid, by its top left cell. `energy` in joules, `shield` in thousandths of a point, `wait` until it can fire again.
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
@@ -19,7 +20,9 @@ pub struct Gear { pub id: Id, pub x: u8, pub y: u8, #[serde(default)] pub energy
 pub struct Grid { pub w: u8, pub h: u8, pub gear: Vec<Gear>, /** Watts made and asked for in the last tick. */ #[serde(default)] pub flow: (i64, i64) }
 /// What an armor or vehicle keeps while it is an item.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, Debug)]
-pub struct Kept { pub grid: Grid, #[serde(default)] pub name: String, #[serde(default)] pub color: u8, /** What it asks robots for. */ #[serde(default)] pub logi: Option<crate::personal::Logi> }
+pub struct Kept { pub grid: Grid, #[serde(default)] pub name: String, #[serde(default)] pub color: u8, /** What it asks robots for. */ #[serde(default)] pub logi: Option<crate::personal::Logi>,
+    /// Slots of the trunk kept for one item, the red limit, and whether a spidertron looks for its own targets, if not as usual.
+    #[serde(default)] pub only: std::collections::BTreeMap<u16, Id>, #[serde(default)] pub limit: Option<u16>, #[serde(default)] pub auto: Option<[bool; 2]> }
 /// Whose grid: the one of the armor that is worn, of an armor or vehicle carried as an item, or of a vehicle standing about.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum GridOf { Suit, Item(Id), Car(u32) }
@@ -35,15 +38,20 @@ impl Protos {
     /// Stand-ins for single armors and vehicles with things in them, after all the real items.
     pub fn add_loaded(&mut self) {
         for i in 0..self.raw_items {
-            if self.items[i].grid.is_none() { continue; }
-            for k in 1..=SPARE {
-                let t = &self.items[i];
-                let q = Item { id: format!("{}#{k}", t.id), name: t.name.clone(), icon: t.icon.clone(), tab: t.tab.clone(), fuel_kind: String::new(), burnt: None, equip: None, vehicle: t.vehicle.clone(), like: Some(i as Id), stack: 1, module: None, robot: None, ..*t };
-                self.items.push(q);
-                self.price.push(self.price[i]); self.order.push(self.order[i]);
-                let c = &mut self.combat;
-                c.ammo_of.push(None); c.gun_of.push(None); c.armor_of.push(c.armor_of[i]); c.fuel_of.push(0); c.capsule_of.push(None);
-            }
+            if self.items[i].grid.is_some() { self.add_spares(i as Id); }
+        }
+    }
+    /// Another set of stand-ins for one kind.
+    pub fn add_spares(&mut self, base: Id) {
+        let i = base as usize;
+        let had = self.items[self.raw_items..].iter().filter(|t| t.like == Some(base)).count();
+        for k in had + 1..=had + SPARE {
+            let t = &self.items[i];
+            let q = Item { id: format!("{}#{k}", t.id), name: t.name.clone(), icon: t.icon.clone(), tab: t.tab.clone(), fuel_kind: String::new(), burnt: None, equip: None, vehicle: t.vehicle.clone(), like: Some(i as Id), stack: 1, module: None, robot: None, ..*t };
+            self.items.push(q);
+            self.price.push(self.price[i]); self.order.push(self.order[i]);
+            let c = &mut self.combat;
+            c.ammo_of.push(None); c.gun_of.push(None); c.armor_of.push(c.armor_of[i]); c.fuel_of.push(0); c.capsule_of.push(None);
         }
     }
 }
@@ -118,17 +126,32 @@ impl Game {
     /// The item that stands for an armor or vehicle with these things in it: the plain one if there is nothing to remember.
     pub fn keep(&mut self, item: Id, k: Kept) -> Id {
         let base = self.p.base_of(item);
-        if k.grid.gear.is_empty() && k.name.is_empty() && k.color == 0 && k.logi.is_none() { return base; }
+        if k.grid.gear.is_empty() && k.name.is_empty() && k.color == 0 && k.logi.is_none() && k.only.is_empty() && k.limit.is_none() && k.auto.is_none() { return base; }
         let p = self.p.clone();
-        let free = |g: &Game| (p.raw_items as Id..p.items.len() as Id).find(|i| p.items[*i as usize].like == Some(base) && !g.s.garage.kept.contains_key(i));
-        let i = free(self).or_else(|| { self.sweep_kept(); free(self) });
-        // With all the spares in use the thing keeps its equipment only as far as memory goes: it becomes a plain one.
-        let Some(i) = i else { self.say("Too many of these with equipment in them: this one's equipment was lost"); return base };
+        let free = |g: &Game| (p.raw_items as Id..g.p.items.len() as Id).find(|i| g.p.items[*i as usize].like == Some(base) && !g.s.garage.kept.contains_key(i));
+        let i = free(self).unwrap_or_else(|| { self.more_spares(base); free(self).expect("just made") });
         self.s.garage.kept.insert(i, k);
         i
     }
     /// What was in such an item, which is about to be worn or set down.
     pub fn unkeep(&mut self, item: Id) -> Kept { self.s.garage.kept.remove(&item).unwrap_or_else(|| Kept { grid: Grid::new(&self.p, item), ..Default::default() }) }
+    fn more_spares(&mut self, base: Id) {
+        std::rc::Rc::make_mut(&mut self.p).add_spares(base);
+        self.s.garage.more.push(base);
+        crate::sim::widen(&self.p, &mut self.s);
+    }
+    /// See to it that there are always some stand-ins left of each kind in use.
+    pub fn stock_spares(&mut self) {
+        if self.s.garage.kept.len() < SPARE - LOW { return; }
+        let short = |g: &Game| -> Vec<Id> {
+            let mut m: std::collections::BTreeMap<Id, usize> = Default::default();
+            for i in g.s.garage.kept.keys() { *m.entry(g.p.base_of(*i)).or_insert(0) += 1; }
+            m.into_iter().filter(|(b, n)| SPARE * (g.p.items[*b as usize].grid.is_some() as usize + g.s.garage.more.iter().filter(|x| *x == b).count()) - n < LOW).map(|x| x.0).collect()
+        };
+        if short(self).is_empty() { return; }
+        self.sweep_kept();
+        for b in short(self) { self.more_spares(b); }
+    }
     /// Forget the contents of things that are gone.
     fn sweep_kept(&mut self) {
         let raw = self.p.raw_items as Id;
@@ -179,11 +202,11 @@ impl Game {
             GridOf::Suit => { self.s.garage.suit = grid; of }
             GridOf::Car(id) => { if let Some(c) = self.car_mut(id) { c.grid = grid; } of }
             GridOf::Item(i) => {
-                let p = self.p.clone();
                 self.s.player.take(i, 1);
                 let mut k = self.unkeep(i);
                 k.grid = grid;
                 let i = self.keep(i, k);
+                let p = self.p.clone();
                 self.s.player.add(&p, i, 1);
                 GridOf::Item(i)
             }
@@ -299,7 +322,7 @@ pub fn each_item(s: &mut State, f: &mut dyn FnMut(&mut Id)) {
     for c in &mut s.combat.corpses { for v in &mut c.items { st(v); } }
     for r in s.robots.list.iter_mut().chain(&mut s.garage.squad) { for v in &mut r.load { st(v); } }
     for c in &mut s.garage.cars { for v in c.trunk.iter_mut().chain(&mut c.logi.trash) { st(v); } }
-    for t in &mut s.trains.list { for c in &mut t.cars { for v in &mut c.slots { let mut st = |v: &mut Stack| if v.n > 0 { f(&mut v.item) }; st(v); } } }
+    for t in &mut s.trains.list { for c in &mut t.cars { for v in &mut c.slots { st(v); } } }
     for i in s.world.ground.values_mut() { f(i); }
 }
 /// A save made before the rules grew: the stand-ins come after the real items, so they have moved up.

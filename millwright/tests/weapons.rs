@@ -619,7 +619,7 @@ fn a_body_can_be_picked_through() {
     let mut g = flat();
     let (p1, p2) = (g.p.item("iron-plate"), g.p.item("copper-plate"));
     let at = (g.s.player.x, g.s.player.y);
-    g.s.combat.corpses.push(Corpse { x: at.0, y: at.1, items: vec![Stack::new(p1, 50), Stack::new(p2, 30), Stack::new(p1, 20)], until: 1 << 40 });
+    g.s.combat.corpses.push(Corpse { x: at.0, y: at.1, items: vec![Stack::new(p1, 50), Stack::new(p2, 30), Stack::new(p1, 20)] });
     g.body_click(at, 1, true, false, false);
     assert_eq!((g.s.player.hand.item, g.s.player.hand.n), (p2, 15));
     g.s.player.hand.n = 0;

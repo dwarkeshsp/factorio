@@ -857,3 +857,118 @@ fn pumps_boilers_guns_and_silos_tell_and_heed() {
     let (b, q) = read(&mut g, "rocket-silo", 60, 80, Op::Contents, None); fill(&mut g, b, "rocket-fuel", 9); run(&mut g, 2); assert_eq!(g.signals(q).get(it(&g, "rocket-fuel")), 9);
     let (_, q) = read(&mut g, "heat-pipe", 60, 95, Op::Heat, Some(v("T"))); run(&mut g, 2); assert_eq!(g.signals(q).get(v("T")), 15);
 }
+
+// ---- Differences found by a second reading ----
+
+fn drag(s: &mut Session, mods: &[&str], a: (i32, i32), b: (i32, i32)) {
+    let (a, b) = (on(s, a.0, a.1), on(s, b.0, b.1));
+    for m in mods { s.event(&Event::KeyDown { key: m.to_string() }); }
+    s.event(&Event::Move { x: a.0, y: a.1, ticks: 2 }); s.event(&Event::Down { button: "left".into() }); s.run(1);
+    s.event(&Event::Move { x: b.0, y: b.1, ticks: 40 }); s.run(1); s.event(&Event::Up { button: "left".into() }); s.run(1);
+    for m in mods { s.event(&Event::KeyUp { key: m.to_string() }); }
+}
+fn joined(s: &Session, a: (i32, i32), b: (i32, i32)) -> bool { let id = |q: (i32, i32)| s.g.s.world.at(q.0, q.1).map(|e| e.id); let (Some(a), Some(b)) = (id(a), id(b)) else { return false }; s.g.s.world.get(a).unwrap().wires.contains(&b) }
+/// Build every planned pole by hand.
+fn build_poles(s: &mut Session) {
+    let at: Vec<(i32, i32)> = s.g.s.player.plans.ghosts.values().map(|g| (g.x, g.y)).collect();
+    let k = s.g.p.item("small-electric-pole"); s.g.grab(k);
+    for q in at { click(s, q.0, q.1); }
+    key(s, "q");
+}
+
+#[test]
+fn each_with_each_pairs_a_signal_with_its_namesake() {
+    let (a, b, c) = (v("A"), v("B"), v("C"));
+    let (r, g) = (Wires { red: true, green: false }, Wires { red: false, green: true });
+    let work = |sum, out| makes("arithmetic-combinator", Part::Arith(Arith { a: Value::Sig(EACH), a_from: r, sum, b: Value::Sig(EACH), b_from: g, out: Some(out) }), &[(a, 50), (b, 7)], &[(a, 3), (c, 4)]);
+    assert_eq!(work(Sum::Plus, EACH), Signals::of(&[(a, 53), (b, 7), (c, 4)]));
+    assert_eq!(work(Sum::Minus, EACH), Signals::of(&[(a, 47), (b, 7), (c, -4)]));
+    assert_eq!(work(Sum::Times, EACH), Signals::of(&[(a, 150)]));
+    assert_eq!(work(Sum::Plus, v("X")), Signals::of(&[(v("X"), 64)]));
+}
+#[test]
+fn dragging_poles_strings_red_and_green_too() {
+    let mut s = hands();
+    let (a, c) = (put(&mut s.g, "small-electric-pole", 90, 94, 0), put(&mut s.g, "iron-chest", 90, 92, 0));
+    red(&mut s.g, a, c); s.run(1);
+    let k = s.g.p.item("small-electric-pole"); s.g.grab(k);
+    drag(&mut s, &[], (90, 94), (106, 94)); key(&mut s, "q");
+    let mut line: Vec<u32> = s.g.s.world.iter().filter(|e| e.p == s.g.p.ent("small-electric-pole") && e.y == 94).map(|e| e.id).collect();
+    line.sort_by_key(|i| s.g.s.world.get(*i).unwrap().x);
+    assert!(line.len() >= 3 && line[0] == a);
+    for w in line.windows(2) { assert!(tied(&s, w[0], w[1], Hue::Red) && !tied(&s, w[0], w[1], Hue::Green) && s.g.s.world.get(w[0]).unwrap().wires.contains(&w[1])); }
+    // A pole set down by itself takes no red wire, though it is as near.
+    s.g.grab(k); click(&mut s, 94, 97); key(&mut s, "q");
+    let one = s.g.s.world.at(94, 97).unwrap(); assert!(one.cables.is_empty() && !one.wires.is_empty());
+}
+#[test]
+fn dragged_plans_of_poles_carry_the_wires_along() {
+    let mut s = hands();
+    let (a, c) = (put(&mut s.g, "small-electric-pole", 90, 94, 0), put(&mut s.g, "iron-chest", 90, 92, 0));
+    wire(&mut s.g, Hue::Green, (a, 0), (c, 0)); s.run(1);
+    let k = s.g.p.item("small-electric-pole"); s.g.grab(k);
+    drag(&mut s, &["shift"], (94, 94), (99, 94)); key(&mut s, "q");
+    let n = s.g.s.player.plans.ghosts.len(); assert!(n >= 2, "{n}");
+    // The first was not dragged from the one that stands; but copper joins them all.
+    build_poles(&mut s);
+    let mut line: Vec<u32> = s.g.s.world.iter().filter(|e| e.p == s.g.p.ent("small-electric-pole") && e.y == 94).map(|e| e.id).collect();
+    line.sort_by_key(|i| s.g.s.world.get(*i).unwrap().x);
+    for w in line.windows(2) { assert!(s.g.s.world.get(w[0]).unwrap().wires.contains(&w[1])); }
+}
+#[test]
+fn a_print_keeps_copper_as_it_was() {
+    let mut s = hands();
+    // Three poles in a row, the last cut off from the others.
+    for x in [92, 95, 98] { put(&mut s.g, "small-electric-pole", x, 94, 0); }
+    s.g.set_wire((95, 94, 0), (98, 94, 0), Hue::Copper, false); s.run(1);
+    assert!(joined(&s, (92, 94), (95, 94)) && !joined(&s, (95, 94), (98, 94)));
+    key(&mut s, "ctrl+c"); drag(&mut s, &[], (92, 94), (98, 94));
+    let text = s.g.held_print().map(|p| s.g.export_print(p));
+    click(&mut s, 95, 102); key(&mut s, "q");
+    assert_eq!(s.g.s.player.plans.ghosts.len(), 3);
+    build_poles(&mut s);
+    assert!(joined(&s, (92, 102), (95, 102)) && !joined(&s, (95, 102), (98, 102)));
+    // The same through a blueprint string, which lists the wires as the real game does.
+    let id = s.g.import(&text.unwrap(), None).unwrap();
+    let Some(millwright::sheets::What::Print(p)) = s.g.s.player.plans.shelf.get(&id).map(|s| s.what.clone()) else { panic!() };
+    s.g.place_print(&p, 92, 105, 0, "Planned"); s.run(1);
+    build_poles(&mut s);
+    assert!(joined(&s, (92, 105), (95, 105)) && !joined(&s, (95, 105), (98, 105)));
+    // Poles outside the print are joined as ever: the row above is in reach.
+    assert!(joined(&s, (92, 102), (92, 105)));
+}
+#[test]
+fn a_pole_put_in_place_of_another_keeps_its_copper() {
+    let mut s = hands();
+    // The last is out of reach of a small pole and within that of a medium one.
+    for x in [92, 95, 98] { put(&mut s.g, "small-electric-pole", x, 94, 0); }
+    put(&mut s.g, "medium-electric-pole", 95, 86, 0);
+    s.g.set_wire((95, 94, 0), (98, 94, 0), Hue::Copper, false);
+    assert!(!joined(&s, (95, 94), (95, 86)));
+    let k = s.g.p.item("medium-electric-pole"); { let p = s.g.p.clone(); s.g.s.player.add(&p, k, 5); } s.g.grab(k); click(&mut s, 95, 94); key(&mut s, "q");
+    assert_eq!(s.g.p.ents[s.g.s.world.at(95, 94).unwrap().p as usize].id, "medium-electric-pole");
+    assert!(joined(&s, (92, 94), (95, 94)) && !joined(&s, (95, 94), (98, 94)) && joined(&s, (95, 94), (95, 86)));
+}
+#[test]
+fn the_electric_window_tells_what_is_made_and_held() {
+    let mut s = hands();
+    let pole = s.g.s.world.at(100, 100).unwrap().id;
+    let texts = |s: &Session| s.ui.scene(&s.g).iter().filter_map(|e| if let Elem::Label { text, .. } = e { Some(text.clone()) } else { None }).collect::<Vec<String>>();
+    s.ui.show(Open::Power(pole)); s.run(10);
+    assert!(!texts(&s).iter().any(|t| t == "Accumulator charge"), "no accumulators, no third column");
+    let a = put(&mut s.g, "accumulator", 104, 100, 0); s.g.s.world.tick = 60 * 60; s.run(30);
+    // Nothing uses power, so all that the panels give goes into the accumulator.
+    let e = s.g.s.world.get(a).unwrap().clone();
+    let net = s.g.layout.net[pole as usize];
+    assert!(e.prog < 0 && s.g.s.power[net as usize].0 == 0);
+    assert_eq!(s.g.made_now(net), -e.prog);
+    let t = texts(&s);
+    let watts = millwright::windows::watts(-e.prog);
+    assert!(t.iter().any(|x| x.starts_with(&format!("{watts} of "))), "{t:?}");
+    assert_eq!(t.iter().filter(|x| *x == "Accumulator charge").count(), 2, "a bar and a graph");
+    let charge = millwright::windows::joules(e.energy);
+    assert!(t.iter().any(|x| *x == format!("{charge} of 5 MJ")), "{charge} {t:?}");
+    let list = s.g.s.player.history.held.values().next().unwrap().totals(0);
+    assert_eq!(list.len(), 1); assert!(list[0].1 > 0);
+    assert!(s.ui.facts(&s.g, s.g.s.world.get(pole).unwrap(), true).iter().any(|f| f.starts_with(&format!("Production {watts} of "))));
+}

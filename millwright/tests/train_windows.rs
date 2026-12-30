@@ -74,10 +74,12 @@ fn riding_driving_coupling() {
     let mut s = yard(60);
     put_car(&mut s, "locomotive", 0); put_car(&mut s, "cargo-wagon", -7);
     hold(&mut s, "coal"); click(&mut s, &["ctrl"], "left", 0, L); s.g.put_hand_away();
-    // V with the pointer on the train cuts it, G puts it together again.
+    // K with the pointer on the train cuts it, J puts it together again. V and G are for other things.
     let q = px(&s, 0, L); s.event(&Event::Move { x: q.0, y: q.1, ticks: 1 });
-    key(&mut s, "v"); assert_eq!(s.g.s.trains.list.len(), 2);
-    key(&mut s, "g"); assert_eq!(s.g.s.trains.list.len(), 1);
+    key(&mut s, "v"); assert_eq!(s.g.s.trains.list.len(), 1);
+    key(&mut s, "k"); assert_eq!(s.g.s.trains.list.len(), 2);
+    key(&mut s, "g"); assert_eq!(s.g.s.trains.list.len(), 2);
+    key(&mut s, "j"); assert_eq!(s.g.s.trains.list.len(), 1);
     key(&mut s, "enter"); assert!(s.g.riding());
     let x = s.g.s.player.x;
     s.event(&Event::KeyDown { key: "w".into() }); s.run(120); s.event(&Event::KeyUp { key: "w".into() });
@@ -214,4 +216,52 @@ fn enter_takes_the_name_that_was_typed() {
     assert_eq!(train(&s).plan.interrupts, vec!["low fuel".to_string()]); assert!(s.ui.more.rail.menu.is_none());
     rail(&mut s, Rail::Done); rail(&mut s, Rail::Open(Menu::NewOrder)); word(&mut s, "ore"); key(&mut s, "enter");
     assert_eq!(train(&s).plan.orders.len(), 1);
+}
+
+#[test]
+fn settings_are_copied_from_car_to_car_and_r_turns_one() {
+    let mut s = yard(90);
+    put_car(&mut s, "locomotive", -4); put_car(&mut s, "cargo-wagon", -11); put_car(&mut s, "locomotive", 10); put_car(&mut s, "cargo-wagon", 3);
+    let car = |s: &Session, x: i32| { let (tx, ty) = s.g.s.player.tile(); s.g.coach_under((tx + x) * T, (ty + L) * T).unwrap_or_else(|| panic!("a car at {x}")) };
+    let point = |s: &mut Session, x: i32| { let q = px(s, x, L); s.event(&Event::Move { x: q.0, y: q.1, ticks: 1 }); };
+    let (a, w, b, v) = (car(&s, -4), car(&s, -11), car(&s, 10), car(&s, 3));
+    // K takes the car pointed at off on both sides.
+    assert_eq!(s.g.s.trains.list.len(), 1);
+    point(&mut s, 3); key(&mut s, "k");
+    let alone = s.g.car_at(v).unwrap().0; assert_eq!((alone.cars.len(), s.g.s.trains.list.len()), (1, 3));
+    assert_eq!(s.g.car_at(a).unwrap().0.id, s.g.car_at(w).unwrap().0.id);
+    // The schedule and color of one locomotive to the other, the filters and limit of one wagon to the other.
+    let iron = s.g.p.item("iron-plate");
+    { let c = s.g.coach_mut(w).unwrap(); c.sieve[3] = Some(iron); c.limit = Some(9); }
+    { let t = s.g.car_at(a).unwrap().0.id; s.g.edit_plan(t, |p| p.orders = vec![Order { to: Place::Named("ore".into()), waits: vec![] }]); let c = s.g.coach_mut(a).unwrap(); c.color = Some([1, 2, 3]); c.painted = true; }
+    click(&mut s, &["shift"], "right", -4, L); click(&mut s, &["shift"], "left", 3, L);
+    assert_eq!(s.g.coach(v).unwrap().color, None, "a locomotive's settings are not for a wagon");
+    click(&mut s, &["shift"], "left", 10, L);
+    assert_eq!(s.g.coach(b).unwrap().color, Some([1, 2, 3])); assert_eq!(s.g.car_at(b).unwrap().0.plan.orders.len(), 1);
+    click(&mut s, &["shift"], "right", -11, L); click(&mut s, &["shift"], "left", 3, L);
+    assert_eq!((s.g.coach(v).unwrap().sieve[3], s.g.coach(v).unwrap().limit), (Some(iron), Some(9)));
+    // R.
+    let was = s.g.coach(b).unwrap().back; point(&mut s, 10); key(&mut s, "r"); assert_ne!(s.g.coach(b).unwrap().back, was);
+}
+
+#[test]
+fn colors_are_mixed_and_conditions_moved() {
+    let mut s = yard(90);
+    put_car(&mut s, "locomotive", 0);
+    let id = train(&s).cars[0].id;
+    stop(&mut s, 8, "ore");
+    click(&mut s, &[], "left", 0, L);
+    rail(&mut s, Rail::Open(Menu::Color)); rail(&mut s, Rail::Mix(2));
+    // The middle of the bar for blue.
+    let c = s.g.coach(id).unwrap(); assert_eq!(c.color, Some([PAINT[0], PAINT[1], 128])); assert!(c.painted);
+    key(&mut s, "e");
+    rail(&mut s, Rail::LikeStop); assert!(!s.g.coach(id).unwrap().painted);
+    rail(&mut s, Rail::Open(Menu::NewOrder)); pick_name(&mut s, "ore");
+    rail(&mut s, Rail::Open(Menu::Waits(Some(0)))); rail(&mut s, Rail::Wait(2)); rail(&mut s, Rail::Or(Some(0), 1));
+    rail(&mut s, Rail::Move(Some(0), 1, true));
+    assert_eq!(train(&s).plan.orders[0].waits, vec![Term { or: false, what: What::Full }, Term { or: true, what: What::Time(30) }]);
+    // What it waits for at a temporary stop can be changed too.
+    let t = train(&s).id; s.g.send_to(t, Place::Named("ore".into()));
+    rail(&mut s, Rail::DropWait(None, 0)); assert!(train(&s).extra[0].waits.is_empty()); assert_eq!(train(&s).plan.orders[0].waits.len(), 2);
+    rail(&mut s, Rail::Open(Menu::Waits(None))); rail(&mut s, Rail::Wait(1)); assert_eq!(train(&s).extra[0].waits, vec![Term { or: false, what: What::Idle(5) }]);
 }

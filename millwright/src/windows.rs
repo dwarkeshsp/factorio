@@ -20,6 +20,7 @@ pub fn wrap(t: &str, n: usize) -> Vec<String> { let mut out = vec![String::new()
 /// A name short enough for `n` letters, keeping the number at its end that tells it from its kin.
 fn trim(t: &str, n: usize) -> String { if t.len() <= n { return t.into(); } let tail = if t.ends_with(|c: char| c.is_ascii_digit()) { &t[t.len() - 2..] } else { "" }; format!("{}.{tail}", t[..n - 1 - tail.len()].trim_end()) }
 /// Power in words, rounded: what machines draw is kept in whole joules a tick, a hair under the round figure.
+pub fn joules(j: i64) -> String { if j >= 999_950_000 { let k = (j + 5_000_000) / 10_000_000; return format!("{} GJ", format!("{}.{:02}", k / 100, k % 100).trim_end_matches('0').trim_end_matches('.')); } watts(j).replace('W', "J") }
 pub fn watts(w: i64) -> String {
     let (n, unit) = if w >= 999_950 { let k = (w + 5000) / 10_000; (format!("{}.{:02}", k / 100, k % 100), "MW") } else { let k = (w + 50) / 100; (format!("{}.{}", k / 10, k % 10), "kW") };
     format!("{} {unit}", n.trim_end_matches('0').trim_end_matches('.'))
@@ -86,13 +87,14 @@ fn lock_on(g: &Game, i: Id) -> Option<String> {
 
 impl Ui {
     /// The two lists of the open graph window.
-    fn graphs<'a>(&self, g: &'a Game) -> [Option<&'a Series>; 2] {
+    fn graphs<'a>(&self, g: &'a Game) -> [Option<&'a Series>; 3] {
         let h = &g.s.player.history;
-        match self.open {
+        let two = match self.open {
             Open::Stats => match self.stat_tab { 0 | 1 => [Some(&h.made), Some(&h.used)], 2 => [Some(&h.built), Some(&h.removed)], 3 => [Some(&h.smoked), Some(&h.soaked)], _ => [Some(&h.killed), Some(&h.lost)] },
-            Open::Power(id) => { let s = g.net_name(g.layout.net.get(id as usize).copied().unwrap_or(-1)).and_then(|n| h.power.get(&n)); [s.map(|s| &s.0), s.map(|s| &s.1)] }
+            Open::Power(id) => { let n = g.net_name(g.layout.net.get(id as usize).copied().unwrap_or(-1)); let s = n.and_then(|n| h.power.get(&n)); return [s.map(|s| &s.0), s.map(|s| &s.1), n.and_then(|n| h.held.get(&n))]; }
             _ => [None, None],
-        }
+        };
+        [two[0], two[1], None]
     }
     /// Totals of one side in the open graph window: items and fluids have a page each.
     fn sums(&self, g: &Game, s: &Series) -> Vec<(Id, i64)> { let mut v = s.totals(self.span); if self.open == Open::Stats && self.stat_tab < 2 { v.retain(|q| g.p.fluid(q.0) == (self.stat_tab == 1)); } if self.open == Open::Stats && !self.search.is_empty() { let w = self.search.to_lowercase(); v.retain(|q| self.graph_name(g, q.0).1.to_lowercase().contains(&w)); } v }
@@ -103,11 +105,13 @@ impl Ui {
         match i { SOIL => (None, "Ground".into()), POND => (None, "Water".into()), i if i >= BEASTS => (None, p.combat.units[(i - BEASTS) as usize].name.clone()), i => (p.ents[i as usize].item, p.ents[i as usize].name.clone()) }
     }
     /// Scroll the list on one side of a graph window by rows of two.
-    pub fn move_list(&mut self, g: &Game, side: usize, by: i32) { let n = self.graphs(g)[side].map_or(0, |s| self.sums(g, s).len() as i32); self.rows[side] = (self.rows[side] + by).clamp(0, ((n + 1) / 2 - ROWS).max(0)); }
+    pub fn move_list(&mut self, g: &Game, side: usize, by: i32) { let n = self.graphs(g)[side].map_or(0, |s| self.sums(g, s).len() as i32); let per = self.columns(g).2; self.rows[side] = (self.rows[side] + by).clamp(0, ((n + per - 1) / per - ROWS).max(0)); }
+    /// How wide each graph is, how far apart they are, and how many things lie side by side below: three graphs share the room of two.
+    fn columns(&self, g: &Game) -> (i32, i32, i32) { if self.graphs(g)[2].is_some() { (284, 294, 1) } else { (420, 442, 2) } }
     /// The side of a graph window the pointer is on.
-    pub fn list_side(&self) -> usize { (self.mouse.0 >= self.place(890, 590).0 + 448) as usize }
+    pub fn list_side(&self, g: &Game) -> usize { let c = self.columns(g); ((self.mouse.0 - self.place(890, 590).0 - 14 + (c.1 - c.0) / 2) / c.1).clamp(0, if c.2 == 1 { 2 } else { 1 }) as usize }
     /// A press on a list's scroll bar brings that part of the list up.
-    pub fn jump_list(&mut self, g: &Game, side: usize) { let y = self.place(890, 590).1 + 284; let n = self.graphs(g)[side].map_or(0, |s| self.sums(g, s).len() as i32); let to = (self.mouse.1 - y) * ((n + 1) / 2) / (ROWS * 34) - ROWS / 2; self.rows[side] = 0; self.move_list(g, side, to); }
+    pub fn jump_list(&mut self, g: &Game, side: usize) { let y = self.place(890, 590).1 + 284; let n = self.graphs(g)[side].map_or(0, |s| self.sums(g, s).len() as i32); let per = self.columns(g).2; let to = (self.mouse.1 - y) * ((n + per - 1) / per) / (ROWS * 34) - ROWS / 2; self.rows[side] = 0; self.move_list(g, side, to); }
     fn tech_view(&self) -> (i32, i32) { (self.w - 40 - 319 - 16, self.h - 112 - 35 - 56) }
     /// Move the tree, keeping some of it in view.
     pub fn move_tree(&mut self, p: &Protos, dx: i32, dy: i32) { let (a, v) = (tech_size(p), self.tech_view()); self.tech_pan = ((self.tech_pan.0 + dx).clamp((v.0 - a.0).min(0), 0), (self.tech_pan.1 + dy).clamp((v.1 - a.1).min(0), 0)); }
@@ -180,9 +184,10 @@ impl Ui {
         let pl = &g.s.player;
         match l {
             Some(Link::Tool(Tool::Print(i))) => { let s = pl.plans.shelf.get(&i); v.push(Elem::Paper { r, icons: s.map_or(vec![], |d| d.icons().clone()), act, name: s.map_or(String::new(), |d| d.title()), mark: pl.tool == Tool::Print(i), what: s.map_or(0, |d| d.kind()) }) }
-            Some(Link::Tool(t)) => { let (k, tip) = match t { Tool::Copy => (Glyph::Copy, "Copy"), Tool::Cut => (Glyph::Cut, "Cut"), Tool::NewPrint => (Glyph::Print, "New blueprint"), Tool::Upgrade => (Glyph::Upgrade, "Mark for upgrade"), Tool::Wire(Hue::Red) => (Glyph::RedWire, "Red wire"), Tool::Wire(Hue::Green) => (Glyph::GreenWire, "Green wire"), Tool::Wire(Hue::Copper) => (Glyph::CopperWire, "Copper wire"), Tool::Artillery => (Glyph::Artillery, "Artillery remote"), Tool::Spider => (Glyph::Spider, "Spidertron remote"), Tool::Zap => (Glyph::Zap, "Discharge remote"), _ => (Glyph::Decon, "Mark for removal") }; v.push(Elem::Glyph { r, g: k, act, on: pl.tool == t, tip });
-                // The guns that could hit what the pointer is on.
-                if t == Tool::Artillery { let n = g.guns_for(pl.aim.0, pl.aim.1).to_string(); label(v, r.x + r.w - 5 - n.len() as i32 * 7, r.y + r.h - 17, 12, true, TEXT, n); } }
+            Some(Link::Tool(t)) => { let (k, tip) = match t { Tool::Copy => (Glyph::Copy, "Copy"), Tool::Cut => (Glyph::Cut, "Cut"), Tool::NewPrint => (Glyph::Print, "New blueprint"), Tool::Upgrade => (Glyph::Upgrade, "Mark for upgrade"), Tool::Wire(Hue::Red) => (Glyph::RedWire, "Red wire"), Tool::Wire(Hue::Green) => (Glyph::GreenWire, "Green wire"), Tool::Wire(Hue::Copper) => (Glyph::CopperWire, "Copper wire"), Tool::Artillery => (Glyph::Artillery, "Artillery remote"), Tool::Spider => (Glyph::Spider, "Spidertron remote"), Tool::Zap => (Glyph::Zap, "Discharge defense remote"), _ => (Glyph::Decon, "Mark for removal") }; v.push(Elem::Glyph { r, g: k, act, on: pl.tool == t, tip });
+                // The loaded guns near enough to hit where the player stands.
+                if t == Tool::Artillery { let n = g.guns_for(pl.x, pl.y).to_string(); label(v, r.x + r.w - 5 - n.len() as i32 * 7, r.y + r.h - 17, 12, true, TEXT, n); } }
+            Some(Link::Spiders(n)) => self.remote_link(g, v, r, n, act),
             l => { let item = match l { Some(Link::Item(i)) => Some(i), _ => None }; let n = item.map_or(0, |k| pl.count(k) + if pl.hand.get() == Some(k) { pl.hand.n } else { 0 }); v.push(Elem::Slot { r, item, n, act, dim: n == 0, mark: item.is_some() && item == pl.hand.get() }); }
         }
     }
@@ -310,7 +315,8 @@ impl Ui {
     fn spans(&self, v: &mut Vec<Elem>, x: i32, y: i32) { for (k, (_, name)) in SPANS.iter().enumerate() { v.push(Elem::Tab { r: R::new(x + k as i32 * 47, y, 46, 24), text: name.to_string(), act: Act::Span(k), on: k == self.span }); } }
 
     /// One side of a graph window: the graph, then a row for each line in it.
-    fn side(&self, g: &Game, v: &mut Vec<Elem>, x: i32, y: i32, title: &str, s: Option<&Series>, name: &dyn Fn(Id) -> (Option<Id>, String), show: &dyn Fn(i64) -> String, scale: i64) {
+    fn side(&self, g: &Game, v: &mut Vec<Elem>, x: i32, y: i32, title: &str, s: Option<&Series>, name: &dyn Fn(Id) -> (Option<Id>, String, u32), show: &dyn Fn(i64) -> String, scale: i64) {
+        let (wide, apart, per) = self.columns(g);
         label(v, x, y, 13, true, TEXT, title);
         let all = s.map_or(vec![], |s| self.sums(g, s));
         let ticks = s.map_or(1, |s| s.ticks(self.span));
@@ -320,28 +326,29 @@ impl Ui {
         let step = s.map_or(1, |s| s.step(self.span)) as i64;
         let lines: Vec<(C, Vec<i64>)> = shown.iter().map(|(k, i)| (color(*k), smooth(s.unwrap().points(self.span).map(|p| p.iter().find(|q| q.0 == *i).map_or(0, |q| q.1) * scale / step).collect()))).collect();
         let top = lines.iter().flat_map(|l| l.1.iter().copied()).max().unwrap_or(0);
-        v.push(Elem::Graph { r: R::new(x, y + 24, 420, 170), lines, top, unit: show(top) });
+        v.push(Elem::Graph { r: R::new(x, y + 24, wide, 170), lines, top, unit: show(top) });
         let most = all.first().map_or(1, |t| t.1).max(1);
-        let side = (x > self.place(890, 590).0 + 400) as usize;
-        let total = (all.len() as i32 + 1) / 2;
+        let side = ((x - self.place(890, 590).0 - 14) / apart) as usize;
+        let total = (all.len() as i32 + per - 1) / per;
+        let cell = if per == 1 { wide - 12 } else { 202 };
         let from = self.rows[side].clamp(0, (total - ROWS).max(0));
-        for (k, (i, n)) in all.iter().enumerate().skip(from as usize * 2).take(ROWS as usize * 2) {
-            let (cx, cy) = (x + (k as i32 % 2) * 208, y + 204 + (k as i32 / 2 - from) * 34);
-            let r = R::new(cx, cy, 202, 32);
-            let (icon, text) = name(*i);
-            v.push(Elem::Slot { r: R::new(cx, cy, 32, 32), item: icon, n: 0, act: Act::Only(*i), dim: !on(i), mark: self.only.contains(i) });
-            v.push(Elem::Bar { r: R::new(cx + 38, cy + 23, 98, 5), k: (n * 100 / most) as i32, c: if on(i) { color(k) } else { rgb(0x555f68) } });
-            label(v, cx + 38, cy + 1, 11, false, TEXT, trim(&text, 27));
-            label(v, cx + 142, cy + 16, 11, true, TEXT, show(n * scale / ticks));
+        for (k, (i, n)) in all.iter().enumerate().skip((from * per) as usize).take((ROWS * per) as usize) {
+            let (cx, cy) = (x + (k as i32 % per) * 208, y + 204 + (k as i32 / per - from) * 34);
+            let r = R::new(cx, cy, cell, 32);
+            let (icon, text, count) = name(*i);
+            v.push(Elem::Slot { r: R::new(cx, cy, 32, 32), item: icon, n: count, act: Act::Only(*i), dim: !on(i), mark: self.only.contains(i) });
+            v.push(Elem::Bar { r: R::new(cx + 38, cy + 23, cell - 104, 5), k: (n * 100 / most) as i32, c: if on(i) { color(k) } else { rgb(0x555f68) } });
+            label(v, cx + 38, cy + 1, 11, false, TEXT, trim(&text, if per == 1 { 38 } else { 27 }));
+            label(v, cx + cell - 60, cy + 16, 11, true, TEXT, show(n * scale / ticks));
             v.push(Elem::Area { r, act: Act::Only(*i) });
         }
         if all.is_empty() { label(v, x, y + 206, 12, false, SOFT, "Nothing in this time"); }
         if total > ROWS {
-            let track = R::new(x + 415, y + 204, 10, ROWS * 34 - 2);
+            let track = R::new(x + wide - 5, y + 204, 10, ROWS * 34 - 2);
             v.push(Elem::Box { r: track, c: rgb(0x15191d) });
             v.push(Elem::Box { r: R::new(track.x + 1, track.y + track.h * from / total, 8, track.h * ROWS / total), c: rgb(0x6f7f8a) });
             v.push(Elem::Area { r: track, act: Act::ListBar(side) });
-            label(v, x, y + 477, 11, false, SOFT, format!("{} to {} of {}.  Wheel: more", from * 2 + 1, (from * 2 + ROWS * 2).min(all.len() as i32), all.len()));
+            label(v, x, y + 477, 11, false, SOFT, format!("{} to {} of {}.  Wheel: more", from * per + 1, ((from + ROWS) * per).min(all.len() as i32), all.len()));
         }
     }
 
@@ -356,7 +363,7 @@ impl Ui {
         let h = &g.s.player.history;
         // Counts a tick, shown as thousandths a minute.
         let (names, scale) = match self.stat_tab { 0 | 1 => (["Production", "Consumption"], 3_600_000), 2 => (["Built", "Removed"], 3_600_000), 3 => (["Pollution made", "Pollution taken up"], 3_600_000), _ => (["Killed", "Lost"], 3_600_000) };
-        let name: &dyn Fn(Id) -> (Option<Id>, String) = &|i| self.graph_name(g, i);
+        let name: &dyn Fn(Id) -> (Option<Id>, String, u32) = &|i| { let (a, b) = self.graph_name(g, i); (a, b, 0) };
         // Pollution is kept in thousandths.
         let show: &dyn Fn(i64) -> String = if self.stat_tab == 3 { &|n| rate(n / 1000) } else { &rate };
         let _ = h; let l = self.graphs(g);
@@ -375,24 +382,28 @@ impl Ui {
         v.push(close(x + 886, y));
         let net = g.layout.net.get(id as usize).copied().unwrap_or(-1);
         let (need, can) = if net >= 0 { g.s.power.get(net as usize).copied().unwrap_or((0, 0)) } else { (0, 0) };
-        let got = need.min(can);
+        let got = need.min(can); let made = g.made_now(net);
         let sat = if need > 0 { got * 100 / need } else { 100 };
-        let mut bars = vec![("Satisfaction", got, need, if sat >= 100 { GOOD } else if sat > 50 { rgb(0xd9a52f) } else { BAD }), ("Production", got, can, ACCENT)];
+        let mut bars = vec![("Satisfaction", got, need, if sat >= 100 { GOOD } else if sat > 50 { rgb(0xd9a52f) } else { BAD }), ("Production", made, can, ACCENT)];
         let (mut held, mut room) = (0, 0);
         for e in g.s.world.iter() { let q = &g.p.ents[e.p as usize]; if q.kind == Kind::Accumulator && net >= 0 && g.layout.net.get(e.id as usize) == Some(&net) { held += e.energy; room += q.store; } }
-        if room > 0 { bars.push(("Stored", held, room, rgb(0x6fc7ff))); }
+        if room > 0 { bars.push(("Accumulator charge", held, room, rgb(0x6fc7ff))); }
         for (k, (name, n, of, c)) in bars.into_iter().enumerate() {
             let bx = x + 14 + k as i32 * 146;
             label(v, bx, y + 38, 12, true, SOFT, name);
             v.push(Elem::Bar { r: R::new(bx, y + 57, 136, 8), k: if of > 0 { (n * 100 / of) as i32 } else { 0 }, c });
-            let t = if k == 2 { format!("{} of {} MJ", n / 1_000_000, of / 1_000_000) } else { format!("{} of {}", watts(n), watts(of)) };
+            let t = if k == 2 { format!("{} of {}", joules(n), joules(of)) } else { format!("{} of {}", watts(n), watts(of)) };
             label(v, bx, y + 66, 10, false, TEXT, t);
         }
         self.spans(v, x + 456, y + 43);
         let s = g.net_name(net).and_then(|n| g.s.player.history.power.get(&n));
-        let name = |i: Id| (g.p.ents[i as usize].item, g.p.ents[i as usize].name.clone());
+        let mut many = std::collections::BTreeMap::new();
+        for i in &g.layout.electric { if net >= 0 && g.layout.net.get(*i as usize) == Some(&net) { if let Some(e) = g.s.world.get(*i) { *many.entry(e.p).or_insert(0u32) += 1; } } }
+        let name = |i: Id| (g.p.ents[i as usize].item, g.p.ents[i as usize].name.clone(), many.get(&i).copied().unwrap_or(0));
+        let c = self.columns(g);
+        if let Some(s) = self.graphs(g)[2] { self.side(g, v, x + 14 + 2 * c.1, y + 84, "Accumulator charge", Some(s), &name, &joules, crate::history::STEP as i64); }
         // Joules a tick, shown as watts.
-        self.side(g, v, x + 14, y + 84, "Consumption", s.map(|s| &s.0), &name, &watts, 60); self.side(g, v, x + 456, y + 84, "Production", s.map(|s| &s.1), &name, &watts, 60);
+        self.side(g, v, x + 14, y + 84, "Consumption", s.map(|s| &s.0), &name, &watts, 60); self.side(g, v, x + 14 + c.1, y + 84, "Production", s.map(|s| &s.1), &name, &watts, 60);
     }
 
     /// The first half of a pair of the upgrade planner that is open.
@@ -405,7 +416,7 @@ impl Ui {
         v.push(Elem::Area { r: R::new(0, 0, self.w, self.h), act: Act::Panel });
         v.push(Elem::Panel { r: R::new(x, y, 432, 440), title: title.into() });
         let list: Vec<(Id, usize)> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; p.items[*i as usize].like.is_none() && match self.pick {
-            Some(Pick::Only(k)) if k >= 100 => p.items[*i as usize].floor > 0 || p.items[*i as usize].fills, Some(Pick::Only(_)) => e.is_some(), Some(Pick::From(_)) => e.is_some() || p.items[*i as usize].module.is_some(),
+            Some(Pick::Only(k)) if k >= 100 => p.items[*i as usize].floor > 0 || p.items[*i as usize].fills, Some(Pick::Only(_)) => e.is_some() || p.items[*i as usize].vehicle.is_some(), Some(Pick::From(_)) => e.is_some() || p.items[*i as usize].module.is_some(),
             Some(Pick::To(k)) => match self.pair(g, k) { Some(r) => *i != r && match (e, p.items[r as usize].place) { (Some(e), Some(r)) => family(p, r, e), _ => p.items[r as usize].module.is_some() && p.items[*i as usize].module.is_some() }, None => false }, Some(Pick::Set(_) | Pick::Ask) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
         self.shelves(g, x + 11, y + 40, 330, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
         v.push(close(x + 428, y));

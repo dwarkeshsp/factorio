@@ -74,7 +74,7 @@ impl Game {
     /// How many of an item they have already.
     pub fn rover_has(&self, who: u32, i: Id) -> u32 { if who == ME { self.carried(i) } else { self.car(who ^ CAR).map_or(0, |c| c.count(i) + c.guns.iter().map(|g| &g.ammo).chain(&c.fuel).filter(|s| s.n > 0 && s.item == i).map(|s| s.n).sum::<u32>()) } }
     pub fn rover_room(&self, who: u32, i: Id) -> u32 { if who == ME { self.space_for(i) } else { self.car(who ^ CAR).map_or(0, |c| c.space(&self.p, i)) } }
-    pub fn rover_add(&mut self, who: u32, s: Stack) -> u32 { let p = self.p.clone(); if who == ME { self.s.player.stow(&p, s) } else { self.car_mut(who ^ CAR).map_or(0, |c| c.stow(&p, s)) } }
+    pub fn rover_add(&mut self, who: u32, s: Stack) -> u32 { let p = self.p.clone(); if who == ME { self.s.player.stow(&p, s) } else { self.car_mut(who ^ CAR).map_or(0, |c| { let n = c.open(); c.stow_in(&p, s, n) }) } }
     /// How many of an item the player has at hand: carried, worn, or loaded.
     pub fn carried(&self, i: Id) -> u32 { let pl = &self.s.player; pl.inv.iter().chain([&pl.hand, &pl.armor]).chain(&pl.guns).chain(&pl.ammo).filter(|s| s.n > 0 && s.item == i).map(|s| s.n).sum() }
     /// How many more of an item fit in the inventory.
@@ -262,7 +262,7 @@ impl Ui {
     pub fn own_press(&mut self, g: &mut Game, o: Own, right: bool) {
         let who = self.asker();
         match o {
-            Own::Page(k) => { self.more.page = k; self.asking = None; self.field = None; self.rows = [0, 0]; self.more.names = None; self.search.clear(); }
+            Own::Page(k) => { self.more.page = k; self.asking = None; self.field = None; self.rows = [0; 3]; self.more.names = None; self.search.clear(); }
             Own::Logistics => if let Some(l) = who.and_then(|w| g.logi_mut(w)) { l.on = !l.on; },
             Own::RidAll => if let Some(l) = who.and_then(|w| g.logi_mut(w)) { l.rid = !l.rid; },
             Own::Trash(i) => if let Some(w) = who { self.trash_click(g, w, i, right) },

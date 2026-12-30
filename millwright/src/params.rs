@@ -25,6 +25,11 @@ impl Walk<'_> {
         if !l.iter().any(|b| matches!(b, crate::train_ui::Bit::Sign(_))) { return; }
         *t = l.into_iter().map(|b| match b { crate::train_ui::Bit::Text(t) => t, crate::train_ui::Bit::Sign(mut s) => { self.sig(&mut s, at); crate::train_ui::token(self.p, s) } }).collect();
     }
+    /// A vehicle's filters and requests.
+    fn car(&mut self, t: &mut crate::motorpool::Trim) {
+        for i in t.only.values_mut() { self.item(i, "a filter"); }
+        for a in t.asks.iter_mut().flat_map(|s| &mut s.asks) { self.item(&mut a.item, "a request"); self.count(&mut a.min, "a request"); if let Some(m) = &mut a.max { self.count(m, "the most of a request"); } }
+    }
     fn building(&mut self, ent: Id, set: &mut Settings) {
         if let Some(r) = set.recipe {
             let was = self.p.recipes[r as usize].item; let mut to = was;
@@ -76,6 +81,7 @@ impl Print {
         let mut m = BTreeMap::new();
         let mut f = |a: Asked, at: &'static str| { m.entry(a).or_insert((at, 0)).1 += 1; a };
         for g in &self.parts { Walk { p, f: &mut f }.building(g.p, &mut g.set.clone()); }
+        for c in &self.cars { Walk { p, f: &mut f }.car(&mut c.trim.clone()); }
         m
     }
     pub fn askable(&self, p: &Protos) -> Vec<Asked> { self.asks(p).into_keys().collect() }
@@ -85,6 +91,7 @@ impl Print {
         let to: BTreeMap<Asked, Asked> = self.params.iter().zip(said).map(|(q, a)| (q.what, *a)).collect();
         let mut f = |a: Asked, _: &'static str| to.get(&a).copied().unwrap_or(a);
         for g in &mut d.parts { Walk { p, f: &mut f }.building(g.p, &mut g.set); }
+        for c in &mut d.cars { Walk { p, f: &mut f }.car(&mut c.trim); }
         for i in &mut d.icons { Walk { p, f: &mut f }.item(i, ""); }
         d
     }

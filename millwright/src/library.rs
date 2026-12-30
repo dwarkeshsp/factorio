@@ -123,7 +123,7 @@ impl Ui {
         let by = y + 462;
         if self.more.params { self.params(g, d, x, y, v); }
         else {
-            label(v, x + 14, y + 126, true, SOFT, format!("{} things, {} by {} tiles", d.parts.len() + if self.more.no_tiles { 0 } else { d.tiles.len() }, d.w, d.h));
+            label(v, x + 14, y + 126, true, SOFT, format!("{} things, {} by {} tiles", d.parts.len() + d.cars.len() + if self.more.no_tiles { 0 } else { d.tiles.len() }, d.w, d.h));
             let things = self.totals(g, d);
             for (k, (item, n, _)) in things.iter().take(28).enumerate() { v.push(Elem::Slot { r: R::new(x + 14 + k as i32 % 7 * 42, y + 146 + k as i32 / 7 * 42, S, S), item: Some(*item), n: *n, act: Act::Lib(Lib::Part(k)), dim: false, mark: false }); }
             label(v, x + 14, y + 314, false, SOFT, "Right-click one: leave all of them out");
@@ -152,6 +152,7 @@ impl Ui {
     /// Everything a print takes, and what kind of thing each is: a building, a module or a floor.
     fn totals(&self, g: &Game, d: &Print) -> Vec<(Id, u32, u8)> {
         let mut t: Vec<(Id, u32, u8)> = d.count().iter().filter_map(|(e, n)| g.p.ents[*e as usize].item.map(|i| (i, *n, 0))).collect();
+        t.extend(crate::motorpool::count_cars(&d.cars).into_iter().map(|(i, n)| (i, n, 3)));
         if !self.more.no_mods { t.extend(d.modules().iter().map(|(i, n)| (*i, *n, 1))); }
         if !self.more.no_tiles { t.extend(d.floors().iter().map(|(i, n)| (*i, *n, 2))); }
         t
@@ -235,7 +236,7 @@ impl Ui {
             let d = sheet.map_or(&l.decon_rules, |s| if let What::Decon(d) = &s.1.what { d } else { &l.decon_rules });
             tab(v, x + 14, top, 142, "Only these", Act::Lib(Lib::Except), !d.except); tab(v, x + 160, top, 142, "All but these", Act::Lib(Lib::Except), d.except);
             tab(v, x + 306, top, 140, "Trees and rocks", Act::Wild, d.wild);
-            for k in 0..30 { slot(v, R::new(x + 14 + k as i32 % 10 * 42, top + 32 + k as i32 / 10 * 42, S, S), d.only.get(k).and_then(|e| g.p.ents[*e as usize].item), Act::Filter(k)); }
+            for k in 0..30 { slot(v, R::new(x + 14 + k as i32 % 10 * 42, top + 32 + k as i32 / 10 * 42, S, S), d.only.get(k).and_then(|e| g.p.ents[*e as usize].item).or(k.checked_sub(d.only.len()).and_then(|k| d.cars.get(k).copied())), Act::Filter(k)); }
             top += 160;
             let mut bx = x + 14;
             for (k, s) in SORTS.iter().enumerate() { let w = [54, 54, 54, 44, 74, 62, 90][k]; tab(v, bx, top, w - 2, s.0, Act::Lib(Lib::Sort(k)), d.sorts >> k & 1 == 1); bx += w; }
@@ -306,8 +307,8 @@ impl Ui {
     pub fn lib_press(&mut self, g: &mut Game, a: Lib, right: bool) {
         let sure = self.more.sure.take();
         match a {
-            Lib::Shelf(game) => { g.s.player.plans.game_tab = game; self.more.folder = None; self.rows = [0, 0]; }
-            Lib::Into(b) => { self.more.folder = b; self.rows = [0, 0]; }
+            Lib::Shelf(game) => { g.s.player.plans.game_tab = game; self.more.folder = None; self.rows = [0; 3]; }
+            Lib::Into(b) => { self.more.folder = b; self.rows = [0; 3]; }
             Lib::Here => if let Tool::Print(h) = g.s.player.tool { if let Some(n) = g.s.player.plans.move_to(h, self.more.folder) { g.moved_sheet(h, n); g.burn_papers(); g.s.player.tool = Tool::None; } },
             Lib::Take(i) => { self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None); }
             Lib::Copy(i) => { let to = g.s.player.plans.shelf.get(&i).and_then(|s| s.within); if g.s.player.plans.copy(i, to).is_some() { g.say("Copied: the copy lies beside it in the library"); } }
@@ -315,7 +316,7 @@ impl Ui {
             Lib::UpgradeAll(i) => { g.upgrade_sheet(i); g.say("Upgraded by the upgrade planner"); }
             Lib::String(i) => if let Some(t) = g.export(i) { self.show(Open::Strings); self.more.text = t; self.field = Some(Field::Text); self.all = true; },
             Lib::DraftString => if let Some(d) = self.trimmed(&g.p) { let t = g.export_print(&d); let (d, of) = (self.draft.take(), self.draft_of); self.show(Open::Strings); self.draft = d; self.draft_of = of; self.more.text = t; self.field = Some(Field::Text); self.all = true; },
-            Lib::NewBook => { let b = g.s.player.plans.file(Sheet::new(What::Book(None), self.more.folder)); self.more.folder = Some(b); self.rows = [0, 0]; }
+            Lib::NewBook => { let b = g.s.player.plans.file(Sheet::new(What::Book(None), self.more.folder)); self.more.folder = Some(b); self.rows = [0; 3]; }
             Lib::NewDecon | Lib::NewUpgrade => { let i = g.s.player.plans.file(Sheet::new(if a == Lib::NewDecon { What::Decon(Decon::default()) } else { What::Upgrade(vec![]) }, self.more.folder)); self.open_sheet(g, i); }
             Lib::Keep => { let up = self.open == Open::Planner(true); let l = &g.s.player.plans; let w = if up { What::Upgrade(l.upgrade_rules.clone()) } else { What::Decon(l.decon_rules.clone()) }; self.more.planner = Some(g.s.player.plans.file(Sheet::new(w, None))); }
             Lib::Import => { self.show(Open::Strings); self.more.text.clear(); self.field = Some(Field::Text); }
@@ -337,7 +338,7 @@ impl Ui {
             Lib::DraftCopy => { let within = self.draft_of.and_then(|i| g.s.player.plans.shelf.get(&i)).and_then(|s| s.within); g.s.player.plans.file(Sheet::new(What::Print(d.clone()), within)); g.say("Copied: the copy lies beside it in the library"); }
             Lib::Tiles => self.more.no_tiles = !self.more.no_tiles,
             Lib::Modules => self.more.no_mods = !self.more.no_mods,
-            Lib::Part(k) => if let (true, Some((i, _, what))) = (right, things.get(k).copied()) { match what { 0 => { let e = g.p.items[i as usize].place; d.parts.retain(|x| Some(x.p) != e); } 1 => for x in &mut d.parts { x.mods.retain(|m| *m != i); }, _ => d.tiles.retain(|t| t.2 != i) } d.square(&g.p); },
+            Lib::Part(k) => if let (true, Some((i, _, what))) = (right, things.get(k).copied()) { match what { 0 => { let e = g.p.items[i as usize].place; d.parts.retain(|x| Some(x.p) != e); } 1 => for x in &mut d.parts { x.mods.retain(|m| *m != i); }, 3 => d.cars.retain(|c| c.item != i), _ => d.tiles.retain(|t| t.2 != i) } d.square(&g.p); },
             Lib::Snap => d.grid = if d.grid.is_some() { None } else { Some(Grid { w: d.w.max(1), h: d.h.max(1), ..Default::default() }) },
             Lib::Fixed => if let Some(q) = &mut d.grid { q.fixed = !q.fixed; },
             Lib::Cell(k, by) => if let Some(q) = &mut d.grid { let n = if k == 0 { &mut q.w } else { &mut q.h }; *n = (*n + if self.shift { 5 * by } else { by }).clamp(1, 1000); },
