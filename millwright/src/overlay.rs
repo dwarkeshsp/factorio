@@ -15,13 +15,14 @@ pub fn parts(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, list: &[Ghost], x0: 
     let belt = |k: Kind| matches!(k, Kind::Belt | Kind::Underground | Kind::Splitter);
     let pipes: std::collections::BTreeSet<(i32, i32)> = list.iter().filter(|g| matches!(p.ents[g.p as usize].kind, Kind::Pipe | Kind::PipeGround)).map(|g| (g.x, g.y)).collect();
     let mut order: Vec<usize> = (0..list.len()).collect();
-    order.sort_by_key(|i| { let g = &list[*i]; let k = p.ents[g.p as usize].kind; (k != Kind::Belt, g.y + World::dims(p, g.p, g.dir).1, g.x) });
+    order.sort_by_key(|i| { let g = &list[*i]; let k = p.ents[g.p as usize].kind; (k != Kind::Rail, k != Kind::Belt, g.y + World::dims(p, g.p, g.dir).1, g.x) });
     for i in order {
         let g = &list[i];
         let q = &p.ents[g.p as usize];
         let (alpha, tint) = look(i);
         let (sx, sy) = (x0 + g.x * z, y0 + g.y * z);
         let (w, h) = World::dims(p, g.p, g.dir);
+        if q.kind == Kind::Rail { crate::train_view::piece(cv, sp, g.dir, (sx, sy), z, alpha, tint); continue; }
         if belt(q.kind) {
             let part = if q.kind == Kind::Underground { if g.entrance { 1 } else { 2 } } else { 0 };
             for ty in 0..h { for tx in 0..w { let s = sp.belt(g.dir, None, 0, art::tier(q.speed), part, z); cv.blit_a(&s, sx + tx * z, sy + ty * z, alpha, tint); } }

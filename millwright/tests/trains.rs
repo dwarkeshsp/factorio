@@ -170,3 +170,125 @@ fn tracks_outlast_a_save() {
     assert_eq!(g.s.world.built, h.s.world.built);
     assert_eq!(h.net.blocks.len(), 1);
 }
+
+/// Point at a place, in tiles.
+fn aim(g: &mut Game, x: f64, y: f64) { g.s.player.aim = ((x * T as f64) as i32, (y * T as f64) as i32); g.s.player.aim_world = true; }
+fn stand(g: &mut Game, x: i32, y: i32) { g.s.player.x = x * T; g.s.player.y = y * T; }
+fn give(g: &mut Game, item: &str, n: u32) { let p = g.p.clone(); g.s.player.add(&p, p.item(item), n); }
+fn tracks(g: &Game) -> usize { g.net.at.len() }
+
+#[test]
+fn track_is_laid_from_the_arrow() {
+    let mut g = flat();
+    stand(&mut g, 101, 104);
+    for s in g.s.player.inv.iter_mut() { *s = Stack::default(); }
+    give(&mut g, "rail", 20);
+    let r = g.p.item("rail");
+    g.grab(r);
+    aim(&mut g, 101.0, 101.0);
+    g.rail_click(false, false);
+    assert_eq!((tracks(&g), g.s.player.hand.n), (1, 19));
+    // The arrow at the north end starts the planner; a click then lays track towards the pointer.
+    aim(&mut g, 101.0, 100.2);
+    assert_eq!(g.track_end(), Some((101, 100, 0)));
+    g.rail_click(false, false);
+    aim(&mut g, 101.0, 90.0);
+    g.rail_click(false, false);
+    assert_eq!((tracks(&g), g.s.player.hand.n), (6, 14));
+    assert_eq!(g.s.player.rail.from, Some((101, 90, 0)));
+    // Round a corner: four curves of three rails each.
+    aim(&mut g, 114.0, 77.0);
+    g.turn_track(false);
+    while g.s.player.rail.face != Some(4) { g.turn_track(false); }
+    assert_eq!(g.laying(Over::Free, false).unwrap().cost, 12);
+    g.rail_click(false, false);
+    assert_eq!((tracks(&g), g.s.player.hand.n), (10, 2));
+    // Too few rails for the next curve.
+    aim(&mut g, 127.0, 90.0);
+    g.rail_click(false, false);
+    assert_eq!(tracks(&g), 10);
+    // Mining gives back what a piece took.
+    let id = g.net.ends[&(114, 77, 4)][0];
+    assert_eq!(g.contents(g.s.world.get(id).unwrap()), [(r, 3)]);
+}
+
+#[test]
+fn track_is_planned_past_trees_and_joins_other_track() {
+    let mut g = flat();
+    let p = g.p.clone();
+    lay(&mut g, (101, 200, 0), &[0]);
+    lay(&mut g, (140, 151, 4), &[0]);
+    let trees: Vec<u32> = (180..190).map(|y| g.s.world.place_raw(&p, p.ent("tree"), 101, y, 0)).collect();
+    stand(&mut g, 101, 204);
+    give(&mut g, "rail", 5);
+    g.grab(p.item("rail"));
+    aim(&mut g, 101.0, 198.2);
+    g.rail_click(true, false);
+    aim(&mut g, 140.2, 151.0);
+    let round = g.laying(Over::Free, true).unwrap();
+    let through = g.laying(Over::Wild, true).unwrap();
+    assert!(round.joined && through.joined && round.end == (140, 151, 4));
+    g.rail_click(true, false);
+    assert_eq!(g.s.player.plans.ghosts.len(), through.pieces.len());
+    assert_eq!(g.s.player.rail.from, None, "done once it has joined");
+    let _ = trees;
+    // One undo takes the whole plan back.
+    g.undo();
+    assert!(g.s.player.plans.ghosts.is_empty());
+}
+
+#[test]
+fn blueprints_of_track_turn_and_flip() {
+    use millwright::plans::*;
+    let mut g = flat();
+    let p = g.p.clone();
+    // A loop with a signal and a stop.
+    lay(&mut g, (301, 300, 0), &[0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1]);
+    aim(&mut g, 302.5, 297.5);
+    g.s.player.tool = Tool::Ghost(p.item("rail-signal"));
+    let (e, x, y, d) = g.ghost().unwrap();
+    assert_eq!(d, 0);
+    g.s.world.place_raw(&p, e, x, y, d);
+    aim(&mut g, 303.0, 299.0);
+    g.s.player.tool = Tool::Ghost(p.item("train-stop"));
+    let (e, x, y, d) = g.ghost().unwrap();
+    assert_eq!((x, y, d), (302, 298, 0));
+    g.s.world.place_raw(&p, e, x, y, d);
+    g.refresh();
+    let pieces = tracks(&g);
+    assert_eq!((g.net.stop_at.len(), g.net.signs.values().filter(|s| s.after.is_some()).count()), (1, 1));
+    let pr = g.use_tool(Tool::Copy, false, (280, 260), (350, 320)).unwrap();
+    assert_eq!(pr.parts.len(), pieces + 2);
+    for k in 0..6 {
+        let mut q = pr.clone();
+        match k { 0 => {} 1..=3 => for _ in 0..k { q.turn(&p, false); }, 4 => q.flip(&p, false), _ => q.flip(&p, true) }
+        g.s.player.aim = (900 * T + 77, 900 * T + 300);
+        let (x, y) = g.print_corner(&q);
+        assert!(g.place_print(&q, x, y, 0, "Planned"));
+        assert_eq!(g.s.player.plans.ghosts.len(), pieces + 2, "every part has its place, way {k}");
+        let ghosts: Vec<Ghost> = g.s.player.plans.ghosts.values().cloned().collect();
+        let mut ids = vec![];
+        for o in &ghosts { assert_eq!(g.no_room(o.p, o.x, o.y, o.dir, o.flip), None); ids.push(g.raise(o.p, o.x, o.y, o.dir, true, false).0); }
+        for i in &ids { g.fill_ghosts(*i, false); }
+        assert!(g.s.player.plans.ghosts.is_empty());
+        g.refresh();
+        assert_eq!((g.net.stop_at.len(), g.net.signs.values().filter(|s| s.after.is_some()).count()), (2, 2), "signal and stop have their tracks, way {k}");
+        assert_eq!(g.net.ends.len(), 2 * 2 * pieces, "still a closed loop, way {k}");
+        for i in ids { g.s.world.remove(i); }
+        g.refresh();
+    }
+}
+
+#[test]
+fn tracks_and_buildings_keep_apart() {
+    let mut g = flat();
+    let p = g.p.clone();
+    lay(&mut g, (101, 200, 0), &[0, 0]);
+    assert!(g.s.world.blocked(&p, p.ent("stone-furnace"), 101, 197, 0).is_some());
+    assert!(g.s.world.blocked(&p, p.ent("transport-belt"), 100, 197, 1).is_some());
+    // Gates go across.
+    assert_eq!(g.s.world.blocked(&p, p.ent("gate"), 100, 197, 0).is_none(), g.s.world.level_crossing(100, 197, 0));
+    assert_ne!(g.s.world.level_crossing(100, 197, 0), g.s.world.level_crossing(100, 197, 1));
+    // A track may be walked over.
+    assert!(!g.solid(101 * T, 197 * T));
+}

@@ -488,6 +488,7 @@ impl Ui {
         let tool = g.s.player.tool;
         if tool.selects() { if self.select.is_none() { self.select = Some(((ax.div_euclid(T), ay.div_euclid(T)), right)); } return; }
         if let (false, Some(pr)) = (right, g.held_print().cloned()) { let (x, y) = g.print_corner(&pr); g.place_print(&pr, x, y, force, "Planned"); return; }
+        if !right && g.track_in_hand().is_some() { g.rail_click(self.shift, self.ctrl); return; }
         let id = g.entity_under(ax, ay);
         let reach = id != 0 && g.in_reach(id);
         let kind = g.s.world.get(id).map(|e| g.p.ents[e.p as usize].kind);
@@ -795,6 +796,7 @@ impl Ui {
                 let p = g.p.clone();
                 let back = self.shift;
                 if let Some(pr) = g.held_print_mut() { pr.turn(&p, back); }
+                else if g.turn_track(back) {}
                 else if g.ghost().is_some() { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; g.turn_line(); }
                 else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && g.in_reach(id) { g.rotate_entity(id, self.shift); } else { self.turn(g, |_, d, f| ((d + by) % 4, f)); } }
             }
@@ -823,6 +825,7 @@ impl Ui {
     /// Q: put away what is carried, or take one like whatever is under the pointer.
     fn pipette(&mut self, g: &mut Game) {
         self.select = None;
+        if g.s.player.rail.from.take().is_some() { return; }
         if g.s.player.hand.n > 0 || g.s.player.tool != Tool::None { g.put_hand_away(); g.s.player.tool = Tool::None; return; }
         if !g.s.player.aim_world {
             let sc = self.list(g, false);
@@ -836,7 +839,7 @@ impl Ui {
         let (x, y) = (ax.div_euclid(T), ay.div_euclid(T));
         let p = g.p.clone();
         let from = g.s.world.get(g.entity_under(ax, ay)).map(|e| (e.p, e.dir, e.flip)).or(g.s.player.plans.ghost_at(x, y).map(|o| (o.1.p, o.1.dir, o.1.flip)));
-        if let Some((e, d, f)) = from { if let Some(i) = p.ents[e as usize].item { if crate::plans::turns(p.ents[e as usize].kind) { g.s.player.hand_dir = d; g.s.player.hand_flip = f; } self.take(g, Link::Item(i), false); } return; }
+        if let Some((e, d, f)) = from { if let Some(i) = p.ents[e as usize].item { if crate::plans::turns(p.ents[e as usize].kind) { if p.ents[e as usize].kind.rail() { g.s.player.rail.turn = d; } else { g.s.player.hand_dir = d; g.s.player.hand_flip = f; } } self.take(g, Link::Item(i), false); } return; }
         // Over ore: the best drill carried.
         if World::ix(x, y).map_or(false, |i| g.s.world.ore[i].n > 0) {
             let best = (0..p.items.len()).filter(|i| p.items[*i].place.map_or(false, |e| p.ents[e as usize].kind == Kind::Drill) && g.s.player.count(*i as Id) > 0).max_by_key(|i| p.ents[p.items[*i].place.unwrap() as usize].speed_pm);

@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 pub type Pic = Rc<(Sprite, Shade)>;
 #[derive(Default)]
-pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, creatures: HashMap<(u8, u8, u8, i32), Pic> }
+pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, creatures: HashMap<(u8, u8, u8, i32), Pic>, pub rails: HashMap<(u8, u8, i32), Rc<Sprite>> }
 
 impl Sprites {
     pub fn creature(&mut self, q: &crate::combat::UnitP, kind: u8, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((kind, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::creature(q, face, step, z))).clone() }
@@ -73,6 +73,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let (sx, sy) = at(x, y); let u = z as f32; let (fx, fy) = (sx as f32 + ((k >> 3) % 10) as f32 * 0.08 * u + t * 0.2 * u, sy as f32 + ((k >> 12) % 10) as f32 * 0.09 * u);
         let l = (0.12 + ((k >> 20) % 5) as f32 * 0.05) * u; cv.line(fx, fy, fx + l, fy - 0.02 * u, 0.045 * u, [186, 214, 208, (g * 62.0) as u8]);
     } } } }
+    crate::train_view::tracks(cv, sp, g, ui);
     let ph = (w.tick / 2 % 16) as u8;
     let list: Vec<&Ent> = w.within(tx0 - 5, ty0 - 2, tx1 + 1, ty1 + 6).into_iter().filter(|e| w.is_charted(e.x, e.y)).collect();
     let belts: Vec<&&Ent> = list.iter().filter(|e| is_belt(p.ents[e.p as usize].kind)).collect();
@@ -262,6 +263,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         // Right after building, the pointer still rests on what was built: that needs no words.
         let just_built = w.at(x, y).map_or(false, |o| o.p == e && (o.x, o.y) == (x, y));
         if let (Some(why), false) = (g.problem_text(), just_built) { let tw = cv.text_width(&why, 12, true); let up = if q.kind == Kind::Inserter && dir % 2 == 0 { q.range * z } else { 0 }; let (wx, wy) = ((sx + gw * z / 2 - tw / 2).max(8), (sy - up - 24).max(6)); cv.rect(wx - 5, wy - 2, tw + 10, 20, [18, 22, 26, 215]); cv.text(wx, wy, &why, 12, true, rgb(0xff9a8c)); }
+    } else if over_world && g.track_in_hand().is_some() { crate::train_view::hand(cv, sp, g, ui);
     } else if let (Some(i), true) = (g.paving(), over_world) {
         let (x, y, n) = g.brush();
         let bad = g.paving_problem();

@@ -32,6 +32,8 @@ impl Tool { pub fn selects(&self) -> bool { matches!(self, Tool::Copy | Tool::Cu
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Plans {
     pub ghosts: BTreeMap<u32, Ghost>, tiles: BTreeMap<u32, u32>, next: u32,
+    /// Planned tracks by tile: they may lie across each other.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] rails: BTreeMap<u32, Vec<u32>>,
     /// Marked entities, with what and where they were so that a reused number is not mistaken for them.
     pub decon: BTreeMap<u32, (Id, i32, i32)>, pub upgrade: BTreeMap<u32, (Id, i32, i32, Id)>,
     /// Modules that machines built from a plan still wait for, with what and where the machines are.
@@ -54,25 +56,42 @@ pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pi
 /// The same for a planned thing: an ordinary assembling machine has a front only when its recipe needs pipes.
 fn faces(p: &Protos, g: &Ghost) -> bool { let k = p.ents[g.p as usize].kind; turns(k) && !(k == Kind::Assembler && crate::player::layout_free(p, g.p) && !g.set.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid())) }
 fn tile(x: i32, y: i32) -> u32 { (y * SIZE + x) as u32 }
+/// The tiles a planned thing takes up.
+pub fn cover(p: &Protos, g: &Ghost) -> Vec<(i32, i32)> { if p.ents[g.p as usize].kind == Kind::Rail { return crate::rails::shape(g.dir).tiles.iter().map(|t| (g.x + t.0, g.y + t.1)).collect(); } let (w, h) = World::dims(p, g.p, g.dir); (g.y..g.y + h).flat_map(|y| (g.x..g.x + w).map(move |x| (x, y))).collect() }
 
 impl Plans {
-    pub fn ghost_at(&self, x: i32, y: i32) -> Option<(u32, &Ghost)> { World::ix(x, y)?; let id = *self.tiles.get(&tile(x, y))?; self.ghosts.get(&id).map(|g| (id, g)) }
+    pub fn ghost_at(&self, x: i32, y: i32) -> Option<(u32, &Ghost)> { World::ix(x, y)?; let id = *self.tiles.get(&tile(x, y)).or_else(|| self.rails.get(&tile(x, y)).and_then(|v| v.first()))?; self.ghosts.get(&id).map(|g| (id, g)) }
+    /// Everything planned on a tile: one building, or any number of tracks.
+    pub fn ghosts_at(&self, x: i32, y: i32) -> Vec<u32> { if World::ix(x, y).is_none() { return vec![]; } self.tiles.get(&tile(x, y)).into_iter().chain(self.rails.get(&tile(x, y)).into_iter().flatten()).copied().collect() }
+    /// The plan for this very thing at this very place.
+    pub fn planned(&self, p: &Protos, g: &Ghost) -> Option<u32> { let (x, y) = cover(p, g)[0]; self.ghosts_at(x, y).into_iter().find(|i| { let o = &self.ghosts[i]; (o.p, o.x, o.y) == (g.p, g.x, g.y) && (o.dir == g.dir || p.ents[g.p as usize].kind != Kind::Rail) }) }
     fn add(&mut self, p: &Protos, g: Ghost) {
-        let (w, h) = World::dims(p, g.p, g.dir);
-        self.clear(g.x, g.y, w, h);
+        let on = cover(p, &g);
+        let track = p.ents[g.p as usize].kind == Kind::Rail;
+        self.clear(p, &g);
         self.next += 1;
-        for y in g.y..g.y + h { for x in g.x..g.x + w { self.tiles.insert(tile(x, y), self.next); } }
+        for (x, y) in on { if World::ix(x, y).is_some() { if track { self.rails.entry(tile(x, y)).or_default().push(self.next); } else { self.tiles.insert(tile(x, y), self.next); } } }
         self.ghosts.insert(self.next, g);
     }
-    pub fn drop_ghost(&mut self, id: u32) -> Option<Ghost> { let g = self.ghosts.remove(&id)?; self.tiles.retain(|_, v| *v != id); Some(g) }
-    fn clear(&mut self, x: i32, y: i32, w: i32, h: i32) -> Vec<Ghost> { let mut out = vec![]; for ty in y..y + h { for tx in x..x + w { if let Some((id, _)) = self.ghost_at(tx, ty) { out.extend(self.drop_ghost(id)); } } } out }
+    pub fn drop_ghost(&mut self, id: u32) -> Option<Ghost> { let g = self.ghosts.remove(&id)?; self.tiles.retain(|_, v| *v != id); self.rails.retain(|_, v| { v.retain(|i| *i != id); !v.is_empty() }); Some(g) }
+    /// Drop the plans that cannot stand together with this one. Tracks may cross tracks, and gates stand on them.
+    fn clear(&mut self, p: &Protos, g: &Ghost) -> Vec<Ghost> {
+        let mut out = vec![];
+        let kind = |g: &Ghost| p.ents[g.p as usize].kind;
+        for (x, y) in cover(p, g) { for id in self.ghosts_at(x, y) {
+            let Some(o) = self.ghosts.get(&id) else { continue };
+            let both = match (kind(g), kind(o)) { (Kind::Rail, Kind::Rail) => (g.x, g.y, g.dir) != (o.x, o.y, o.dir), (Kind::Rail, Kind::Gate) | (Kind::Gate, Kind::Rail) => true, _ => false };
+            if !both { out.extend(self.drop_ghost(id)); }
+        } }
+        out
+    }
 }
 
 impl Print {
     /// Quarter turn clockwise.
     pub fn turn(&mut self, p: &Protos, back: bool) {
         for _ in 0..if back { 3 } else { 1 } {
-            for g in &mut self.parts { let (_, h) = World::dims(p, g.p, g.dir); (g.x, g.y) = (self.h - g.y - h, g.x); if faces(p, g) { g.dir = (g.dir + 1) % 4; } }
+            for g in &mut self.parts { let (_, h) = World::dims(p, g.p, g.dir); (g.x, g.y) = (self.h - g.y - h, g.x); if let Some(d) = crate::rails::moved(p, g, 0) { g.dir = d; } else if faces(p, g) { g.dir = (g.dir + 1) % 4; } }
             (self.w, self.h) = (self.h, self.w);
         }
     }
@@ -80,7 +99,7 @@ impl Print {
         for g in &mut self.parts {
             let (w, h) = World::dims(p, g.p, g.dir);
             if vertical { g.y = self.h - g.y - h; } else { g.x = self.w - g.x - w; }
-            if faces(p, g) { (g.dir, g.flip) = crate::layout::mirrored(p, g.p, g.dir, g.flip, vertical); }
+            if let Some(d) = crate::rails::moved(p, g, 1 + vertical as u8) { g.dir = d; } else if faces(p, g) { (g.dir, g.flip) = crate::layout::mirrored(p, g.p, g.dir, g.flip, vertical); }
             for k in &mut g.set.setup.prio { *k = -*k; }
         }
     }
@@ -104,7 +123,7 @@ pub fn better(p: &Protos, e: Id) -> Option<Id> {
 }
 
 /// Things with settings of their own besides a recipe.
-pub fn can_set(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Splitter | Kind::Chest) }
+pub fn can_set(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Splitter | Kind::Chest | Kind::TrainStop | Kind::Signal | Kind::ChainSignal) }
 pub fn wild(k: Kind) -> bool { k.wild() }
 
 impl Game {
@@ -171,6 +190,7 @@ impl Game {
     /// How a planned thing fits where it is meant to go. Other ghosts never stand in the way.
     pub fn fit(&self, g: &Ghost) -> Fit {
         let p = &self.p;
+        if p.ents[g.p as usize].kind == Kind::Rail { return self.fit_rail(g); }
         let (w, h) = World::dims(p, g.p, g.dir);
         if let Some(o) = self.s.world.at(g.x, g.y) {
             if (o.x, o.y, o.w, o.h) == (g.x, g.y, w, h) && !self.s.player.plans.decon.contains_key(&o.id) {
@@ -181,6 +201,7 @@ impl Game {
         let mut worst = Fit::Free;
         for y in g.y..g.y + h { for x in g.x..g.x + w {
             if World::ix(x, y).is_none() || !self.s.world.is_charted(x, y) { return Fit::Blocked; }
+            if !self.s.world.rails_on(x, y).is_empty() && !(p.ents[g.p as usize].kind == Kind::Gate && self.s.world.level_crossing(x, y, g.dir)) { return Fit::Blocked; }
             match self.s.world.at(x, y) { Some(o) if wild(p.ents[o.p as usize].kind) => worst = Fit::Wild, Some(_) => return Fit::Blocked, None => {} }
         } }
         // The shore and water rules, asked as if the trees were gone.
@@ -192,17 +213,19 @@ impl Game {
     /// Plan for a thing to be here. Returns whether anything changed.
     fn want(&mut self, g: &Ghost) -> bool {
         let p = self.p.clone();
-        if let Some(o) = self.s.world.at(g.x, g.y) { if (o.p, o.x, o.y) == (g.p, g.x, g.y) { let id = o.id; let a = self.s.player.plans.decon.remove(&id).is_some(); if a { self.s.world.version += 1; } return a; } }
-        if self.s.player.plans.ghost_at(g.x, g.y).map_or(false, |o| o.1 == g) { return false; }
+        if let Some(o) = self.standing(g) { if (o.p, o.x, o.y) == (g.p, g.x, g.y) { let id = o.id; let a = self.s.player.plans.decon.remove(&id).is_some(); if a { self.s.world.version += 1; } return a; } }
+        if self.s.player.plans.planned(&p, g).map_or(false, |i| self.s.player.plans.ghosts[&i] == *g) { return false; }
         self.s.player.plans.add(&p, g.clone());
         true
     }
     /// Plan for a thing to be gone.
     fn unwant(&mut self, g: &Ghost) -> bool {
-        if let Some((id, o)) = self.s.player.plans.ghost_at(g.x, g.y) { if o.p == g.p { self.s.player.plans.drop_ghost(id); return true; } }
-        if let Some(o) = self.s.world.at(g.x, g.y) { if o.p == g.p && (o.x, o.y) == (g.x, g.y) { let id = o.id; return self.mark(id); } }
+        if let Some(id) = self.s.player.plans.planned(&self.p, g) { self.s.player.plans.drop_ghost(id); return true; }
+        if let Some(o) = self.standing(g) { if o.p == g.p && (o.x, o.y) == (g.x, g.y) { let id = o.id; return self.mark(id); } }
         false
     }
+    /// What stands where a planned thing goes. For a track, the same track.
+    pub fn standing(&self, g: &Ghost) -> Option<&Ent> { if self.p.ents[g.p as usize].kind == Kind::Rail { self.s.world.rail_at(g.dir, g.x, g.y).and_then(|i| self.s.world.get(i)) } else { self.s.world.at(g.x, g.y) } }
     fn mark(&mut self, id: u32) -> bool {
         let Some(e) = self.s.world.get(id) else { return false };
         let k = (e.p, e.x, e.y);
@@ -222,21 +245,27 @@ impl Game {
         if force == 0 && fits.iter().any(|f| matches!(f, Fit::Wild | Fit::Turn | Fit::Blocked)) { self.say("Something is in the way. Hold Shift to build around it"); return false; }
         let mut steps = vec![];
         for (g, f) in parts.into_iter().zip(fits) {
-            let (w, h) = World::dims(&p, g.p, g.dir);
+            let on = cover(&p, &g);
             match f {
-                Fit::Same => { let o = self.s.world.at(g.x, g.y).unwrap(); let (id, from) = (o.id, self.settings(o)); if g.set != Settings::default() && from != g.set { self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } if !g.mods.is_empty() { let near = self.in_reach(id); self.ask_modules(id, g.mods, near); } }
+                Fit::Same => { let o = self.standing(&g).unwrap(); let (id, from) = (o.id, self.settings(o)); if g.set != Settings::default() && from != g.set { self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } if !g.mods.is_empty() { let near = self.in_reach(id); self.ask_modules(id, g.mods, near); } }
                 Fit::Turn | Fit::Blocked if force < 2 => {}
                 Fit::Swap | Fit::Turn => {
                     let o = self.s.world.at(g.x, g.y).unwrap(); let (id, op, od) = (o.id, o.p, (o.dir, o.flip));
-                    if od != (g.dir, g.flip) { let mut e = self.as_ghost(self.s.world.get(id).unwrap()); steps.push(Step::Del(e.clone())); { let o = self.s.world.get_mut(id).unwrap(); o.dir = g.dir; o.flip = g.flip; } self.s.world.version += 1; e.dir = g.dir; e.flip = g.flip; steps.push(Step::Add(e)); }
+                    if od != (g.dir, g.flip) { let mut e = self.as_ghost(self.s.world.get(id).unwrap()); steps.push(Step::Del(e.clone())); { let o = self.s.world.get_mut(id).unwrap(); o.dir = g.dir; o.flip = g.flip; } self.s.world.version += 1; self.s.world.rail_version += 1; e.dir = g.dir; e.flip = g.flip; steps.push(Step::Add(e)); }
                     if op != g.p { self.plan_upgrade(id, g.p); steps.push(Step::Upgrade { x: g.x, y: g.y, to: g.p }); }
                     if g.set != Settings::default() { self.apply(id, &g.set); }
                     if !g.mods.is_empty() { self.ask_modules(id, g.mods, false); }
                 }
                 _ => {
-                    if f == Fit::Blocked && (g.y..g.y + h).any(|y| (g.x..g.x + w).any(|x| !self.s.world.is_charted(x, y) || (self.s.world.is_water(x, y) && p.ents[g.p as usize].kind != Kind::Pump))) { continue; }
-                    for y in g.y..g.y + h { for x in g.x..g.x + w { let id = self.s.world.id_at(x, y); if id != 0 && self.mark(id) { let e = self.s.world.get(id).unwrap(); if !wild(p.ents[e.p as usize].kind) { steps.push(Step::Del(self.as_ghost(e))); } } } }
-                    for o in self.s.player.plans.clear(g.x, g.y, w, h) { steps.push(Step::Del(o)); }
+                    let kind = p.ents[g.p as usize].kind;
+                    if f == Fit::Blocked && on.iter().any(|(x, y)| !self.s.world.is_charted(*x, *y) || (self.s.world.is_water(*x, *y) && kind != Kind::Pump)) { continue; }
+                    if f == Fit::Blocked && kind == Kind::Rail && (g.x.rem_euclid(2), g.y.rem_euclid(2)) != crate::rails::shape(g.dir).odd { continue; }
+                    for (x, y) in on {
+                        let id = self.s.world.id_at(x, y);
+                        let under = if matches!(kind, Kind::Rail | Kind::Gate) { vec![] } else { self.s.world.rails_on(x, y).to_vec() };
+                        for id in under.into_iter().chain((id != 0).then_some(id)) { if self.mark(id) { let e = self.s.world.get(id).unwrap(); if !wild(p.ents[e.p as usize].kind) { steps.push(Step::Del(self.as_ghost(e))); } } }
+                    }
+                    for o in self.s.player.plans.clear(&p, &g) { steps.push(Step::Del(o)); }
                     self.s.player.plans.add(&p, g.clone());
                     steps.push(Step::Add(g));
                 }
@@ -252,8 +281,9 @@ impl Game {
     /// After something real is built: it takes over the settings of a ghost of its kind, and any ghosts under it are gone.
     pub fn fill_ghosts(&mut self, id: u32, by_hand: bool) {
         let Some(e) = self.s.world.get(id) else { return };
-        let (ep, x, y, w, h) = (e.p, e.x, e.y, e.w, e.h);
-        for g in self.s.player.plans.clear(x, y, w, h) { if (g.x, g.y) == (x, y) && self.p.ents[g.p as usize].kind == self.p.ents[ep as usize].kind {
+        let (ep, x, y) = (e.p, e.x, e.y);
+        let (p, me) = (self.p.clone(), self.as_ghost(e));
+        for g in self.s.player.plans.clear(&p, &me) { if (g.x, g.y) == (x, y) && self.p.ents[g.p as usize].kind == self.p.ents[ep as usize].kind {
             // A plain assembling machine goes down facing north; its pipes belong where the plan has them.
             if by_hand && self.p.ents[ep as usize].kind == Kind::Assembler && faces(&self.p, &g) { let e = self.s.world.get_mut(id).unwrap(); (e.dir, e.flip) = (g.dir, g.flip); self.s.world.version += 1; }
             self.apply(id, &g.set); if !g.mods.is_empty() { self.ask_modules(id, g.mods, by_hand); } if g.p == ep && g.dir == self.s.world.get(id).unwrap().dir { self.s.world.get_mut(id).unwrap().entrance = g.entrance; self.s.world.version += 1; } } }
@@ -268,7 +298,7 @@ impl Game {
     pub fn in_area(&self, a: (i32, i32), b: (i32, i32)) -> (Vec<u32>, Vec<u32>) {
         let (x0, x1, y0, y1) = (a.0.min(b.0).max(0), a.0.max(b.0).min(SIZE - 1), a.1.min(b.1).max(0), a.1.max(b.1).min(SIZE - 1));
         let (mut ids, mut gs) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
-        for y in y0..=y1 { for x in x0..=x1 { if !self.s.world.is_charted(x, y) { continue; } let i = self.s.world.id_at(x, y); if i != 0 { ids.insert(i); } if let Some((g, _)) = self.s.player.plans.ghost_at(x, y) { gs.insert(g); } } }
+        for y in y0..=y1 { for x in x0..=x1 { if !self.s.world.is_charted(x, y) { continue; } let i = self.s.world.id_at(x, y); if i != 0 { ids.insert(i); } ids.extend(self.s.world.rails_on(x, y)); gs.extend(self.s.player.plans.ghosts_at(x, y)); } }
         (ids.into_iter().collect(), gs.into_iter().collect())
     }
     /// What a planning tool would act on in an area. `other` is the shift or right-button version of the tool.
@@ -337,7 +367,7 @@ impl Game {
     pub fn held_print(&self) -> Option<&Print> { let l = &self.s.player.plans; match self.s.player.tool { Tool::Paste => l.clips.get(l.clip), Tool::Print(i) => l.prints.get(i), _ => None } }
     pub fn held_print_mut(&mut self) -> Option<&mut Print> { let l = &mut self.s.player.plans; match self.s.player.tool { Tool::Paste => l.clips.get_mut(l.clip), Tool::Print(i) => l.prints.get_mut(i), _ => None } }
     /// Where a held print's corner goes for the current aim.
-    pub fn print_corner(&self, pr: &Print) -> (i32, i32) { let a = self.s.player.aim; let f = |a: i32, n: i32| if n % 2 == 1 { a.div_euclid(T) - n / 2 } else { (a + T / 2).div_euclid(T) - n / 2 }; (f(a.0, pr.w), f(a.1, pr.h)) }
+    pub fn print_corner(&self, pr: &Print) -> (i32, i32) { let a = self.s.player.aim; let f = |a: i32, n: i32| if n % 2 == 1 { a.div_euclid(T) - n / 2 } else { (a + T / 2).div_euclid(T) - n / 2 }; crate::rails::on_grid(&self.p, pr, a, (f(a.0, pr.w), f(a.1, pr.h))) }
 
     // ---- undo ----
 
@@ -382,8 +412,8 @@ impl Game {
         if self.floors_far(&d) { self.say(format!("Too far away to undo: {}", d.name.to_lowercase())); self.s.player.plans.undo.push(d); return; }
         for s in d.steps.iter().rev() { self.step(s, false); }
         // What was built stays until it is taken away, and what was taken away is only planned again.
-        let there = |s: &Step| match s { Step::Add(g) => self.s.player.plans.decon.contains_key(&self.s.world.id_at(g.x, g.y)), _ => false };
-        let gone = |s: &Step| matches!(s, Step::Del(g) if self.s.player.plans.ghost_at(g.x, g.y).is_some());
+        let there = |s: &Step| match s { Step::Add(g) => self.standing(g).map_or(false, |e| self.s.player.plans.decon.contains_key(&e.id)), _ => false };
+        let gone = |s: &Step| matches!(s, Step::Del(g) if self.s.player.plans.planned(&self.p, g).is_some());
         let next = if d.steps.iter().any(there) { ". Marked in red to be mined" } else if d.steps.iter().any(gone) { ". Planned again, to be built" } else { "" };
         self.say(format!("Undone: {}{next}", d.name.to_lowercase()));
         self.s.player.plans.redo.push(d); self.s.world.version += 1;

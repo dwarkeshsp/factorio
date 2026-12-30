@@ -45,6 +45,8 @@ pub struct Player {
     /// Held: pick up things nearby; hand things over to every building passed; has this press of the button done something yet.
     pub picking: bool, pub same_press: bool,
     pub plans: Plans, pub history: History,
+    /// How track in the hand is to be laid.
+    #[serde(default)] pub rail: crate::rails::Hand,
     #[serde(flatten)] pub f: crate::weapons::Fighter,
 }
 impl std::ops::Deref for Player { type Target = crate::weapons::Fighter; fn deref(&self) -> &crate::weapons::Fighter { &self.f } }
@@ -53,7 +55,7 @@ impl std::ops::DerefMut for Player { fn deref_mut(&mut self) -> &mut crate::weap
 impl Player {
     pub fn new(p: &Protos, start: (i32, i32)) -> Player {
         let mut pl = Player { x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, mined: false, spent: None, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
-            quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), f: Default::default() };
+            quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), rail: Default::default(), f: Default::default() };
         for (i, n) in &p.start_items { pl.add(p, *i, *n); }
         pl
     }
@@ -99,7 +101,7 @@ impl Player {
 }
 
 /// How far an entity's solid part sits inside its tiles; None if it can be walked over.
-fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Belt | Kind::Underground | Kind::Splitter => None, Kind::Pole | Kind::Inserter => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
+fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Rail | Kind::Belt | Kind::Underground | Kind::Splitter => None, Kind::Pole | Kind::Inserter | Kind::Signal | Kind::ChainSignal => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
 const HALF: i32 = 51;
 /// Whether the player must move for something to be built, and where to.
 enum Aside { Stay, To(i32, i32), Stuck }
@@ -157,6 +159,7 @@ impl Game {
         if self.s.world.tick % 15 == 0 { self.s.world.chart(tx, ty); }
         if self.s.player.left && self.s.player.aim_world { self.build_at_aim(); }
         if self.s.player.picking && self.s.world.tick % 4 == 0 { self.pick_ground(); }
+        if self.s.player.rail.from.is_some() && self.track_in_hand().is_none() { self.s.player.rail.from = None; }
         self.tidy_plans();
         self.queue_tick();
         self.history_tick();
@@ -175,7 +178,7 @@ impl Game {
             let (dx, dy) = (wx - (x * T + T / 2), wy - (y * T + T / 2));
             if self.p.ents[e.p as usize].kind == Kind::Tree && dx.abs() <= T * 4 / 5 && (-T * 2..=T / 2).contains(&dy) { return e.id; }
         } }
-        0
+        self.track_under(wx, wy)
     }
 
     /// Is there anything under this point that the right button does something with?
@@ -228,7 +231,7 @@ impl Game {
         let p = &self.p;
         let q = &p.ents[e.p as usize];
         let mut gain: Vec<(Id, u32)> = vec![];
-        if let Some(i) = q.item { gain.push((i, 1)); }
+        if let Some(i) = q.item { gain.push((i, crate::rails::cost(p, e.p, e.dir))); }
         for s in e.slots.iter().chain(&e.out).chain(&e.mods).chain([&e.fuel, &e.held]) { if s.n > 0 && !(q.kind == Kind::Turret && std::ptr::eq(s, &e.held)) { gain.push((s.item, s.n)); } }
         // A craft cut short gives its ingredients back.
         if e.active && matches!(q.kind, Kind::Furnace | Kind::Assembler | Kind::Silo) { if let Some(r) = e.recipe { gain.extend(p.recipes[r as usize].solid.iter().copied()); } }
@@ -253,6 +256,7 @@ impl Game {
         let item = match self.s.player.tool { Tool::Ghost(i) => Some(i), _ => self.s.player.hand.get() };
         let e = item.and_then(|i| self.p.items[i as usize].place)?;
         let kind = self.p.ents[e as usize].kind;
+        if kind.rail() { return self.beside_track(e, kind); }
         let dir = if turns(kind) && !(kind == Kind::Assembler && layout_free(&self.p, e)) { self.s.player.hand_dir } else { 0 };
         let (w, h) = World::dims(&self.p, e, dir);
         let (ax, ay) = self.s.player.aim;
@@ -375,8 +379,8 @@ impl Game {
     fn replaceable(&self, e: Id, x: i32, y: i32, dir: u8) -> bool {
         let Some(o) = self.s.world.at(x, y) else { return false };
         let (a, b) = (&self.p.ents[e as usize], &self.p.ents[o.p as usize]);
-        let same = a.kind == b.kind || (is_belt(a.kind) && is_belt(b.kind) && a.w == 1 && b.w == 1);
-        same && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter)))
+        let same = a.kind == b.kind || matches!((a.kind, b.kind), (Kind::Signal, Kind::ChainSignal) | (Kind::ChainSignal, Kind::Signal)) || (is_belt(a.kind) && is_belt(b.kind) && a.w == 1 && b.w == 1);
+        same && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Signal | Kind::ChainSignal) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter)))
     }
 
     pub fn drag_build(&mut self) { self.build_at_aim(); }
@@ -537,7 +541,7 @@ impl Game {
         { let n = self.s.world.get_mut(id).unwrap(); n.entrance = entrance; n.flip = flip; }
         if let Aside::To(px, py) = step { self.s.player.x = px; self.s.player.y = py; }
         if p.ents[e as usize].kind == Kind::Pole { self.s.world.wire_up(&p, id); }
-        (id, (y..y + h).flat_map(|ty| (x..x + w).map(move |tx| (tx, ty))).filter_map(|t| self.s.world.ground.remove(&t).map(|i| Stack::new(i, 1))).collect())
+        (id, cover(&p, &Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip }).into_iter().filter_map(|t| self.s.world.ground.remove(&t).map(|i| Stack::new(i, 1))).collect())
     }
     /// Put a building in the place of another of its family, with what that held and was set to. Returns it, and what is left over: the old building and whatever no longer fits.
     pub fn swap_in(&mut self, old: u32, e: Id, dir: u8) -> (u32, Vec<Stack>) {

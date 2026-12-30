@@ -3,9 +3,12 @@
 //! A piece runs between two joints. A joint is a point where tile corners meet and one of sixteen headings; pieces join where
 //! one leaves a joint the way the other enters it. The headings between straight and diagonal climb one tile in two, so that
 //! every piece ends on the grid. All pieces keep to a grid two tiles wide.
+use crate::plans::*;
 use crate::proto::*;
+use crate::sim::Game;
 use crate::world::*;
-use std::collections::{BTreeMap, HashMap};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::OnceLock;
 
 /// One tile, in the unit that trains measure distance and speed in.
@@ -180,7 +183,10 @@ pub struct Net {
     pub block: HashMap<u32, usize>,
     /// The pieces and length of each block.
     pub blocks: Vec<(Vec<u32>, i64)>,
+    /// The last answer of the rail planner, and what it was asked.
+    last: std::cell::RefCell<Option<(Asked, Laid)>>,
 }
+type Asked = (Joint, (i32, i32), Option<u8>, Over, bool, u64);
 impl Net {
     pub fn build(w: &World, p: &Protos) -> Net {
         let mut n = Net { version: Some(w.rail_version), ..Net::default() };
@@ -326,3 +332,211 @@ pub fn plan(w: &World, p: &Protos, from: Joint, to: (i64, i64), join: Option<Joi
     out.reverse();
     (out, best.1)
 }
+
+// ---- laying track by hand ----
+
+/// How track, or a signal or stop, in the hand is to be laid.
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Hand {
+    /// The joint the rail planner goes on from, while it is at work, and the heading it is to end with if one was chosen.
+    pub from: Option<Joint>, pub face: Option<u8>,
+    /// Turns made with R.
+    pub turn: u8,
+}
+/// What the planner would lay for the present aim.
+#[derive(Clone, Debug)]
+pub struct Laid { pub pieces: Vec<(u8, i32, i32)>, pub end: Joint, /** Rails it takes. */ pub cost: u32, /** It arrives at track that is there already. */ pub joined: bool }
+/// Pieces the planner lays at most in one go: by hand, and as ghosts.
+const BY_HAND: u32 = 10;
+const AS_GHOSTS: u32 = 600;
+
+/// Items that building this takes.
+pub fn cost(p: &Protos, e: Id, dir: u8) -> u32 { if p.ents[e as usize].kind == Kind::Rail { shape(dir).cost } else { 1 } }
+/// Which way a part of the railway faces once a blueprint is turned a quarter (0), mirrored left for right (1) or top for bottom (2).
+/// Mirrored signals and stops end up on the other side of their track, so they speak to trains going the other way.
+pub fn moved(p: &Protos, g: &Ghost, how: u8) -> Option<u8> {
+    Some(match (p.ents[g.p as usize].kind, how) {
+        (Kind::Rail, 0) => shape(g.dir).quarter, (Kind::Rail, 1) => shape(g.dir).mirror, (Kind::Rail, _) => shape(g.dir).upside,
+        (Kind::Signal | Kind::ChainSignal, 0) => (g.dir + 4) % 16, (Kind::Signal | Kind::ChainSignal, 1) => back((16 - g.dir) % 16), (Kind::Signal | Kind::ChainSignal, _) => back((24 - g.dir) % 16),
+        (Kind::TrainStop, 0) => (g.dir + 1) % 4, (Kind::TrainStop, 1) => [2, 1, 0, 3][g.dir as usize % 4], (Kind::TrainStop, _) => [0, 3, 2, 1][g.dir as usize % 4],
+        _ => return None,
+    })
+}
+/// A blueprint with tracks in it goes down only where they meet the grid of tracks.
+pub fn on_grid(p: &Protos, pr: &Print, aim: (i32, i32), at: (i32, i32)) -> (i32, i32) {
+    let Some((g, odd)) = pr.parts.iter().find_map(|g| match p.ents[g.p as usize].kind { Kind::Rail => Some((g, shape(g.dir).odd)), Kind::TrainStop => Some((g, (0, 0))), _ => None }) else { return at };
+    let f = |at: i32, g: i32, odd: i32, n: i32, aim: i32| if (at + g - odd).rem_euclid(2) == 0 { at } else { [at - 1, at + 1].into_iter().min_by_key(|k| ((2 * k + n) * T / 2 - aim).abs()).unwrap() };
+    (f(at.0, g.x, odd.0, pr.w, aim.0), f(at.1, g.y, odd.1, pr.h, aim.1))
+}
+
+impl Game {
+    /// The item and the entity, if what is in the hand is track.
+    pub fn track_in_hand(&self) -> Option<(Id, Id)> {
+        let i = match self.s.player.tool { Tool::Ghost(i) => i, Tool::None => self.s.player.hand.get()?, _ => return None };
+        self.p.items[i as usize].place.filter(|e| self.p.ents[*e as usize].kind == Kind::Rail).map(|e| (i, e))
+    }
+    /// A part of the railway in the hand turns its own way: true if that is what R did.
+    pub fn turn_track(&mut self, back: bool) -> bool {
+        let by = if back { 15 } else { 1 };
+        if self.track_in_hand().is_some() {
+            if self.s.player.rail.from.is_some() { let now = self.s.player.rail.face.or(self.laying(Over::Free, false).map(|l| l.end.2)).unwrap_or(0); self.s.player.rail.face = Some((now + by) % 16); }
+            else { self.s.player.rail.turn = (self.s.player.rail.turn + by) % 16; }
+            return true;
+        }
+        if self.ghost().map_or(false, |g| self.p.ents[g.0 as usize].kind.rail()) { self.s.player.rail.turn = (self.s.player.rail.turn + by) % 16; self.s.player.last_built = None; return true; }
+        false
+    }
+    /// The track whose middle runs nearest to a point, if the point is on it.
+    pub fn track_under(&self, wx: i32, wy: i32) -> u32 {
+        let q = ((wx as i64) << 8, (wy as i64) << 8);
+        self.s.world.rails_on(wx.div_euclid(T), wy.div_euclid(T)).iter().map(|i| { let e = self.s.world.get(*i).unwrap(); (near(e.dir, e.x, e.y, q).0, *i) }).min().filter(|n| n.0 < 65536 * 65536).map_or(0, |n| n.1)
+    }
+    /// Pieces of track near a point, standing or planned.
+    fn tracks_near(&self, wx: i32, wy: i32, r: i32) -> BTreeSet<(u8, i32, i32)> {
+        let (tx, ty) = (wx.div_euclid(T), wy.div_euclid(T));
+        let mut out = BTreeSet::new();
+        for y in ty - r..=ty + r { for x in tx - r..=tx + r {
+            for i in self.s.world.rails_on(x, y) { let e = self.s.world.get(*i).unwrap(); out.insert((e.dir, e.x, e.y)); }
+            for i in self.s.player.plans.ghosts_at(x, y) { let g = &self.s.player.plans.ghosts[&i]; if self.p.ents[g.p as usize].kind == Kind::Rail { out.insert((g.dir, g.x, g.y)); } }
+        } }
+        out
+    }
+    /// The end of a track by the pointer, from which the rail planner can be started.
+    pub fn track_end(&self) -> Option<Joint> {
+        let (ax, ay) = self.s.player.aim;
+        // The arrow stands on the last half tile of the piece, so that at a joint the side the pointer is on decides.
+        self.tracks_near(ax, ay, 2).into_iter().flat_map(|(s, x, y)| [end_of(s, x, y, false), end_of(s, x, y, true)]).map(|j| { let (px, py) = unit(j.2); let (dx, dy) = ((j.0 * T - px * 3 / 8 - ax) as i64, (j.1 * T - py * 3 / 8 - ay) as i64); (dx * dx + dy * dy, j) }).min().filter(|m| m.0 < (T as i64 * 5 / 4).pow(2)).map(|m| m.1)
+    }
+    /// The straight piece the hand would lay without the planner, and why it cannot.
+    pub fn single_track(&self) -> ((u8, i32, i32), Option<&'static str>) {
+        let h = self.s.player.rail.turn % 8;
+        let (s, _, _, _) = piece((parity(h).0, parity(h).1, h), 0);
+        let q = shape(s);
+        let (ax, ay) = self.s.player.aim;
+        let f = |a: i32, n: i32, odd: i32| { let k = (a - n * T / 2 - odd * T + T).div_euclid(2 * T); k * 2 + odd };
+        let (x, y) = (f(ax, q.w, q.odd.0), f(ay, q.h, q.odd.1));
+        let far = self.dist_to(x * T + q.w * T / 2, y * T + q.h * T / 2) > self.p.character.reach * T;
+        ((s, x, y), if far { Some("Too far away to build") } else { self.s.world.rail_blocked(&self.p, s, x, y, Over::Free) })
+    }
+    /// The track the planner would lay to the pointer.
+    pub fn laying(&self, over: Over, ghosts: bool) -> Option<Laid> {
+        self.track_in_hand()?;
+        let from = self.s.player.rail.from?;
+        let (ax, ay) = self.s.player.aim;
+        let key = (from, (ax.div_euclid(T / 2), ay.div_euclid(T / 2)), self.s.player.rail.face, over, ghosts, self.s.world.version);
+        if let Some((k, l)) = &*self.net.last.borrow() { if *k == key { return Some(l.clone()); } }
+        let to = ((ax as i64) << 8, (ay as i64) << 8);
+        let most = if ghosts { AS_GHOSTS } else { BY_HAND };
+        let (w, p) = (&self.s.world, &*self.p);
+        // The end of another track by the pointer is joined.
+        let mut best: Option<(Vec<(u8, i32, i32)>, Joint, bool)> = None;
+        if self.s.player.rail.face.is_none() { if let Some(j) = self.track_end().filter(|j| *j != from && (j.0, j.1) != (from.0, from.1)) {
+            let end = (j.0, j.1, back(j.2));
+            let (v, e) = plan(w, p, from, to, Some(end), None, over, most);
+            if e == end { best = Some((v, e, true)); }
+        } }
+        let (v, end, joined) = best.unwrap_or_else(|| { let (v, e) = plan(w, p, from, to, None, self.s.player.rail.face, over, most); (v, e, false) });
+        let pieces: Vec<_> = v.into_iter().filter(|q| w.rail_at(q.0, q.1, q.2).is_none()).collect();
+        let l = Laid { cost: pieces.iter().map(|q| shape(q.0).cost).sum(), pieces, end, joined };
+        *self.net.last.borrow_mut() = Some((key, l.clone()));
+        Some(l)
+    }
+    /// What the keys held mean to the planner: what it may pass over, and whether it leaves ghosts.
+    pub fn rail_mode(&self, shift: bool, ctrl: bool) -> (Over, bool) {
+        match (shift, ctrl) { (true, true) => (Over::All, true), (true, false) => (Over::Wild, true), (false, true) => (Over::Free, true), _ => (Over::Free, matches!(self.s.player.tool, Tool::Ghost(_))) }
+    }
+    /// A click with track in the hand.
+    pub fn rail_click(&mut self, shift: bool, ctrl: bool) {
+        let Some((item, ent)) = self.track_in_hand() else { return };
+        let (over, ghosts) = self.rail_mode(shift, ctrl);
+        let force = match over { Over::Free => 0, Over::Wild => 1, Over::All => 2 };
+        if self.s.player.rail.from.is_none() {
+            if let Some(j) = self.track_end() { self.s.player.rail.from = Some(j); self.s.player.rail.face = None; return; }
+            let (q, why) = self.single_track();
+            if ghosts { self.plan_track(ent, &[q], force); return; }
+            if let Some(why) = why { self.say(why); return; }
+            self.lay_track(item, ent, &[q]);
+            return;
+        }
+        let Some(l) = self.laying(over, ghosts) else { return };
+        if l.end == self.s.player.rail.from.unwrap() { self.say("The tracks find no way there"); return; }
+        let done = if ghosts { self.plan_track(ent, &l.pieces, force); l.pieces.len() } else { self.lay_track(item, ent, &l.pieces) };
+        self.s.player.rail.face = None;
+        if done == l.pieces.len() { self.s.player.rail.from = if l.joined { None } else { Some(l.end) }; }
+        else if done > 0 {
+            // Short of rails: go on from the last piece that was laid.
+            let (s, x, y) = l.pieces[done - 1]; let (n, ny, nz) = l.pieces[done];
+            let next = [end_of(n, ny, nz, false), end_of(n, ny, nz, true)];
+            self.s.player.rail.from = [end_of(s, x, y, false), end_of(s, x, y, true)].into_iter().find(|e| next.contains(&(e.0, e.1, back(e.2))));
+        }
+    }
+    fn plan_track(&mut self, ent: Id, q: &[(u8, i32, i32)], force: u8) {
+        if q.is_empty() { return; }
+        let parts = q.iter().map(|(s, x, y)| Ghost { p: ent, x: *x, y: *y, dir: *s, entrance: true, set: Settings::default(), mods: vec![], flip: false }).collect();
+        self.place_print(&Print { parts, w: if q.len() == 1 { 0 } else { 1 }, ..Default::default() }, 0, 0, force, "Planned");
+    }
+    /// Lay pieces one after another as far as the rails last. Returns how many.
+    fn lay_track(&mut self, item: Id, ent: Id, q: &[(u8, i32, i32)]) -> usize {
+        let p = self.p.clone();
+        let mut steps = vec![];
+        for (s, x, y) in q {
+            let n = shape(*s).cost;
+            let have = self.s.player.hand.n + self.s.player.count(item);
+            if have < n { self.say(format!("Not enough rails: the next piece takes {n}")); break; }
+            let mut left = n - n.min(self.s.player.hand.n);
+            self.s.player.hand.n -= n - left;
+            if left > 0 { left -= self.s.player.take(item, left); }
+            debug_assert_eq!(left, 0);
+            if self.s.player.hand.n == 0 { let k = self.s.player.take(item, p.stack(item)); self.s.player.hand = Stack::new(item, k); }
+            let (id, lying) = self.raise(ent, *x, *y, *s, true, false);
+            for s in lying { self.s.player.add(&p, s.item, s.n); }
+            steps.push(Step::Add(self.as_ghost(self.s.world.get(id).unwrap())));
+            self.fill_ghosts(id, true);
+            if let Some(k) = self.s.player.history.placed.get_mut(ent as usize) { *k += 1; }
+            *self.s.stats.built.entry("rail".into()).or_insert(0) += 1;
+        }
+        let n = steps.len();
+        if n > 0 { self.first("built:rail".into()); self.did("Laid rails", steps); self.refresh(); }
+        n
+    }
+    pub fn fit_rail(&self, g: &Ghost) -> Fit {
+        let (w, p) = (&self.s.world, &*self.p);
+        if w.rail_at(g.dir, g.x, g.y).map_or(false, |i| !self.s.player.plans.decon.contains_key(&i)) { return Fit::Same; }
+        if shape(g.dir).tiles.iter().any(|t| !w.is_charted(g.x + t.0, g.y + t.1)) { return Fit::Blocked; }
+        if w.rail_blocked(p, g.dir, g.x, g.y, Over::Free).is_none() { Fit::Free } else if w.rail_blocked(p, g.dir, g.x, g.y, Over::Wild).is_none() { Fit::Wild } else { Fit::Blocked }
+    }
+    /// Where a signal or stop in the hand goes: beside the nearest track, facing the way its trains go. Away from any track it stands where the pointer is.
+    pub fn beside_track(&self, e: Id, kind: Kind) -> Option<(Id, i32, i32, u8)> {
+        if kind == Kind::Rail { return None; }
+        let (ax, ay) = self.s.player.aim;
+        let turn = self.s.player.rail.turn;
+        let far = |x: i32, y: i32, w: i32| ((x * T + w * T / 2 - ax) as i64).pow(2) + ((y * T + w * T / 2 - ay) as i64).pow(2);
+        let mut spots: Vec<(i64, i32, i32, u8)> = vec![];
+        for (s, x, y) in self.tracks_near(ax, ay, 3) {
+            let q = shape(s);
+            if kind == Kind::TrainStop {
+                if !q.straight || (q.w, q.h) != (2, 2) || q.ends[0].2 % 4 != 0 { continue; }
+                let two = if q.ends[0].2 % 8 == 0 { [(x + 2, y, 0u8), (x - 2, y, 2)] } else { [(x, y + 2, 1), (x, y - 2, 3)] };
+                spots.extend(two.into_iter().map(|(x, y, d)| (far(x, y, 2), x, y, d)));
+            } else {
+                for k in [false, true] { let j = end_of(s, x, y, k); for h in [j.2, back(j.2)] { for o in signal_spots(h) {
+                    let (sx, sy) = (j.0 + o.0, j.1 + o.1);
+                    // One signal to a joint for each way.
+                    if self.net.signals.get(&(j.0, j.1, h)).map_or(false, |i| self.s.world.get(*i).map_or(true, |e| (e.x, e.y) != (sx, sy))) || !self.s.world.rails_on(sx, sy).is_empty() { continue; }
+                    spots.push((far(sx, sy, 1), sx, sy, h));
+                } } }
+            }
+        }
+        spots.sort(); spots.dedup();
+        let reach = if kind == Kind::TrainStop { T as i64 * 5 / 2 } else { T as i64 * 8 / 5 };
+        if let Some(b) = spots.first().copied().filter(|b| b.0 < reach * reach) {
+            let here: Vec<_> = spots.iter().filter(|q| (q.1, q.2) == (b.1, b.2)).collect();
+            let q = here[turn as usize % here.len()];
+            return Some((e, q.1, q.2, q.3));
+        }
+        if kind == Kind::TrainStop { return Some((e, (ax - T).div_euclid(2 * T) * 2 + if (ax - T).rem_euclid(2 * T) >= T { 2 } else { 0 }, (ay - T).div_euclid(2 * T) * 2 + if (ay - T).rem_euclid(2 * T) >= T { 2 } else { 0 }, turn % 4)); }
+        Some((e, ax.div_euclid(T), ay.div_euclid(T), turn % 16))
+    }
+}
+/// A step of one tile along a heading, in 1/256 of a tile.
+pub fn unit(h: u8) -> (i32, i32) { let v = D16[h as usize % 16]; match v { (0, _) | (_, 0) => (v.0 * T, v.1 * T), (a, b) if a.abs() == b.abs() => (a * 181, b * 181), (a, b) => (a * 114, b * 114) } }
