@@ -110,6 +110,8 @@
    "burner-mining-drill": 150,
    "electric-mining-drill": 300,
    "pumpjack": 200,
+   "crash-ship": 600,
+   "crash-debris": 150,
    "stone-furnace": 200,
    "steel-furnace": 300,
    "electric-furnace": 350,
@@ -147,7 +149,7 @@
    "train-stop": 250,
    "rail-signal": 100,
    "rail-chain-signal": 100,
-   "rail": 100,
+   "rail": 200,
    "centrifuge": 350,
    "nuclear-reactor": 500,
    "heat-pipe": 200,
@@ -2276,7 +2278,8 @@
    "stack": 100,
    "icon": "rail",
    "color": "#8c8f92",
-   "tab": "intermediate"
+   "tab": "intermediate",
+   "place": "rail"
   },
   {
    "id": "rocket-fuel",
@@ -2742,7 +2745,29 @@
     "health": 1000,
     "weight": 2000,
     "power_w": 600000,
-    "fuel_slots": 3
+    "fuel_slots": 3,
+    "resist": {
+     "acid": [
+      3,
+      20
+     ],
+     "explosion": [
+      15,
+      30
+     ],
+     "fire": [
+      15,
+      50
+     ],
+     "impact": [
+      50,
+      60
+     ],
+     "physical": [
+      15,
+      30
+     ]
+    }
    }
   },
   {
@@ -2756,7 +2781,29 @@
     "type": "cargo",
     "health": 600,
     "weight": 1000,
-    "slots": 40
+    "slots": 40,
+    "resist": {
+     "acid": [
+      3,
+      20
+     ],
+     "explosion": [
+      15,
+      30
+     ],
+     "fire": [
+      15,
+      50
+     ],
+     "impact": [
+      50,
+      60
+     ],
+     "physical": [
+      15,
+      30
+     ]
+    }
    }
   },
   {
@@ -2770,7 +2817,29 @@
     "type": "fluid",
     "health": 600,
     "weight": 1000,
-    "fluid": 50000
+    "fluid": 50000,
+    "resist": {
+     "acid": [
+      3,
+      20
+     ],
+     "explosion": [
+      15,
+      30
+     ],
+     "fire": [
+      15,
+      50
+     ],
+     "impact": [
+      50,
+      60
+     ],
+     "physical": [
+      15,
+      30
+     ]
+    }
    }
   },
   {
@@ -2784,7 +2853,29 @@
     "type": "artillery",
     "health": 600,
     "weight": 4000,
-    "slots": 1
+    "slots": 1,
+    "resist": {
+     "acid": [
+      3,
+      20
+     ],
+     "explosion": [
+      15,
+      30
+     ],
+     "fire": [
+      15,
+      50
+     ],
+     "impact": [
+      50,
+      50
+     ],
+     "physical": [
+      15,
+      30
+     ]
+    }
    }
   },
   {
@@ -6857,7 +6948,8 @@
    "w": 8,
    "h": 8,
    "mine_ms": 1000,
-   "slots": 80
+   "slots": 80,
+   "logistic": "passive"
   },
   {
    "id": "stone-wall",
@@ -7171,6 +7263,13 @@
    "mine_ms": 0
   },
   {
+   "id": "rail",
+   "type": "rail",
+   "w": 2,
+   "h": 2,
+   "mine_ms": 200
+  },
+  {
    "id": "dead-tree",
    "type": "tree",
    "w": 1,
@@ -7191,6 +7290,22 @@
     "coal": 24
    },
    "drops_more": 26
+  },
+  {
+   "id": "crash-ship",
+   "type": "chest",
+   "w": 5,
+   "h": 4,
+   "mine_ms": 2000,
+   "slots": 5
+  },
+  {
+   "id": "crash-debris",
+   "type": "chest",
+   "w": 2,
+   "h": 2,
+   "mine_ms": 1000,
+   "slots": 3
   }
  ],
  "technologies": [

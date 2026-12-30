@@ -63,7 +63,34 @@ fn huge_rock(k: u32) -> Solid {
     for i in 0..9 { let a = i as f32 * 0.74 + k as f32 * 1.1; let r = 0.36 + (i * 7 % 5) as f32 * 0.06; let (x, y) = (1.5 + a.cos() * 0.86, 1.5 + a.sin() * 0.8); s.bx([x - r, y - r, -0.2], [r * 2.0, r * 1.8, 0.6 + (i * 5 % 7) as f32 * 0.14], 0.13, if i % 4 == 1 { coal } else { c }).yaw(a * 1.9).melt(0.06); }
     s.bx([1.0, 0.9, 1.0], [0.9, 0.85, 0.66], 0.2, c).yaw(k as f32 + 0.9).melt(0.08); s.ball([1.9, 1.75, 1.1], 0.22, coal).ball([1.2, 2.1, 0.75], 0.2, coal); s
 }
+/// The ship that came down at the start: a hull lying on its side, torn open at the back, with a crumpled wing.
+fn ship() -> Solid {
+    let mut s = Solid::new(); let (hull, trim, dark, burnt) = (mat(0xb9b4a6, 0.5), mat(0xc8722c, 0.35), mat(0x2a2a2e, 0.4), mat(0x4a4038, 0.1));
+    s.ell([2.5, 2.2, -0.55], [2.3, 1.6, 0.75], burnt);
+    s.tube([1.2, 2.25, 0.75], [3.7, 1.75, 0.95], 0.95, hull).rod([3.7, 1.75, 0.95], [4.35, 1.62, 0.85], 0.93, 0.35, hull).melt(0.1);
+    s.tube([1.0, 2.29, 0.75], [1.9, 2.11, 0.8], 0.8, dark).cut();
+    s.tube([2.55, 1.98, 0.86], [2.8, 1.93, 0.88], 0.98, trim).tube([3.45, 1.8, 0.93], [3.55, 1.78, 0.94], 0.97, dark);
+    s.ell([3.95, 1.95, 1.3], [0.36, 0.3, 0.26], mat(0x3f6f86, 0.6));
+    s.bx([1.7, 2.75, 0.05], [1.5, 0.95, 0.12], 0.05, hull).yaw(0.35).bx([1.9, 3.25, 0.1], [0.9, 0.2, 0.12], 0.04, trim).yaw(0.35);
+    s.bx([1.45, 0.55, 0.3], [1.1, 0.7, 0.12], 0.05, hull).yaw(-0.5);
+    for k in 0..5 { let a = k as f32 * 1.2; s.rod([1.25, 2.24 + a.cos() * 0.6, 0.78 + a.sin().abs() * 0.7], [0.75, 2.34 + a.cos() * 0.9, 0.7 + a.sin().abs() * 0.95], 0.06, 0.03, dark); }
+    for (x, y, r) in [(0.5, 3.0, 0.2), (0.75, 1.5, 0.16), (3.6, 3.1, 0.18), (4.3, 2.7, 0.13)] { s.bx([x, y, -0.05], [r * 2.0, r * 1.6, r], 0.04, burnt).yaw(x * 3.0); }
+    s
+}
+/// Smaller pieces of it.
+fn debris(k: u32) -> Solid {
+    let mut s = Solid::new(); let (hull, trim, dark, burnt) = (mat(0xb0ab9d, 0.5), mat(0xc8722c, 0.35), mat(0x2c2c30, 0.4), mat(0x4a4038, 0.1));
+    s.ell([1.0, 1.05, -0.3], [0.85, 0.7, 0.36], burnt);
+    match k {
+        0 => { s.tube([0.55, 1.2, 0.35], [1.45, 0.9, 0.4], 0.42, hull).tube([0.45, 1.23, 0.35], [1.0, 1.05, 0.38], 0.33, dark).cut().tube([1.1, 1.02, 0.38], [1.22, 0.98, 0.39], 0.45, trim); }
+        1 => { s.bx([0.4, 0.7, 0.05], [1.2, 0.75, 0.12], 0.04, hull).yaw(0.5).bx([0.75, 0.6, 0.15], [0.5, 0.7, 0.4], 0.08, dark).yaw(0.9).bx([0.95, 1.1, 0.12], [0.55, 0.18, 0.12], 0.03, trim).yaw(0.5); }
+        _ => { s.cone([1.0, 1.0, 0.0], 0.55, 0.32, 0.6, dark).cyl([1.0, 1.0, 0.35], 0.24, 0.5, 0.02, mat(0x141416, 0.1)).cut().ring([1.0, 1.0, 0.6], 0.32, 0.05, hull).rod([0.4, 1.4, 0.05], [0.9, 1.5, 0.12], 0.05, 0.04, hull); }
+    }
+    s
+}
 pub fn all(j: &mut Vec<Job>) {
+    put(j, "crash-ship/0/0".into(), 5.0, 4.0, 2.2, ship());
+    for k in 0..3 { put(j, format!("crash-debris/{k}/0"), 2.0, 2.0, 1.1, debris(k)); }
     for k in 0..2 { let (s, t) = crate::models::tree(6 + k); put(j, format!("dead-tree/{k}/0"), 1.0, 1.0, t, s); }
     for k in 0..4 { put(j, format!("huge-rock/{k}/0"), 3.0, 3.0, 1.8, huge_rock(k)); }
     for f in 0..5 { let g = gate(f as f32 / 4.0); for d in 0..2 { put(j, format!("gate/{d}/{f}"), 1.0, 1.0, 0.8, g.quarter(1.0, 1.0, d)); } }
