@@ -783,3 +783,15 @@ fn a_full_inventory_is_the_reason_given_for_taking_nothing() {
     click(&mut s, &["ctrl"], "left", 2, 0);
     assert!(s.g.messages.iter().any(|m| m.0 == "Inventory is full: nothing taken from the wooden chest"));
 }
+
+#[test]
+fn a_search_names_what_is_not_researched_yet() {
+    let mut s = field();
+    let r = s.g.p.recipe("repair-pack");
+    s.g.s.research.enabled[r] = false;
+    key(&mut s, "e"); key(&mut s, "ctrl+f"); for k in "repair".chars() { key(&mut s, &k.to_string()); }
+    let says = |s: &Session, t: &str| s.ui.scene(&s.g).iter().any(|e| matches!(e, Elem::Label { text, .. } if text == t));
+    assert!(says(&s, "Repair pack is not researched yet"));
+    key(&mut s, "x"); key(&mut s, "q");
+    assert!(says(&s, "Nothing by that name"));
+}

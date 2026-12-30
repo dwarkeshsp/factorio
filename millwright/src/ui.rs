@@ -172,6 +172,8 @@ impl Ui {
             v.push(Elem::Slot { r, item: Some(i), n: n * g.p.recipes[k].count, act: act(k), dim: counts && n == 0, mark: false });
         });
     }
+    /// What a search would have found, were it researched.
+    fn locked_name(&self, g: &Game, words: &str) -> Option<String> { g.p.recipes.iter().enumerate().find(|(k, r)| !g.s.research.enabled[*k] && r.name.to_lowercase().contains(words)).map(|(_, r)| r.name.clone()) }
     /// Lay things out on the tabbed shelves that the crafting, recipe and item selection windows share. Each is an item, for its picture and place, and a number of the caller's.
     pub fn shelves(&self, g: &Game, x: i32, y: i32, v: &mut Vec<Elem>, mut list: Vec<(Id, usize)>, name: &dyn Fn(usize) -> String, slot: &mut dyn FnMut(Id, usize, R, &mut Vec<Elem>)) {
         let searching = !self.search.is_empty();
@@ -190,7 +192,7 @@ impl Ui {
             slot(i, k, R::new(x + col * (S + 1), yy, S, S), v);
             last = Some(row); col += 1;
         }
-        if last.is_none() { v.push(Elem::Label { x, y: yy + 4, size: 12, bold: false, text: if searching { "Nothing by that name" } else { "Nothing here yet" }.into(), c: SOFT }); }
+        if last.is_none() { v.push(Elem::Label { x, y: yy + 4, size: 12, bold: false, text: if searching { self.locked_name(g, &words).map_or("Nothing by that name".into(), |t| format!("{t} is not researched yet")) } else { "Nothing here yet".into() }, c: SOFT }); }
     }
     fn crafting(&self, g: &Game, x: i32, y: i32, full: bool, v: &mut Vec<Elem>) {
         panel(v, R::new(x, y, 432, 440), "Crafting");
