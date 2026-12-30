@@ -795,3 +795,21 @@ fn a_search_names_what_is_not_researched_yet() {
     key(&mut s, "x"); key(&mut s, "q");
     assert!(says(&s, "Nothing by that name"));
 }
+
+#[test]
+fn the_place_of_a_stack_in_hand_is_not_filled_by_other_things() {
+    let mut s = field();
+    let (belt, wood) = (s.g.p.item("transport-belt"), s.g.p.item("wood"));
+    let p = s.g.p.clone();
+    s.g.s.player.inv = vec![Stack::new(belt, 100), Stack::new(p.item("coal"), 50)];
+    s.g.grab(belt);
+    assert!(!s.g.s.player.fits(&p, &[(wood, 1)]));
+    assert_eq!(s.g.s.player.add(&p, wood, 5), 0, "that place waits for the belts");
+    s.g.put_hand_away();
+    assert_eq!((s.g.s.player.hand.n, s.g.s.player.count(belt)), (0, 100));
+    // With nowhere to go it stays in hand, and says so.
+    s.g.s.player.hand = Stack::new(wood, 5);
+    s.g.put_hand_away();
+    assert_eq!(s.g.s.player.hand.n, 5);
+    assert!(s.g.messages.iter().any(|m| m.0.starts_with("Inventory is full")));
+}

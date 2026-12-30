@@ -62,7 +62,8 @@ impl Player {
     pub fn add(&mut self, p: &Protos, item: Id, n: u32) -> u32 {
         let mut left = n;
         let cap = p.stack(item);
-        for pass in 0..2 { for s in self.inv.iter_mut() { if left > 0 && ((pass == 0 && s.n > 0 && s.item == item && s.n < cap) || (pass == 1 && s.n == 0)) { let k = left.min(cap - s.n); *s = Stack::new(item, s.n + k); left -= k; } } }
+        let kept = self.reserved();
+        for pass in 0..2 { for (i, s) in self.inv.iter_mut().enumerate() { if left > 0 && Some(i) != kept && ((pass == 0 && s.n > 0 && s.item == item && s.n < cap) || (pass == 1 && s.n == 0)) { let k = left.min(cap - s.n); *s = Stack::new(item, s.n + k); left -= k; } } }
         self.sort();
         n - left
     }
@@ -72,9 +73,11 @@ impl Player {
         self.sort();
         n - left
     }
+    /// The empty slot that waits for the stack in hand to come back; nothing else goes in it.
+    fn reserved(&self) -> Option<usize> { self.kept.filter(|i| self.hand.n > 0 && self.inv.get(*i).map_or(false, |s| s.n == 0)) }
     /// Whether all of this would fit in the inventory.
     pub fn fits(&self, p: &Protos, gain: &[(Id, u32)]) -> bool {
-        let mut free = self.inv.iter().filter(|s| s.n == 0).count() as u32;
+        let mut free = self.inv.iter().filter(|s| s.n == 0).count() as u32 - self.reserved().is_some() as u32;
         let mut sum: std::collections::BTreeMap<Id, u32> = Default::default();
         for (i, n) in gain { *sum.entry(*i).or_insert(0) += n; }
         sum.into_iter().all(|(i, n)| { let cap = p.stack(i); let open: u32 = self.inv.iter().filter(|s| s.n > 0 && s.item == i).map(|s| cap.saturating_sub(s.n)).sum(); let more = n.saturating_sub(open).div_ceil(cap); if more > free { return false; } free -= more; true })
@@ -577,6 +580,7 @@ impl Game {
         self.s.player.kept = None;
         let k = self.s.player.add(&self.p.clone(), h.item, h.n);
         self.s.player.hand.n -= k;
+        if self.s.player.hand.n > 0 { self.say("Inventory is full: this stays in hand"); }
     }
     pub fn grab(&mut self, item: Id) {
         self.put_hand_away();
