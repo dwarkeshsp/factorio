@@ -201,3 +201,9 @@ def test_only_a_plan_with_a_factory_speaks_of_one():
     plans = Path(__file__).parents[2] / "data" / "plans"
     assert [run.inherits(plans / f"{x}.json") for x in ("empty-calm", "empty", "blue-1", "hand-321")] == [False, False, True, True]
     assert not run.inherits(None)
+
+
+def test_a_game_taken_over_forgets_the_last_players_deaths():
+    with run.Game(seed=7, plan=Path(__file__).parents[2] / "data" / "plans" / "hand-636.json") as g:
+        c = g.report()["combat"]
+    assert c["deaths"] == 0 and not c["kills"] and c["evolution"] > 0.3
