@@ -360,6 +360,10 @@ fn filters_and_limits_bind_machines_and_travel_with_copies() {
     let other = put(&mut s, "inserter", 2, 4, 1);
     click(&mut s, &["shift"], "right", 2, 2); click(&mut s, &["shift"], "left", 2, 4);
     assert!(s.g.s.world.get(other).unwrap().setup.except);
+    // Out of reach nothing is pasted, and the game says so.
+    let far = put(&mut s, "inserter", 14, 4, 1);
+    click(&mut s, &["shift"], "left", 14, 4);
+    assert!(!s.g.s.world.get(far).unwrap().setup.except && s.g.messages.iter().any(|m| m.0 == "Too far away to reach"), "{:?}", s.g.messages);
     key(&mut s, "ctrl+c"); drag(&mut s, &[], "left", &[(1, 2), (3, 2)]);
     assert_eq!(s.g.held_print().unwrap().parts.iter().filter(|g| !g.set.setup.plain()).count(), 2);
 }
