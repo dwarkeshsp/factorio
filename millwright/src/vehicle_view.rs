@@ -293,7 +293,7 @@ impl Ui {
         let list = g.remote(n);
         v.push(Elem::Glyph { r, g: Glyph::Spider, act, on: g.s.player.tool == crate::plans::Tool::Spider && list == g.s.garage.picked, tip: "Spidertron remote: remembers these spidertrons.  Middle click: clear" });
         if let Some(c) = list.first().and_then(|i| g.car(*i)) { v.push(Elem::Box { r: R::new(r.x + 3, r.y + r.h - 6, r.w - 6, 3), c: PAINT[c.color as usize % 8] }); }
-        label(v, r.x + r.w - 10 - 7 * (list.len() > 9) as i32, r.y + r.h - 20, TEXT, list.len().to_string());
+        label(v, r.x + r.w - 10 - 7 * (list.len() > 9) as i32, r.y + 2, TEXT, list.len().to_string());
     }
     /// The shortcut buttons that come with research: the drawing, whether it is on, and its name.
     pub fn vehicle_buttons(&self, g: &Game) -> Vec<(Glyph, bool, &'static str)> {
@@ -422,7 +422,7 @@ pub fn over(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     // How far the player's own robots work, while something is being planned.
     use crate::plans::Tool;
     if !matches!(g.s.player.tool, Tool::None | Tool::Artillery | Tool::Spider | Tool::Zap) { for ((x, y), side) in g.squad_areas() { let q = at(x, y); let n = (side as f32 * u) as i32; cv.frame(q.0 as i32 - n / 2, q.1 as i32 - n / 2, n, n, 2, [120, 230, 140, 170]); } }
-    for id in &g.s.garage.marked { if let Some(c) = g.car(*id) { let q = at(c.x, c.y); let k = 0.7 * u; for (cc, w) in [(rgb(0x14100f), 0.5), (rgb(0xf0453a), 0.26)] { cv.line(q.0 - k, q.1 - k, q.0 + k, q.1 + k, w * k, cc); cv.line(q.0 + k, q.1 - k, q.0 - k, q.1 + k, w * k, cc); } } }
+    for id in &g.s.garage.marked { if let Some(c) = g.car(*id) { let q = at(c.x, c.y - if g.make(c.item) == Some(Make::Spider) { 9 * T / 8 } else { 0 }); let k = 0.7 * u; for (cc, w) in [(rgb(0x14100f), 0.5), (rgb(0xf0453a), 0.26)] { cv.line(q.0 - k, q.1 - k, q.0 + k, q.1 + k, w * k, cc); cv.line(q.0 + k, q.1 - k, q.0 - k, q.1 + k, w * k, cc); } } }
     let picked = &g.s.garage.picked;
     let remote = g.s.player.tool == crate::plans::Tool::Spider;
     for c in g.s.garage.cars.iter().filter(|c| picked.contains(&c.id)) {
@@ -459,7 +459,10 @@ pub fn planned(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, list: &[crate::mot
         let (x, y) = (x0 + (c.x as i64 * z as i64 / T as i64) as i32, y0 + (c.y as i64 * z as i64 / T as i64) as i32);
         if x < -3 * z || y < -3 * z || x > cv.w + 3 * z || y > cv.h + 3 * z { continue; }
         let (alpha, tint) = look(i);
-        for k in rigs(p.items[c.item as usize].vehicle.as_ref().map_or("", |v| v.kind.as_str()), c.heading) { if let Some(s) = rig(sp, k, TILES, z) { cv.blit_a(&s.0, x, y, alpha, tint); } }
+        let make = p.items[c.item as usize].vehicle.as_ref().map_or("", |v| v.kind.as_str());
+        // The body of a spidertron hangs above the ground.
+        let y = if make == "spider" { y - z * 9 / 8 } else { y };
+        for k in rigs(make, c.heading) { if let Some(s) = rig(sp, k, TILES, z) { cv.blit_a(&s.0, x, y, alpha, tint); } }
     }
 }
 /// Frames around the vehicles a planning tool would act on. Returns how many there are.

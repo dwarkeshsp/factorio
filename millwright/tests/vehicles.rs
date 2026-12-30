@@ -825,9 +825,9 @@ fn a_blueprint_holds_a_vehicle_and_robots_build_it() {
     let id = set_up(&mut g);
     let want = Trim::of(g.car(id).unwrap());
     let pr = g.use_tool(Tool::Copy, false, (C - 2, C - 2), (C + 2, C + 2)).unwrap();
-    assert_eq!((pr.cars.len(), pr.w, pr.h), (1, 1, 1));
+    assert_eq!((pr.cars.len(), pr.w, pr.h), (1, 3, 3));
     assert_eq!(pr.icons, vec![g.p.item("tank")]);
-    assert!(g.place_print(&pr, C + 6, C - 6, 0, "Pasted"));
+    assert!(g.place_print(&pr, C + 5, C - 7, 0, "Pasted"));
     powered(&mut g, port, 3000);
     assert_eq!((g.s.garage.cars.len(), g.s.garage.ghosts.len()), (2, 0));
     let c = g.s.garage.cars.iter().find(|c| c.id != id).unwrap();
@@ -919,4 +919,19 @@ fn settings_go_from_one_vehicle_to_another_with_shift_and_the_buttons() {
     let c = g.car(to[1]).unwrap();
     assert!(c.kept.is_empty() && c.limit.is_none());
     assert_eq!(g.car(to[0]).unwrap().limit, Some(20));
+}
+#[test]
+fn personal_robots_build_and_take_away_vehicles() {
+    let mut g = flat();
+    suit(&mut g, "power-armor-mk2", &[("personal-roboport-mk2-equipment", 1), ("fission-reactor-equipment", 1)]);
+    give(&mut g, "construction-robot", 10);
+    let car = give(&mut g, "car", 1);
+    run(&mut g, 600);
+    let q = CarPlan { item: car, x: (C + 6) * T, y: C * T, heading: 0, trim: Trim::default() };
+    g.place_car_plans(vec![q], 0, &mut vec![]);
+    run(&mut g, 600);
+    assert_eq!((g.s.garage.cars.len(), g.s.player.count(car)), (1, 0));
+    g.use_tool(Tool::Decon, false, (C + 4, C - 2), (C + 8, C + 2));
+    run(&mut g, 600);
+    assert_eq!((g.s.garage.cars.len(), g.s.player.count(car)), (0, 1));
 }

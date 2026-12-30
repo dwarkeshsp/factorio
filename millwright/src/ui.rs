@@ -504,7 +504,7 @@ impl Ui {
     /// Point the character's aim at what is under the mouse. Called before every tick, since the view moves with the character.
     pub fn aim(&mut self, g: &mut Game) {
         let over = self.under(g).map_or(false, |a| a != Act::MapArea);
-        g.s.player.afar = self.afar(); g.s.garage.by_heading = self.option(3);
+        g.s.player.afar = self.afar(); g.s.garage.by_heading = self.option(crate::menu::HEADING);
         let a = self.to_world(g, self.mouse);
         let busy = g.s.player.left || self.sweep.is_some();
         // A fast drag is filled in half a tile at a time so that rows have no gaps.
