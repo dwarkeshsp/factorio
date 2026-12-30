@@ -266,7 +266,7 @@ impl Net {
 
 /// What the rail planner may pass over.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Over { /** Only free ground. */ Free, /** Trees and rocks, which are then to be cleared. */ Wild, /** Everything but water. */ All }
+pub enum Over { /** Only free ground. */ Free, /** Trees and rocks, which are then to be cleared, and water, to be filled. */ Wild, /** Everything. */ All }
 
 impl World {
     /// The track of this shape at this very place.
@@ -289,7 +289,7 @@ impl World {
         for t in &q.tiles {
             let (tx, ty) = (x + t.0, y + t.1);
             if World::ix(tx, ty).is_none() { return Some("Outside the map"); }
-            if self.is_water(tx, ty) { return Some("Cannot build on water"); }
+            if self.is_water(tx, ty) && (over == Over::Free || !self.landfill) { return Some("Cannot build on water"); }
             if let Some(e) = self.at(tx, ty) {
                 let k = p.ents[e.p as usize].kind;
                 let pass = match over { Over::Free => false, Over::Wild => matches!(k, Kind::Tree | Kind::Rock | Kind::Cliff), Over::All => !matches!(k, Kind::Nest | Kind::Worm) };
@@ -509,9 +509,16 @@ impl Game {
     }
     pub fn fit_rail(&self, g: &Ghost) -> Fit {
         let (w, p) = (&self.s.world, &*self.p);
+        let wet = shape(g.dir).tiles.iter().any(|t| w.is_water(g.x + t.0, g.y + t.1));
         if w.rail_at(g.dir, g.x, g.y).map_or(false, |i| !self.s.player.plans.decon.contains_key(&i)) { return Fit::Same; }
         if shape(g.dir).tiles.iter().any(|t| !w.is_charted(g.x + t.0, g.y + t.1)) { return Fit::Blocked; }
-        if w.rail_blocked(p, g.dir, g.x, g.y, Over::Free).is_none() { Fit::Free } else if w.rail_blocked(p, g.dir, g.x, g.y, Over::Wild).is_none() { Fit::Wild } else { Fit::Blocked }
+        if w.rail_blocked(p, g.dir, g.x, g.y, Over::Free).is_none() { Fit::Free } else if w.rail_blocked(p, g.dir, g.x, g.y, Over::Wild).is_none() { if wet { Fit::Fill } else { Fit::Wild } } else { Fit::Blocked }
+    }
+    /// The free places for signals around a point.
+    pub fn signal_places(&self, ax: i32, ay: i32, near: i32) -> Vec<(i32, i32)> {
+        let mut v = vec![];
+        for (s, x, y) in self.tracks_near(ax, ay, near) { for k in [false, true] { let j = end_of(s, x, y, k); for h in [j.2, back(j.2)] { if self.net.signals.contains_key(&(j.0, j.1, h)) { continue; } for o in signal_spots(h) { let q = (j.0 + o.0, j.1 + o.1); if self.s.world.rails_on(q.0, q.1).is_empty() && self.s.world.at(q.0, q.1).is_none() { v.push(q); } } } } }
+        v.sort(); v.dedup(); v
     }
     /// Where a signal or stop in the hand goes: beside the nearest track, facing the way its trains go. Away from any track it stands where the pointer is.
     pub fn beside_track(&self, e: Id, kind: Kind) -> Option<(Id, i32, i32, u8)> {
@@ -536,7 +543,7 @@ impl Game {
             }
         }
         spots.sort(); spots.dedup();
-        let reach = if kind == Kind::TrainStop { T as i64 * 5 / 2 } else { T as i64 * 8 / 5 };
+        let reach = T as i64 * 5 / 2;
         if let Some(b) = spots.first().copied().filter(|b| b.0 < reach * reach) {
             let here: Vec<_> = spots.iter().filter(|q| (q.1, q.2) == (b.1, b.2)).collect();
             let q = here[turn as usize % here.len()];

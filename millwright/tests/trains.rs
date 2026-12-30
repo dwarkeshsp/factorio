@@ -175,6 +175,7 @@ fn tracks_outlast_a_save() {
 fn aim(g: &mut Game, x: f64, y: f64) { g.s.player.aim = ((x * T as f64) as i32, (y * T as f64) as i32); g.s.player.aim_world = true; }
 fn stand(g: &mut Game, x: i32, y: i32) { g.s.player.x = x * T; g.s.player.y = y * T; }
 fn give(g: &mut Game, item: &str, n: u32) { let p = g.p.clone(); g.s.player.add(&p, p.item(item), n); }
+fn tech(p: &Protos, id: &str) -> usize { p.techs.iter().position(|t| t.id == id).unwrap() }
 fn tracks(g: &Game) -> usize { g.net.at.len() }
 
 #[test]
@@ -780,4 +781,130 @@ fn trains_outlast_a_save_and_run_the_same() {
     assert_eq!(same(&g), same(&h));
     // B has no conditions: it is passed without a stop.
     assert_eq!(g.train(id).unwrap().doing == Doing::Going || g.train(id).unwrap().stop.is_some(), true);
+}
+
+#[test]
+fn track_across_water_is_planned_with_landfill() {
+    let mut g = flat();
+    let p = g.p.clone();
+    for y in 180..186 { for x in 80..120 { let i = World::ix(x, y).unwrap(); g.s.world.water[i] = true; } }
+    g.s.world.version += 1;
+    lay(&mut g, (101, 200, 0), &[0]);
+    stand(&mut g, 101, 204); give(&mut g, "rail", 5); g.grab(p.item("rail"));
+    aim(&mut g, 101.0, 198.2); g.rail_click(true, false); aim(&mut g, 101.0, 170.0);
+    let dry = |g: &Game| g.laying(Over::Wild, true).map_or(true, |l| l.pieces.iter().all(|q| shape(q.0).tiles.iter().all(|t| !g.s.world.is_water(q.1 + t.0, q.2 + t.1))));
+    assert!(dry(&g), "before landfill is known tracks keep to dry land");
+    let t = tech(&p, "landfill"); g.finish_tech(t); g.s.world.version += 1; g.refresh();
+    assert!(!dry(&g));
+    g.rail_click(true, false);
+    assert!(g.s.player.plans.floors.len() >= 12, "{} tiles to fill", g.s.player.plans.floors.len());
+}
+
+#[test]
+fn enemies_that_are_hit_attack_the_train() {
+    let mut g = flat();
+    lay(&mut g, (301, 500, 0), &[0; 150]);
+    let id = put(&mut g, "locomotive", 301.0, 490.0, false);
+    let car = g.train(id).unwrap().cars[0].id;
+    let k = g.p.combat.units.iter().position(|u| u.id == "big-biter").unwrap() as u8;
+    g.hatch(k, 300, 470, 0); g.hatch(k, 306, 470, 0);
+    stand(&mut g, 100, 100);
+    g.train_mut(id).unwrap().speed = FX / 2;
+    for _ in 0..600 { g.tick(); }
+    assert_eq!(g.train(id).unwrap().speed, 0, "too tough to run over at this speed");
+    assert!(g.s.combat.units.len() == 2 && g.coach(car).map_or(true, |c| c.hurt > 100_000), "{:?}", g.coach(car).map(|c| c.hurt));
+    // Mended by hand with a repair pack. Impact counts for little against its plating.
+    g.s.combat.units.clear();
+    if let Some(was) = g.coach(car).map(|c| c.hurt) {
+        let s = *g.spot_of(car).unwrap(); stand(&mut g, s.x / T + 4, s.y / T);
+        g.s.player.hand = Stack::new(g.p.item("repair-pack"), 5); aim(&mut g, s.x as f64 / T as f64, s.y as f64 / T as f64); g.s.player.left = true;
+        for _ in 0..60 { g.tick(); }
+        assert!(g.coach(car).unwrap().hurt < was);
+    }
+}
+
+#[test]
+fn robots_mend_a_standing_train_and_blasts_hurt_it() {
+    let mut g = flat();
+    let p = g.p.clone();
+    for t in ["construction-robotics", "logistic-robotics"] { g.finish_tech(tech(&p, t)); }
+    lay(&mut g, (301, 500, 0), &[0; 20]);
+    let id = put(&mut g, "locomotive", 301.0, 480.0, false); let car = g.train(id).unwrap().cars[0].id;
+    let q = g.s.world.place_raw(&p, p.ent("roboport"), 310, 478, 0);
+    { let e = g.s.world.get_mut(q).unwrap(); e.energy = 100_000_000; e.slots[0] = Stack::new(p.item("construction-robot"), 2); let n = e.slots.len(); e.slots[n / 2] = Stack::new(p.item("repair-pack"), 5); }
+    g.refresh();
+    let s = *g.spot_of(car).unwrap();
+    g.hurt_cars(s.x + 2 * T, s.y, 3 * T, millwright::combat::Harm::Explosion, 200_000);
+    assert_eq!(g.coach(car).unwrap().hurt, 129_500, "less 15, less 30 %");
+    for _ in 0..3000 { g.tick(); if g.coach(car).unwrap().hurt == 0 { break; } }
+    assert_eq!(g.coach(car).unwrap().hurt, 0);
+}
+
+#[test]
+fn a_gate_over_the_track_opens_for_a_train_and_track_under_it_stays() {
+    let mut g = flat();
+    let p = g.p.clone();
+    let (ids, _) = lay(&mut g, (301, 500, 0), &[0; 60]);
+    // The track runs from tile 300 to 301; two gates across it.
+    let gates: Vec<u32> = (300..302).map(|x| { let d = (0..2).find(|d| g.s.world.level_crossing(x, 450, *d)).unwrap(); g.s.world.place_raw(&p, p.ent("gate"), x, 450, d) }).collect();
+    g.refresh();
+    let id = put(&mut g, "locomotive", 301.0, 490.0, false);
+    stand(&mut g, 200, 200);
+    assert!(ids.iter().any(|i| g.track_used(*i)) && !g.track_used(ids[50]));
+    for _ in 0..60 { g.tick(); }
+    assert!(gates.iter().all(|k| g.s.world.get(*k).unwrap().phase == 0));
+    g.train_mut(id).unwrap().speed = FX / 2;
+    let mut open = 0;
+    for _ in 0..200 { g.tick(); let n = nose(&g, id).1; if n < 451.0 && n > 446.0 { assert!(gates.iter().all(|k| g.s.world.get(*k).unwrap().phase > 0), "shut on a train at {n}"); open += 1; } }
+    assert!(open > 3, "{:?}", nose(&g, id));
+    for _ in 0..300 { g.tick(); }
+    assert!(gates.iter().all(|k| g.s.world.get(*k).unwrap().phase == 0), "shut again");
+}
+
+#[test]
+fn an_artillery_wagon_shells_nests_while_it_stands() {
+    let mut g = flat();
+    let p = g.p.clone();
+    lay(&mut g, (301, 500, 0), &[0; 20]);
+    let id = put(&mut g, "artillery-wagon", 301.0, 480.0, false); let car = g.train(id).unwrap().cars[0].id;
+    assert_eq!(g.load_coach(car, p.item("artillery-shell"), 5, true), 5);
+    let nest = p.ents.iter().position(|e| e.kind == Kind::Nest).unwrap() as Id;
+    let n = g.s.world.place_raw(&p, nest, 400, 480, 0); g.s.combat.nests.push(n); g.refresh();
+    stand(&mut g, 301, 470);
+    for _ in 0..3000 { g.tick(); if g.s.world.get(n).is_none() { break; } }
+    assert!(g.s.world.get(n).is_none() || g.s.world.hurt.contains_key(&n), "never hit");
+    assert!(g.coach(car).unwrap().slots.iter().map(|s| s.n).sum::<u32>() < 5);
+}
+
+/// Sixty trains on thirty loops, each loop with its own signals. `BUSY=dir cargo test --release --test trains busy -- --ignored --nocapture` times it and leaves a save to look at.
+#[test]
+#[ignore]
+fn busy_railway() {
+    let mut g = flat();
+    let p = g.p.clone();
+    let mut ids = vec![];
+    for n in 0..30 {
+        let from = (801 + (n % 6) * 90, 800 + (n / 6) * 90, 0);
+        let mut way = vec![]; for _ in 0..4 { way.extend(vec![0; 22]); way.extend([1; 4]); }
+        let (mut j, mut js) = (from, vec![]);
+        for b in &way { let (s, x, y, r) = piece(j, *b); g.s.world.place_raw(&p, p.ent("rail"), x, y, s); j = end_of(s, x, y, !r); js.push(j); }
+        for (k, j) in js.iter().enumerate() { if k % 6 == 2 && j.2 % 4 == 0 { let s = signal_spots(j.2)[0]; g.s.world.place_raw(&p, p.ent("rail-signal"), j.0 + s.0, j.1 + s.1, j.2); } }
+        stop(&mut g, js[15], &format!("Mine {n}")); stop(&mut g, js[26 * 2 + 15], &format!("Works {n}"));
+        for y in [2.0, 26.0] {
+            let id = put(&mut g, "locomotive", from.0 as f64, from.1 as f64 - y - 4.0, false);
+            for k in 1..=2 { if y > 20.0 || k == 1 { let i = put(&mut g, "cargo-wagon", from.0 as f64, from.1 as f64 - y - 4.0 + 7.0 * k as f64, false); assert_eq!(i, id); } }
+            fuel(&mut g, id, "coal", 50);
+            g.edit_plan(id, |q| q.orders = vec![with(&format!("Mine {n}"), What::Time(4)), with(&format!("Works {n}"), What::Time(4))]); g.set_auto(id, true); ids.push(id);
+        }
+    }
+    g.tick();
+    let t = std::time::Instant::now();
+    for _ in 0..6000 { g.tick(); }
+    println!("{} trains, {} tracks: {:.1} microseconds a tick", ids.len(), g.net.at.len(), t.elapsed().as_micros() as f64 / 6000.0);
+    println!("{:?}", ids.iter().map(|i| g.train_status(g.train(*i).unwrap())).collect::<Vec<_>>());
+    if let Ok(dir) = std::env::var("BUSY") {
+        let mut s = millwright::session::Session::new(include_str!("../data/base.json"), 1).unwrap();
+        g.s.player.x = 845 * T; g.s.player.y = 790 * T; for (i, n) in [("locomotive", 2), ("rail", 100), ("rail-signal", 20)] { give(&mut g, i, n); }
+        s.g = g; std::fs::create_dir_all(&dir).unwrap(); std::fs::write(format!("{dir}/save.json"), s.save()).unwrap();
+    }
 }

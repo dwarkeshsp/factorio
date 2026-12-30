@@ -23,3 +23,8 @@ def test_a_chord_holds_the_rest_down():
     e = compile_action({"action": "press", "key": "ctrl+shift+Z"})
     assert [x["key"] for x in e if x["t"] == "key_down"] == ["ctrl", "shift", "z"]
     assert e == compile_action({"action": "press", "key": "z", "modifiers": ["ctrl", "shift"]})
+
+
+def test_capitals_and_signs_are_typed_with_shift():
+    e = compile_action({"action": "type", "text": "Iron #2"})
+    assert [x["key"] for x in e if x["t"] == "key_down"] == ["shift", "i", "r", "o", "n", "space", "shift", "3", "2"]

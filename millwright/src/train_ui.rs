@@ -310,7 +310,7 @@ impl Ui {
         let (w, h) = (360, 96 + SEEN * ROW);
         let (x, y) = ((self.w - w) / 2, 70);
         let waits = matches!(m, Menu::Waits(_));
-        v.push(Elem::Panel { r: R::new(x, y, w, h), title: match m { Menu::Waits(_) => "Choose a condition", Menu::Interrupts => "Choose an interrupt, or name a new one", Menu::Groups => "Choose a group, or name a new one", _ => "Choose a station" }.into() });
+        v.push(Elem::Panel { r: R::new(x, y, w, h), title: match m { Menu::Waits(_) => "Choose a condition", Menu::Interrupts => "Choose or name an interrupt", Menu::Groups => "Choose or name a group", _ => "Choose a station" }.into() });
         v.push(close(x + w - 4, y));
         let rows = |n: usize| { let from = self.rail().menu_roll.clamp(0, (n as i32 - SEEN).max(0)) as usize; from..n.min(from + SEEN as usize) };
         if waits {
@@ -423,6 +423,8 @@ impl Ui {
         v.push(Elem::Area { r, act: Act::Rail(Rail::Map) });
         v.push(Elem::Label { x: x + 11, y: y + HEIGHT - 24, size: 11, bold: false, text: "Ctrl+click track or a stop: go there now.  Shift+click a stop: add it".into(), c: SOFT });
     }
+    /// Is a name being typed that Enter takes as it is?
+    pub fn naming(&self) -> bool { self.field == Some(Field::Search) && matches!(self.more.rail.menu, Some(Menu::Interrupts | Menu::Groups | Menu::NewOrder | Menu::Station(..))) && !self.search.trim().is_empty() }
     /// A click on the map opens the stop or train there.
     pub fn map_pick(&mut self, g: &Game) -> bool {
         if g.s.player.tool != crate::plans::Tool::None { return false; }
