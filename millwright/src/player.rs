@@ -189,7 +189,7 @@ impl Game {
     /// Is there anything under this point that the right button does something with?
     pub fn minable(&self, wx: i32, wy: i32) -> bool {
         let t = (wx.div_euclid(T), wy.div_euclid(T));
-        self.entity_under(wx, wy) != 0 || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
+        self.entity_under(wx, wy) != 0 || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.s.player.plans.floors.contains_key(&crate::plans::tile(t.0.clamp(0, SIZE - 1), t.1.clamp(0, SIZE - 1))) || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
             || self.by_hand(t.0, t.1) || self.fish_near(wx, wy, T).is_some()
     }
 
@@ -209,10 +209,12 @@ impl Game {
         if self.s.world.get(id).map_or(false, |e| self.p.ents[e.p as usize].kind == Kind::Cliff) { self.say("Cliffs can't be mined: it takes cliff explosives"); return; }
         if id == 0 && self.s.world.is_water(tx, ty) { self.catch_fish(); return; }
         let target = if id != 0 { if !self.in_reach(id) { self.say("Too far away to mine"); None } else { Some((id, 0, 0)) } }
+            else if self.s.player.plans.ghost_at(tx, ty).is_some() || matches!(self.s.player.plans.wish(tx, ty), Wish::Lay(_)) { None }
             else if self.by_hand(tx, ty) {
                 if self.dist_to(tx * T + T / 2, ty * T + T / 2) * 10 <= self.p.character.resource_reach_x10 * T { Some((0, tx, ty)) } else { if !self.s.player.mined { self.say("Too far away to mine: walk closer to the ore"); } None }
             } else { None };
         if id == 0 { if let Some((k, _)) = self.s.player.plans.ghost_at(tx, ty) { if let Some(g) = self.s.player.plans.drop_ghost(k) { self.did("Removed plans", vec![Step::Del(g)]); } return; } }
+        if let (0, Wish::Lay(i)) = (id, self.s.player.plans.wish(tx, ty)) { self.s.player.plans.set_wish(tx, ty, Wish::None); self.did("Removed plans", vec![Step::Wish { x: tx, y: ty, from: Wish::Lay(i), to: Wish::None }]); return; }
         if target != self.s.player.mining { self.s.player.mining = target; self.s.player.mine_prog = 0; }
         let Some((id, x, y)) = target else { return };
         let speed = self.p.character.mining_speed_pm * self.s.player.mining_pct / 100;
@@ -359,6 +361,8 @@ impl Game {
     }
     /// The floor or landfill in hand, if that is what is in hand.
     pub fn paving(&self) -> Option<Id> { if self.s.player.tool != Tool::None { return None; } self.s.player.hand.get().filter(|i| { let k = &self.p.items[*i as usize]; k.floor > 0 || k.fills }) }
+    /// The same, or the floor of which ghosts are to be laid.
+    pub fn paver(&self) -> Option<Id> { match self.s.player.tool { Tool::Ghost(i) if { let k = &self.p.items[i as usize]; k.floor > 0 || k.fills } => Some(i), _ => self.paving() } }
     /// The tiles under the brush: top left corner and size.
     pub fn brush(&self) -> (i32, i32, i32) {
         let n = (self.s.player.brush + 2).clamp(1, 5);
@@ -367,9 +371,9 @@ impl Game {
     }
     /// Why nothing under the brush can be paved, or None.
     pub fn paving_problem(&self) -> Option<&'static str> {
-        let i = self.paving()?;
+        let i = self.paver()?;
         let (x, y, n) = self.brush();
-        if self.dist_to(x * T + n * T / 2, y * T + n * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
+        if self.s.player.tool == Tool::None && self.dist_to(x * T + n * T / 2, y * T + n * T / 2) > self.p.character.reach * T { return Some("Too far away to build"); }
         if (y..y + n).any(|ty| (x..x + n).any(|tx| self.can_pave(i, tx, ty))) { return None; }
         Some(if self.p.items[i as usize].fills { "Goes only on water" } else if (y..y + n).all(|ty| (x..x + n).all(|tx| self.s.world.is_water(tx, ty))) { "Cannot build on water" } else { return None })
     }
@@ -388,6 +392,7 @@ impl Game {
             if self.s.player.hand.n == 0 || !self.can_pave(i, tx, ty) { continue; }
             if p.items[i as usize].fills { self.s.world.water[World::ix(tx, ty).unwrap()] = false; self.s.world.version += 1; self.s.terrain.filled.insert((tx, ty)); while let Some(k) = self.fish_on(tx, ty) { self.lose_fish(k); } steps.push(Step::Fill); }
             else { let old = self.s.world.floor.insert((tx, ty), i); if let Some(old) = old { self.s.player.add(&p, old, 1); } steps.push(Step::Floor { x: tx, y: ty, from: old, to: Some(i) }); }
+            self.s.player.plans.set_wish(tx, ty, Wish::None);
             self.s.player.hand.n -= 1;
             if self.s.player.hand.n == 0 { let k = self.s.player.take(i, p.stack(i)); self.s.player.hand = Stack::new(i, k); }
         } }
@@ -400,7 +405,7 @@ impl Game {
         if self.dist_to(x * T + n * T / 2, y * T + n * T / 2) > p.character.reach * T { return; }
         if let Some(i) = self.paving().filter(|i| p.items[*i as usize].fills) { let k = self.dig(i, x, y, n); if k > 0 { self.gained(i, k as u32); } return; }
         let mut steps = vec![];
-        'all: for ty in y..y + n { for tx in x..x + n { if let Some(i) = self.s.world.floor.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 0 { self.say("Inventory is full"); break 'all; } self.s.world.floor.remove(&(tx, ty)); steps.push(Step::Floor { x: tx, y: ty, from: Some(i), to: None }); } } }
+        'all: for ty in y..y + n { for tx in x..x + n { if self.s.player.plans.floors.contains_key(&tile(tx, ty)) { self.s.player.plans.set_wish(tx, ty, Wish::None); } if let Some(i) = self.s.world.floor.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 0 { self.say("Inventory is full"); break 'all; } self.s.world.floor.remove(&(tx, ty)); self.s.player.plans.set_wish(tx, ty, Wish::None); steps.push(Step::Floor { x: tx, y: ty, from: Some(i), to: None }); } } }
         if !steps.is_empty() { self.did("Took up floor", steps); }
     }
     /// A splitter may be set straight on belts that run its way: the belts it takes the place of.
@@ -425,7 +430,7 @@ impl Game {
 
     pub fn drag_build(&mut self) { self.build_at_aim(); }
     fn build_at_aim(&mut self) {
-        if self.paving().is_some() { self.pave(); return; }
+        if self.paver().is_some() { if self.s.player.planning.is_some() { self.plan_brush(); } else { self.pave(); } return; }
         let Some((e, x, y, _)) = self.ghost() else { return };
         if let (Some(l), Kind::Belt) = (self.s.player.line, self.p.ents[e as usize].kind) {
             let a = self.s.player.aim;

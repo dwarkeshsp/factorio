@@ -74,6 +74,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let (sx, sy) = at(x, y); let u = z as f32; let (fx, fy) = (sx as f32 + ((k >> 3) % 10) as f32 * 0.08 * u + t * 0.2 * u, sy as f32 + ((k >> 12) % 10) as f32 * 0.09 * u);
         let l = (0.12 + ((k >> 20) % 5) as f32 * 0.05) * u; cv.line(fx, fy, fx + l, fy - 0.02 * u, 0.045 * u, [186, 214, 208, (g * 62.0) as u8]);
     } } } }
+    crate::overlay::fish(cv, g, &|x, y| ui.to_screen(g, x, y), z, (tx0, ty0, tx1, ty1));
     let ph = (w.tick / 2 % 16) as u8;
     let list: Vec<&Ent> = w.within(tx0 - 5, ty0 - 2, tx1 + 1, ty1 + 6).into_iter().filter(|e| w.is_charted(e.x, e.y)).collect();
     let belts: Vec<&&Ent> = list.iter().filter(|e| is_belt(p.ents[e.p as usize].kind)).collect();
@@ -111,13 +112,6 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         }
     }
     for ((x, y), i) in w.ground.range((tx0, i32::MIN)..=(tx1, i32::MAX)) { if *y >= ty0 && *y <= ty1 { let (sx, sy) = at(*x, *y); let k = isz.max(5); let s = sp.icon(p, *i, k); cv.blit(&s, sx + z / 2 - k / 2, sy + z / 2 - k / 2); } }
-    // Fish are shadows under the water.
-    if z >= 8 { let u = z as f32; for h in g.fish() { if h.0 < tx0 - 2 || h.0 > tx1 + 2 || h.1 < ty0 - 2 || h.1 > ty1 + 2 { continue; }
-        let (x, y, right) = crate::terrain::swim(*h, w.tick); let (sx, sy) = ui.to_screen(g, x, y); let (sx, sy, f) = (sx as f32, sy as f32, if right { 1.0 } else { -1.0 });
-        let wag = [0.0, 0.05, 0.0, -0.05][(w.tick / 8 % 4) as usize] * u; let c = [16, 40, 52, 190];
-        cv.line(sx - 0.14 * u * f, sy, sx + 0.16 * u * f, sy, 0.24 * u, c); cv.line(sx - 0.2 * u * f, sy, sx - 0.44 * u * f, sy + wag - 0.09 * u, 0.09 * u, c); cv.line(sx - 0.2 * u * f, sy, sx - 0.44 * u * f, sy + wag + 0.09 * u, 0.09 * u, c);
-        cv.line(sx - 0.05 * u * f, sy - 0.05 * u, sx + 0.14 * u * f, sy - 0.05 * u, 0.05 * u, [120, 160, 170, 110]);
-    } }
     combat_view::floor(cv, sp, g, ui);
     // Everything solid: first all the shadows, then back to front with the character in its place.
     let mut solid: Vec<(&&Ent, Pic)> = list.iter().filter(|e| !matches!(p.ents[e.p as usize].kind, Kind::Belt | Kind::Worm)).map(|e| {
@@ -277,7 +271,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         // Right after building, the pointer still rests on what was built: that needs no words.
         let just_built = w.at(x, y).map_or(false, |o| o.p == e && (o.x, o.y) == (x, y));
         if let (Some(why), false) = (g.problem_text(), just_built) { let tw = cv.text_width(&why, 12, true); let up = if q.kind == Kind::Inserter && dir % 2 == 0 { q.range * z } else { 0 }; let (wx, wy) = ((sx + gw * z / 2 - tw / 2).max(8), (sy - up - 24).max(6)); cv.rect(wx - 5, wy - 2, tw + 10, 20, [18, 22, 26, 215]); cv.text(wx, wy, &why, 12, true, rgb(0xff9a8c)); }
-    } else if let (Some(i), true) = (g.paving(), over_world) {
+    } else if let (Some(i), true) = (g.paver(), over_world) {
         let (x, y, n) = g.brush();
         let bad = g.paving_problem();
         let (sx, sy) = at(x, y);

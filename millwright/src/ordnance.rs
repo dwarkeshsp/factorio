@@ -236,7 +236,7 @@ impl Game {
     // ---- capsules ----
 
     /// A thrown capsule does what it is for.
-    fn open(&mut self, c: &CapsuleP, x: i32, y: i32) {
+    pub fn open(&mut self, c: &CapsuleP, x: i32, y: i32) {
         let p = self.p.clone();
         let t = self.s.world.tick;
         let r = c.radius_x100 * T / 100;

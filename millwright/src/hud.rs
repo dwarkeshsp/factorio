@@ -78,9 +78,11 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if *on { rgb(0x2f6f68) } else if hot { rgb(0x5a6a76) } else { SLOT });
                 glyph(cv, *k, r.x + r.w / 2, r.y + r.h / 2, r.w.min(r.h) as f32 * 0.72);
             }
-            Elem::Paper { r, icons, mark, .. } => {
+            Elem::Paper { r, icons, mark, what, .. } => {
                 let hot = r.has(ui.mouse);
-                cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if hot { rgb(0x3f7fb8) } else if *mark { rgb(0x2f6f68) } else { rgb(0x2a5f91) });
+                cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if *mark { rgb(0x2f8f86) } else { let c = rgb([0x2a5f91, 0x8a3a34, 0x2f7a45, 0x5a4a86][*what as usize % 4]); if hot { mix(c, TEXT, 22) } else { c } });
+                if *what == 3 { cv.rect(r.x + 1, r.y + 1, (r.w / 10).max(3), r.h - 2, [20, 24, 28, 120]); }
+                if icons.is_empty() && *what > 0 { glyph(cv, [Glyph::Print, Glyph::Decon, Glyph::Upgrade, Glyph::Library][*what as usize % 4], r.x + r.w / 2, r.y + r.h / 2, r.w as f32 * 0.6); }
                 for k in 1..4 { let d = r.w * k / 4; cv.rect(r.x + d, r.y + 1, 1, r.h - 2, [255, 255, 255, 28]); cv.rect(r.x + 1, r.y + d, r.w - 2, 1, [255, 255, 255, 28]); }
                 let n = if icons.len() < 2 { 1 } else { 2 }; let k = (r.w - 6) / n;
                 for (j, i) in icons.iter().take(4).enumerate() { let s = sp.icon(p, *i, k - 2); cv.blit(&s, r.x + 4 + j as i32 % n * k, r.y + 4 + j as i32 / n * k); }
@@ -91,7 +93,9 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 let (x0, y0) = (r.x + (r.w - print.w * z) / 2, r.y + (r.h - print.h * z) / 2);
                 cv.clip = (r.x + 1, r.y + 1, r.x + r.w - 1, r.y + r.h - 1);
                 for i in 0..=print.w { cv.rect(x0 + i * z, y0, 1, print.h * z, [255, 255, 255, 18]); } for j in 0..=print.h { cv.rect(x0, y0 + j * z, print.w * z, 1, [255, 255, 255, 18]); }
+                crate::overlay::floors(cv, sp, p, &print.tiles, x0, y0, z, 255, None);
                 crate::overlay::parts(cv, sp, p, &print.parts, x0, y0, z, &|_| (255, None));
+                if let Some(q) = print.grid { cv.frame(x0 - q.ox * z, y0 - q.oy * z, q.w * z, q.h * z, 2, rgb(0xffd75a)); }
                 cv.clip = (0, 0, cv.w, cv.h);
             }
             Elem::Graph { r, lines, top, unit } => {
@@ -127,10 +131,10 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     // The pointer, with what is in the hand beside it.
     let (mx, my) = ui.mouse;
     if let Some(i) = g.s.player.hand.get() { let s = sp.icon(p, i, 28); cv.blit(&s, mx + 12, my + 12); let t = g.s.player.hand.n.to_string(); cv.text_o(mx + 30, my + 28, &t, 12, TEXT); }
-    match g.s.player.tool {
+    match g.tool() {
         crate::plans::Tool::None => {}
         crate::plans::Tool::Ghost(i) => { let s = sp.icon(p, i, 28); cv.blit_a(&s, mx + 12, my + 12, 150, Some(rgb(0x6fb7ff))); }
-        t => { use crate::plans::Tool::*; let k = match t { Copy => Glyph::Copy, Cut => Glyph::Cut, Paste => Glyph::Paste, Decon => Glyph::Decon, Upgrade => Glyph::Upgrade, Artillery => Glyph::Artillery, _ => Glyph::Print }; cv.rect(mx + 12, my + 12, 26, 26, [20, 24, 28, 210]); glyph(cv, k, mx + 25, my + 25, 22.0); }
+        t => { use crate::plans::Tool::*; let k = match t { Copy => Glyph::Copy, Cut => Glyph::Cut, Paste => Glyph::Paste, Decon => Glyph::Decon, Upgrade | Downgrade => Glyph::Upgrade, Artillery => Glyph::Artillery, _ => Glyph::Print }; cv.rect(mx + 12, my + 12, 26, 26, [20, 24, 28, 210]); glyph(cv, k, mx + 25, my + 25, 22.0); }
     }
     for (c, o) in [(EDGE, 1), (rgb(0xffffff), 0)] { for k in 0..14 { let len = if k < 11 { k * 7 / 10 + 1 } else { (13 - k).max(1) }; cv.rect(mx - o, my + k - o, len + 2 * o, 1 + 2 * o, c); } }
 }
