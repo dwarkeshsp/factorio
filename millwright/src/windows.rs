@@ -1,4 +1,5 @@
 //! The windows that are not about one machine: quickbars and shortcuts, technologies, graphs, blueprints, planners, item selection and help.
+use crate::circuits::Hue;
 use crate::gfx::*;
 use crate::combat::{BEASTS, POND, SOIL};
 use crate::history::{Series, POINTS, SPANS};
@@ -66,7 +67,7 @@ fn tree(p: &Protos) -> Vec<(i32, i32)> {
 }
 pub fn bonus(k: &str, n: i64) -> String { match k { "mining_speed_pct" => format!("Character mines {n}% faster"), "inventory_slots" => format!("{n} more inventory slots"), "lab_speed_pct" => format!("Labs work {n}% faster"), "hand" => format!("Inserters carry {n} more"), "bulk_hand" => format!("Bulk inserters carry {n} more"), "drill_productivity_pct" => format!("{n}% more from every drill and pumpjack"),
     "robot_speed_pct" => format!("Robots fly {n}% faster"), "robot_cargo" => format!("Robots carry {n} more"), "leave_plans" => "Destroyed buildings leave plans to rebuild them".into(),
-    "bullet_damage_pct" => format!("Bullets do {n}% more damage"), "turret_damage_pct" => format!("Gun turrets do {n}% more damage"), "shooting_speed_pct" => format!("Guns fire {n}% faster"), "laser_damage_pct" => format!("Lasers do {n}% more damage"), "laser_speed_pct" => format!("Laser turrets fire {n}% faster"), "fire_damage_pct" => format!("Fire does {n}% more damage"), "grenade_damage_pct" => format!("Grenades do {n}% more damage"), k => format!("{}: +{n}", k.replace("_pct", " (%)").replace('_', " ")) } }
+    "bullet_damage_pct" => format!("Bullets do {n}% more damage"), "turret_damage_pct" => format!("Gun turrets do {n}% more damage"), "shooting_speed_pct" => format!("Guns fire {n}% faster"), "laser_damage_pct" => format!("Lasers do {n}% more damage"), "destroyer_damage_pct" => format!("Destroyers do {n}% more damage"), "discharge_damage_pct" => format!("Discharge defense does {n}% more damage"), "laser_speed_pct" => format!("Laser turrets fire {n}% faster"), "fire_damage_pct" => format!("Fire does {n}% more damage"), "grenade_damage_pct" => format!("Grenades do {n}% more damage"), k => format!("{}: +{n}", k.replace("_pct", " (%)").replace('_', " ")) } }
 
 /// Each point averaged with its neighbours, so that single items leaving a machine read as a rate.
 fn smooth(v: Vec<i64>) -> Vec<i64> { (0..v.len()).map(|i| { let s = &v[i.saturating_sub(4)..(i + 5).min(v.len())]; s.iter().sum::<i64>() / s.len() as i64 }).collect() }
@@ -145,9 +146,10 @@ impl Ui {
         let lift = if t == Tool::None { 0 } else { 30 };
         let l = &pl.plans;
         for (k, (gl, on, tip)) in [(Glyph::Undo, !l.undo.is_empty(), "Undo  Ctrl+Z"), (Glyph::Redo, !l.redo.is_empty(), "Redo  Ctrl+Y"), (Glyph::Copy, t == Tool::Copy, "Copy an area  Ctrl+C"), (Glyph::Cut, t == Tool::Cut, "Cut an area  Ctrl+X"), (Glyph::Paste, t == Tool::Paste, "Paste  Ctrl+V"),
-            (Glyph::Info, self.alt, "Show what machines make  Alt"), (Glyph::Print, t == Tool::NewPrint, "New blueprint  Alt+B"), (Glyph::Decon, t == Tool::Decon, "Mark for removal  Alt+D  (right-click: settings)"), (Glyph::Upgrade, t == Tool::Upgrade, "Mark for upgrade  Alt+U  (right-click: settings)"), (Glyph::Library, self.open == Open::Library, "Blueprint library  B"), (Glyph::Artillery, t == Tool::Artillery, "Artillery remote  Alt+T")].into_iter().enumerate() {
-            // The remote shows once there is artillery, above the rest.
-            if gl == Glyph::Artillery && !g.has_artillery() { continue; }
+            (Glyph::Info, self.alt, "Show what machines make  Alt"), (Glyph::Print, t == Tool::NewPrint, "New blueprint  Alt+B"), (Glyph::Decon, t == Tool::Decon, "Mark for removal  Alt+D  (right-click: settings)"), (Glyph::Upgrade, t == Tool::Upgrade, "Mark for upgrade  Alt+U  (right-click: settings)"), (Glyph::Library, self.open == Open::Library, "Blueprint library  B"), (Glyph::Artillery, t == Tool::Artillery, "Artillery remote  Alt+T"),
+            (Glyph::RedWire, t == Tool::Wire(Hue::Red), "Red wire  Alt+R"), (Glyph::GreenWire, t == Tool::Wire(Hue::Green), "Green wire  Alt+G"), (Glyph::CopperWire, t == Tool::Wire(Hue::Copper), "Copper wire  Alt+C")].into_iter().enumerate() {
+            // The remote shows once there is artillery, and wires once there are circuits, above the rest.
+            if gl == Glyph::Artillery && !g.has_artillery() || k > 10 && !g.has_circuits() { continue; }
             let row = if k < 10 { k as i32 / 5 } else { -1 };
             v.push(Elem::Glyph { r: R::new(sx + k as i32 % 5 * (S + 2), qy + row * (S + 2) - if row < 0 { 6 + lift } else { 0 }, S, S), g: gl, act: Act::Do(gl), on, tip });
         }
@@ -184,7 +186,7 @@ impl Ui {
         let pl = &g.s.player;
         match l {
             Some(Link::Tool(Tool::Print(i))) => { let s = pl.plans.shelf.get(&i); v.push(Elem::Paper { r, icons: s.map_or(vec![], |d| d.icons().clone()), act, name: s.map_or(String::new(), |d| d.title()), mark: pl.tool == Tool::Print(i), what: s.map_or(0, |d| d.kind()) }) }
-            Some(Link::Tool(t)) => { let (g, tip) = match t { Tool::Copy => (Glyph::Copy, "Copy"), Tool::Cut => (Glyph::Cut, "Cut"), Tool::NewPrint => (Glyph::Print, "New blueprint"), Tool::Upgrade => (Glyph::Upgrade, "Mark for upgrade"), _ => (Glyph::Decon, "Mark for removal") }; v.push(Elem::Glyph { r, g, act, on: pl.tool == t, tip }); }
+            Some(Link::Tool(t)) => { let (g, tip) = match t { Tool::Copy => (Glyph::Copy, "Copy"), Tool::Cut => (Glyph::Cut, "Cut"), Tool::NewPrint => (Glyph::Print, "New blueprint"), Tool::Upgrade => (Glyph::Upgrade, "Mark for upgrade"), Tool::Wire(Hue::Red) => (Glyph::RedWire, "Red wire"), Tool::Wire(Hue::Green) => (Glyph::GreenWire, "Green wire"), Tool::Wire(Hue::Copper) => (Glyph::CopperWire, "Copper wire"), _ => (Glyph::Decon, "Mark for removal") }; v.push(Elem::Glyph { r, g, act, on: pl.tool == t, tip }); }
             l => { let item = match l { Some(Link::Item(i)) => Some(i), _ => None }; let n = item.map_or(0, |k| pl.count(k) + if pl.hand.get() == Some(k) { pl.hand.n } else { 0 }); v.push(Elem::Slot { r, item, n, act, dim: n == 0, mark: item.is_some() && item == pl.hand.get() }); }
         }
     }
@@ -364,6 +366,10 @@ impl Ui {
         let show: &dyn Fn(i64) -> String = if self.stat_tab == 3 { &|n| rate(n / 1000) } else { &rate };
         let _ = h; let l = self.graphs(g);
         for (k, t) in names.iter().enumerate() { self.side(g, v, x + 14 + k as i32 * 442, y + 80, t, l[k], name, show, scale); }
+        if self.stat_tab == 4 {
+            let c = &g.s.combat; let all = c.evo.iter().map(|v| *v as i128).sum::<i128>().max(1); let pct = |k: usize| c.evo[k] as i128 * 100 / all;
+            label(v, x + 456, y + 570, 11, false, SOFT, format!("Evolution of enemies 0.{:03}: time {}%, pollution {}%, nests destroyed {}%", c.evolution(), pct(0), pct(1), pct(2)));
+        }
         label(v, x + 14, y + 570, 11, false, SOFT, format!("The graphs cover up to {} points each. Click an item to see only its line.", POINTS));
         v.push(close(x + 886, y));
     }
@@ -440,7 +446,7 @@ impl Ui {
             ("Ctrl+drag", "The same for every building you pass over"), ("", ""), ("1 to 0", "Take the item on the top quickbar"), ("Shift+1 to 0", "Choose which of ten quickbars is on top"), ("X", "Swap the two quickbars"), ("Click empty slot", "Set it to what you hold, or choose an item"), ("Middle click", "Clear a quickbar slot"), ("Alt", "Show or hide what machines make"), ("Right-click armor", "In the inventory or worn: its equipment grid"), ("Ctrl+F", "Search in a window"), ("Esc", "Close a window, or open this list")];
         let right: [(&str, &str); 29] = [("T", "Technologies.  Shift+click one: queue it.  Ctrl+Shift+click: put it first"), ("P", "Production graphs"), ("M", "Map"), ("Space", "Shoot the enemy nearest the pointer.  With Shift: only what is under it"), ("Tab or C", "Next gun.  Shift+click a gun or magazine to load it"), ("B", "Blueprint library"), ("Click a pole", "Power of its network"), ("", ""),
             ("Shift+right click", "Copy a building's settings"), ("Shift+left click", "Paste them on another; on a pole, take its wires off"), ("Shift+left click", "With a building in hand: place a ghost of it"), ("Ctrl+Shift+click", "The same, marking what is in the way for removal"), ("", ""),
-            ("Ctrl+C, Ctrl+X", "Copy or cut: drag over an area"), ("Ctrl+V", "Paste as ghosts.  Shift: build around obstacles"), ("Shift+wheel", "While pasting: earlier copies"), ("Alt+B", "New blueprint from an area"), ("Alt+D", "Mark an area for removal.  Shift+drag: unmark"), ("Alt+U", "Mark an area for upgrade.  Shift+drag: unmark"), ("Ctrl+Z, Ctrl+Y", "Undo, redo"), ("", ""),
+            ("Ctrl+C, Ctrl+X", "Copy or cut: drag over an area"), ("Ctrl+V", "Paste as ghosts.  Shift: build around obstacles"), ("Shift+wheel", "While pasting: earlier copies"), ("Alt+B", "New blueprint from an area"), ("Alt+D, Alt+U", "Mark an area for removal, for upgrade.  Shift+drag: unmark"), ("Alt+R, G, C", "Red, green, copper wire: click one thing, then the next"), ("Ctrl+Z, Ctrl+Y", "Undo, redo"), ("", ""),
             ("Alt+A", "Spidertron remote: drag over them, then right-click a place"), ("Alt+T", "Artillery remote: click a target"), ("Alt+E, Alt+F", "Exoskeletons, personal roboport on or off"),
             ("- and =", "With floor or landfill in hand: size of the patch"), ("", ""), ("Ghosts", "Plans: robots build them, or build on them yourself."), ("Red crosses", "Marked for removal: robots take them away, or mine them yourself."), ("Yellow arrows", "Marked for upgrade: robots do it, or build the better one on top.")];
         for (cx, kw, rows) in [(x + 16, 150, &left[..]), (x + 660, 140, &right[..])] { let mut yy = y + 42; for (k, t) in rows { if k.is_empty() { yy += 10; continue; } label(v, cx, yy, 12, true, TEXT, *k); label(v, cx + kw, yy, 12, false, SOFT, *t); yy += 21; } }

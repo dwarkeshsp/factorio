@@ -42,12 +42,12 @@ impl Sprites {
 /// How dark it is, 0 to 255.
 pub fn darkness(tick: u64) -> u32 { ((1000 - daylight(tick)) * 255 / 1000) as u32 }
 /// How high the wires hang on a pole, in tiles.
-fn pole_top(id: &str) -> f32 { match id { "small-electric-pole" => 2.2, "medium-electric-pole" => 2.75, "big-electric-pole" => 4.5, _ => 2.0 } }
+pub fn pole_top(id: &str) -> f32 { match id { "small-electric-pole" => 2.2, "medium-electric-pole" => 2.75, "big-electric-pole" => 4.5, _ => 2.0 } }
 
 fn ore_color(p: &Protos, i: Id) -> C { if p.items[i as usize].id == "iron-ore" { return rgb(0xa3b2bc); } let c = p.items[i as usize].color; [c[0], c[1], c[2], 255] }
 
 pub fn draw(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
-    if ui.more.chart { map(cv, g, ui); crate::remote::chart(cv, g, ui); } else { world(cv, sp, g, ui); }
+    if ui.more.chart { map(cv, sp, g, ui); crate::remote::chart(cv, g, ui); } else { world(cv, sp, g, ui); }
     let scene = ui.scene(g);
     if !ui.more.chart && ui.option(0) { minimap(cv, sp, g, ui); }
     interface(cv, sp, g, ui, &scene);
@@ -201,6 +201,8 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         } }
     }
     crate::vehicle_view::spiders(cv, sp, g, ui);
+    crate::circuit_draw::wires(cv, g, ui);
+    crate::circuit_draw::above(cv, sp, g, ui, &list);
     crate::robot_view::flying(cv, sp, g, ui);
     let dark = crate::vehicle_view::dark(g, darkness(w.tick));
     if dark > 0 {
@@ -215,6 +217,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         cv.night(dark, &lights);
     }
     crate::train_view::above(cv, sp, g, ui);
+    crate::circuit_draw::lights(cv, g, ui, &list, dark);
     // What each machine makes, and what is wrong with it.
     for e in &list {
         let q = &p.ents[e.p as usize];
@@ -392,7 +395,7 @@ fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     cv.rect(x + n / 2 - 1, y + n / 2 - 1, 3, 3, rgb(0xffffff));
 }
 pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let q = ui.to_world(g, m); (q.0.div_euclid(T), q.1.div_euclid(T)) }
-fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
+fn map(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let smog = ui.layer(crate::standin::POLLUTION);
     for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, if smog || !g.s.world.is_charted(t.0, t.1) { map_color(g, t.0, t.1) } else { plain_color(g, t.0, t.1) }); } cv.dot(x, y, last.1); } }
     if ui.layer(crate::standin::ROBOTS) { crate::robot_view::map(cv, g, ui); }
@@ -403,6 +406,7 @@ fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     crate::keys::layers(cv, g, ui);
     let (cx, cy) = ui.to_screen(g, g.s.player.x, g.s.player.y);
     for (t, c, s) in combat_view::dots(g).into_iter().chain(if ui.layer(crate::standin::TROUBLE) { crate::alerts::dots(g, Some(ui)) } else { vec![] }) { let (x, y) = ui.to_screen(g, t.0 * T + T / 2, t.1 * T + T / 2); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
+    crate::circuit_draw::map(cv, sp, g, ui);
     cv.rect(cx - 5, cy - 5, 11, 11, EDGE); cv.rect(cx - 3, cy - 3, 7, 7, rgb(0xffffff));
     cv.text_o(cx + 9, cy - 8, "You", 12, TEXT);
     let t = map_tile(g, ui, ui.mouse);

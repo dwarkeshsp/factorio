@@ -120,7 +120,7 @@ pub struct PlayerP { #[serde(deserialize_with = "milli")] pub health: i64, #[ser
 #[derive(Deserialize, Clone, Default)]
 pub struct GroupsP { pub gather: (u32, u32), pub late: u64, pub most: usize, pub groups: usize, pub vision: i32 }
 #[derive(Deserialize, Clone, Default)]
-pub struct ExpansionP { /** Ticks before the first party. */ pub first: u64, /** Chunks kept clear around the player's buildings. */ pub keep: i32, pub wait: (u32, u32), pub size: (i64, i64), pub chunks: (i32, i32) }
+pub struct ExpansionP { /** Ticks between parties. */ pub wait: (u32, u32), pub size: (i64, i64), pub chunks: (i32, i32) }
 #[derive(Deserialize, Clone, Default)]
 pub struct MapP { pub clear: i32, pub cell: i32, /** Bases for every ten million tiles at the start, and how many more for every hundred tiles away from it. */ #[serde(default)] pub bases: (i64, i64), /** Two bases always stand this far from the start. */ #[serde(default)] pub two: (i32, i32), /** The most nests in a base near the start and far away. */ pub nests: (i32, i32) }
 
@@ -177,7 +177,7 @@ impl Rules {
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
 pub struct Area { pub smog: i64, pub trees: u32, /** Thirds of a tree's leaves lost to pollution. */ pub bare: u32, pub water: u32,
     /** Trees long dead, which take in a tenth as much and can lose nothing. */ #[serde(default)] pub dead: u32,
-    /** Floor laid on the ground, which takes in nothing. */ #[serde(default)] pub paved: u32 }
+    /** Floor laid on the ground and landfill, which take in nothing. */ #[serde(default)] pub paved: u32 }
 
 /// Creatures gathering for an attack, on their way to one, or off to found a new nest.
 #[derive(Clone, Serialize, Deserialize)]
@@ -191,7 +191,7 @@ pub struct Fire { pub x: i32, pub y: i32, pub heat: i64, pub fed: u64, pub until
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Pool { pub x: i32, pub y: i32, pub r: i32, pub until: u64, pub harm: i64, pub slow: i64 }
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Corpse { pub x: i32, pub y: i32, pub items: Vec<Stack> }
+pub struct Corpse { pub x: i32, pub y: i32, pub items: Vec<Stack>, /** When it will be gone; 0 in games saved before bodies went. */ #[serde(default)] pub until: u64 }
 /// Things only drawn: shots, bursts and bodies.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
 pub enum Show { Tracer { x: i32, y: i32 }, Beam { x: i32, y: i32 }, Burst { r: i32 }, Body { unit: u8, face: u8 }, /** Smoke from a cannon. */ Puff, Slime { r: i32 }, Nuke, Spark { x: i32, y: i32 }, /** An artillery gun has fired, pointing one of 64 ways. */ Muzzle { way: u8 }, Wreck { w: u8 }, Bite }
@@ -220,6 +220,8 @@ pub struct Combat {
     #[serde(default)] pub reached: (i32, i32),
 }
 
+/// `n` halved once for each chunk of a distance given by its square.
+fn halved(n: i64, far2: i32) -> i64 { let q = isqrt(16 * far2 as i64); (n * [1000, 841, 707, 595][(q % 4) as usize] / 1000) >> (q / 4).min(12) }
 fn chunk_of(x: i32, y: i32) -> usize { ((y / CHUNK).clamp(0, CHUNKS - 1) * CHUNKS + (x / CHUNK).clamp(0, CHUNKS - 1)) as usize }
 /// Straight lines between points along the evolution factor (thousandths).
 fn weight(points: &[(i64, i64)], evo: i64) -> i64 {
@@ -235,18 +237,19 @@ impl Combat {
     pub fn new(p: &Protos, w: &World) -> Combat {
         let mut c = Combat { areas: vec![Area::default(); (CHUNKS * CHUNKS) as usize], ..Default::default() };
         for e in w.ents.iter().flatten() { match p.ents[e.p as usize].kind { Kind::Nest => c.nests.push(e.id), Kind::Worm => c.worms.push(e.id), _ => {} } }
-        for k in 0..CHUNKS * CHUNKS { c.survey(p, w, k); }
-        c.expand_at = p.combat.expansion.first + hash(w.seed ^ 901, 0, 0) as u64 % (p.combat.expansion.wait.1 as u64 / 2 + 1);
+        for k in 0..CHUNKS * CHUNKS { c.survey(p, w, &Default::default(), k); }
+        let (a, b) = p.combat.expansion.wait;
+        c.expand_at = a as u64 + (hash(w.seed ^ 901, 0, 0) % (b.saturating_sub(a) + 1)) as u64;
         c
     }
     /// Count what soaks up pollution in one chunk.
-    fn survey(&mut self, p: &Protos, w: &World, k: i32) {
+    fn survey(&mut self, p: &Protos, w: &World, filled: &std::collections::BTreeSet<(i32, i32)>, k: i32) {
         let (cx, cy) = (k % CHUNKS * CHUNK, k / CHUNKS * CHUNK);
         let (mut trees, mut water, mut dead) = (0, 0, 0);
         for y in cy..cy + CHUNK { for x in cx..cx + CHUNK { if w.is_water(x, y) { water += 1; } else if let Some(e) = w.at(x, y) { let q = &p.ents[e.p as usize]; if q.kind == Kind::Tree { if q.id == "dead-tree" { dead += 1; } else { trees += 1; } } } } }
         let a = &mut self.areas[k as usize];
         a.trees = trees; a.water = water; a.dead = dead;
-        if !w.floor.is_empty() || a.paved > 0 { a.paved = (cx..cx + CHUNK).map(|x| w.floor.range((x, cy)..(x, cy + CHUNK)).count() as u32).sum(); } a.bare = a.bare.min(trees * 3);
+        if !w.floor.is_empty() || !filled.is_empty() || a.paved > 0 { a.paved = (cx..cx + CHUNK).map(|x| (w.floor.range((x, cy)..(x, cy + CHUNK)).count() + filled.range((x, cy)..(x, cy + CHUNK)).filter(|q| !w.floor.contains_key(q)).count()) as u32).sum(); } a.bare = a.bare.min(trees * 3);
     }
     /// The evolution factor in thousandths.
     pub fn evolution(&self) -> i64 { let t = self.evo.iter().map(|v| *v as i128).sum::<i128>(); (t * 1000 / (EVO + t)) as i64 }
@@ -354,7 +357,7 @@ impl Game {
         if self.s.combat.areas.is_empty() { self.s.combat = Combat::new(&self.p.clone(), &self.s.world); }
         if t as i64 % BEAT == 0 { self.pollution_beat(); }
         // One chunk is counted again every tick, so felled trees are noticed within half a minute.
-        { let p = self.p.clone(); self.s.combat.survey(&p, &self.s.world, (t % (CHUNKS * CHUNKS) as u64) as i32); }
+        { let p = self.p.clone(); self.s.combat.survey(&p, &self.s.world, &self.s.terrain.filled, (t % (CHUNKS * CHUNKS) as u64) as i32); }
         if self.p.combat.enemies && !self.s.combat.calm {
             if t % 10 == 0 && !self.p.combat.quiet { self.nests_tick(); }
             self.groups_tick();
@@ -593,18 +596,17 @@ impl Game {
         let (mut nest, mut ours) = (vec![false; n], vec![false; n]);
         for e in self.s.world.iter() { ours[chunk_of(e.x, e.y)] = true; }
         for e in self.s.combat.nests.iter().filter_map(|i| self.s.world.get(*i)) { nest[chunk_of(e.x, e.y)] = true; }
-        // Score a chunk by how empty its surroundings are: halves with every chunk of distance.
+        // Score a chunk by how empty its surroundings are: what a neighbour takes off halves with every chunk of distance. Things
+        // the player has built keep parties away, but not for certain.
         let mut list: Vec<(usize, i64)> = vec![];
         for k in 0..n {
             let (cx, cy) = (k as i32 % CHUNKS, k as i32 / CHUNKS);
-            // Nobody settles right beside what the player has built.
-            let beside = (cy - r.keep..=cy + r.keep).any(|y| (cx - r.keep..=cx + r.keep).any(|x| x >= 0 && y >= 0 && x < CHUNKS && y < CHUNKS && ours[(y * CHUNKS + x) as usize]));
-            if nest[k] || beside || self.s.combat.areas[k].water * 5 > (CHUNK * CHUNK) as u32 { continue; }
+            if nest[k] || self.s.combat.areas[k].water * 5 > (CHUNK * CHUNK) as u32 { continue; }
             let (mut near, mut crowd) = (i32::MAX, 0i64);
             for y in (cy - 6).max(0)..=(cy + 6).min(CHUNKS - 1) { for x in (cx - 6).max(0)..=(cx + 6).min(CHUNKS - 1) {
                 let q = (y * CHUNKS + x) as usize; let d = (x - cx).abs() + (y - cy).abs(); let far2 = (x - cx).pow(2) + (y - cy).pow(2);
-                if nest[q] { near = near.min(far2); if d <= 6 { crowd += 3000 >> isqrt(far2 as i64).min(12); } }
-                if ours[q] && d <= 3 { crowd += 500 >> isqrt(far2 as i64).min(12); }
+                if nest[q] { near = near.min(far2); if d <= 6 { crowd += halved(3000, far2); } }
+                if ours[q] && d <= 3 { crowd += halved(500, far2); }
             } }
             let score = 1_000_000 / (1000 + crowd);
             if near > r.chunks.0.pow(2) && near < r.chunks.1.pow(2) && score >= 200 { list.push((k, score)); }
@@ -621,10 +623,15 @@ impl Game {
         let Some((gx, gy)) = self.free_spot(nx, ny, 5, 12) else { return };
         let Some(path) = self.route((gx, gy), (goal.0, goal.1, 1, 1), 200_000) else { return };
         let size = r.size.0 + (r.size.1 - r.size.0) * evo / 1000 + self.s.combat.dice(&self.s.world, 3) as i64;
+        let mut size = size.min(r.size.1);
         self.s.combat.last_id += 1;
         let g = self.s.combat.last_id;
         self.s.combat.groups.push(Group { id: g, x: gx, y: gy, leave: self.s.world.tick, marching: false, settle: true, path, rear: 0, next_settler: 0 });
         let list: Vec<(usize, i64)> = p.combat.makes[kind].iter().map(|m| (m.0, weight(&m.1, evo))).filter(|m| m.1 > 0).collect();
+        // Whoever is at home in the nests around there goes, the nearest nests first. Nests that slept make up the number.
+        let mut homes: Vec<(i64, u32)> = self.s.combat.nests.iter().filter_map(|i| self.s.world.get(*i)).filter(|e| (e.x - nx).abs().max((e.y - ny).abs()) < 2 * CHUNK).map(|e| (((e.x - goal.0) as i64).pow(2) + ((e.y - goal.1) as i64).pow(2), e.id)).collect();
+        homes.sort_unstable();
+        for (_, n) in homes { for u in self.s.combat.units.iter_mut().filter(|u| u.nest == n && u.mode == Mode::Rest) { if size == 0 { break; } size -= 1; u.group = g; u.mode = Mode::Join; u.path.clear(); u.step = 0; u.target = Target::None; } }
         for _ in 0..size {
             let Some((x, y)) = self.free_spot(gx, gy, 0, 4) else { continue };
             let u = list[self.s.combat.dice(&self.s.world, list.len() as u32) as usize].0;
@@ -651,9 +658,15 @@ impl Game {
             if ok.is_empty() { return; }
             p.combat.worms[ok[self.s.combat.dice(&self.s.world, ok.len() as u32) as usize]].id.clone()
         };
-        for _ in 0..8 {
-            let Some((x, y)) = self.free_spot(cx, cy, 0, 9) else { continue };
-            let e = settle(&mut self.s.world, &p, p.ent(&id), x, y);
+        for _ in 0..12 {
+            let (x, y) = (cx + self.s.combat.dice(&self.s.world, 19) as i32 - 9, cy + self.s.combat.dice(&self.s.world, 19) as i32 - 9);
+            // What the player has built there is broken to make room.
+            let e = p.ent(&id);
+            let (w, h) = (p.ents[e as usize].w, p.ents[e as usize].h);
+            let spots: Vec<(i32, i32)> = (y - 1..y + h + 1).flat_map(|b| (x - 1..x + w + 1).map(move |a| (a, b))).collect();
+            if spots.iter().any(|q| World::ix(q.0, q.1).is_none() || self.s.world.is_water(q.0, q.1) || self.s.world.at(q.0, q.1).map_or(false, |o| matches!(p.ents[o.p as usize].kind, Kind::Nest | Kind::Worm))) { continue; }
+            for q in &spots { if let Some(o) = self.s.world.at(q.0, q.1).filter(|o| self.is_ours(o)) { let o = o.id; self.hurt_entity(o, Harm::Physical, 1_000_000_000_000); } }
+            let e = settle(&mut self.s.world, &p, e, x, y);
             if e != 0 { if nest { self.s.combat.nests.push(e); } else { self.s.combat.worms.push(e); } break; }
         }
     }

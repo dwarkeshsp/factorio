@@ -656,6 +656,7 @@ pub fn all(icons: &[(String, String, u32)]) -> Jobs {
     for k in 0..8 { put(&mut j, format!("decal:{k}"), 1.0, 1.0, 0.6, decal(k)); }
     crate::trains::all(&mut j);
     crate::vehicles::all(&mut j);
+    for (k, w, h, top, s) in crate::circuits::all() { put(&mut j, k, w, h, top, s); }
     crate::nuclear::all(&mut j);
     for (id, kind, c) in icons { if crate::vehicles::ICONS.contains(&id.as_str()) { continue; } if let Some(s) = if id == "land-mine" { Some(crate::weapons::mine(false)) } else { crate::items::look(id, *c) }.or_else(|| item(kind, *c)) { j.push(Job { key: format!("item:{id}"), w: 1.0, h: 1.0, top: 1.0, s, shadow: false, scale: 1.0 }); } }
     j

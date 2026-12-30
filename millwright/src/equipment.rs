@@ -269,7 +269,7 @@ impl Game {
         for o in g.gear.iter_mut() { let q = equip(&p, o.id); if q.kind == "discharge" && o.wait <= 0 && o.energy >= Self::ZAP_KJ * 1000 { o.energy -= Self::ZAP_KJ * 1000; o.wait = 360_000; n += 1; range = range.max(q.range * T); harm += q.damage * 1000; } }
         self.set_grid(of, g);
         if n == 0 { self.say("The discharge defense is still charging"); return; }
-        let harm = harm * (100 + self.s.combat.laser_pct) / 100;
+        let harm = harm * (100 + self.bonus_of("discharge_damage_pct")) / 100;
         let near = |ax: i32, ay: i32| isqrt(((ax - x) as i64).pow(2) + ((ay - y) as i64).pow(2));
         let hit: Vec<(u32, i32, i32)> = self.s.combat.units.iter().filter(|u| u.health > 0 && near(u.x, u.y) <= range as i64).map(|u| (u.id, u.x, u.y)).collect();
         for (u, ux, uy) in hit {

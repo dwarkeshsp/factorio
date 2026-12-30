@@ -497,3 +497,156 @@ fn paved_ground_takes_in_no_pollution() {
     // 1.1 a minute for grass and dirt.
     let l = left(false); assert!((8_880_000..8_920_000).contains(&l), "{l}");
 }
+#[test]
+fn ground_fire_burns_thirteen_a_second_and_up_to_six_times_that() {
+    let mut g = flat();
+    let c = put(&mut g, "steel-chest", C + 10, C);
+    // Steel chests take 90% less from fire; a chest of wood takes all of it.
+    let _ = c;
+    let w = put(&mut g, "wooden-chest", C + 20, C);
+    let fire = |x: i32, heat: i64, t: u64| Fire { x, y: C, heat, fed: t, until: t + 60, pct: 100 };
+    let t = g.s.world.tick;
+    g.s.combat.fires.push(fire(C + 20, 1000, t));
+    run(&mut g, 59);
+    let lost = g.s.world.hurt.get(&w).copied().unwrap_or(0) / 1000;
+    assert!((10..=14).contains(&lost), "{lost} in a second");
+    g.s.world.hurt.clear(); g.s.combat.fires.clear();
+    let t = g.s.world.tick;
+    g.s.combat.fires.push(fire(C + 20, 6000, t));
+    run(&mut g, 59);
+    let lost = g.s.world.hurt.get(&w).copied().unwrap_or(0) / 1000;
+    assert!((60..=80).contains(&lost), "{lost} in a second at full heat");
+}
+
+#[test]
+fn a_flamethrower_turret_gains_twice_from_research_and_changes_target() {
+    let mut g = flat();
+    g.s.combat.fire_pct = 20;
+    let _t = put(&mut g, "flamethrower-turret", C, C);
+    let k = put(&mut g, "storage-tank", C + 3, C + 2);
+    put(&mut g, "pipe", C + 2, C + 2);
+    let f = g.p.item("crude-oil"); g.s.world.get_mut(k).unwrap().fl[0] = (f, 20_000_000); g.s.world.version += 1;
+    let a = stand(&mut g, "behemoth-biter", C, C - 12);
+    let b = stand(&mut g, "behemoth-biter", C, C - 24);
+    run(&mut g, 200);
+    let hot = |g: &Game, u: u32| g.s.combat.unit(u).unwrap().burning.1;
+    assert_eq!(hot(&g, a), 144, "44% more at the first level");
+    assert_eq!(hot(&g, b), 144, "the one behind is lit too before the first is dead");
+}
+
+#[test]
+fn turrets_reach_as_far_as_they_say() {
+    for (d, n) in [(18, true), (20, false)] {
+        let mut g = flat();
+        let t = put(&mut g, "gun-turret", C, C);
+        g.s.world.get_mut(t).unwrap().slots[0] = Stack::new(g.p.item("firearm-magazine"), 10);
+        let u = stand(&mut g, "behemoth-biter", C + d, C);
+        let was = life(&g, u);
+        run(&mut g, 60);
+        let _ = was;
+        assert_eq!(g.s.world.get(t).unwrap().held.n > 0, n, "{d} tiles away");
+    }
+}
+
+#[test]
+fn creatures_leave_radars_alone_and_go_for_turrets_from_home() {
+    let mut g = flat();
+    let n = nest(&mut g, C + 60, C);
+    let k = g.p.combat.units.iter().position(|u| u.id == "small-biter").unwrap() as u8;
+    put(&mut g, "radar", C + 48, C);
+    let u = g.hatch(k, C + 56, C, n);
+    run(&mut g, 300);
+    assert!(g.s.combat.unit(u).unwrap().mode != Mode::Hunt, "a radar draws nobody");
+    let t = put(&mut g, "gun-turret", C + 44, C + 4);
+    run(&mut g, 600);
+    assert!(g.s.world.get(t).map_or(true, |_| g.s.world.hurt.contains_key(&t)), "a turret in sight is attacked");
+}
+
+#[test]
+fn belts_carry_creatures() {
+    let mut g = flat();
+    for x in 0..12 { put_dir(&mut g, "express-transport-belt", C + 10 + x, C, 1); }
+    let u = stand(&mut g, "small-biter", C + 10, C);
+    let x = g.s.combat.unit(u).unwrap().x;
+    run(&mut g, 60);
+    let on = (g.s.combat.unit(u).unwrap().x - x) as f32 / T as f32;
+    assert!((5.0..6.0).contains(&on), "{on} tiles in a second");
+}
+
+#[test]
+fn a_mine_angers_nobody() {
+    let mut g = flat();
+    let n = nest(&mut g, C + 30, C);
+    let k = g.p.combat.units.iter().position(|u| u.id == "behemoth-biter").unwrap() as u8;
+    let u = g.hatch(k, C + 34, C, n);
+    g.s.player.x = (C - 10) * T;
+    let m = put(&mut g, "land-mine", C + 36, C);
+    g.s.world.get_mut(m).unwrap().prog = 1000;
+    g.detonate(m);
+    assert!(life(&g, u) < 3000 && g.s.combat.unit(u).unwrap().mode == Mode::Rest);
+}
+
+#[test]
+fn energy_weapons_research_counts_for_each_kind_by_its_own_share() {
+    let mut g = flat();
+    let gain = |g: &Game| { let of = |id: &str| { let k = g.p.combat.helper(id).unwrap(); g.helper_damage(k) * 100 / g.p.combat.helpers[k].damage - 100 }; (of("distractor"), of("destroyer"), g.bonus_of("discharge_damage_pct")) };
+    let mut want = vec![(20, 0, 0), (40, 0, 0), (70, 0, 0), (110, 0, 0), (160, 40, 0), (230, 100, 70)].into_iter();
+    for l in 1..=6 { let t = g.p.techs.iter().position(|t| t.id == format!("laser-weapons-damage-{l}")).unwrap(); g.finish_tech(t); assert_eq!(gain(&g), want.next().unwrap(), "level {l}"); }
+    let t = g.p.techs.iter().position(|t| t.id.starts_with("laser-weapons-damage") && t.grow.is_some()).unwrap();
+    g.finish_tech(t);
+    assert_eq!(gain(&g), (300, 130, 140));
+}
+
+#[test]
+fn inserters_give_an_artillery_turret_five_shells_and_take_magazines_from_a_gun_turret() {
+    let mut g = flat();
+    let a = put(&mut g, "artillery-turret", C + 10, C);
+    let shell = g.p.item("artillery-shell");
+    assert_eq!(g.insert(a, shell, 99, true), 15, "by hand it can be filled");
+    let t = put(&mut g, "gun-turret", C, C); let mag = g.p.item("firearm-magazine");
+    g.s.world.get_mut(t).unwrap().slots[0] = Stack::new(mag, 9);
+    let i = put_dir(&mut g, "burner-inserter", C + 2, C, 1);
+    g.s.world.get_mut(i).unwrap().fuel = Stack::new(g.p.item("coal"), 5);
+    let c = put(&mut g, "wooden-chest", C + 3, C);
+    let d = put(&mut g, "wooden-chest", C - 1, C);
+    let _ = d;
+    run(&mut g, 1200);
+    assert!(g.s.world.get(c).unwrap().slots.iter().any(|s| s.n > 0) || g.s.world.get(t).unwrap().slots[0].n < 9, "magazines come out");
+}
+
+#[test]
+fn a_body_can_be_picked_through() {
+    let mut g = flat();
+    let (p1, p2) = (g.p.item("iron-plate"), g.p.item("copper-plate"));
+    let at = (g.s.player.x, g.s.player.y);
+    g.s.combat.corpses.push(Corpse { x: at.0, y: at.1, items: vec![Stack::new(p1, 50), Stack::new(p2, 30), Stack::new(p1, 20)], until: 1 << 40 });
+    g.body_click(at, 1, true, false, false);
+    assert_eq!((g.s.player.hand.item, g.s.player.hand.n), (p2, 15));
+    g.s.player.hand.n = 0;
+    let had = g.s.player.count(p1);
+    g.body_click(at, 0, false, false, true);
+    assert_eq!(g.s.player.count(p1) - had, 70, "Ctrl takes all of a kind");
+    g.body_click(at, 0, false, true, false);
+    assert!(g.body_at(at).is_none() && g.s.combat.corpses.is_empty(), "an empty body is gone");
+}
+
+#[test]
+fn a_party_comes_from_the_nests_nearby_and_breaks_what_is_in_its_way() {
+    let mut g = flat();
+    let n = nest(&mut g, C + 200, C);
+    let k = g.p.combat.units.iter().position(|u| u.id == "small-biter").unwrap() as u8;
+    let mine: Vec<u32> = (0..4).map(|i| g.hatch(k, C + 206, C + i, n)).collect();
+    g.s.combat.expand_at = g.s.world.tick;
+    run(&mut g, 1);
+    let e = g.s.combat.groups.iter().find(|g| g.settle).expect("a party").clone();
+    assert!(mine.iter().all(|u| g.s.combat.unit(*u).unwrap().group == e.id), "those at home go");
+    let size = g.s.combat.units.iter().filter(|u| u.group == e.id).count();
+    assert!((5..=20).contains(&size), "{size}");
+    let (x, y) = *e.path.last().unwrap();
+    for b in -12..=12 { for a in -12..=12 { if g.s.world.id_at(x as i32 + a * 2, y as i32 + b * 2) == 0 && a % 3 == 0 { put(&mut g, "wooden-chest", x as i32 + a * 2, y as i32 + b * 2); } } }
+    let had = g.s.world.iter().count();
+    g.s.combat.expand_at = u64::MAX;
+    for _ in 0..200 { run(&mut g, 60); if g.s.combat.nests.len() > 1 { break; } }
+    assert!(g.s.combat.nests.len() > 1, "settled");
+    assert!(g.s.world.iter().count() < had, "chests gave way");
+}

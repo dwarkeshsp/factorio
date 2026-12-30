@@ -12,7 +12,7 @@ Each line is a rule of the real base game (2.0) and where it stands here. "Teste
 - [x] Exchanger: 10 MW, works from 500 degrees, 103 steam of 500 degrees a second, ten steam to one water. Tested.
 - [x] Turbine: 60 steam a second, 5.82 MW from steam of 500 degrees, 1.8 MW from a boiler's. Tested.
 - [x] Centrifuge: ore, reprocessing, enrichment and nuclear fuel; products by chance. Tested.
-- [ ] Reactor and turbine windows show the state to circuit networks (with circuit networks).
+- [x] Reactors, heat pipes and exchangers have circuit network settings (circuits.md).
 
 ## Uranium
 - [x] One acid to one ore, none for what productivity adds; not by hand or burner drill. Tested.

@@ -32,7 +32,7 @@ impl Game {
     }
     pub fn helper(&self, id: u32) -> Option<&Helper> { self.s.combat.helpers.iter().find(|h| h.id == id) }
     /// Damage of a shot after research.
-    pub fn helper_damage(&self, k: usize) -> i64 { let q = &self.p.combat.helpers[k]; let c = &self.s.combat; q.damage * (100 + if q.harm == Harm::Physical { c.bullet_pct } else { c.laser_pct }) / 100 }
+    pub fn helper_damage(&self, k: usize) -> i64 { let q = &self.p.combat.helpers[k]; let c = &self.s.combat; q.damage * (100 + match q.harm { Harm::Physical => c.bullet_pct, Harm::Electric => self.bonus_of("destroyer_damage_pct"), _ => c.laser_pct }) / 100 }
 
     pub fn helpers_tick(&mut self) {
         if self.s.combat.helpers.is_empty() { return; }

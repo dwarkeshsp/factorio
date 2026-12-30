@@ -53,7 +53,7 @@ impl Game {
         if t % 8 == 0 {
             let shell = self.p.combat.shell_item;
             for s in self.s.combat.shots.iter().filter(|s| s.what.is_some() && s.what == shell).map(|s| { let k = (t - s.start) as i64; let n = (s.land - s.start).max(1) as i64; (s.from.0 as i64 + (s.to.0 - s.from.0) as i64 * k / n, s.from.1 as i64 + (s.to.1 - s.from.1) as i64 * k / n) }).collect::<Vec<_>>() {
-                for (a, b) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (0, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] { self.s.world.chart_one(s.0 as i32 / (32 * T) + a, s.1 as i32 / (32 * T) + b); }
+                self.s.world.chart_one((s.0 as i32).div_euclid(32 * T), (s.1 as i32).div_euclid(32 * T));
             }
         }
         // A turret keeps its barrel in `phase`, `prog` and `cursor`; `setup.auto` stops it from finding targets

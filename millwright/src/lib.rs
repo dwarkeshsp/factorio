@@ -4,6 +4,8 @@ pub mod artillery;
 pub mod alerts;
 pub mod belts;
 pub mod circuits;
+pub mod circuit_draw;
+pub mod circuit_view;
 pub mod combat;
 pub mod combat_view;
 pub mod creatures;

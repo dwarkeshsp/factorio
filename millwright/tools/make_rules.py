@@ -262,7 +262,7 @@ t('flamethrower', 'Flamethrower', ['flammables'] + MIL, ['flamethrower-turret'],
 levels('refined-flammables', 'Refined flammables', ['fire_damage_pct'], 1, [(100, 30, 'RGM', ['flamethrower'], 20), (200, 30, 'RGM', [], 20), (300, 60, 'RGMB', C, 20)])
 t('laser', 'Laser', ['battery'] + C, [], n=100, sec=30, packs='RGB')
 t('laser-turret', 'Laser turret', ['laser'] + MIL, ['laser-turret'], n=150, sec=30, packs='RGMB')
-levels('laser-weapons-damage', 'Laser weapons damage', ['laser_damage_pct'], 1, [(100, 30, 'RGMB', ['laser'] + MIL, 20), (200, 30, 'RGMB', [], 20), (300, 60, 'RGMB', [], 30), (400, 60, 'RGMB', [], 40), (500, 60, 'RGMBY', U, 50), (600, 60, 'RGMBY', [], 70)])
+levels('laser-weapons-damage', 'Energy weapons damage', ['laser_damage_pct'], 1, [(100, 30, 'RGMB', ['laser'] + MIL, 20), (200, 30, 'RGMB', [], 20), (300, 60, 'RGMB', [], 30), (400, 60, 'RGMB', [], 40), (500, 60, 'RGMBY', U, 50), (600, 60, 'RGMBY', [], 70)])
 levels('laser-shooting-speed', 'Laser shooting speed', ['laser_speed_pct'], 1, [(50, 30, 'RGMB', ['laser'] + MIL, 10), (100, 30, 'RGMB', [], 20), (200, 60, 'RGMB', [], 30), (200, 60, 'RGMB', [], 30), (200, 60, 'RGMBY', U, 40), (350, 60, 'RGMBY', [], 40), (450, 60, 'RGMBY', [], 50)])
 
 # ---- robots ----

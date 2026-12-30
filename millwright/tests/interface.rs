@@ -880,3 +880,24 @@ fn q_over_what_is_worn_leaves_the_hand_empty() {
     key(&mut s, "q");
     assert_eq!(s.g.s.player.hand.get(), None);
 }
+
+#[test]
+fn a_grenade_goes_with_the_right_button_and_a_body_opens_with_the_left() {
+    let mut s = field();
+    let i = s.g.p.item("grenade"); let p = s.g.p.clone(); s.g.s.player.add(&p, i, 20);
+    hold(&mut s, "grenade");
+    let n = s.g.s.player.hand.n;
+    let q = (8, 0);
+    click(&mut s, &[], "left", q.0, q.1);
+    assert_eq!(s.g.s.player.hand.n, n, "the left button throws nothing");
+    click(&mut s, &[], "right", q.0, q.1);
+    assert_eq!(s.g.s.player.hand.n, n - 1);
+    s.run(120);
+    s.g.put_hand_away();
+    let iron = s.g.p.item("iron-plate");
+    let (x, y) = (s.g.s.player.x + 2 * T, s.g.s.player.y);
+    s.g.s.combat.corpses.push(millwright::combat::Corpse { x, y, items: vec![Stack::new(iron, 40)], until: 1 << 40 });
+    let q = (2, 0);
+    click(&mut s, &[], "left", q.0, q.1);
+    assert!(matches!(s.ui.open, Open::Body(..)), "{:?}", s.ui.open);
+}

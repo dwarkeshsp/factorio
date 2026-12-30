@@ -52,12 +52,29 @@ impl Signals {
     pub fn get(&self, s: Sig) -> i32 { self.0.binary_search_by_key(&s, |x| x.0).map_or(0, |i| self.0[i].1) }
     pub fn add(&mut self, s: Sig, n: i32) {
         if n == 0 || s.logic() { return; }
+        if self.0.last().map_or(true, |x| x.0 < s) { if self.0.capacity() == 0 { self.0.reserve(16); } self.0.push((s, n)); return; }
         match self.0.binary_search_by_key(&s, |x| x.0) {
             Ok(i) => { let v = self.0[i].1.wrapping_add(n); if v == 0 { self.0.remove(i); } else { self.0[i].1 = v; } }
             Err(i) => self.0.insert(i, (s, n)),
         }
     }
-    pub fn merge(&mut self, o: &Signals) { if self.0.is_empty() { self.0 = o.0.clone(); } else { for x in &o.0 { self.add(x.0, x.1); } } }
+    pub fn merge(&mut self, o: &Signals) {
+        if self.0.is_empty() { self.0.clone_from(&o.0); return; }
+        // A few more are put in one by one, and a long list in one pass over both.
+        if o.0.len() * 4 < self.0.len() { for x in &o.0 { self.add(x.0, x.1); } return; }
+        let (a, b) = (std::mem::take(&mut self.0), &o.0);
+        let mut v = Vec::with_capacity(a.len() + b.len());
+        let (mut i, mut j) = (0, 0);
+        while i < a.len() && j < b.len() {
+            match a[i].0.cmp(&b[j].0) {
+                std::cmp::Ordering::Less => { v.push(a[i]); i += 1; }
+                std::cmp::Ordering::Greater => { v.push(b[j]); j += 1; }
+                std::cmp::Ordering::Equal => { let n = a[i].1.wrapping_add(b[j].1); if n != 0 { v.push((a[i].0, n)); } i += 1; j += 1; }
+            }
+        }
+        v.extend_from_slice(&a[i..]); v.extend_from_slice(&b[j..]);
+        self.0 = v;
+    }
     pub fn plus(&self, o: &Signals) -> Signals { let mut s = self.clone(); s.merge(o); s }
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
     /// The signals in the order of the game's lists.
@@ -323,7 +340,7 @@ impl Circuit {
         let q = &p.ents[e as usize];
         let part = match q.kind {
             Kind::Combinator => match q.id.split('-').next() { Some("arithmetic") => Part::Arith(Arith::default()), Some("decider") => Part::Decide(Decide::default()), Some("selector") => Part::Selector(Selector::default()), _ => Part::Constant { on: true, groups: vec![Group::default()] } },
-            Kind::Lamp => Part::Lamp(Lamp::default()), Kind::Speaker => Part::Speaker(Speaker::default()), Kind::Panel => Part::Panel(Panel::default()), Kind::Switch => Part::Switch { on: true }, _ => Part::None,
+            Kind::Lamp => Part::Lamp(Lamp::default()), Kind::Speaker => Part::Speaker(Speaker::default()), Kind::Panel => Part::Panel(Panel::default()), Kind::Switch => Part::Switch { on: false }, _ => Part::None,
         };
         Circuit { ops: rows(p, e).iter().filter(|r| r.on).map(|r| (r.op, r.sig.map(Sig::virt))).collect(), part, enable: q.kind == Kind::Speaker, mode: (q.kind == Kind::Belt || q.kind == Kind::Inserter) as u8, ..Default::default() }
     }
@@ -412,7 +429,7 @@ pub struct Memory {
 }
 /// Values on the networks after the last tick. Worked out again whenever the layout changes, so it is not saved.
 #[derive(Default)]
-pub struct Live { pub version: u64, pub nets: Vec<Signals>, /** By entity: switched off by a condition. */ pub off: Vec<bool>, /** The same by robots' network contents. */ stock: Vec<Option<Signals>> }
+pub struct Live { pub version: u64, pub nets: Vec<Signals>, /** Networks that carry what they carried a tick ago, and combinators that worked then: those need not work it out again. */ same: Vec<bool>, worked: std::collections::BTreeSet<u32>, /** By entity: switched off by a condition. */ pub off: Vec<bool>, /** The same by robots' network contents. */ stock: Vec<Option<Signals>> }
 
 /// The colors that color signals stand for, in the order in which a lamp looks for them.
 pub const HUES: [(&str, [u8; 3]); 9] = [("red", [255, 32, 24]), ("green", [40, 230, 60]), ("blue", [50, 90, 255]), ("yellow", [255, 220, 30]), ("pink", [255, 60, 220]), ("cyan", [40, 230, 240]), ("white", [255, 255, 255]), ("grey", [140, 140, 140]), ("black", [30, 30, 30])];
@@ -566,6 +583,7 @@ impl Game {
         if self.live.version != self.layout.version { self.circuits_add_up(); }
         for (id, i) in std::mem::take(&mut self.s.world.entered) { if self.s.world.get(id).and_then(|e| e.setup.circuit.as_ref()).map_or(false, |c| c.mode == 0) { self.pulse(id, Op::Contents, Some(Sig::Item(i)), 1); } }
         let mut sent = BTreeMap::new();
+        let (mut before, mut worked) = (std::mem::take(&mut self.s.circuits.sent), std::collections::BTreeSet::new());
         for id in self.layout.web.users.clone() {
             let Some(e) = self.s.world.get(id) else { continue };
             let k = self.p.ents[e.p as usize].kind;
@@ -574,10 +592,14 @@ impl Game {
             let q = &self.p.ents[e.p as usize];
             let n = self.layout.net.get(id as usize).copied().unwrap_or(-1);
             if q.power > 0 && (n < 0 || sat.get(n as usize).map_or(true, |s| *s == 0)) { continue; }
-            let o = self.combine(id);
+            let steady = self.live.worked.contains(&id) && !matches!(e.setup.circuit.as_deref().map(|c| &c.part), Some(Part::Selector(s)) if matches!(s.mode, Select::Random | Select::Time))
+                && self.layout.web.at.get(&id).map_or(true, |at| at[..2].iter().all(|k| *k < 0 || self.live.same.get(*k as usize) == Some(&true)));
+            let o = if steady { before.remove(&id).unwrap_or_default() } else { self.combine(id) };
+            worked.insert(id);
             if !o.is_empty() { sent.insert(id, o); }
         }
         self.s.circuits.sent = sent;
+        self.live.worked = worked;
         self.s.circuits.picks.retain(|id, _| self.layout.web.users.binary_search(id).is_ok());
         self.s.circuits.sensed.retain(|id| self.layout.web.at.contains_key(id));
         self.s.circuits.sounding.retain(|id, _| self.layout.web.users.binary_search(id).is_ok());
@@ -591,13 +613,15 @@ impl Game {
             let Some(e) = self.s.world.get(*id) else { continue };
             let k = self.p.ents[e.p as usize].kind;
             if k == Kind::Pole { continue; }
-            let (out, to) = if k == Kind::Combinator { (self.s.circuits.sent.get(id).cloned().unwrap_or_default(), if two_sided(&self.p, e.p) { 2 } else { 0 }) } else { (self.tells(e, &mut patches), 0) };
+            let told; let (out, to) = if k == Kind::Combinator { (self.s.circuits.sent.get(id).unwrap_or(&NOTHING), if two_sided(&self.p, e.p) { 2 } else { 0 }) } else { told = self.tells(e, &mut patches); (&told, 0) };
             if out.is_empty() { continue; }
-            for n in &at[to..to + 2] { if *n >= 0 { nets[*n as usize].merge(&out); } }
+            for n in &at[to..to + 2] { if *n >= 0 { nets[*n as usize].merge(out); } }
         }
         patches.retain(|id, _| self.layout.web.at.contains_key(id));
         self.s.circuits.patches = patches;
         for (id, s, n) in &self.s.circuits.pulses { if let Some(at) = self.layout.web.at.get(id) { for k in &at[..2] { if *k >= 0 { nets[*k as usize].add(*s, *n); } } } }
+        let known = self.live.version == self.layout.version && self.live.nets.len() == nets.len();
+        self.live.same = if known { nets.iter().zip(&self.live.nets).map(|(a, b)| a == b).collect() } else { self.live.worked.clear(); vec![false; nets.len()] };
         self.live.nets = nets;
         self.live.version = self.layout.version;
     }
@@ -741,6 +765,42 @@ impl Game {
     }
     /// Alerts that speakers raise now: the speaker, its picture and its text.
     pub fn speaker_alerts(&self) -> Vec<(u32, Option<Sig>, String, bool)> { self.s.circuits.sounding.keys().filter_map(|id| { let e = self.s.world.get(*id)?; match &e.setup.circuit.as_deref()?.part { Part::Speaker(k) if k.alert => Some((*id, k.icon, k.text.clone(), k.on_map)), _ => None } }).collect() }
+    // ---- groups shared with requests ----
+
+    /// Everything a named group of constants holds, or a group of requests of that name.
+    pub fn group_rows(&self, name: &str) -> Option<Vec<Option<(Sig, i32)>>> {
+        if name.is_empty() { return None; }
+        let own = self.s.world.iter().find_map(|e| match e.setup.circuit.as_deref().map(|c| &c.part) { Some(Part::Constant { groups, .. }) => groups.iter().find(|s| s.name == name).map(|s| s.rows.clone()), _ => None });
+        own.or_else(|| self.groups().get(name).map(|l| l.iter().map(|a| Some((Sig::Item(a.item), a.min as i32))).collect()))
+    }
+    /// The named groups of constant combinators, as requests: what stands for no item asks for nothing.
+    pub fn constant_groups(&self) -> Vec<(String, Vec<crate::personal::Ask>)> {
+        self.s.world.iter().filter_map(|e| match e.setup.circuit.as_deref().map(|c| &c.part) { Some(Part::Constant { groups, .. }) => Some(groups), _ => None }).flatten().filter(|s| !s.name.is_empty()).map(|s| (s.name.clone(), self.asks_of(&s.rows, &[]))).collect()
+    }
+    fn asks_of(&self, rows: &[Option<(Sig, i32)>], was: &[crate::personal::Ask]) -> Vec<crate::personal::Ask> {
+        rows.iter().flatten().filter_map(|r| r.0.item().filter(|i| r.1 >= 0 && !self.p.fluid(*i)).map(|i| crate::personal::Ask { item: i, min: r.1 as u32, max: was.iter().find(|a| a.item == i).and_then(|a| a.max) })).collect()
+    }
+    /// A named group of a constant combinator changed: all others of that name follow.
+    pub fn share_group(&mut self, s: &Group) {
+        self.each_constant(|g| if g.name == s.name { g.rows = s.rows.clone(); });
+        let was = self.s.player.logi.sections.iter().chain(self.s.world.iter().flat_map(|e| &e.setup.groups)).find(|x| x.name == s.name).map(|x| x.asks.clone());
+        if let Some(was) = was { let asks = self.asks_of(&s.rows, &was); self.sync(&crate::personal::Section { name: s.name.clone(), on: true, asks }); }
+    }
+    /// A named group of requests changed: constants of that name keep what is no item and take the rest.
+    pub fn constants_follow(&mut self, name: &str, asks: &[crate::personal::Ask]) {
+        let p = self.p.clone();
+        self.each_constant(|g| if g.name == name {
+            let own = |s: Sig| s.item().map_or(true, |i| p.fluid(i));
+            let same = g.rows.iter().flatten().filter(|r| !own(r.0) && r.1 >= 0).map(|r| (r.0, r.1)).eq(asks.iter().map(|a| (Sig::Item(a.item), a.min as i32)));
+            if !same { g.rows.retain(|r| r.map_or(false, |r| own(r.0))); g.rows.splice(0..0, asks.iter().map(|a| Some((Sig::Item(a.item), a.min as i32)))); }
+        });
+    }
+    /// Settings that arrive with a blueprint use the groups of this game where the names are known here.
+    pub fn adopt_constants(&self, s: &mut Setup) { if let Some(Part::Constant { groups, .. }) = s.circuit.as_deref_mut().map(|c| &mut c.part) { for g in groups { if let Some(r) = self.group_rows(&g.name) { g.rows = r; } } } }
+    fn each_constant(&mut self, mut f: impl FnMut(&mut Group)) {
+        let ids: Vec<u32> = self.s.world.iter().filter(|e| matches!(e.setup.circuit.as_deref().map(|c| &c.part), Some(Part::Constant { .. }))).map(|e| e.id).collect();
+        for id in ids { if let Some(Part::Constant { groups, .. }) = self.s.world.get_mut(id).unwrap().setup.circuit.as_deref_mut().map(|c| &mut c.part) { for g in groups { f(g); } } self.circuits_changed(id); }
+    }
     /// What a display panel shows now, if anything.
     pub fn shown(&self, e: &Ent) -> Option<(Option<Sig>, String)> {
         let c = e.setup.circuit.as_deref()?;
