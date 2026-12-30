@@ -402,8 +402,9 @@ impl Game {
                     if let Some((x, y)) = self.free_spot(cx, cy, 4, 9) { self.hatch(kind as u8, x, y, id); }
                 }
             }
-            // Whoever can be paid for from the pollution eaten joins an attack.
-            let ready = ready.get(&id).into_iter().flatten().filter_map(|k| self.s.combat.units.binary_search_by_key(k, |u| u.id).ok()).find(|i| p.combat.units[self.s.combat.units[*i].kind as usize].cost * UNIT <= fed);
+            // The one that has waited longest joins an attack once it can be paid for from the pollution eaten. Taking whoever is
+            // cheapest would send only small creatures and leave the others at home.
+            let ready = ready.get(&id).into_iter().flatten().filter_map(|k| self.s.combat.units.binary_search_by_key(k, |u| u.id).ok()).next().filter(|i| p.combat.units[self.s.combat.units[*i].kind as usize].cost * UNIT <= fed);
             if let Some(i) = ready {
                 if let Some(g) = self.muster(cx, cy) {
                     let cost = p.combat.units[self.s.combat.units[i].kind as usize].cost * UNIT;
