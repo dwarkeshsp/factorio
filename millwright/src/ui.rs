@@ -43,7 +43,7 @@ pub enum Act {
     Car(crate::vehicle_view::Part),
     /// The shelves of a window with more on them than fits, and how many rows they can be scrolled.
     Shelf(i32),
-    Pin(usize), TagIcon, TagGone, Net(usize), NetShow, Pedia(crate::pedia::Topic), PediaTree(usize),
+    Pin(usize), Layer(usize), TagIcon, TagGone, Net(usize), NetShow, Pedia(crate::pedia::Topic), PediaTree(usize),
 }
 pub enum Elem {
     Panel { r: R, title: String },
@@ -109,7 +109,7 @@ pub struct More {
     /// The middle of the view while looking from afar, in world units.
     pub far: Option<(i32, i32)>, /** The map instead of the world itself. */ pub chart: bool, /** The switches for alerts are shown; the place the next click on an alert goes to. */ pub alerts: bool, pub next_alert: usize, pub keys: [bool; 4],
     /// Windows that were open before, and those gone back from; the tag being dragged and from where; the network shown; and how far the small map is zoomed in (-1: out).
-    pub trail: Vec<Open>, pub ahead: Vec<Open>, pub dragged: Option<(u32, (i32, i32))>, pub net: Option<usize>, pub small: i32, /** Rows the shelves of a window are scrolled down. */ pub shelf: i32,
+    pub trail: Vec<Open>, pub ahead: Vec<Open>, pub dragged: Option<(u32, (i32, i32))>, pub net: Option<usize>, pub small: i32, /** The plan whose window is open. */ pub ghost: Option<u32>, /** Layers the map leaves out, a bit each. */ pub layers_off: u32, /** Rows the shelves of a window are scrolled down. */ pub shelf: i32,
     pub folder: Option<usize>, pub planner: Option<usize>, pub sure: Option<usize>,
     /// Left out of the blueprint being set up; its questions are shown instead of its parts.
     pub no_tiles: bool, pub no_mods: bool, pub params: bool,
@@ -303,7 +303,7 @@ impl Ui {
         c.push(Elem::Portrait { r: R::new(lx, y + 44, 104, 104), id });
         let on_belt = q.kind == Kind::Splitter;
         c.push(Elem::Box { r: R::new(lx + 118, y + 49, 9, 9), c: if e.status.bad() || e.status == Status::Marked { BAD } else if on_belt || (q.kind == Kind::TrainStop && g.net.stop_at.contains_key(&id) && !g.off(id)) || e.status == Status::Working || matches!(q.kind, Kind::Pipe | Kind::PipeGround) || (q.kind == Kind::Tank && crate::layout::joined(&g.s.world, p, e, 0)) { GOOD } else { rgb(0xd9a52f) } });
-        let said = if on_belt { "Working".into() } else if matches!(q.kind, Kind::Pipe | Kind::PipeGround) { "All the pipes joined here hold".into() } else { g.status_text(e) };
+        let said = if id == crate::standin::STANDIN { "Only planned so far".into() } else if on_belt { "Working".into() } else if matches!(q.kind, Kind::Pipe | Kind::PipeGround) { "All the pipes joined here hold".into() } else { g.status_text(e) };
         let mut fy = y + 44;
         for t in crate::windows::wrap(&said, 36) { c.push(Elem::Label { x: lx + 134, y: fy, size: 13, bold: true, text: t, c: TEXT }); fy += 17; }
         fy += 7;
@@ -622,6 +622,7 @@ impl Ui {
         }
         if right { if !g.minable(ax, ay) { g.say(if World::ix(ax.div_euclid(T), ay.div_euclid(T)).map_or(false, |i| g.s.world.ore[i].n > 0 && g.s.world.ore[i].item == g.p.uranium) { "Uranium ore can't be mined by hand: it takes an electric mining drill and sulfuric acid" } else { "Nothing to mine there" }); } g.s.player.right = true; return; }
         if g.use_hand() { return; }
+        if id == 0 && !building && self.open_ghost(g, (ax.div_euclid(T), ay.div_euclid(T))) { return; }
         if g.paving().is_some() { g.s.player.left = true; g.drag_build(); return; }
         if building && g.upgrade_too_far() { g.say("Too far away to build: walk closer"); return; }
         if building && (id == 0 || g.ghost_problem().is_none() || !kind.map_or(false, openable)) { g.s.player.left = true; g.s.player.last_built = None; g.build(false); return; }
@@ -687,6 +688,7 @@ impl Ui {
             Act::Only(i) => if let Some(k) = self.only.iter().position(|x| *x == i) { self.only.remove(k); } else { self.only.push(i); },
             Act::AllLines => self.only.clear(),
             Act::Shelf(most) => { if let Some((r, _)) = self.scene(g).iter().filter_map(|e| e.target()).find(|t| matches!(t.1, Act::Shelf(_))) { if self.mouse.0 >= r.x + r.w - 13 { self.more.shelf = ((self.mouse.1 - r.y) * (most + 1) / r.h.max(1)).clamp(0, most); } } }
+            Act::Layer(k) => self.more.layers_off ^= 1 << k,
             Act::Pin(k) => self.pin_click(g, k, right),
             Act::TagIcon => if let Open::Tag(i) = self.open { if right { if let Some(t) = g.s.player.notes.tags.get_mut(&i) { t.icon = None; } } else { self.pick = Some(Pick::Tag); self.search.clear(); } },
             Act::TagGone => if let Open::Tag(i) = self.open { g.s.player.notes.tags.remove(&i); self.show(Open::None); },
@@ -772,6 +774,7 @@ impl Ui {
     }
 
     fn entity_slot(&mut self, g: &mut Game, id: u32, r: SlotRef, right: bool) {
+        if self.on_ghost() { return self.ghost_slot(g, r); }
         let p = g.p.clone();
         if !g.in_reach(id) { g.say("Too far away to reach"); return; }
         if let SlotRef::Mod(i) = r {
@@ -786,7 +789,7 @@ impl Ui {
         let here = *s;
         g.s.player.tool = Tool::None;
         let some = |n: u32| if right { (n + 1) / 2 } else { n };
-        if self.ctrl { for t in e.slots.iter_mut().chain(e.out.iter_mut()) { if t.n > 0 && (here.n == 0 || t.item == here.item) { let k = g.s.player.stow(&p, t.some(some(t.n))); t.n -= k; } } return; }
+        if self.ctrl { for t in e.slots.iter_mut().chain(e.out.iter_mut()).chain([&mut e.fuel]) { if t.n > 0 && (here.n == 0 || t.item == here.item) { let k = g.s.player.stow(&p, t.some(some(t.n))); t.n -= k; } } return; }
         if here.n > 0 && self.shift { let k = g.s.player.stow(&p, here.some(some(here.n))); s.n -= k; return; }
         let h = g.s.player.hand;
         if h.n == 0 { if here.n > 0 { let k = if right { (here.n + 1) / 2 } else { here.n }; s.n -= k; g.s.player.hand = here.some(k); } return; }
@@ -972,7 +975,7 @@ impl Ui {
                 else if g.car_in_hand().is_some() { g.s.player.rail.turn ^= 1; }
                 else if g.s.player.hand.get().map_or(false, |i| g.make(i).is_some()) { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; }
                 else if g.ghost().is_some() { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; g.turn_line(); }
-                else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && self.touch(g, id) { g.rotate_entity(id, self.shift); } else { self.turn(g, |_, d, f| ((d + by) % 4, f)); } }
+                else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && self.touch(g, id) { let back = self.shift; g.turning(id, |g| g.rotate_entity(id, back)); } else { self.turn(g, |_, d, f| ((d + by) % 4, f)); } }
             }
             d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => {
                 let i = ((d.as_bytes()[0] - b'0') as usize + 9) % 10;
@@ -994,7 +997,8 @@ impl Ui {
         let p = g.p.clone();
         if let Some((i, o)) = g.s.player.plans.ghost_at(x, y) { let q = &p.ents[o.p as usize]; if turns(q.kind) && q.w == q.h { let o = g.s.player.plans.ghosts.get_mut(&i).unwrap(); (o.dir, o.flip) = f(o.p, o.dir, o.flip); } return; }
         let id = g.s.world.id_at(x, y);
-        if let Some(e) = g.s.world.get(id) { let to = f(e.p, e.dir, e.flip); if to != (e.dir, e.flip) && self.touch(g, id) { let was = e.dir; for _ in 0..3 { if g.s.world.get(id).unwrap().dir != to.0 { g.rotate_entity(id, false); } } let e = g.s.world.get_mut(id).unwrap(); if e.dir == to.0 && e.flip != to.1 { e.flip = to.1; g.s.world.version += 1; } else if e.dir != to.0 { e.dir = was; } } }
+        let near = self.touch(g, id);
+        g.turning(id, |g| if let Some(e) = g.s.world.get(id) { let to = f(e.p, e.dir, e.flip); if to != (e.dir, e.flip) && near { let was = e.dir; for _ in 0..3 { if g.s.world.get(id).unwrap().dir != to.0 { g.rotate_entity(id, false); } } let e = g.s.world.get_mut(id).unwrap(); if e.dir == to.0 && e.flip != to.1 { e.flip = to.1; g.s.world.version += 1; } else if e.dir != to.0 { e.dir = was; } } });
     }
     /// Q: put away what is carried, or take one like whatever is under the pointer.
     fn pipette(&mut self, g: &mut Game) {
@@ -1019,6 +1023,9 @@ impl Ui {
         // Over ore: the best drill carried.
         if World::ix(x, y).map_or(false, |i| g.s.world.ore[i].n > 0) {
             let best = (0..p.items.len()).filter(|i| p.items[*i].place.map_or(false, |e| p.ents[e as usize].kind == Kind::Drill) && g.s.player.count(*i as Id) > 0).max_by_key(|i| p.ents[p.items[*i].place.unwrap() as usize].speed_pm);
+            // Failing that a plan of the fastest known.
+            let known = |i: usize| p.recipe_for(i as Id).map_or(false, |r| g.s.research.enabled[r]);
+            let best = best.or_else(|| (0..p.items.len()).filter(|i| p.items[*i].place.map_or(false, |e| p.ents[e as usize].kind == Kind::Drill) && known(*i)).max_by_key(|i| p.ents[p.items[*i].place.unwrap() as usize].speed_pm));
             if let Some(i) = best { self.take(g, Link::Item(i as Id), false); }
         }
     }
@@ -1029,6 +1036,7 @@ impl Ui {
         // Also when a silo launched by itself.
         if self.won == 0 && g.s.stats.rockets > 0 { self.won = g.s.world.tick; }
         if self.won > 0 && g.s.world.tick == self.won + 300 { self.show(Open::Victory); }
+        if self.more.ghost.is_some() && g.s.world.get(crate::standin::STANDIN).is_none() { self.more.ghost = None; }
         if let Open::Entity(id) | Open::Power(id) = self.open { if g.s.world.get(id).is_none() || !self.touch(g, id) { self.show(Open::None); } }
         if self.afar() { let k = self.more.keys; self.pan_view((k[3] as i32 - k[1] as i32) * 14, (k[0] as i32 - k[2] as i32) * 14); }
         // Back at the starting point after death, the view goes along.

@@ -182,11 +182,35 @@ impl Ui {
 /// The tags, over the map and under every window.
 pub fn draw(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     if !ui.more.chart { return; }
+    // What machines make, once they are big enough to show it.
+    if ui.layer(crate::standin::RECIPES) && ui.map_zoom >= 5 { let z = ui.map_zoom; for e in g.s.world.iter() { if let Some(r) = e.recipe { let (x, y) = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); if x > -20 && y > -20 && x < ui.w + 20 && y < ui.h + 20 { let k = z * 2; let s = sp.icon(&g.p, g.p.recipes[r as usize].item, k); cv.blit(&s, x - k / 2, y - k / 2); } } } }
+    if !ui.layer(crate::standin::TAGS) { return; }
     for (i, t) in &g.s.player.notes.tags {
         let (x, y) = match ui.more.dragged { Some((k, _)) if k == *i => ui.mouse, _ => ui.to_screen(g, t.x, t.y) };
         if x < -200 || y < -20 || x > ui.w + 20 || y > ui.h + 20 { continue; }
         cv.rect(x - 12, y - 12, 24, 24, rgb(0x14181c)); cv.frame(x - 12, y - 12, 24, 24, 1, rgb(0xffd75a));
         if let Some(k) = t.icon { let s = sp.icon(&g.p, k, 20); cv.blit(&s, x - 10, y - 10); } else { cv.rect(x - 3, y - 3, 6, 6, rgb(0xffd75a)); }
         if !t.text.is_empty() { cv.text_o(x + 17, y - 8, &t.text, 13, TEXT); }
+    }
+}
+
+/// Layers of the map that are drawn over the land: the reach of poles with their wires, and of turrets.
+pub fn layers(cv: &mut Canvas, g: &Game, ui: &Ui) {
+    let z = ui.map_zoom;
+    let on = |x: i32, y: i32, r: i32| x > -r && y > -r && x < ui.w + r && y < ui.h + r;
+    let (power, guns) = (ui.layer(crate::standin::POWER), ui.layer(crate::standin::TURRETS));
+    let r = &g.p.combat;
+    for e in g.s.world.iter() {
+        let q = &g.p.ents[e.p as usize];
+        if q.kind == Kind::Pole && power {
+            let (x, y) = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2);
+            if !on(x, y, 40 * z) { continue; }
+            let k = q.supply * z; cv.rect(x - k / 2, y - k / 2, k, k, [110, 170, 235, 26]);
+            for w in &e.wires { if *w > e.id { if let Some(o) = g.s.world.get(*w) { let b = ui.to_screen(g, o.cx2() * T / 2, o.cy2() * T / 2); cv.line(x as f32, y as f32, b.0 as f32, b.1 as f32, 1.2, [232, 150, 70, 210]); } } }
+        }
+        let far = match q.kind { Kind::Turret => r.turret.range, Kind::Laser => r.laser.range, Kind::Flame => r.flame.range, _ => continue };
+        if !guns { continue; }
+        let (x, y) = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2);
+        if on(x, y, far * z) { crate::combat_view::ring(cv, x as f32, y as f32, (far * z) as f32, 1.0, [255, 110, 90, 120]); }
     }
 }

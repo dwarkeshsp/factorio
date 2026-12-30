@@ -195,6 +195,18 @@ pub fn about(g: &Game, item: Id, act: Act) -> Vec<(Option<Id>, String, C)> {
         if rec.smelt { lines.push((None, "Smelted in a furnace".into(), SOFT)); }
     }
     if let Some(r) = recipe { let rec = &p.recipes[r]; if rec.products.len() > 1 || !rec.chances.is_empty() { for (i, n) in &rec.products { let c = rec.made.iter().position(|m| m.0 == *i).and_then(|k| rec.chances.get(k)).filter(|c| **c < 10_000); lines.push((Some(*i), format!("makes {} {}{}", n, p.items[*i as usize].name.to_lowercase(), c.map_or(String::new(), |c| format!(" in {}% of runs", crate::pedia::hundredths(*c)))), TEXT)); } } }
+    if let (Some(r), Act::Recipe(_) | Act::Pick(_) | Act::Look(_) | Act::Quick(_)) = (recipe, act) {
+        let rec = &p.recipes[r];
+        let (all, t) = crate::standin::raw(p, r);
+        if all.len() != rec.ingr.len() || all.iter().any(|q| !rec.ingr.contains(&(q.0, (q.1 / 1000) as u32))) {
+            let n = |k: i64| if k % 1000 == 0 { (k / 1000).to_string() } else { format!("{}.{}", k / 1000, k % 1000 / 100) };
+            let mut line = String::new();
+            for (i, k) in &all { let w = format!("{} {}", n(*k), p.items[*i as usize].name.to_lowercase()); if !line.is_empty() && line.len() + w.len() > 46 { lines.push((None, std::mem::take(&mut line) + ",", SOFT)); } line = if !line.is_empty() { line + ", " + &w } else if lines.last().map_or(false, |l| l.1.starts_with("In all: ") || l.1.starts_with("   ")) { format!("   {w}") } else { format!("In all: {w}") }; }
+            lines.push((None, format!("{line}; {} s", n(t / 60)), SOFT));
+        }
+        let by: Vec<String> = p.ents.iter().enumerate().filter(|(e, b)| b.item.is_some() && p.makes(*e as Id, r)).map(|(_, b)| b.name.to_lowercase()).collect();
+        if !rec.hand && !by.is_empty() { lines.push((None, format!("Made in: {}", by.join(", ")), SOFT)); }
+    }
     if let Some(m) = it.module { for (n, t) in [(m.speed, "speed"), (m.power, "energy use"), (m.productivity, "productivity"), (m.pollution, "pollution")] { if n != 0 { lines.push((None, format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t), TEXT)); } } }
     if it.module.map_or(false, |m| m.productivity > 0) { lines.push((None, "Only for intermediate products, and not in beacons".into(), SOFT)); }
     for t in crate::vehicle_view::about(g, item) { lines.push((None, t, SOFT)); }

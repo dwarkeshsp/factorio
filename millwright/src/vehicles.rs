@@ -382,7 +382,7 @@ impl Game {
     fn drag(&self, x: i32, y: i32) -> i64 {
         let (tx, ty) = (x.div_euclid(T), y.div_euclid(T));
         if let Some(i) = self.s.world.floor.get(&(tx, ty)) { return if self.p.items[*i as usize].floor >= 140 { 80 } else { 110 }; }
-        match crate::ground::surface(self.s.world.seed, tx, ty) { 3 => 180, 2 => 140, _ => 160 }
+        match crate::ground::surface(self.s.world.seed, &self.p.terms, tx, ty) { 3 => 180, 2 => 140, _ => 160 }
     }
 
     pub fn vehicles_tick(&mut self) {

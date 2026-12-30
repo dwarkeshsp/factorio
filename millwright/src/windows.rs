@@ -203,7 +203,7 @@ impl Ui {
             }
             None => { label(v, b.x + 8, b.y + 5, 12, true, SOFT, "No research selected"); label(v, b.x + 8, b.y + 24, 11, false, SOFT, "Press T for technologies"); }
         }
-        self.pins(g, v);
+        self.pins(g, v); self.layer_switches(v);
         // For someone who has read nothing.
         if g.s.world.tick < 36_000 && self.open == Open::None && !self.afar() { label(v, 12, 8, 13, true, rgb(0xffe9b0), "Esc: list of all controls"); }
     }

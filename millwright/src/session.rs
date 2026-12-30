@@ -51,7 +51,7 @@ impl Session {
     }
     /// Ticks of play so far.
     pub fn now(&self) -> u64 { self.g.s.world.tick - self.start }
-    pub fn tick(&mut self) { self.ui.aim(&mut self.g); self.g.tick(); self.ui.tidy(&self.g); scenario::step(self); if self.now() % 3600 == 0 { let k = self.score.now(&self.g); self.score.by_minute.push(k); } }
+    pub fn tick(&mut self) { self.ui.aim(&mut self.g); self.g.tick(); self.ui.keep_ghost(&mut self.g); self.ui.tidy(&self.g); scenario::step(self); if self.now() % 3600 == 0 { let k = self.score.now(&self.g); self.score.by_minute.push(k); } }
     pub fn run(&mut self, ticks: u32) { for _ in 0..ticks { self.tick(); } }
     pub fn event(&mut self, e: &Event) {
         let now = self.now();
@@ -69,6 +69,7 @@ impl Session {
             Event::Scroll { up } => { ui.scroll(g, *up); ui.aim(g); }
             Event::Wait { ticks } => self.run(*ticks),
         }
+        self.ui.keep_ghost(&mut self.g);
     }
     pub fn frame(&mut self) -> &[u8] { self.g.refresh(); self.ui.aim(&mut self.g); draw(&mut self.cv, &mut self.sp, &self.g, &self.ui); scenario::notices(&mut self.cv, &self.shifts, self.g.s.world.tick - self.start); &self.cv.px }
     pub fn save(&mut self) -> String {

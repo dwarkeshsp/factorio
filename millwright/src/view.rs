@@ -393,14 +393,16 @@ fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
 }
 pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let q = ui.to_world(g, m); (q.0.div_euclid(T), q.1.div_euclid(T)) }
 fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
-    for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
-    crate::robot_view::map(cv, g, ui);
+    let smog = ui.layer(crate::standin::POLLUTION);
+    for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, if smog || !g.s.world.is_charted(t.0, t.1) { map_color(g, t.0, t.1) } else { plain_color(g, t.0, t.1) }); } cv.dot(x, y, last.1); } }
+    if ui.layer(crate::standin::ROBOTS) { crate::robot_view::map(cv, g, ui); }
     { let z = ui.map_zoom; crate::train_view::on_map(cv, g, &|x, y| ui.to_screen(g, x, y), z, z >= 2, g.helm().and_then(|c| g.car_at(c)).map(|x| x.0.id)); }
     crate::ordnance_view::map(cv, g, ui);
     crate::vehicle_view::map(cv, g, ui);
     let z = ui.map_zoom;
+    crate::keys::layers(cv, g, ui);
     let (cx, cy) = ui.to_screen(g, g.s.player.x, g.s.player.y);
-    for (t, c, s) in combat_view::dots(g).into_iter().chain(crate::alerts::dots(g, Some(ui))) { let (x, y) = ui.to_screen(g, t.0 * T + T / 2, t.1 * T + T / 2); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
+    for (t, c, s) in combat_view::dots(g).into_iter().chain(if ui.layer(crate::standin::TROUBLE) { crate::alerts::dots(g, Some(ui)) } else { vec![] }) { let (x, y) = ui.to_screen(g, t.0 * T + T / 2, t.1 * T + T / 2); let k = s.max(z); cv.rect(x - k / 2, y - k / 2, k, k, c); }
     cv.rect(cx - 5, cy - 5, 11, 11, EDGE); cv.rect(cx - 3, cy - 3, 7, 7, rgb(0xffffff));
     cv.text_o(cx + 9, cy - 8, "You", 12, TEXT);
     let t = map_tile(g, ui, ui.mouse);
@@ -426,8 +428,8 @@ fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
         let smog = g.s.combat.smog(t.0, t.1) / crate::combat::UNIT;
         if smog > 0 { s += &format!(".  Pollution {smog}"); }
         let tw = cv.text_width(&s, 13, true);
-        let by = if g.s.player.tool == crate::plans::Tool::None { 16 } else { 48 };
-        let (x, y) = ((ui.mouse.0 + by).min(ui.w - tw - 16), (ui.mouse.1 + 16).min(ui.h - 40));
+        let off = if g.s.player.hand.n > 0 || g.s.player.tool != crate::plans::Tool::None { 48 } else { 16 };
+        let (x, y) = ((ui.mouse.0 + off).min(ui.w - tw - 16), (ui.mouse.1 + 16).min(ui.h - 40));
         cv.rect(x - 6, y - 4, tw + 12, 26, a(PANEL, 235)); cv.text(x, y, &s, 13, true, TEXT);
     }
 }
