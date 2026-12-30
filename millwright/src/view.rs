@@ -50,7 +50,7 @@ pub fn draw(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     interface(cv, sp, g, ui, &scene);
 }
 
-fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
+pub fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let z = ui.scale();
     let (p, w) = (&*g.p, &g.s.world);
     let (x0, y0) = ui.to_world(g, (0, 0));
@@ -141,7 +141,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     }).collect();
     for (e, j) in &arms { let (sx, sy) = at(e.x, e.y); let g = j.map(|q| (sx as f32 + (0.5 + q.0 + q.2 * art::SUN.0) * u, sy as f32 + (0.5 + q.1 + q.2 * art::SUN.1) * u)); for i in 0..2 { cv.cast_line(g[i].0, g[i].1, g[i + 1].0, g[i + 1].1, 0.13 * u, 110); } }
     let pic = sp.person(g.s.player.face % 8, if g.s.player.walking { (w.tick / 3 % 8) as u8 } else { 9 }, z);
-    let feet = (ui.w / 2 - z / 2, ui.h / 2 - z / 2);
+    let feet = { let c = ui.to_screen(g, g.s.player.x, g.s.player.y); (c.0 - z / 2, c.1 - z / 2) };
     let mut walkers = combat_view::walkers(sp, g, ui);
     if g.s.player.down.is_none() { walkers.push((g.s.player.y, pic, feet.0, feet.1)); }
     walkers.sort_by_key(|k| k.0);
@@ -191,17 +191,19 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if Game::BACK - e.cursor > Game::RISE { continue; }
         let t = (Game::BACK - e.cursor) as f32 / 60.0;
         let (sx, sy) = at(e.x + 3, e.y + 3);
-        if let Some(s) = pack::load("rocket", z) { cv.blit(&s.0, sx, sy - (t * t * 0.14 * u) as i32); }
+        if ui.eye.is_some() { exhaust(cv, sx as f32, sy as f32, u, t); }
+        if let Some(s) = pack::load("rocket", z) { cv.blit(&s.0, sx, sy - (if ui.eye.is_some() { climb(t) } else { t * t * 0.14 } * u) as i32); }
     }
     crate::robot_view::flying(cv, sp, g, ui);
-    let dark = darkness(w.tick);
+    let dark = darkness(w.tick) * ui.eye.map_or(100, |e| e.3) / 100;
     if dark > 0 {
-        let mut lights = vec![(ui.w as f32 / 2.0, ui.h as f32 / 2.0, 9.0 * u, 0.75)];
+        let mut lights = vec![(feet.0 as f32 + u / 2.0, feet.1 as f32 + u / 2.0, 9.0 * u, 0.75)];
         for e in &list { let q = &p.ents[e.p as usize]; let c = ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2); let on = e.status == Status::Working || e.status == Status::LowPower;
             let l = match q.kind { Kind::Furnace | Kind::Boiler => (3.2, 0.6), Kind::Lab => (3.6, 0.5), Kind::Lamp => (6.5, 0.95), Kind::Assembler | Kind::Drill | Kind::Pumpjack | Kind::Silo => (2.6, 0.22), _ => continue };
             if on { lights.push((c.0 as f32, c.1 as f32, l.0 * u, l.1)); } }
         cv.night(dark, &lights);
     }
+    if ui.eye.is_some() { return; }
     // What each machine makes, and what is wrong with it.
     for e in &list {
         let q = &p.ents[e.p as usize];
@@ -285,6 +287,31 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         } else { let (x, y) = (wx.div_euclid(T), wy.div_euclid(T)); if World::ix(x, y).map_or(false, |i| w.ore[i].n > 0) { let near = g.dist_to(x * T + T / 2, y * T + T / 2) * 10 <= p.character.resource_reach_x10 * T; mark(cv, x, y, 1, 1, if near { rgb(0xffe27a) } else { rgb(0xff7a6a) }); } }
     }
     if g.s.player.mining.is_some() { let k = (g.s.player.mine_prog * 60 / g.mine_need().max(1)) as i32; let (x, y) = (ui.w / 2 - 30, ui.h / 2 + z / 2 + 4); cv.rect(x - 1, y - 1, 62, 8, EDGE); cv.rect(x, y, k, 6, rgb(0xffe27a)); }
+}
+/// A soft round patch of colour.
+fn blob(cv: &mut Canvas, x: f32, y: f32, r: f32, c: C) {
+    for j in (y - r) as i32..=(y + r) as i32 { for i in (x - r) as i32..=(x + r) as i32 {
+        let d = ((i as f32 - x).powi(2) + (j as f32 - y).powi(2)) / (r * r); if d < 1.0 { cv.dot(i, j, a(c, (c[3] as f32 * (1.0 - d) * (1.0 - d * 0.5)) as u8)); }
+    } }
+}
+/// How far up the screen a rocket is on film, in tiles: as in the game at first, then faster, so that it leaves the picture.
+fn climb(t: f32) -> f32 { t * t * 0.14 + t.powi(4) * 0.0009 }
+/// Smoke and flame under a rising rocket, for films only: the game itself shows the rocket alone. `t` is in seconds.
+fn exhaust(cv: &mut Canvas, sx: f32, sy: f32, u: f32, t: f32) {
+    let tail = |t: f32| sy + (1.5 - 3.0 * art::RISE) * u - climb(t) * u;
+    let r = |k: i32, m: i32| (hash(97, k, m) % 1000) as f32 / 500.0 - 1.0;
+    let x = sx + 1.5 * u;
+    // Smoke rolls out from the silo at first, then hangs along the way the rocket has come.
+    for k in 0..(t.min(6.0) * 18.0) as i32 { let age = t - k as f32 / 18.0; if age > 7.0 { continue; } let a0 = r(k, 1) * 3.1416; let d = (1.0 - (-age * 0.7).exp()) * (8.0 + 3.5 * r(k, 2)) * u; let g = (188.0 + 26.0 * r(k, 3)) as u8;
+        blob(cv, x + a0.cos() * d, sy + 1.4 * u + a0.sin() * d * 0.62 - age * 0.25 * u, (1.3 + age * 0.75) * u, [g, g - 4, g - 10, (125.0 * (1.0 - age / 7.0)) as u8]); }
+    for k in 0..(t * 10.0) as i32 { let from = k as f32 / 10.0; let age = t - from; if age > 6.0 { continue; } let g = (196.0 + 24.0 * r(k, 5)) as u8;
+        blob(cv, x + r(k, 6) * (0.25 + age * 0.35) * u, tail(from) + (1.6 + age * 0.3) * u, (0.8 + age * 0.5) * u, [g, g - 4, g - 9, (120.0 * (1.0 - age / 6.0)) as u8]); }
+    let on = (t * 3.0).min(1.0); let y = tail(t);
+    let n = (t * 60.0) as i32 / 2;
+    blob(cv, x, y + 1.2 * u, 5.5 * u * on, [255, 176, 84, 80]);
+    for k in 0..26 { let h = k as f32 / 26.0; let len = (5.0 + 0.7 * r(n, 9)) * u * on; let w = (0.8 * (1.0 - h * 0.75) + 0.07 * r(n, 20 + k)) * u;
+        let c = if h < 0.3 { [255, 246, 214, 230] } else if h < 0.6 { [255, 206, 104, 170] } else { [250, 132, 48, 110] };
+        blob(cv, x + r(n, 60 + k) * 0.07 * u, y + h * len, w.max(1.0), c); }
 }
 /// Signs at a machine's pipe openings: an arrow in or out, with the fluid that belongs there.
 fn signs(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, e: &Ent, at: &dyn Fn(i32, i32) -> (i32, i32), z: i32) {

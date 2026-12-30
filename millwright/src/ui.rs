@@ -104,6 +104,8 @@ pub struct Ui {
     #[serde(default)] pub asking: Option<usize>,
     /// Everything in the text box is selected, so the next letter replaces it.
     #[serde(default)] pub all: bool,
+    /// A camera of its own, for films: the middle of the picture in world units, pixels a tile, and how much of the night shows, in percent. Never part of a game.
+    #[serde(skip)] pub eye: Option<(i32, i32, i32, u32)>,
     /// The technology window's scroll bar being dragged: down, or across.
     pub bar: Option<bool>,
     /// The technology card the button went down on, and where: a drag from there moves the tree, a click chooses the card.
@@ -124,11 +126,12 @@ pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Pad | Kind::F
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
         Ui { w, h, open: Open::None, mouse: (w / 2, h / 2), shift: false, ctrl: false, zoom: 5, alt: true, alt_down: false, alt_used: false, tech: 0, tech_pan: (0, 0), map_zoom: 3, map_pan: (0, 0), panning: None,
-            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, rows: [0, 0], won: 0, asking: None, all: false, bar: None, card: None }
+            pick: None, field: None, search: String::new(), tab: 0, stat_tab: 0, span: 1, only: vec![], off: (0, 0), moving: None, bars: [0, 1], bar_menu: None, select: None, sweep: None, draft: None, draft_of: None, limiting: false, rows: [0, 0], won: 0, asking: None, all: false, eye: None, bar: None, card: None }
     }
-    pub fn scale(&self) -> i32 { ZOOMS[self.zoom] }
-    pub fn to_world(&self, g: &Game, m: (i32, i32)) -> (i32, i32) { let z = self.scale(); (g.s.player.x + (m.0 - self.w / 2) * T / z, g.s.player.y + (m.1 - self.h / 2) * T / z) }
-    pub fn to_screen(&self, g: &Game, x: i32, y: i32) -> (i32, i32) { let z = self.scale(); (self.w / 2 + ((x - g.s.player.x) * z).div_euclid(T), self.h / 2 + ((y - g.s.player.y) * z).div_euclid(T)) }
+    pub fn scale(&self) -> i32 { self.eye.map_or(ZOOMS[self.zoom], |e| e.2) }
+    fn middle(&self, g: &Game) -> (i32, i32) { self.eye.map_or((g.s.player.x, g.s.player.y), |e| (e.0, e.1)) }
+    pub fn to_world(&self, g: &Game, m: (i32, i32)) -> (i32, i32) { let (z, c) = (self.scale(), self.middle(g)); (c.0 + (m.0 - self.w / 2) * T / z, c.1 + (m.1 - self.h / 2) * T / z) }
+    pub fn to_screen(&self, g: &Game, x: i32, y: i32) -> (i32, i32) { let (z, c) = (self.scale(), self.middle(g)); (self.w / 2 + ((x - c.0) * z).div_euclid(T), self.h / 2 + ((y - c.1) * z).div_euclid(T)) }
 
     // ---- what is on the screen ----
 

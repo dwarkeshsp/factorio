@@ -25,7 +25,7 @@ pub enum Event {
 #[derive(Serialize, Deserialize)]
 struct Save { rules: String, state: State, ui: Ui, #[serde(default)] shifts: Vec<Shift>, #[serde(default)] score: Score }
 
-pub struct Session { pub g: Game, pub ui: Ui, pub cv: Canvas, sp: Sprites, pub rules: String, pub shifts: Vec<Shift>, pub score: Score }
+pub struct Session { pub g: Game, pub ui: Ui, pub cv: Canvas, sp: Sprites, pub rules: String, pub shifts: Vec<Shift>, pub score: Score, /** Shown the game after every tick, to film it. It can only look. */ pub tap: Option<Box<dyn FnMut(&Game)>> }
 
 fn which(b: &str) -> Mouse { match b { "right" => Mouse::Right, "middle" => Mouse::Middle, _ => Mouse::Left } }
 
@@ -33,11 +33,11 @@ impl Session {
     pub fn new(rules: &str, seed: u64) -> Result<Session, String> {
         let p = Protos::parse(rules)?;
         let score = Score::new(&p);
-        Ok(Session { g: Game::new(p, seed), ui: Ui::new(W, H), cv: Canvas::new(W, H), sp: Sprites::default(), rules: rules.to_string(), shifts: vec![], score })
+        Ok(Session { g: Game::new(p, seed), ui: Ui::new(W, H), cv: Canvas::new(W, H), sp: Sprites::default(), rules: rules.to_string(), shifts: vec![], score, tap: None })
     }
     /// A new game with a plan: a prepared world, shifts to come, or both.
     pub fn planned(rules: &str, seed: u64, plan: &str) -> Result<Session, String> { let mut s = Session::new(rules, seed)?; scenario::begin(&mut s, plan)?; s.score.begin(&s.g); Ok(s) }
-    pub fn tick(&mut self) { self.ui.aim(&mut self.g); self.g.tick(); self.ui.tidy(&self.g); scenario::step(self); if self.g.s.world.tick % 3600 == 0 { let k = self.score.now(&self.g); self.score.by_minute.push(k); } }
+    pub fn tick(&mut self) { self.ui.aim(&mut self.g); self.g.tick(); self.ui.tidy(&self.g); scenario::step(self); if self.g.s.world.tick % 3600 == 0 { let k = self.score.now(&self.g); self.score.by_minute.push(k); } if let Some(f) = &mut self.tap { f(&self.g); } }
     pub fn run(&mut self, ticks: u32) { for _ in 0..ticks { self.tick(); } }
     pub fn event(&mut self, e: &Event) {
         let (g, ui) = (&mut self.g, &mut self.ui);
@@ -64,7 +64,7 @@ impl Session {
     pub fn load(text: &str) -> Result<Session, String> {
         let s: Save = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let p = Protos::parse(&s.rules)?;
-        Ok(Session { g: Game::from_state(p, s.state), ui: s.ui, cv: Canvas::new(W, H), sp: Sprites::default(), rules: s.rules, shifts: s.shifts, score: s.score })
+        Ok(Session { g: Game::from_state(p, s.state), ui: s.ui, cv: Canvas::new(W, H), sp: Sprites::default(), rules: s.rules, shifts: s.shifts, score: s.score, tap: None })
     }
     /// What a harness records and a player never sees.
     pub fn report(&self) -> serde_json::Value {
