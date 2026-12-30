@@ -150,7 +150,7 @@ def lessons(out, player, cfg):
     out = Path(out)
     s = json.loads((out / "summary.json").read_text())
     player.recall(out / "chat.jsonl", out / "frames")
-    text, usd, tokens = player.write_notes(prompts.lessons(s["score"], s["report"]["score_by_minute"], bool(cfg["plan"])))
+    text, usd, tokens = player.write_notes(prompts.lessons(s["score"], s["report"]["score_by_minute"], inherits(out / "plan.json")))
     if not text:
         raise SystemExit("the model wrote nothing")
     (out / "lessons.md").write_text(text)
@@ -158,10 +158,16 @@ def lessons(out, player, cfg):
     return text
 
 
+def inherits(plan):
+    """Does this plan hand the player a factory? One for an empty map only says whether anything attacks, or what changes."""
+    p = json.loads(Path(plan).read_text()) if plan and Path(plan).exists() else {}
+    return bool(p.get("setup") or p.get("from"))
+
+
 def told(out, cfg):
     """What the player of this folder's game is told at the start."""
     before, handover = ((Path(out) / f).read_text() if (Path(out) / f).exists() else None for f in ("before.md", "handover.md"))
-    return prompts.system(cfg["minutes"], cfg["speed"], bool(cfg["plan"]), before, handover)
+    return prompts.system(cfg["minutes"], cfg["speed"], inherits(Path(out) / "plan.json"), before, handover)
 
 
 def cut(events, ticks):
@@ -231,7 +237,7 @@ def main():
     before = (Path(a.after) / "lessons.md").read_text() if a.after else None
     handover = Path(a.handover).read_text() if a.handover else None
     if a.model:
-        player = make(a.model, prompts.system(a.minutes, a.speed, bool(a.plan), before, handover), effort=a.effort)
+        player = make(a.model, prompts.system(a.minutes, a.speed, inherits(a.plan), before, handover), effort=a.effort)
     else:
         player = Script(json.loads(Path(a.script).read_text()), a.think)
     s = play(a.out, player, cfg, a.rules, a.plan, before, handover)

@@ -193,3 +193,9 @@ def test_lessons_reach_the_next_game(tmp_path):
     assert "You scored 0 points" in ask.sent[0]["messages"][-1]["content"] and ask.sent[0]["messages"][:-1] == fake.sent[-1]["messages"] + ask.sent[0]["messages"][-3:-1]
     run.play(tmp_path / "b", Script([]), cfg, before=(tmp_path / "a" / "lessons.md").read_text())
     assert "note to self" in run.told(tmp_path / "b", cfg) and "played this game before" not in run.told(tmp_path / "a", cfg)
+
+
+def test_only_a_plan_with_a_factory_speaks_of_one():
+    plans = Path(__file__).parents[2] / "data" / "plans"
+    assert [run.inherits(plans / f"{x}.json") for x in ("empty-calm", "empty", "blue-1", "hand-321")] == [False, False, True, True]
+    assert not run.inherits(None)
