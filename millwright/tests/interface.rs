@@ -322,7 +322,7 @@ fn graphs_count_what_was_made_and_used() {
 #[test]
 fn every_window_draws_and_escape_leads_to_the_controls() {
     let mut s = field();
-    for k in ["e", "e", "t", "t", "p", "p", "b", "b", "m", "tab", "escape", "escape"] { key(&mut s, k); s.frame(); }
+    for k in ["e", "e", "t", "t", "p", "p", "b", "b", "m", "m", "tab", "escape", "escape"] { key(&mut s, k); s.frame(); }
     assert_eq!(s.ui.open, Open::None);
     ev(&mut s, r#"[{"t":"key_down","key":"escape"}]"#);
     assert_eq!(s.ui.open, Open::Help);

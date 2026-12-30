@@ -759,9 +759,9 @@ impl Ui {
                 let (dx, dy) = match k { "up" => (0, 1), "down" => (0, -1), "left" => (1, 0), "right" => (-1, 0), "pageup" => (0, 6), "pagedown" => (0, -6), "home" => (99, 99), _ => (0, -99) };
                 match self.open { Open::Stats | Open::Power(_) => { let i = self.list_side(); self.move_list(g, i, -dy); } Open::Tech => self.move_tree(&g.p, dx * 95, dy * 84), Open::Map => { self.map_pan.0 += dx * 60 * T / self.map_zoom; self.map_pan.1 += dy * 60 * T / self.map_zoom; } _ => {} }
             }
-            "m" | "tab" => self.shortcut(g, Glyph::Map, false),
+            "m" => self.shortcut(g, Glyph::Map, false),
             "space" => g.s.player.trigger = Some(self.shift),
-            "c" => g.next_gun(),
+            "tab" | "c" => g.next_gun(),
             "f" => { g.s.player.picking = true; g.pick_ground(); }
             "z" => g.drop_one(),
             "x" => self.bars.swap(0, 1),
