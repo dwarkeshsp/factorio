@@ -265,7 +265,8 @@ impl World {
             let far = isqrt(((x - c) as i64).pow(2) + ((y - c) as i64).pow(2)) as i32;
             let l = isqrt(((x - lake.0) as i64).pow(2) + ((y - lake.1) as i64).pow(2)) as i32;
             let wob = noise(seed ^ 11, ax, ay, 9) * 8 / 1024;
-            w.water[i] = (l + wob < 21 && wet) || (far > 95 && wet && if kind == 1 { noise(seed ^ 8, ax, ay, (64 * wide_water / 100).max(8)) + noise(seed ^ 6, ax, ay, 13) / 8 > 760 - more_water * 45 } else { noise(seed ^ 5, ax, ay, 38 * wide_water / 100) + noise(seed ^ 6, ax, ay, (13 * wide_water / 100).max(3)) / 4 > dry })
+            // There is a lake at the start even where there is no other water.
+            w.water[i] = l + wob < 21 || (far > 95 && wet && if kind == 1 { noise(seed ^ 8, ax, ay, (64 * wide_water / 100).max(8)) + noise(seed ^ 6, ax, ay, 13) / 8 > 760 - more_water * 45 } else { noise(seed ^ 5, ax, ay, 38 * wide_water / 100) + noise(seed ^ 6, ax, ay, (13 * wide_water / 100).max(3)) / 4 > dry })
                 || kind == 2 && far + noise(seed ^ 9, ax, ay, 60) / 10 > 420 || high > 0 && (2 * (y - c) + 1).abs() > high || across > 0 && (2 * (x - c) + 1).abs() > across;
         } }
         let ores = [(p.item("iron-ore"), 1, 34, 14, 420u32), (p.item("copper-ore"), 2, 40, 12, 380), (p.item("coal"), 3, 38, 12, 380), (p.item("stone"), 4, 44, 9, 300)];
@@ -317,6 +318,16 @@ impl World {
             }
         } } }
         crate::terrain::raise(&mut w, p);
+        // The ship the player came in lies near the start, with a few things worth taking in it and around it.
+        if let (Some(ship), Some(bit)) = (p.ents.iter().position(|q| q.id == "crash-ship"), p.ents.iter().position(|q| q.id == "crash-debris")) {
+            let mut lay = |e: usize, x: i32, y: i32, item: &str, n: u32| {
+                let q = &p.ents[e];
+                let free = (y..y + q.h).all(|b| (x..x + q.w).all(|a| World::ix(a, b).map_or(false, |i| !w.water[i] && w.grid[i] == 0 && w.ore[i].n == 0)));
+                if let (true, Some(i)) = (free, p.find_item(item)) { let id = w.place_raw(p, e as Id, x, y, 0); w.get_mut(id).unwrap().slots[0] = Stack::new(i, n); }
+            };
+            lay(ship, c - 13, c - 11, "firearm-magazine", 8);
+            for (k, (x, y)) in [(-17, -7), (-7, -14), (-16, -14), (-20, -12)].into_iter().enumerate() { lay(bit, c + x, c + y, "iron-plate", 2 + k as u32 % 2); }
+        }
         let (stand, thick) = (24 * t.get("trees.scale") as i32 / 100, t.steps("trees.coverage") * 70);
         let woods = t.get("trees.coverage") > 0;
         let (tree, rock) = (p.ent("tree"), p.ent("rock"));
@@ -438,7 +449,7 @@ impl World {
         }).collect();
         near.sort();
         let mut linked: Vec<u32> = vec![];
-        for (_, o) in near { if linked.len() < WIRES && self.get(o).unwrap().wires.len() < WIRES && !self.get(o).unwrap().wires.iter().any(|k| linked.contains(k)) { linked.push(o); } }
+        for (_, o) in near { if linked.len() < WIRES && !self.get(o).unwrap().wires.iter().any(|k| linked.contains(k)) { linked.push(o); } }
         linked
     }
     /// Connect a new pole to the poles in reach.

@@ -154,7 +154,7 @@ e('pumpjack', 'pumpjack', 3, 3, .5, rate=10, power_w=90000, modules=2)
 e('stone-furnace', 'furnace', 2, 2, speed_pm=1000, power_w=90000, burner=True, crafts=['smelt']); e('steel-furnace', 'furnace', 2, 2, speed_pm=2000, power_w=90000, burner=True, crafts=['smelt']); e('electric-furnace', 'furnace', 3, 3, speed_pm=2000, power_w=180000, drain_w=6000, modules=2, crafts=['smelt'])
 e('assembling-machine-1', 'assembler', 3, 3, speed_pm=500, power_w=75000, drain_w=2500, crafts=['craft', 'assemble']); e('assembling-machine-2', 'assembler', 3, 3, speed_pm=750, power_w=150000, drain_w=5000, modules=2, crafts=['craft', 'assemble', 'mix']); e('assembling-machine-3', 'assembler', 3, 3, speed_pm=1250, power_w=375000, drain_w=12500, modules=4, crafts=['craft', 'assemble', 'mix'])
 e('oil-refinery', 'assembler', 5, 5, speed_pm=1000, power_w=420000, drain_w=14000, modules=3, crafts=['oil']); e('chemical-plant', 'assembler', 3, 3, .1, speed_pm=1000, power_w=210000, drain_w=7000, modules=3, crafts=['chem'])
-e('lab', 'lab', 3, 3, speed_pm=1000, power_w=60000, modules=2); e('beacon', 'beacon', 3, 3, .2, power_w=0, drain_w=480000, modules=2, area=9); e('rocket-silo', 'silo', 9, 9, 1, speed_pm=1000, power_w=4000000, drain_w=133000, modules=4, crafts=['rocket']); e('cargo-landing-pad', 'pad', 8, 8, 1, slots=80)
+e('lab', 'lab', 3, 3, speed_pm=1000, power_w=60000, modules=2); e('beacon', 'beacon', 3, 3, .2, power_w=0, drain_w=480000, modules=2, area=9); e('rocket-silo', 'silo', 9, 9, 1, speed_pm=1000, power_w=4000000, drain_w=133000, modules=4, crafts=['rocket']); e('cargo-landing-pad', 'pad', 8, 8, 1, slots=80, logistic='passive')
 e('stone-wall', 'wall', 1, 1); e('gun-turret', 'turret', 2, 2, .5); e('laser-turret', 'laser', 2, 2, .5, power_w=1200000, drain_w=24000, store_kj=801); e('flamethrower-turret', 'flame', 2, 3, .5, fluid=100); e('radar', 'radar', 3, 3, .1, power_w=300000)
 e('tree', 'tree', 1, 1, .55, drops={'wood': 4}); e('rock', 'rock', 2, 2, 2, drops={'stone': 20})
 
@@ -284,6 +284,8 @@ e('roboport', 'roboport', 4, 4, .1, slots=7, supply=50, area=110, power_w=210000
 full_rules.add(it, things, r, e, t, T, I, [(x['id'], x['name'], x['color']) for x in I if x.get('fluid')])
 # `drops_more`: up to so many more of each, different from rock to rock.
 e('dead-tree', 'tree', 1, 1, .5, drops={'wood': 2}); e('huge-rock', 'rock', 3, 3, 3, drops={'stone': 24, 'coal': 24}, drops_more=26)
+# The ship the player came in, and pieces of it: they hold a few things, and mining them gives nothing more.
+e('crash-ship', 'chest', 5, 4, 2, slots=5); e('crash-debris', 'chest', 2, 2, 1, slots=3)
 
 
 def dump(L): return '[\n' + ',\n'.join('  ' + json.dumps(x) for x in L) + '\n ]'

@@ -81,7 +81,7 @@ impl Game {
         let mut linked: Vec<(i32, i32)> = g.ties.iter().filter(|t| t.hue == Hue::Copper).map(|t| (t.x, t.y)).collect();
         let mut out = vec![];
         for (_, q, others) in near {
-            if not.contains(&q) || linked.contains(&q) || linked.len() >= WIRES || others.len() >= WIRES || others.iter().any(|k| linked.contains(k)) { continue; }
+            if not.contains(&q) || linked.contains(&q) || linked.len() >= WIRES || others.iter().any(|k| linked.contains(k)) { continue; }
             linked.push(q); out.push(Tie { hue: Hue::Copper, from: 0, into: 0, x: q.0, y: q.1, fixed: false });
         }
         out

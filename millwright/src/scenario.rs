@@ -29,6 +29,8 @@ enum Step {
     Stand { x: i32, y: i32 },
     /// Put the land around a tile on the map.
     Chart { x: i32, y: i32 },
+    /// What lies in the dead body at this tile goes into steel chests beside it, and the body is gone: nobody who takes over should have to look for one.
+    Unpack { x: i32, y: i32 },
     /// Let the factory run.
     Run { ticks: u32 },
     /// Forget what was made so far, so that scores count only what happens in play.
@@ -82,8 +84,8 @@ const EVERY: u64 = 30;
 fn id_of(g: &Game, s: &str) -> Result<Id, String> { g.p.find_item(s).ok_or(format!("no item {s}")) }
 
 pub fn begin(s: &mut Session, text: &str) -> Result<(), String> { lay_out(s, text, false) }
-/// A plan for a game that somebody else played up to now. What was made in it so far does not count.
-pub fn take_over(s: &mut Session, text: &str) -> Result<(), String> { forget(&mut s.g); lay_out(s, text, true) }
+/// A plan for a game that somebody else played up to now. What was made in it so far does not count, and nobody begins it dead.
+pub fn take_over(s: &mut Session, text: &str) -> Result<(), String> { forget(&mut s.g); lay_out(s, text, true)?; if s.g.s.player.down.is_some() { s.g.rise(); s.g.messages.clear(); } Ok(()) }
 
 fn lay_out(s: &mut Session, text: &str, lived_in: bool) -> Result<(), String> {
     let plan: Plan = serde_json::from_str(text).map_err(|e| format!("plan: {e}"))?;
@@ -146,6 +148,23 @@ fn prepare(s: &mut Session, step: Step) -> Result<(), String> {
         }
         Step::Stand { x, y } => { g.s.player.x = x * T + T / 2; g.s.player.y = y * T + T / 2; g.s.world.start = (x, y); g.s.world.chart(x, y); }
         Step::Chart { x, y } => g.s.world.chart(x, y),
+        Step::Unpack { x, y } => {
+            let k = g.s.combat.corpses.iter().position(|c| (c.x / T - x).abs() < 2 && (c.y / T - y).abs() < 2).ok_or(format!("no body at ({x}, {y})"))?;
+            let mut items = g.s.combat.corpses.remove(k).items;
+            items.retain(|s| s.n > 0);
+            items.sort_by_key(|s| s.item);
+            let chest = p.ents.iter().position(|e| e.id == "steel-chest").ok_or("no steel chest")? as Id;
+            let mut spots: Vec<(i32, i32)> = (-8..=8).flat_map(|b| (-8..=8).map(move |a| (x + a, y + b))).collect();
+            spots.sort_by_key(|(a, b)| ((a - x).pow(2) + (b - y).pow(2), *b, *a));
+            for (a, b) in spots {
+                if items.is_empty() { break; }
+                if g.s.world.blocked(&p, chest, a, b, 0).is_some() || g.s.player.plans.ghost_at(a, b).is_some() { continue; }
+                let n = g.s.world.place_raw(&p, chest, a, b, 0);
+                for s in items.iter_mut() { s.n -= g.insert(n, s.item, s.n, true); }
+                items.retain(|s| s.n > 0);
+            }
+            if !items.is_empty() { return Err(format!("no room for chests around ({x}, {y})")); }
+        }
         Step::Run { ticks } => for _ in 0..ticks { g.tick(); },
         Step::ResetStats => { forget(g); g.s.world.tick = 0; }
     }

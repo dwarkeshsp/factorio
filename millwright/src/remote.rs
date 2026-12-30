@@ -20,6 +20,8 @@ impl Ui {
     pub fn afar(&self) -> bool { self.more.far.is_some() }
     /// Can this be opened, set and turned: within reach, or from afar where it can be seen.
     pub fn touch(&self, g: &Game, id: u32) -> bool { if !self.afar() { return g.in_reach(id); } g.s.world.get(id).map_or(false, |e| g.s.world.in_sight(e.x, e.y)) }
+    /// Buildings can be turned at any distance, as long as they are in sight.
+    pub fn seen(&self, g: &Game, id: u32) -> bool { g.s.world.get(id).map_or(false, |e| g.s.world.in_sight(e.x, e.y)) || self.touch(g, id) }
     /// Go and look at a place, as it is if it can be seen, else on the map.
     pub fn look_at(&mut self, g: &Game, x: i32, y: i32) {
         if g.s.world.in_sight(x.div_euclid(T), y.div_euclid(T)) { self.zoom = self.zoom.max(NEAR + 1); self.more.chart = false; } else { self.more.chart = true; self.map_zoom = CHART / 2; }

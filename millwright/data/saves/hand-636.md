@@ -4,7 +4,7 @@ Places are tiles east (+) or west (-), and south (+) or north (-), of where I st
 
 ## Where things stand
 - Everything the rocket needs has just been researched. No silo stands yet, and I have picked no place for it. It needs 9 by 9 clear tiles and power.
-- I have just died, and what I carried lies at about (-49, 46). Fetch it first: 1,000 concrete, 500 processing units, 354 steel, 838 iron plates, 108 electric engines, 208 batteries, 8 laser turrets, guns and armor.
+- What I carried is in two steel chests at about (-50, 46): 1,000 concrete, 500 processing units, 354 steel, 840 iron plates, 208 batteries, 108 electric engines, 8 laser turrets, guns and armor.
 - The silo takes 1,000 steel, 1,000 concrete, 200 processing units, 200 electric engines and 100 pipes. Steel is what is short.
 - After the silo come 100 rocket parts (10 low density structure, 10 processing units and 10 rocket fuel each), a satellite and a cargo landing pad.
 
@@ -15,7 +15,7 @@ Places are tiles east (+) or west (-), and south (+) or north (-), of where I st
 - Electric engines: 52 each at (-68, 62) and (-72, 62).
 - Plastic: 649 at (-29, 55), 269 at (-75, 16). Copper plates: 1,600 at (-5, 13), 559 at (-74, 45).
 - Batteries: 224 at (-55, 95). Concrete: 99 at (-20, 13), and the machine for it is at (-86, 69), waiting for its ingredients.
-- Not begun: solar panels and accumulators for the satellite. An older body of mine at about (-93, 159) has 5 radars.
+- Not begun: solar panels and accumulators for the satellite. Five radars for it are in a steel chest at about (-94, 159).
 
 ## Power and raw materials
 - The first coal field is used up. Coal comes from a field at about (-123, 262) by a very long belt that goes round the east side of the base. Boilers and steam engines stand around x -24 to 18, y 41 to 65, and more in the south at y 226 to 261. If coal stops, everything is dark within minutes.
