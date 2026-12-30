@@ -7,10 +7,10 @@ use crate::windows::*;
 use serde::{Deserialize, Serialize};
 
 /// Everything that can be put on another key, with its usual one. Only ever add to the end: preferences refer to them by number.
-pub const CONTROLS: [(&str, &str); 63] = [
+pub const CONTROLS: [(&str, &str); 64] = [
     ("Walk up", "w"), ("Walk left", "a"), ("Walk down", "s"), ("Walk right", "d"),
-    ("Inventory; yes to a window", "e"), ("Empty the hand, or pick a like one", "q"), ("Turn", "r"), ("Turn the other way", "shift+r"), ("Flip sideways", "h"), ("Flip top to bottom; uncouple", "v"),
-    ("Pick up from the ground", "f"), ("Drop one", "z"), ("Get in or out", "enter"), ("Shoot the nearest", "space"), ("Shoot the one pointed at", "shift+space"), ("Next gun", "c"), ("Couple a train", "g"),
+    ("Inventory; yes to a window", "e"), ("Empty the hand, or pick a like one", "q"), ("Turn", "r"), ("Turn the other way", "shift+r"), ("Flip sideways", "h"), ("Flip top to bottom", "v"),
+    ("Pick up from the ground", "f"), ("Drop one", "z"), ("Get in or out", "enter"), ("Shoot the nearest", "space"), ("Shoot the one pointed at", "shift+space"), ("Next gun", "c"), ("Couple a train", "j"), ("Uncouple a car", "k"),
     ("Technologies", "t"), ("Production", "p"), ("Blueprint library", "b"), ("Map", "m"), ("Trains", "o"), ("Logistic networks", "l"), ("Character requests", "f1"), ("Character abilities", "f2"), ("Crafting", "f3"),
     ("Swap the quickbars", "x"), ("Quickbar 1", "1"), ("Quickbar 2", "2"), ("Quickbar 3", "3"), ("Quickbar 4", "4"), ("Quickbar 5", "5"), ("Quickbar 6", "6"), ("Quickbar 7", "7"), ("Quickbar 8", "8"), ("Quickbar 9", "9"), ("Quickbar 10", "0"),
     ("Copy", "ctrl+c"), ("Cut", "ctrl+x"), ("Paste", "ctrl+v"), ("Undo", "ctrl+z"), ("Redo", "ctrl+y"), ("Search", "ctrl+f"),
