@@ -42,7 +42,7 @@ impl Protos {
                 self.items.push(q);
                 self.price.push(self.price[i]);
                 let c = &mut self.combat;
-                c.ammo_of.push(None); c.gun_of.push(None); c.armor_of.push(c.armor_of[i]); c.fuel_of.push(0);
+                c.ammo_of.push(None); c.gun_of.push(None); c.armor_of.push(c.armor_of[i]); c.fuel_of.push(0); c.capsule_of.push(None);
             }
         }
     }
@@ -279,7 +279,7 @@ impl Game {
             let d = near(ux, uy).max(1);
             let mut to = (ux, uy);
             for k in 1..=8 { let q = (ux + ((ux - x) as i64 * (k * T / 2) as i64 / d) as i32, uy + ((uy - y) as i64 * (k * T / 2) as i64 / d) as i32); if self.solid(q.0, q.1) { break; } to = q; }
-            if let Ok(i) = self.s.combat.units.binary_search_by_key(&u, |u| u.id) { let u = &mut self.s.combat.units[i]; (u.x, u.y) = to; u.stun = t + 180; u.path.clear(); }
+            if let Ok(i) = self.s.combat.units.binary_search_by_key(&u, |u| u.id) { let u = &mut self.s.combat.units[i]; (u.x, u.y) = to; u.stunned = t + 180; u.path.clear(); }
         }
         let ents: Vec<u32> = self.s.combat.nests.iter().chain(&self.s.combat.worms).copied().filter(|i| self.s.world.get(*i).map_or(false, |e| crate::creatures::gap(x, y, (e.x, e.y, e.w, e.h)) <= range)).collect();
         for e in ents { self.hurt_foe(Foe::Ent(e), Harm::Electric, harm); }

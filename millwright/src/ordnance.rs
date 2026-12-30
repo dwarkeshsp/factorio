@@ -78,6 +78,7 @@ impl Game {
         if spares { return; }
         for h in self.s.combat.helpers.iter_mut() { if ((h.x - x) as i64).pow(2) + ((h.y - y) as i64).pow(2) <= r2 { for (k, d) in harm.each() { h.health -= self.p.combat.helpers[h.kind as usize].resist.apply(k, d); } } }
         if self.dist_to(x, y) <= r { for (k, d) in harm.each() { self.hurt_player(k, d); } }
+        for (k, d) in harm.each() { self.hurt_cars(x, y, r, k, d); }
     }
     /// Everything standing within `r` of a point, in reading order.
     pub fn standing(&self, x: i32, y: i32, r: i32) -> Vec<u32> {

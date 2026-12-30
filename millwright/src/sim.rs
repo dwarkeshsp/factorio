@@ -35,7 +35,7 @@ pub struct Research { pub done: Vec<bool>, pub progress: Vec<i64>, pub current: 
 pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub research: Research, pub power: Vec<(i64, i64)>, #[serde(default)] pub combat: crate::combat::Combat,
     /// Machines without any power, and all machines that need it, when last counted.
     #[serde(default)] pub dark: (u32, u32),
-    #[serde(default)] pub robots: crate::robots::Robots }
+    #[serde(default)] pub robots: crate::robots::Robots, #[serde(default)] pub garage: crate::vehicles::Garage }
 
 /// Make a game saved before something was added to the rules fit the rules as they are now.
 fn catch_up(p: &Protos, s: &mut State) {
@@ -70,7 +70,7 @@ impl Game {
         let stats = Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
         let research = Research { done: vec![false; p.techs.len()], progress: vec![0; p.techs.len()], current: None, enabled: p.recipes.iter().map(|r| r.enabled).collect(), lab_speed_pct: 100, hand: 0, bulk_hand: 0, drill_productivity_pct: 0, levels: vec![0; p.techs.len()], bonus: Default::default() };
         let combat = crate::combat::Combat::new(&p, &world);
-        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, dark: (0, 0), robots: Default::default() }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default() };
+        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, dark: (0, 0), robots: Default::default(), garage: Default::default() }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default() };
         g.load_up();
         g
     }
@@ -233,7 +233,7 @@ impl Game {
 
     /// Would an inserter's drop spot take this item now? Used before picking it up.
     fn wants(&self, x: i32, y: i32, item: Id) -> bool {
-        let Some(e) = self.s.world.at(x, y) else { return !self.s.world.is_water(x, y) };
+        let Some(e) = self.s.world.at(x, y) else { return self.car_wants(x, y, item).unwrap_or(!self.s.world.is_water(x, y)) };
         let room = |s: &Stack, cap: u32| s.n == 0 || (s.item == item && s.n < cap);
         let k = self.p.ents[e.p as usize].kind;
         if is_belt(k) { return true; }
@@ -246,6 +246,7 @@ impl Game {
     fn put_down(&mut self, x: i32, y: i32, item: Id, n: u32, dir: u8, near: bool) -> u32 {
         let id = self.s.world.id_at(x, y);
         if id == 0 {
+            if let Some(k) = self.car_put(x, y, item, n) { return k; }
             if self.s.world.is_water(x, y) || self.s.world.ground.contains_key(&(x, y)) { return 0; }
             self.s.world.ground.insert((x, y), item);
             return 1;
@@ -275,7 +276,7 @@ impl Game {
     /// Take one item an inserter can use from a tile.
     fn pick_up(&mut self, x: i32, y: i32, dir: u8, ok: &dyn Fn(&Game, Id) -> bool) -> Option<Id> {
         let id = self.s.world.id_at(x, y);
-        if id == 0 { let it = *self.s.world.ground.get(&(x, y))?; if ok(self, it) { self.s.world.ground.remove(&(x, y)); return Some(it); } return None; }
+        if id == 0 { if let Some(i) = self.car_take(x, y, ok) { return Some(i); } let it = *self.s.world.ground.get(&(x, y))?; if ok(self, it) { self.s.world.ground.remove(&(x, y)); return Some(it); } return None; }
         let e = self.s.world.get(id).unwrap();
         let kind = self.p.ents[e.p as usize].kind;
         if is_belt(kind) {
@@ -311,6 +312,7 @@ impl Game {
         self.refresh();
         self.s.world.tick += 1;
         self.player_tick();
+        self.vehicles_tick();
         self.refresh();
         let sat = self.power_tick();
         if self.s.world.tick % 60 == 0 { self.watch_power(&sat); }

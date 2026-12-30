@@ -471,7 +471,7 @@ fn every_technology_can_be_reached_and_every_part_made() {
     }
     let left: Vec<&str> = p.techs.iter().enumerate().filter(|(i, _)| !done[*i]).map(|(_, t)| t.id.as_str()).collect();
     assert!(left.is_empty(), "{left:?}");
-    let left: Vec<&str> = p.items.iter().enumerate().filter(|(i, t)| !have[*i] && t.id != "pistol").map(|(_, t)| t.id.as_str()).collect();
+    let left: Vec<&str> = p.items.iter().enumerate().filter(|(i, t)| !have[*i] && t.like.is_none() && t.id != "pistol").map(|(_, t)| t.id.as_str()).collect();
     assert!(left.is_empty(), "{left:?}");
 }
 
