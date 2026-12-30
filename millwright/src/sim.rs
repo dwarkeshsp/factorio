@@ -88,7 +88,7 @@ impl Game {
     pub fn gained(&mut self, i: Id, n: u32) { let t = self.s.world.tick; self.gains.retain(|x| t - x.2 < 600); match self.gains.iter_mut().find(|x| x.0 == i) { Some(x) => { x.1 += n; x.2 = t; } None => self.gains.push((i, n, t)) } }
     pub fn say(&mut self, m: impl Into<String>) { let t = self.s.world.tick; let m = m.into(); self.messages.retain(|x| x.0 != m && t - x.1 < 600); self.messages.push((m, t)); }
 
-    pub fn refresh(&mut self) { if self.layout.version != self.s.world.version { self.s.world.landfill = self.landfill().is_some(); self.layout = Layout::rebuild(&mut self.s.world, &self.p, &self.layout); if self.layout.web.any { self.hold_belts(); } } if self.net.version != Some(self.s.world.rail_version) { self.net = crate::rails::Net::build(&self.s.world, &self.p); } }
+    pub fn refresh(&mut self) { if self.layout.version != self.s.world.version { self.s.world.landfill = self.landfill().is_some(); self.layout = Layout::rebuild(&mut self.s.world, &self.p, &self.layout); if self.layout.web.any { self.hold_belts(); } self.layout.hold_all(self.s.player.plans.decon.keys()); } if self.net.version != Some(self.s.world.rail_version) { self.net = crate::rails::Net::build(&self.s.world, &self.p); } }
 
     pub fn first(&mut self, key: String) -> bool { let t = self.s.world.tick; if self.s.stats.firsts.contains_key(&key) { false } else { self.s.stats.firsts.insert(key, t); true } }
 
@@ -269,7 +269,10 @@ impl Game {
         if is_belt(self.p.ents[e.p as usize].kind) {
             let t = track_at(&self.p, e, x, y);
             // The far lane, seen from the hand; the right-hand lane when in line with the belt. Drills use the near lane.
-            let lane = if e.dir % 2 == dir % 2 { 1 } else { let left_is_away = (e.dir + 3) % 4 == dir; if left_is_away != near { 0 } else { 1 } };
+            // On a curve it is the side of the curve away from the hand, whichever way that is.
+            let bend = crate::layout::bend(&self.s.world, &self.p, e);
+            let lane = if let (Some(from), true) = (bend, e.dir % 2 == dir % 2) { let inner = if (from + 3) % 4 == e.dir { 0 } else { 1 }; if (dir == e.dir) != near { inner } else { 1 - inner } }
+                else if e.dir % 2 == dir % 2 { 1 } else { let left_is_away = (e.dir + 3) % 4 == dir; if left_is_away != near { 0 } else { 1 } };
             let len = if e.tracks.len() == 2 { belts::MID } else { self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[i].len[lane]) };
             let k = belts::drop_on(&mut self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane], item, len) as u32;
             if k > 0 && self.wired(id) { self.s.world.entered.push((id, item)); }
@@ -306,7 +309,7 @@ impl Game {
         let kind = self.p.ents[e.p as usize].kind;
         if is_belt(kind) {
             let t = track_at(&self.p, e, x, y);
-            let first = if e.dir % 2 == dir % 2 { 0 } else if (e.dir + 3) % 4 == dir { 0 } else { 1 };
+            let first = if e.dir % 2 == dir % 2 || crate::layout::bend(&self.s.world, &self.p, e).is_some() { 0 } else if (e.dir + 3) % 4 == dir { 0 } else { 1 };
             for lane in [first, 1 - first] {
                 let hit = e.tracks[t].lanes[lane].iter().position(|(it, pos)| *pos < T && ok(self, *it));
                 if let Some(j) = hit { return Some(Stack::new(self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane].remove(j).0, 1)); }
@@ -891,7 +894,7 @@ impl Game {
         for r in 1..12 { for ty in y - r..y + h + r { for tx in x - r..x + w + r {
             if left == 0 { return; }
             let edge = ty == y - r || ty == y + h + r - 1 || tx == x - r || tx == x + w + r - 1;
-            if edge && self.s.world.id_at(tx, ty) == 0 && !self.s.world.is_water(tx, ty) && !self.s.world.ground.contains_key(&(tx, ty)) { self.s.world.ground.insert((tx, ty), sp); left -= 1; }
+            if edge && self.s.world.id_at(tx, ty) == 0 && !self.s.world.is_water(tx, ty) && !self.s.world.ground.contains_key(&(tx, ty)) { self.s.world.ground.insert((tx, ty), sp); self.s.player.plans.litter.insert(crate::plans::tile(tx, ty)); left -= 1; }
         } } }
     }
     /// Why a silo's rocket cannot go now, or None.

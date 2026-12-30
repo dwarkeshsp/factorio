@@ -16,10 +16,12 @@ pub struct Host { /** Save and load. */ pub saves: bool, /** Begin a new world. 
 /// A saved game in the list. `text` is packed.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Slot { pub name: String, /** Ticks played. */ pub tick: u64, #[serde(skip)] pub text: Vec<u8> }
-pub const SLOTS: usize = 10;
+pub const SLOTS: usize = 100;
+/// Rows of the list of saves on screen.
+const SEEN: usize = 11;
 /// What the seat is to do next.
 #[derive(Clone, PartialEq, Debug)]
-pub enum Order { Save(String), Load(usize), Drop(usize), New, Look }
+pub enum Order { Save(String), Load(usize), Drop(usize), /** The map of a save as text. */ Tell(usize), New, Look }
 
 /// A world being made.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -51,7 +53,7 @@ impl Glimpse {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Menu { Go(Open), New, Dice, Preset(usize), Page(usize), Whole(bool), Term(usize, usize), Switch(usize), Start, Save, File(usize), Drop(usize), Rows(usize), Opt(usize) }
+pub enum Menu { Go(Open), New, Dice, Preset(usize), Page(usize), Whole(bool), Term(usize, usize), Switch(usize), Start, Save, File(usize), Drop(usize), Tell(usize), Rows(usize), Opt(usize) }
 /// Rows of the pages of the new-game window: a name, the setting that turns the row on and off, and its sliders.
 type Row = (&'static str, Option<&'static str>, &'static [&'static str]);
 const PAGES: [(&str, &[Row]); 4] = [
@@ -59,7 +61,7 @@ const PAGES: [(&str, &[Row]); 4] = [
         ("Stone", Some("stone.frequency"), &["stone.frequency", "stone.size", "stone.richness"]), ("Crude oil", Some("crude-oil.frequency"), &["crude-oil.frequency", "crude-oil.size", "crude-oil.richness"]), ("Uranium ore", Some("uranium-ore.frequency"), &["uranium-ore.frequency", "uranium-ore.size", "uranium-ore.richness"])]),
     ("Terrain", &[("", None, &["map.type"]), ("Water", Some("water.coverage"), &["water.scale", "water.coverage"]), ("Trees", Some("trees.coverage"), &["trees.scale", "trees.coverage"]), ("Cliffs", Some("cliffs.frequency"), &["cliffs.frequency", "cliffs.continuity"]), ("Moisture", None, &["moisture.scale", "moisture.bias"]), ("Sand", None, &["sand.scale", "sand.bias"]), ("", None, &["map.height", "map.width"])]),
     ("Enemies", &[("", Some("enemies.none"), &[]), ("", Some("enemies.peaceful"), &[]), ("Enemy bases", Some("bases.frequency"), &["bases.frequency", "bases.size", "start.size"]), ("", Some("expansion"), &[]), ("", None, &["expansion.distance", "expansion.least", "expansion.most"]), ("", None, &["expansion.soonest", "expansion.latest"]), ("", Some("evolution"), &[]), ("", None, &["evolution.time", "evolution.nests", "evolution.pollution"])]),
-    ("Advanced", &[("", Some("pollution"), &[]), ("", None, &["pollution.absorbed", "pollution.attacks"]), ("", None, &["research.price"])]),
+    ("Advanced", &[("", Some("pollution"), &[]), ("", None, &["pollution.absorbed", "pollution.attacks", "pollution.spread"]), ("", None, &["pollution.damage", "pollution.tree"]), ("", None, &["research.price"])]),
 ];
 /// How a setting reads.
 fn told(k: usize, v: u32) -> String {
@@ -95,7 +97,7 @@ impl Ui {
         if !h.pause { label(v, x + 20, y + hh - 22, 12, false, SOFT, "The game goes on while this is open."); }
     }
     pub fn files(&self, saving: bool, v: &mut Vec<Elem>) {
-        let (w, h) = (620, 520);
+        let (w, h) = (700, 520);
         let (x, y) = self.place(w, h);
         panel(v, R::new(x, y, w, h), if saving { "Save the game" } else { "Load a game" });
         v.push(close(x + w - 4, y));
@@ -106,14 +108,21 @@ impl Ui {
             top += 44;
         }
         if self.more.files.is_empty() { label(v, x + 16, top + 6, 13, false, SOFT, "Nothing is saved yet."); }
-        for (k, (name, t)) in self.more.files.iter().enumerate() {
-            let yy = top + k as i32 * 34; let m = t / 3600;
+        let from = self.more.file_row.min(self.more.files.len().saturating_sub(SEEN));
+        for (k, (name, t)) in self.more.files.iter().enumerate().skip(from).take(SEEN) {
+            let yy = top + (k - from) as i32 * 34; let m = t / 3600;
             label(v, x + 16, yy + 6, 13, true, TEXT, name.clone()); label(v, x + 330, yy + 6, 12, false, SOFT, format!("{} h {:02} min", m / 60, m % 60));
+            if !saving { v.push(Elem::Button { r: R::new(x + 604, yy, 80, 28), text: "Map text".into(), act: Act::Menu(Menu::Tell(k)), on: true }); }
             v.push(Elem::Button { r: R::new(x + 426, yy, 86, 28), text: if saving { "Overwrite" } else { "Load" }.into(), act: Act::Menu(Menu::File(k)), on: true });
             v.push(Elem::Button { r: R::new(x + 518, yy, 86, 28), text: if self.more.sure == Some(k) { "Really?" } else { "Delete" }.into(), act: Act::Menu(Menu::Drop(k)), on: true });
         }
         v.push(Elem::Button { r: R::new(x + 16, y + h - 42, 120, 30), text: "Back".into(), act: Act::Menu(Menu::Go(Open::Menu)), on: true });
+        if self.more.files.len() > SEEN { label(v, x + w - 176, y + h - 35, 12, false, SOFT, format!("{} to {} of {}: wheel", from + 1, from + SEEN, self.more.files.len())); }
         if saving { label(v, x + 152, y + h - 35, 12, false, SOFT, format!("{} of {SLOTS} kept", self.more.files.len())); }
+        else if !self.more.map_text.is_empty() {
+            let on = self.field == Some(Field::Exchange);
+            v.push(Elem::Field { r: R::new(x + 152, y + h - 42, 340, 30), text: self.more.map_text.clone(), hint: "", field: Field::Exchange, on, all: self.all && on });
+        }
     }
     fn file_name(&self) -> String { let t = self.more.file.trim(); if t.is_empty() { "My game".into() } else { t.into() } }
     pub fn settings(&self, v: &mut Vec<Elem>) {
@@ -142,11 +151,14 @@ impl Ui {
         for (k, q) in PRESETS.iter().enumerate() { v.push(Elem::Tab { r: R::new(x + 14, y + 66 + k as i32 * 31, 190, 28), text: q.0.into(), act: Act::Menu(Menu::Preset(k)), on: which == Some(k) }); }
         let says = which.map_or("Your own settings.", |k| PRESETS[k].1);
         for (k, l) in lines(says, 28).into_iter().enumerate() { label(v, x + 14, y + 352 + k as i32 * 17, 12, false, SOFT, l); }
-        label(v, x + 14, y + 440, 13, true, TEXT, "Map number");
+        label(v, x + 14, y + 424, 13, true, TEXT, "Map number");
         let on = self.field == Some(Field::Seed);
-        v.push(Elem::Field { r: R::new(x + 14, y + 462, 190, 32), text: if on { self.search.clone() } else { m.seed.to_string() }, hint: "0", field: Field::Seed, on, all: self.all && on });
-        v.push(Elem::Button { r: R::new(x + 14, y + 500, 190, 28), text: "Another number".into(), act: Act::Menu(Menu::Dice), on: true });
-        v.push(Elem::Button { r: R::new(x + 14, y + 560, 190, 32), text: "Back".into(), act: Act::Menu(Menu::Go(Open::Menu)), on: true });
+        v.push(Elem::Field { r: R::new(x + 14, y + 444, 190, 28), text: if on { self.search.clone() } else { m.seed.to_string() }, hint: "0", field: Field::Seed, on, all: self.all && on });
+        v.push(Elem::Button { r: R::new(x + 14, y + 476, 190, 26), text: "Another number".into(), act: Act::Menu(Menu::Dice), on: true });
+        label(v, x + 14, y + 510, 13, true, TEXT, "Map exchange string");
+        let on = self.field == Some(Field::Exchange);
+        v.push(Elem::Field { r: R::new(x + 14, y + 530, 190, 28), text: if on { self.search.clone() } else { terms::exchange(m.seed, &m.terms) }, hint: "Paste it: Ctrl+V", field: Field::Exchange, on, all: self.all && on });
+        v.push(Elem::Button { r: R::new(x + 14, y + 566, 190, 30), text: "Back".into(), act: Act::Menu(Menu::Go(Open::Menu)), on: true });
         // The settings, a page at a time.
         let cx = x + 222;
         for (k, p) in PAGES.iter().enumerate() { v.push(Elem::Tab { r: R::new(cx + k as i32 * 130, y + 44, 126, 30), text: p.0.into(), act: Act::Menu(Menu::Page(k)), on: m.page == k }); }
@@ -200,6 +212,13 @@ impl Ui {
     }
     fn term(&mut self, k: usize, i: usize) { if let Some(m) = &mut self.more.making { m.terms.0[k] = SETTINGS[k].list[i]; self.more.order = Some(Order::Look); } }
     pub fn seed_typed(&mut self) { let n = self.search.parse::<u64>().unwrap_or(0).min(u32::MAX as u64) as u32; if let Some(m) = &mut self.more.making { if m.seed != n { m.seed = n; self.more.order = Some(Order::Look); } } }
+    /// A pasted string sets the map number and every setting, once it is whole.
+    pub fn exchange_typed(&mut self) {
+        if self.open != Open::World { self.search = self.more.map_text.clone(); return; }
+        if let (Ok((seed, terms)), Some(m)) = (terms::exchanged(&self.search), &mut self.more.making) { if (m.seed, &m.terms) != (seed, &terms) { (m.seed, m.terms) = (seed, terms); self.more.order = Some(Order::Look); } }
+    }
+    pub fn exchange_text(&self) -> String { if self.open == Open::World { self.more.making.as_ref().map_or(String::new(), |m| terms::exchange(m.seed, &m.terms)) } else { self.more.map_text.clone() } }
+    pub fn file_scroll(&mut self, by: i32) { let most = self.more.files.len().saturating_sub(SEEN) as i32; self.more.file_row = (self.more.file_row as i32 + by).clamp(0, most) as usize; }
     pub fn menu_press(&mut self, g: &mut Game, m: Menu) {
         if !matches!(m, Menu::Drop(_)) { self.more.sure = None; }
         match m {
@@ -210,6 +229,7 @@ impl Ui {
             Menu::Save => self.more.order = Some(Order::Save(self.file_name())),
             Menu::File(k) => self.more.order = Some(if self.open == Open::Files(true) { Order::Save(self.more.files[k].0.clone()) } else { Order::Load(k) }),
             Menu::Drop(k) => if self.more.sure == Some(k) { self.more.sure = None; self.more.order = Some(Order::Drop(k)); } else { self.more.sure = Some(k); },
+            Menu::Tell(k) => self.more.order = Some(Order::Tell(k)),
             Menu::Rows(n) => self.set_quickbars(n),
             Menu::Opt(k) => self.more.options ^= 1 << k,
             _ => if let Some(q) = &mut self.more.making {

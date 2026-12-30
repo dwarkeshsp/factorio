@@ -187,7 +187,7 @@ fn inserters_wait_for_what_is_only_planned() {
     let i = put(&mut g, "burner-inserter", 101, 100, 1);
     give(&mut g, i, "coal", 1);
     let chest = g.p.ent("iron-chest");
-    let plan = millwright::plans::Ghost { p: chest, x: 102, y: 100, dir: 0, entrance: true, set: Default::default(), mods: vec![], flip: false, ties: vec![] };
+    let plan = millwright::plans::Ghost { p: chest, x: 102, y: 100, dir: 0, entrance: true, set: Default::default(), mods: vec![], flip: false, ties: vec![], strung: false };
     for c in &mut g.s.world.charted { *c = true; }
     assert!(g.place_ghost(plan, 0));
     run(&mut g, 300);
@@ -245,4 +245,88 @@ fn beacons_without_power_do_nothing() {
     g.s.world.remove(c);
     run(&mut g, 5);
     assert_eq!(g.fx(a).speed, 0);
+}
+
+#[test]
+fn both_ends_of_a_tunnel_turn_together() {
+    let mut g = flat();
+    let (a, b) = (put(&mut g, "underground-belt", 100, 100, 1), put(&mut g, "underground-belt", 103, 100, 1));
+    g.s.world.get_mut(b).unwrap().entrance = false;
+    run(&mut g, 2);
+    assert_eq!(g.s.world.get(a).unwrap().pair, b);
+    g.rotate_entity(b, false);
+    run(&mut g, 2);
+    let e = |i: u32| { let e = g.s.world.get(i).unwrap(); (e.dir, e.entrance, e.pair) };
+    assert_eq!((e(a), e(b)), ((3, false, b), (3, true, a)));
+}
+#[test]
+fn there_is_a_lake_at_the_start_even_without_other_water() {
+    let mut t = millwright::terms::Terms::default();
+    t.set("water.coverage", 0);
+    let g = Game::new(Protos::parse(&millwright::session::with_terms(include_str!("../data/base.json"), &t)).unwrap(), 1);
+    let wet = g.s.world.water.iter().enumerate().filter(|(i, w)| **w && ((*i as i32 % SIZE) - SIZE / 2).abs() < 100 && ((*i as i32 / SIZE) - SIZE / 2).abs() < 100).count();
+    assert!(wet > 500, "{wet}");
+}
+#[test]
+fn what_does_not_fit_stays_in_the_chest_that_is_mined() {
+    let mut g = flat();
+    let c = put(&mut g, "steel-chest", 100, 100, 0);
+    give(&mut g, c, "iron-plate", 1600);
+    let (wood, iron) = (g.p.item("wood"), g.p.item("iron-plate"));
+    let p = g.p.clone();
+    while g.s.player.add(&p, wood, 100) == 100 {}
+    let mut left = 3; for s in g.s.player.inv.iter_mut() { if left > 0 && s.n > 0 && s.item == wood { *s = Stack::default(); left -= 1; } }
+    g.s.player.x = 98 * T; g.s.player.y = 100 * T + 128; g.s.player.aim = (100 * T + 128, 100 * T + 128); g.s.player.aim_world = true; g.s.player.right = true;
+    run(&mut g, 60);
+    assert_eq!(g.s.player.inv.iter().filter(|s| s.item == iron).map(|s| s.n).sum::<u32>(), 400);
+    assert_eq!(n(&g, c, "iron-plate"), 1208);
+}
+#[test]
+fn a_better_machine_goes_on_with_the_work() {
+    let mut g = flat();
+    let a = put(&mut g, "assembling-machine-1", 100, 100, 0);
+    let r = g.p.recipes.iter().position(|r| r.id == "iron-gear-wheel").unwrap();
+    g.set_recipe(a, Some(r));
+    let e = g.s.world.get_mut(a).unwrap(); e.active = true; e.prog = 1234;
+    let to = g.p.ent("assembling-machine-2");
+    let (b, _) = g.swap_in(a, to, 0);
+    let e = g.s.world.get(b).unwrap();
+    assert_eq!((e.active, e.prog), (true, 1234));
+}
+#[test]
+fn a_medium_pole_over_a_small_one_keeps_its_wires() {
+    let mut g = flat();
+    let (a, b) = (put(&mut g, "small-electric-pole", 100, 100, 0), put(&mut g, "small-electric-pole", 107, 100, 0));
+    let to = g.p.ent("medium-electric-pole");
+    let (m, _) = g.swap_in(a, to, 0);
+    assert_eq!((g.s.world.get(m).unwrap().wires.clone(), g.s.world.get(b).unwrap().wires.clone()), (vec![b], vec![m]));
+}
+#[test]
+fn inserters_put_things_on_the_far_side_of_a_curve() {
+    for (from, want) in [((100, 99, 2u8), 0), ((100, 101, 0u8), 1)] {
+        let mut g = flat();
+        put(&mut g, "transport-belt", from.0, from.1, from.2);
+        let c = put(&mut g, "transport-belt", 100, 100, 1);
+        put(&mut g, "transport-belt", 101, 100, 1);
+        let i = put(&mut g, "burner-inserter", 99, 100, 1);
+        let chest = put(&mut g, "wooden-chest", 98, 100, 0);
+        give(&mut g, chest, "iron-plate", 1); give(&mut g, i, "coal", 1);
+        let mut got = None;
+        for _ in 0..200 { g.tick(); for l in 0..2 { if lane(&g, c, 0, l) > 0 { got = got.or(Some(l)); } } }
+        assert_eq!(got, Some(want));
+    }
+}
+#[test]
+fn the_wreck_of_the_ship_lies_near_the_start() {
+    let g = Game::new(Protos::base(), 7);
+    let ship = g.p.ent("crash-ship");
+    let e = g.s.world.iter().find(|e| e.p == ship).expect("no wreck");
+    assert!((e.x - SIZE / 2).abs() < 30 && (e.y - SIZE / 2).abs() < 30);
+    assert_eq!((e.slots[0].item, e.slots[0].n), (g.p.item("firearm-magazine"), 8));
+}
+#[test]
+fn robots_fetch_from_the_landing_pad() {
+    let p = Protos::base();
+    assert_eq!(p.ents[p.ent("cargo-landing-pad") as usize].role, p.ents[p.ent("passive-provider-chest") as usize].role);
+    assert!(p.ents[p.ent("cargo-landing-pad") as usize].role.is_some());
 }

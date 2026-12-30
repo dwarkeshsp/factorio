@@ -94,6 +94,8 @@
    "burner-mining-drill": 150,
    "electric-mining-drill": 300,
    "pumpjack": 200,
+   "crash-ship": 600,
+   "crash-debris": 150,
    "stone-furnace": 200,
    "steel-furnace": 300,
    "electric-furnace": 350,
@@ -6937,7 +6939,8 @@
    "w": 8,
    "h": 8,
    "mine_ms": 1000,
-   "slots": 80
+   "slots": 80,
+   "logistic": "passive"
   },
   {
    "id": "stone-wall",
@@ -7278,6 +7281,22 @@
     "coal": 24
    },
    "drops_more": 26
+  },
+  {
+   "id": "crash-ship",
+   "type": "chest",
+   "w": 5,
+   "h": 4,
+   "mine_ms": 2000,
+   "slots": 5
+  },
+  {
+   "id": "crash-debris",
+   "type": "chest",
+   "w": 2,
+   "h": 2,
+   "mine_ms": 1000,
+   "slots": 3
   }
  ],
  "technologies": [

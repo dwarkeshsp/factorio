@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 type Where = Option<usize>;
 /// The list that lies over the window, and what the choice is for.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
-pub enum Menu { NewOrder, Order(usize), Station(Where, usize), Waits(Where), Signal(Where, usize, bool), Sieve(usize), NameIcon, Interrupts, Groups }
+pub enum Menu { NewOrder, Order(usize), Station(Where, usize), Waits(Where), Signal(Where, usize, bool), Sieve(usize), NameIcon, Interrupts, Groups, Color }
 /// Text boxes of these windows.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Box_ { Number(Where, usize), StopName, StopLimit, StopPriority }
@@ -28,6 +28,8 @@ pub enum Rail {
     Name(usize), Typed, Wait(usize), Sign(Sig), Signs,
     Slot(usize), Fuel(usize), Limit, Flush, Guns,
     Map, Train(u32), LimitOn, StopPaint(Option<u8>),
+    /// The color of the stop it goes to, a color mixed from three parts, and a condition moved up or down.
+    LikeStop, Mix(usize), Move(Where, usize, bool),
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -80,13 +82,13 @@ pub fn short_sign(v: u8) -> &'static str { match VIRTUAL[v as usize].0 { "everyt
 impl Ui {
     fn rail(&self) -> &RailUi { &self.more.rail }
     fn train_shown<'a>(&self, g: &'a Game) -> Option<&'a Train> { if let Open::Coach(c) = self.open { g.car_at(c).map(|x| x.0) } else { None } }
-    /// The orders on show and, for an interrupt, what sets it off.
+    /// The orders on show and, for an interrupt, what sets it off. For a train that is what it waits for at its temporary stop.
     fn orders(&self, g: &Game) -> (Vec<Order>, Vec<Term>) {
-        match &self.rail().editing { Some(n) => g.s.trains.interrupts.get(n).map(|i| (i.orders.clone(), i.when.clone())).unwrap_or_default(), None => (self.train_shown(g).map(|t| t.plan.orders.clone()).unwrap_or_default(), vec![]) }
+        match &self.rail().editing { Some(n) => g.s.trains.interrupts.get(n).map(|i| (i.orders.clone(), i.when.clone())).unwrap_or_default(), None => self.train_shown(g).map(|t| (t.plan.orders.clone(), t.extra.first().map_or(vec![], |o| o.waits.clone()))).unwrap_or_default() }
     }
     fn change(&self, g: &mut Game, f: impl Fn(&mut Vec<Order>, &mut Vec<Term>)) {
         if let Some(n) = &self.rail().editing { if let Some(i) = g.s.trains.interrupts.get_mut(n) { f(&mut i.orders, &mut i.when); } }
-        else if let Some(t) = self.train_shown(g).map(|t| t.id) { g.edit_plan(t, |p| f(&mut p.orders, &mut vec![])); }
+        else if let Some(t) = self.train_shown(g).map(|t| t.id) { g.edit_plan(t, |p| f(&mut p.orders, &mut vec![])); if let Some(o) = g.train_mut(t).and_then(|t| t.extra.first_mut()) { f(&mut vec![], &mut o.waits); } }
     }
     fn change_term(&self, g: &mut Game, at: Where, k: usize, f: impl Fn(&mut Term)) { self.change(g, |o, w| if let Some(t) = terms(at, o, w).and_then(|v| v.get_mut(k)) { f(t); }); }
     fn term_shown(&self, g: &Game, at: Where, k: usize) -> Option<Term> { let (mut o, mut w) = self.orders(g); terms(at, &mut o, &mut w)?.get(k).cloned() }
@@ -113,6 +115,7 @@ impl Ui {
         if kind == CarKind::Loco { v.push(Elem::Tab { r: R::new(x + 296, yy, 124, 26), text: if self.rail().map { "Show inventory" } else { "Show map" }.into(), act: Act::Rail(Rail::Side(!self.rail().map)), on: self.rail().map }); }
         yy += 34;
         self.paints(v, lx, yy, c.color, |k| Act::Rail(Rail::Paint(k)));
+        if kind == CarKind::Loco { v.push(Elem::Tab { r: R::new(x + 346, yy - 3, 74, 24), text: "As stop".into(), act: Act::Rail(Rail::LikeStop), on: !c.painted }); }
         yy += 26;
         match kind {
             CarKind::Loco => {
@@ -164,6 +167,12 @@ impl Ui {
             v.push(Elem::Box { r, c: if on { TEXT } else { rgb(0x14181b) } });
             v.push(Elem::Box { r: R::new(r.x + 2, r.y + 2, 15, 15), c: [c[0], c[1], c[2], 255] });
         }
+        // Any other color, mixed from red, green and blue.
+        let own = now.filter(|c| !PAINTS.contains(c));
+        let r = R::new(x + 44 + PAINTS.len() as i32 * 22, y, 19, 19);
+        v.push(Elem::Area { r, act: Act::Rail(Rail::Open(Menu::Color)) });
+        v.push(Elem::Box { r, c: if own.is_some() { TEXT } else { rgb(0x14181b) } });
+        if let Some(c) = own { v.push(Elem::Box { r: R::new(r.x + 2, r.y + 2, 15, 15), c: [c[0], c[1], c[2], 255] }); } else { for (k, c) in [0xd04040, 0x40b050, 0x4060d0].into_iter().enumerate() { v.push(Elem::Box { r: R::new(r.x + 2 + k as i32 * 5, r.y + 2, 5, 15), c: rgb(c) }); } }
     }
     /// The schedule, or an interrupt in its place.
     fn schedule(&self, g: &Game, t: &Train, x: i32, top: i32, bottom: i32, v: &mut Vec<Elem>) {
@@ -199,6 +208,8 @@ impl Ui {
                 v.push(Elem::Box { r: R::new(x + 6, y, 420, ROW - 2), c: if k == 0 && t.auto { rgb(0x2f6f68) } else { rgb(0x4a4030) } });
                 v.push(Elem::Rich { r: R::new(lx + 28, y + 5, 330, 18), size: 12, bold: true, text: match &o.to { Place::Named(n) => format!("{n}  (for now)"), Place::Spot(_) => "A spot on the track  (for now)".into() }, c: TEXT });
                 tab(v, R::new(x + 400, y + 2, 22, 22), "x", Rail::DropExtra(k), false); y += ROW;
+                // What it waits for there can be changed while it is the next one.
+                if k == 0 { self.waits(g, &o.waits, None, x, &mut y, (t.auto && t.doing == Doing::Stop).then_some(t), v); }
             }
         }
         for (k, o) in orders.iter().enumerate() {
@@ -241,7 +252,10 @@ impl Ui {
             let inner = if k > 0 && !t.or { 14 } else { 0 };
             if k > 0 { v.push(Elem::Tab { r: R::new(x + 18 + inner, yy + 2, 36, 22), text: if t.or { "or" } else { "and" }.into(), act: act(Rail::Or(at, k)), on: t.or }); }
             let lx = x + 60 + inner;
-            v.push(Elem::Box { r: R::new(lx, yy, 336 - inner, ROW - 2), c: if live.map_or(false, |x| g.term(x, &t.what, None, false)) { rgb(0x2c5a43) } else { rgb(0x2b333b) } });
+            let wide = if list.len() > 1 { 300 } else { 336 };
+            if k > 0 { v.push(Elem::Tab { r: R::new(x + 362, yy + 2, 18, 22), text: "↑".into(), act: act(Rail::Move(at, k, true)), on: false }); }
+            if k + 1 < list.len() { v.push(Elem::Tab { r: R::new(x + 381, yy + 2, 18, 22), text: "↓".into(), act: act(Rail::Move(at, k, false)), on: false }); }
+            v.push(Elem::Box { r: R::new(lx, yy, wide - inner, ROW - 2), c: if live.map_or(false, |x| g.term(x, &t.what, None, false)) { rgb(0x2c5a43) } else { rgb(0x2b333b) } });
             let word = |v: &mut Vec<Elem>, t: &str| v.push(Elem::Label { x: lx + 6, y: yy + 5, size: 12, bold: false, text: t.into(), c: TEXT });
             let field = |v: &mut Vec<Elem>, r: R, n: String| { let f = Field::Rail(Box_::Number(at, k)); let on = self.field == Some(f); v.push(Elem::Field { r, text: if on { self.search.clone() } else { n }, hint: "0", field: f, on, all: self.all }); };
             match &t.what {
@@ -251,12 +265,12 @@ impl Ui {
                     self.sign(v, R::new(lx + 110, yy, 26, 26), c.left, Rail::Open(Menu::Signal(at, k, false)));
                     v.push(Elem::Tab { r: R::new(lx + 140, yy + 2, 30, 22), text: c.cmp.sign().into(), act: act(Rail::Cmp(at, k)), on: false });
                     match c.right { Value::Num(n) => field(v, R::new(lx + 174, yy + 2, 80, 22), n.to_string()), Value::Sig(s) => self.sign(v, R::new(lx + 174, yy, 26, 26), Some(s), Rail::Open(Menu::Signal(at, k, true))) }
-                    if matches!(t.what, What::Circuit(_)) { v.push(Elem::Tab { r: R::new(lx + 258, yy + 2, 52, 22), text: if matches!(c.right, Value::Num(_)) { "signal" } else { "number" }.into(), act: act(Rail::Swap(at, k)), on: false }); }
+                    if matches!(t.what, What::Circuit(_)) { v.push(Elem::Tab { r: R::new(lx + 256, yy + 2, 28, 22), text: if matches!(c.right, Value::Num(_)) { "sig" } else { "123" }.into(), act: act(Rail::Swap(at, k)), on: false }); }
                 }
                 What::StopFull(n) | What::StopFree(n) | What::At(n) | What::NotAt(n) => {
                     word(v, WAITS[kind_of(&t.what)].0);
-                    v.push(Elem::Tab { r: R::new(lx + 130, yy + 2, 180 - inner, 22), text: if n.is_empty() { "choose a station".into() } else { String::new() }, act: act(Rail::Open(Menu::Station(at, k))), on: false });
-                    if !n.is_empty() { v.push(Elem::Rich { r: R::new(lx + 136, yy + 5, 170 - inner, 18), size: 12, bold: true, text: n.clone(), c: TEXT }); }
+                    v.push(Elem::Tab { r: R::new(lx + 130, yy + 2, 168 - inner, 22), text: if n.is_empty() { "choose a station".into() } else { String::new() }, act: act(Rail::Open(Menu::Station(at, k))), on: false });
+                    if !n.is_empty() { v.push(Elem::Rich { r: R::new(lx + 136, yy + 5, 158 - inner, 18), size: 12, bold: true, text: n.clone(), c: TEXT }); }
                 }
                 w => word(v, WAITS[kind_of(w)].0),
             }
@@ -264,7 +278,7 @@ impl Ui {
             *y += ROW;
         }
         v.push(Elem::Tab { r: R::new(x + 60, *y + 1, 170, 22), text: "+ Add condition".into(), act: act(Rail::Open(Menu::Waits(at))), on: false });
-        if list.is_empty() && at.is_some() { v.push(Elem::Label { x: x + 238, y: *y + 4, size: 12, bold: false, text: "None: it passes through".into(), c: SOFT }); }
+        if list.is_empty() && (at.is_some() || self.rail().editing.is_none()) { v.push(Elem::Label { x: x + 238, y: *y + 4, size: 12, bold: false, text: "None: it passes through".into(), c: SOFT }); }
         *y += ROW;
     }
     /// A slot for an item, a fluid or a signal.
@@ -284,11 +298,28 @@ impl Ui {
         };
         all.into_iter().filter(|n| n.0.to_lowercase().contains(&words)).collect()
     }
-    fn wait_kinds(&self) -> Vec<usize> { let at = if self.rail().menu == Some(Menu::Waits(None)) { 2 } else { 1 }; (0..WAITS.len()).filter(|k| WAITS[*k].1 & at != 0).collect() }
+    fn wait_kinds(&self) -> Vec<usize> { let at = if self.rail().menu == Some(Menu::Waits(None)) && self.rail().editing.is_some() { 2 } else { 1 }; (0..WAITS.len()).filter(|k| WAITS[*k].1 & at != 0).collect() }
     pub fn rail_menu(&self, g: &Game, v: &mut Vec<Elem>) {
         let Some(m) = self.rail().menu else { return };
         let act = Act::Rail;
         v.push(Elem::Area { r: R::new(0, 0, self.w, self.h), act: Act::Panel });
+        if m == Menu::Color {
+            let c = self.color_shown(g);
+            let b = self.mix_box(0);
+            v.push(Elem::Panel { r: R::new(b.x - 80, b.y - 56, 400, 190), title: "Mix a color".into() });
+            for (k, (n, on)) in [("Red", [c[0], 0, 0, 255]), ("Green", [0, c[1], 0, 255]), ("Blue", [0, 0, c[2], 255])].into_iter().enumerate() {
+                let r = self.mix_box(k);
+                v.push(Elem::Label { x: r.x - 66, y: r.y + 2, size: 12, bold: true, text: n.into(), c: TEXT });
+                v.push(Elem::Area { r, act: act(Rail::Mix(k)) });
+                v.push(Elem::Bar { r, k: c[k] as i32 * 100 / 255, c: on });
+                v.push(Elem::Label { x: r.x + r.w + 8, y: r.y + 2, size: 12, bold: false, text: c[k].to_string(), c: SOFT });
+            }
+            let r = self.mix_box(3);
+            v.push(Elem::Label { x: r.x - 66, y: r.y, size: 12, bold: false, text: "Click a bar to set how much".into(), c: SOFT });
+            v.push(Elem::Box { r: R::new(r.x + 160, r.y - 4, 96, 24), c: [c[0], c[1], c[2], 255] });
+            v.push(close(b.x + 316, b.y - 56));
+            return;
+        }
         if let Menu::Signal(..) | Menu::Sieve(_) | Menu::NameIcon = m {
             let (x, y) = ((self.w - 432) / 2, 90);
             v.push(Elem::Panel { r: R::new(x, y, 432, 480), title: match m { Menu::Sieve(_) => "What to keep this slot for", _ => "Choose a signal" }.into() });
@@ -334,6 +365,8 @@ impl Ui {
         else if list.is_empty() { v.push(Elem::Label { x: x + 14, y: yy + 4, size: 12, bold: false, text: match m { Menu::Interrupts => "Type a name for the first interrupt", Menu::Groups => "Type a name for the first group", _ => "There is no train stop beside any track yet" }.into(), c: SOFT }); }
         else if list.len() > SEEN as usize { v.push(Elem::Label { x: x + 11, y: y + h - 18, size: 11, bold: false, text: "Scroll for more".into(), c: SOFT }); }
     }
+    fn color_shown(&self, g: &Game) -> [u8; 3] { match self.open { Open::Coach(id) => g.coach(id).and_then(|c| c.color), Open::Entity(id) => g.halt(id).and_then(|h| h.color), _ => None }.unwrap_or(PAINT) }
+    fn mix_box(&self, k: usize) -> R { R::new((self.w - 400) / 2 + 80, 200 + 34 * k as i32, 256, 20) }
     /// For the signal being chosen: whether it may be any signal, and the kind of condition.
     fn wanted(&self, g: &Game) -> Option<(bool, usize)> { if let Some(Menu::Signal(at, k, _)) = self.rail().menu { let n = kind_of(&self.term_shown(g, at, k)?.what); Some((n == 14, n)) } else { None } }
 
@@ -505,6 +538,12 @@ impl Ui {
             }
             Rail::DropWait(at, k) => self.change(g, |o, w| if let Some(v) = terms(at, o, w) { if k < v.len() { v.remove(k); if let Some(t) = v.first_mut() { t.or = false; } } }),
             Rail::Or(at, k) => self.change_term(g, at, k, |t| t.or = !t.or),
+            Rail::Move(at, k, up) => self.change(g, |o, w| if let Some(v) = terms(at, o, w) { let j = if up { k.wrapping_sub(1) } else { k + 1 }; if k < v.len() && j < v.len() { v.swap(k, j); let (a, b) = (v[k].or, v[j].or); (v[k].or, v[j].or) = (b, a); } }),
+            Rail::Mix(k) => {
+                let mut c = self.color_shown(g);
+                c[k] = (self.mouse.0 - self.mix_box(k).x).clamp(0, 255) as u8;
+                if let Some(id) = stop { g.adjust(id, |s| if let Some(h) = &mut s.stop { h.color = Some(c); }); } else if let Some(q) = car.and_then(|q| g.coach_mut(q)) { q.color = Some(c); q.painted = true; }
+            }
             Rail::Cmp(at, k) => self.change_term(g, at, k, |t| if let Some(c) = cond(&mut t.what) { let i = Cmp::ALL.iter().position(|x| *x == c.cmp).unwrap(); c.cmp = Cmp::ALL[(i + if right { 5 } else { 1 }) % 6]; }),
             Rail::Swap(at, k) => {
                 let num = matches!(self.term_shown(g, at, k), Some(Term { what: What::Circuit(Cond { right: Value::Num(_), .. }), .. }));
@@ -528,7 +567,8 @@ impl Ui {
         let right = b == Mouse::Right;
         match a {
             Rail::Auto(on) => if g.train(train).map_or(false, |t| t.auto != on) { g.set_auto(train, on); },
-            Rail::Paint(k) => if let Some(c) = g.coach_mut(car) { c.color = k.map(|k| PAINTS[k as usize]); },
+            Rail::Paint(k) => if let Some(c) = g.coach_mut(car) { c.color = k.map(|k| PAINTS[k as usize]); c.painted = true; },
+            Rail::LikeStop => if let Some(c) = g.coach_mut(car) { c.painted ^= true; },
             Rail::Side(on) => self.more.rail.map = on,
             Rail::Drive => if g.s.trains.pilot == Some(car) { g.s.trains.pilot = None; } else { g.s.garage.pilot = None; g.s.trains.pilot = Some(car); self.show(Open::None); self.more.far = None; self.more.chart = false; g.say("Driving from afar.  Enter or Esc: back to yourself"); },
             Rail::Go(k) => g.go_to_order(train, k),
@@ -663,7 +703,7 @@ impl Game {
             CarKind::Fluid => l.push(if c.fl.1 > 0 { (Some(c.fl.0), format!("{} of {} {}", c.fl.1 / 1000, v.fluid, p.items[c.fl.0 as usize].name.to_lowercase()), TEXT) } else { (None, "Empty".into(), SOFT) }),
             _ => { let mut m = std::collections::BTreeMap::new(); for s in c.slots.iter().filter(|s| s.n > 0) { *m.entry(s.item).or_insert(0) += s.n; } if m.is_empty() { l.push((None, "Empty".into(), SOFT)); } for (i, n) in m.iter().take(8) { l.push((Some(*i), format!("{n} {}", p.items[*i as usize].name.to_lowercase()), TEXT)); } }
         }
-        l.push((None, "Enter: get in.  G: couple.  V: uncouple".into(), SOFT));
+        l.push((None, "Enter: get in.  J: couple.  K: uncouple.  R: turn round".into(), SOFT));
         (p.items[c.item as usize].name.clone(), l)
     }
     /// And about a stop or a signal.

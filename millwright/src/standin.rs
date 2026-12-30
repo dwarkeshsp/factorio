@@ -49,8 +49,10 @@ impl Ui {
         if !self.more.chart || matches!(self.open, Open::Tech | Open::Pedia(_) | Open::Help) { return; }
         for (k, t) in LAYERS.iter().enumerate() { v.push(Elem::Tab { r: R::new(self.w - 212 + k as i32 % 2 * 103, 8 + k as i32 / 2 * 28, 100, 25), text: t.to_string(), act: Act::Layer(k), on: self.layer(k) }); }
     }
-    pub fn layer(&self, k: usize) -> bool { self.more.layers_off >> k & 1 == 0 }
+    pub fn layer(&self, k: usize) -> bool { (self.more.layers_off ^ QUIET) >> k & 1 == 0 }
 }
+/// Layers a new game starts without: the first four.
+pub const QUIET: u32 = 15;
 /// The layers of the map, in the order of their switches.
 pub const LAYERS: [&str; 7] = ["Pollution", "Robot areas", "Turret ranges", "Power", "Recipes", "Tags", "Alerts"];
 pub const POLLUTION: usize = 0; pub const ROBOTS: usize = 1; pub const TURRETS: usize = 2; pub const POWER: usize = 3; pub const RECIPES: usize = 4; pub const TAGS: usize = 5; pub const TROUBLE: usize = 6;

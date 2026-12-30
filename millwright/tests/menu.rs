@@ -104,7 +104,7 @@ fn settings_change_the_world_the_way_they_say() {
     assert_eq!(ore(&made(&[("uranium-ore.frequency", 0)]), "uranium-ore").0, 0);
     let oil = made(&[("crude-oil.richness", 300), ("crude-oil.size", 200)]); assert!(ore(&oil, "crude-oil").0 > ore(&usual, "crude-oil").0);
     let lakes: Vec<usize> = [17, 50, 100, 200, 600].iter().map(|v| wet(&made(&[("water.coverage", *v)]))).collect(); assert!(lakes.windows(2).all(|w| w[0] < w[1]), "{lakes:?}");
-    assert_eq!(wet(&made(&[("water.coverage", 0)])), 0);
+    let dry = wet(&made(&[("water.coverage", 0)])); assert!(dry > 500 && dry < 3000, "only the lake at the start: {dry}");
     let trees: Vec<usize> = [0, 25, 100, 400].iter().map(|v| count(&made(&[("trees.coverage", *v)]), Kind::Tree)).collect(); assert!(trees[0] == 0 && trees.windows(2).all(|w| w[0] < w[1]), "{trees:?}");
     let cliffs: Vec<usize> = [0, 50, 100, 300].iter().map(|v| count(&made(&[("cliffs.frequency", *v)]), Kind::Cliff)).collect(); assert!(cliffs[0] == 0 && cliffs.windows(2).all(|w| w[0] < w[1]), "{cliffs:?}");
     let nests = |x: &(millwright::proto::Protos, World)| count(x, Kind::Nest);

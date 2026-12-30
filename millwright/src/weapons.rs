@@ -485,7 +485,7 @@ impl Game {
         self.s.combat.deaths += 1;
         self.tell("You died. Your things stay in your body until you fetch them");
     }
-    fn rise(&mut self) {
+    pub(crate) fn rise(&mut self) {
         let p = self.p.clone();
         let (sx, sy) = self.s.world.start;
         let mut spot = (sx, sy);

@@ -113,7 +113,7 @@ impl Player {
 }
 
 /// How far an entity's solid part sits inside its tiles; None if it can be walked over.
-pub fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Rail | Kind::Belt | Kind::Underground | Kind::Splitter | Kind::HeatPipe | Kind::Mine => None, Kind::Pole | Kind::Inserter | Kind::Signal | Kind::ChainSignal => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::PipeGround | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
+pub fn inset(k: Kind, w: i32) -> Option<i32> { match k { Kind::Rail | Kind::Belt | Kind::Underground | Kind::Splitter | Kind::HeatPipe | Kind::PipeGround | Kind::Mine => None, Kind::Pole | Kind::Inserter | Kind::Signal | Kind::ChainSignal => Some(90), Kind::Tree => Some(80), Kind::Pipe | Kind::Chest => Some(38), _ => Some(if w == 1 { 38 } else { 70 }) } }
 const HALF: i32 = 51;
 /// Whether the player must move for something to be built, and where to.
 enum Aside { Stay, To(i32, i32), Stuck }
@@ -308,7 +308,11 @@ impl Game {
         let e = self.s.world.get(id).unwrap().clone();
         let q = &p.ents[e.p as usize];
         let gain = self.stacks(&e);
-        if !self.s.player.fits(&p, &self.contents(&e)) { self.say("Inventory is full"); return; }
+        if !self.s.player.fits(&p, &self.contents(&e)) {
+            // What a full chest holds goes into the bag as far as there is room; the chest stays with the rest.
+            if matches!(q.kind, Kind::Chest | Kind::Pad) { for (k, s) in e.slots.iter().enumerate().filter(|(_, s)| s.n > 0) { let n = self.s.player.stow(&p, *s); if n > 0 { self.gained(s.item, n); let o = self.s.world.get_mut(id).unwrap(); o.slots[k].n -= n; if o.slots[k].n == 0 { o.slots[k] = Stack::default(); } } } }
+            self.say("Inventory is full"); return;
+        }
         if !q.drops.is_empty() { for (i, n) in self.drops_of(&e) { self.s.player.add(&p, i, n); self.s.stats.hand_mined[i as usize] += n as u64; self.made(i, n, false); self.gained(i, n); } }
         for s in gain { self.s.player.stow(&p, s); self.gained(s.item, s.n); }
         if q.item.is_some() { let g = self.as_ghost(&e); self.did("Removed", vec![Step::Del(g)]); }
@@ -466,10 +470,10 @@ impl Game {
         let Some(o) = self.s.world.at(x, y) else { return false };
         let (a, b) = (&self.p.ents[e as usize], &self.p.ents[o.p as usize]);
         let pair = |x: Kind, y: Kind| (a.kind, b.kind) == (x, y) || (a.kind, b.kind) == (y, x);
-        let mixed = pair(Kind::Pipe, Kind::PipeGround) || pair(Kind::Wall, Kind::Gate);
+        let mixed = pair(Kind::Pipe, Kind::PipeGround) || pair(Kind::Wall, Kind::Gate) || pair(Kind::Engine, Kind::Turbine) && (o.w, o.h) == World::dims(&self.p, e, dir);
         if mixed && (o.x, o.y) == (x, y) { return true; }
         let same = a.kind == b.kind || matches!((a.kind, b.kind), (Kind::Signal, Kind::ChainSignal) | (Kind::ChainSignal, Kind::Signal)) || (is_belt(a.kind) && is_belt(b.kind) && a.w == 1 && b.w == 1);
-        same && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Signal | Kind::ChainSignal) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter)))
+        same && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Pole | Kind::Signal | Kind::ChainSignal) && (a.kind != Kind::Pole || a.w == 1) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter)))
     }
 
     pub fn drag_build(&mut self) { self.build_at_aim(); }
@@ -488,7 +492,7 @@ impl Game {
         if matches!(self.p.ents[e as usize].kind, Kind::Underground | Kind::PipeGround) && self.drag_under(e) { return; }
         let q = &self.p.ents[e as usize];
         // While dragging, poles are spaced as far apart as their wires allow.
-        if q.kind == Kind::Pole { if let Some((lx, ly)) = self.s.player.last_built { let d = ((x - lx).pow(2) + (y - ly).pow(2)) * 100; let step = q.wire_x10 - 5; if d < (step - 10).max(10).pow(2) { return; } } }
+        if q.kind == Kind::Pole { if let Some((lx, ly)) = self.s.player.last_built { let d = ((x - lx).pow(2) + (y - ly).pow(2)) * 100; if d <= (q.wire_x10 - 10).max(0).pow(2) { return; } } }
         self.build(true);
     }
     /// Dragging on with something that runs below ground: each piece goes as far from the last as it reaches, and the next pair starts right behind it. Returns whether there is nothing more to do.
@@ -551,12 +555,13 @@ impl Game {
     pub fn plan_at_aim(&mut self, force: u8) -> bool {
         let Some((e, x, y, dir)) = self.ghost() else { return false };
         if self.s.player.last_built == Some((x, y)) { return false; }
-        self.s.player.last_built = Some((x, y));
+        let from = self.s.player.last_built.replace((x, y));
         if self.p.ents[e as usize].kind == Kind::Belt && self.s.player.line.is_none() { self.s.player.line = Some((x, y)); }
         let entrance = self.goes_down(e, x, y, dir);
         let mut set = Settings::default();
         if self.p.ents[e as usize].kind == Kind::Mine { set.setup.nudge = self.nudge(); }
-        let done = self.place_ghost(Ghost { p: e, x, y, dir, entrance, set, mods: vec![], flip: self.flip_for(e), ties: vec![] }, force);
+        let done = self.place_ghost(Ghost { p: e, x, y, dir, entrance, set, mods: vec![], flip: self.flip_for(e), ties: vec![], strung: false }, force);
+        if done && self.p.ents[e as usize].kind == Kind::Pole { self.drag_wires(from, (x, y)); }
         // Easily taken for the real thing.
         if let (true, crate::plans::Tool::Ghost(i)) = (done, self.s.player.tool) { let n = self.p.items[i as usize].name.to_lowercase(); self.say(format!("You have no {n}: only planned it, as a ghost")); }
         done
@@ -595,6 +600,8 @@ impl Game {
             let left = self.s.world.at(x, y).map(|o| &self.p.ents[o.p as usize]).filter(|q| matches!(q.kind, Kind::Tree | Kind::Rock)).map(|q| q.name.to_lowercase());
             // A line begun on the last piece of an older one is no mistake.
             let same = self.s.world.at(x, y).map_or(false, |o| o.p == e && (o.x, o.y) == (x, y));
+            // A line of poles may start from one that stands, and goes on with its wires.
+            if same && self.p.ents[e as usize].kind == Kind::Pole { self.s.player.last_built = Some((x, y)); }
             if !quiet { if !same { self.say(why); } } else if let Some(n) = left { self.say(format!("Something is in the way: left a gap at the {n}")); }
             return false;
         }
@@ -623,6 +630,7 @@ impl Game {
         }
         if kind == Kind::Belt && self.s.player.line.is_none() { self.s.player.line = Some((x, y)); }
         let id = self.s.world.id_at(x, y);
+        if kind == Kind::Pole { self.drag_wires(self.s.player.last_built, (x, y)); }
         let g = self.as_ghost(self.s.world.get(id).unwrap());
         self.did(&format!("Built {}", p.ents[e as usize].name), { steps.push(Step::Add(g)); steps });
         self.fill_ghosts(id, true);
@@ -647,8 +655,8 @@ impl Game {
         let id = self.s.world.place_raw(&p, e, x, y, dir);
         { let n = self.s.world.get_mut(id).unwrap(); n.entrance = entrance; n.flip = flip; }
         if let Aside::To(px, py) = step { self.s.player.x = px; self.s.player.y = py; }
-        if p.ents[e as usize].kind == Kind::Pole { self.s.world.wire_up(&p, id); }
-        (id, cover(&p, &Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip, ties: vec![] }).into_iter().filter_map(|t| self.s.world.ground.remove(&t).map(|i| Stack::new(i, 1))).collect())
+        if p.ents[e as usize].kind == Kind::Pole { self.string_pole(id); }
+        (id, cover(&p, &Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip, ties: vec![], strung: false }).into_iter().filter_map(|t| self.s.world.ground.remove(&t).map(|i| Stack::new(i, 1))).collect())
     }
     /// Put a building in the place of another of its family, with what that held and was set to. Returns it, and what is left over: the old building and whatever no longer fits.
     pub fn swap_in(&mut self, old: u32, e: Id, dir: u8) -> (u32, Vec<Stack>) {
@@ -667,7 +675,11 @@ impl Game {
         if p.ents[old.p as usize].kind == kind { n.entrance = old.entrance; } else if kind == Kind::Underground { n.entrance = down; }
         if kind == Kind::Chest { let k = p.ents[e as usize].slots; spare.extend(n.slots.drain(k.min(n.slots.len())..)); n.slots.resize(k, Stack::default()); }
         n.fl = old.fl; n.flip = old.flip;
+        // Work under way goes on.
+        if kind == p.ents[old.p as usize].kind && old.recipe.map_or(true, |r| p.makes(e, r as usize)) { n.active = old.active; n.prog = old.prog; n.bonus = old.bonus; }
+        if p.ents[e as usize].burner == p.ents[old.p as usize].burner { n.energy = old.energy; n.energy_max = old.energy_max; }
         self.tie_up(id, &ties);
+        if kind == Kind::Pole { self.string_further(id, old.p); }
         let n = self.s.world.get_mut(id).unwrap();
         // Modules move across as far as there are slots; a recipe the new machine cannot make is dropped.
         let mut mods = old.mods; let k = n.mods.len().min(mods.len()); for (i, m) in mods.drain(..k).enumerate() { n.mods[i] = m; }
@@ -683,7 +695,7 @@ impl Game {
         let Some(e) = self.s.world.get_mut(id) else { return };
         let q = &p.ents[e.p as usize];
         let piped = e.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid());
-        if !matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Drill | Kind::Pumpjack | Kind::Tank | Kind::Mover | Kind::PipeGround | Kind::Combinator) && !(q.kind == Kind::Assembler && (piped || !layout_free(&p, e.p))) { return; }
+        if !matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Drill | Kind::Pumpjack | Kind::Tank | Kind::Mover | Kind::PipeGround | Kind::Boiler | Kind::Exchanger | Kind::Combinator) && !(q.kind == Kind::Assembler && (piped || !layout_free(&p, e.p))) { return; }
         if !e.fl.is_empty() {
             // What a pipe held stays behind in the pipes it leaves.
             let mut to = e.clone();
@@ -695,7 +707,11 @@ impl Game {
             e.fl = to.fl;
         }
         let e = self.s.world.get_mut(id).unwrap();
-        if q.kind == Kind::Underground { e.entrance = !e.entrance; e.dir = (e.dir + 2) % 4; } else { let by = if q.w != q.h { 2 } else if back { 3 } else { 1 }; e.dir = (e.dir + by) % 4; }
+        if q.kind == Kind::Underground {
+            // Both ends of a tunnel turn together, so that it runs the other way.
+            let pair = e.pair;
+            for k in [id, pair] { if let Some(e) = self.s.world.get_mut(k).filter(|_| k != 0) { e.entrance = !e.entrance; e.dir = (e.dir + 2) % 4; } }
+        } else { let by = if q.w != q.h { 2 } else if back { 3 } else { 1 }; e.dir = (e.dir + by) % 4; }
         self.s.world.version += 1;
     }
 
@@ -743,7 +759,7 @@ impl Game {
     pub fn pick_ground(&mut self) {
         let (x, y) = self.s.player.tile();
         let p = self.p.clone();
-        for ty in y - 2..=y + 2 { for tx in x - 2..=x + 2 {
+        for ty in y - 1..=y + 1 { for tx in x - 1..=x + 1 {
             if let Some(i) = self.s.world.ground.get(&(tx, ty)).copied() { if self.s.player.add(&p, i, 1) == 1 { self.s.world.ground.remove(&(tx, ty)); self.gained(i, 1); } }
             let id = self.s.world.id_at(tx, ty);
             if id != 0 && is_belt(p.ents[self.s.world.get(id).unwrap().p as usize].kind) {

@@ -53,8 +53,9 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 for (k, i) in tech.packs.iter().enumerate() { let s = sp.icon(p, *i, 18); cv.blit(&s, r.x + 48 + k as i32 * step, r.y + 50); }
             }
             Elem::Area { .. } => {}
-            Elem::Circuit(b) => crate::circuit_draw::bit(cv, sp, p, b, ui.mouse),
             Elem::Glimpse { r } => crate::menu::glimpse(cv, ui, r),
+            Elem::Circuit(b) => crate::circuit_draw::bit(cv, sp, p, b, ui.mouse),
+
             Elem::Box { r, c } => cv.rect(r.x, r.y, r.w, r.h, *c),
             Elem::Piece { r, item, .. } => {
                 cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if r.has(ui.mouse) { rgb(0x5a6a76) } else { SLOT });
@@ -82,6 +83,9 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
             Elem::Clip(c) => cv.clip = c.map_or((0, 0, cv.w, cv.h), |c| (c.x, c.y, c.x + c.w, c.y + c.h)),
             Elem::Tab { r, text, on, .. } => { let hot = r.has(ui.mouse); cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if *on { rgb(0x2f6f68) } else if hot { rgb(0x4a5660) } else { rgb(0x343d46) }); let tw = cv.text_width(text, 12, true); cv.text(r.x + (r.w - tw) / 2, r.y + (r.h - 17) / 2, text, 12, true, if *on { TEXT } else { SOFT }); }
             Elem::Field { r, text, hint, on, all, .. } => {
+                // Of a long text the end is shown while it is typed, and the beginning otherwise.
+                let mut text = text.as_str();
+                while text.len() > 1 && cv.text_width(text, 12, false) > r.w - 14 { let k = text.chars().count() * (r.w - 14) as usize / cv.text_width(text, 12, false).max(1) as usize; let n = text.chars().count(); let k = k.clamp(1, n - 1); text = if *on && !*all { let (i, _) = text.char_indices().nth(n - k).unwrap(); &text[i..] } else { let (i, _) = text.char_indices().nth(k).unwrap(); &text[..i] }; }
                 cv.rect(r.x, r.y, r.w, r.h, if *on { ACCENT } else { EDGE }); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, rgb(0x15191d));
                 if *on && *all { let tw = cv.text_width(text, 12, false); cv.rect(r.x + 5, r.y + 4, tw + 4, r.h - 8, rgb(0x2b6f9d)); }
                 let w = if text.is_empty() && !*on { cv.text(r.x + 7, r.y + (r.h - 17) / 2, hint, 12, false, rgb(0x74828b)); 0 } else { cv.text(r.x + 7, r.y + (r.h - 17) / 2, text, 12, false, TEXT) };
@@ -166,6 +170,9 @@ fn glyph(cv: &mut Canvas, g: Glyph, x: i32, y: i32, s: f32) {
     let sheet = |l: &mut dyn FnMut(&[(f32, f32)], C), dx: f32, dy: f32, c: C| l(&[(dx - 0.2, dy - 0.28), (dx + 0.2, dy - 0.28), (dx + 0.2, dy + 0.28), (dx - 0.2, dy + 0.28), (dx - 0.2, dy - 0.28)], c);
     match g {
         Glyph::RedWire | Glyph::GreenWire | Glyph::CopperWire | Glyph::Circuit | Glyph::Robots => crate::circuit_draw::glyph(cv, g, x, y, s),
+        Glyph::Import => { sheet(&mut l, 0.12, 0.0, white); l(&[(-0.44, 0.0), (0.12, 0.0)], green); l(&[(-0.06, -0.16), (0.12, 0.0), (-0.06, 0.16)], green); }
+        Glyph::Book => { l(&[(-0.3, -0.38), (0.3, -0.38), (0.3, 0.38), (-0.3, 0.38), (-0.3, -0.38)], blue); l(&[(-0.16, -0.38), (-0.16, 0.38)], blue); l(&[(0.08, -0.14), (0.08, 0.14)], white); l(&[(-0.06, 0.0), (0.22, 0.0)], white); }
+        Glyph::Logi => { l(&[(-0.34, 0.0), (0.34, 0.0), (0.34, 0.38), (-0.34, 0.38), (-0.34, 0.0)], gold); l(&[(-0.1, 0.0), (-0.1, 0.12), (0.1, 0.12), (0.1, 0.0)], gold); l(&[(0.0, -0.42), (0.0, -0.12)], blue); l(&[(-0.13, -0.25), (0.0, -0.11), (0.13, -0.25)], blue); }
         Glyph::Undo | Glyph::Redo => { let m = if g == Glyph::Undo { 1.0 } else { -1.0 }; l(&[(-0.4 * m, -0.12), (0.15 * m, -0.12), (0.36 * m, 0.0), (0.36 * m, 0.2), (0.15 * m, 0.32), (-0.2 * m, 0.32)], white); l(&[(-0.18 * m, -0.34), (-0.4 * m, -0.12), (-0.18 * m, 0.1)], white); }
         Glyph::Legs => { l(&[(-0.12, -0.4), (-0.12, 0.0), (-0.24, 0.36), (-0.38, 0.36)], white); l(&[(0.12, -0.4), (0.16, 0.0), (0.12, 0.36), (0.32, 0.36)], white); l(&[(-0.2, 0.0), (-0.06, 0.0)], gold); l(&[(0.08, 0.0), (0.24, 0.0)], gold); }
         Glyph::Port => { l(&[(-0.36, 0.34), (-0.36, 0.0), (0.36, 0.0), (0.36, 0.34), (-0.36, 0.34)], white); l(&[(-0.16, 0.18), (0.16, 0.18)], gold); l(&[(0.0, -0.1), (0.0, -0.38)], blue); l(&[(-0.14, -0.24), (0.0, -0.4), (0.14, -0.24)], blue); }

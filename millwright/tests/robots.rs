@@ -21,7 +21,7 @@ fn fill(s: &mut Session, e: u32, item: &str, n: u32) { let i = s.g.p.item(item);
 fn port(s: &mut Session, x: i32, y: i32, robots: &[(&str, u32)]) -> u32 { let e = put(s, "roboport", x, y); s.g.s.world.get_mut(e).unwrap().energy = 100_000_000; for (i, n) in robots { fill(s, e, i, *n); } e }
 fn count(s: &Session, e: u32, item: &str) -> u32 { let i = s.g.p.item(item); s.g.s.world.get(e).unwrap().slots.iter().filter(|k| k.n > 0 && k.item == i).map(|k| k.n).sum() }
 fn name(s: &Session, x: i32, y: i32) -> String { s.g.s.world.at(C + x, C + y).map_or(String::new(), |e| s.g.p.ents[e.p as usize].id.clone()) }
-fn plan(s: &Session, id: &str, x: i32, y: i32, dir: u8) -> Ghost { Ghost { p: s.g.p.ent(id), x: C + x, y: C + y, dir, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![] } }
+fn plan(s: &Session, id: &str, x: i32, y: i32, dir: u8) -> Ghost { Ghost { p: s.g.p.ent(id), x: C + x, y: C + y, dir, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![], strung: false } }
 fn ask(s: &mut Session, e: u32, list: &[(&str, u32)]) { let v = list.iter().map(|(i, n)| (s.g.p.item(i), *n)).collect(); s.g.s.world.get_mut(e).unwrap().setup.asks = v; }
 /// Run until all robots are back inside, or fail.
 fn settle(s: &mut Session, most: u32) -> u32 { for t in 0..most { s.run(1); if t > 12 && s.g.s.robots.list.is_empty() { return t; } } panic!("robots still out: {:?}", s.g.s.robots.list) }
@@ -212,4 +212,21 @@ fn hundreds_of_robots_are_no_burden() {
     println!("{ms:.3} ms a tick with up to {most} robots out");
     assert!(most > 250, "{most}");
     if !cfg!(debug_assertions) { assert!(ms < 4.0, "{ms} ms a tick"); }
+}
+
+#[test]
+fn a_port_draws_idle_robots_from_others_of_its_network() {
+    let mut s = field();
+    let a = port(&mut s, 0, 0, &[("logistic-robot", 60), ("construction-robot", 5)]);
+    let b = port(&mut s, 40, 0, &[]);
+    let far = port(&mut s, 400, 0, &[("logistic-robot", 50)]);
+    s.g.s.world.get_mut(b).unwrap().setup.berths = [25, 9];
+    settle(&mut s, 8000);
+    // Every one asked for came; of the builders there were only five.
+    assert_eq!((count(&s, b, "logistic-robot"), count(&s, b, "construction-robot")), (25, 5));
+    assert_eq!((count(&s, a, "logistic-robot"), count(&s, a, "construction-robot"), count(&s, far, "logistic-robot")), (35, 0, 50));
+    // What another port wants for itself is left there.
+    s.g.s.world.get_mut(a).unwrap().setup.berths = [30, 0]; s.g.s.world.get_mut(b).unwrap().setup.berths = [50, 0];
+    settle(&mut s, 8000);
+    assert_eq!((count(&s, a, "logistic-robot"), count(&s, b, "logistic-robot")), (30, 30));
 }

@@ -57,7 +57,7 @@ HEALTH = {
     "pipe": 100, "pipe-to-ground": 150, "pump": 180, "storage-tank": 500, "offshore-pump": 150,
     "boiler": 200, "steam-engine": 400, "solar-panel": 200, "accumulator": 150, "small-lamp": 100,
     "burner-mining-drill": 150, "electric-mining-drill": 300, "pumpjack": 200,
-    "stone-furnace": 200, "steel-furnace": 300, "electric-furnace": 350,
+    "crash-ship": 600, "crash-debris": 150, "stone-furnace": 200, "steel-furnace": 300, "electric-furnace": 350,
     "assembling-machine-1": 300, "assembling-machine-2": 350, "assembling-machine-3": 400,
     "chemical-plant": 300, "oil-refinery": 350, "lab": 150, "beacon": 200, "rocket-silo": 5000, "cargo-landing-pad": 1000,
     "gun-turret": 400, "laser-turret": 1000, "flamethrower-turret": 1400, "stone-wall": 350, "radar": 250, "roboport": 500, **{k + "-chest": 350 for k in ("passive-provider", "active-provider", "storage", "buffer", "requester")}, "tree": 50, "dead-tree": 20, "rock": 500, "huge-rock": 2000,
