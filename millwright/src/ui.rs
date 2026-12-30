@@ -616,6 +616,7 @@ impl Ui {
         if !right && g.paver().is_some() && (force > 0 || self.afar() || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.planning = Some(force); g.plan_brush(); return; }
         if !right && g.track_in_hand().is_some() { g.rail_click(self.shift, self.ctrl || self.afar()); return; }
         if !right && g.car_in_hand().is_some() && !self.ctrl && !self.shift { if self.afar() { g.say("Things can't be placed from afar"); } else { g.place_coach(); } return; }
+        if self.shift && !self.ctrl && g.copy_coach(right, self.afar()) { return; }
         if let Some(c) = g.coach_under(ax, ay) { if !right && g.ghost().is_none() && !self.shift { if self.ctrl { self.quick_car(g, c, false); } else if self.afar() || g.car_near(c) { self.show(Open::Coach(c)); } else { g.say("Too far away to open: walk closer"); } return; } if right && self.ctrl { self.quick_car(g, c, true); return; } }
         let id = g.entity_under(ax, ay);
         let reach = id != 0 && self.touch(g, id);
@@ -990,8 +991,8 @@ impl Ui {
                 if self.open == Open::Draft { self.nudge(-dx.signum(), -dy.signum()); return; }
                 match self.open { Open::Stats | Open::Power(_) => { let i = self.list_side(); self.move_list(g, i, -dy); } Open::Tech => self.move_tree(&g.p, dx * 95, dy * 84), _ => self.pan_view(dx * 60, dy * 60) }
             }
-            "g" => { if !g.couple() { g.say("Point at a train, or ride in it, to couple it"); } }
-            "v" if g.ghost().is_none() && g.held_print().is_none() && (g.riding() || g.coach_under(g.s.player.aim.0, g.s.player.aim.1).is_some()) => { g.uncouple(); }
+            "j" => { if !g.couple() { g.say("Point at a train, or ride in it, to couple it"); } }
+            "k" => { if !g.uncouple() { g.say("Point at a locomotive or wagon, or ride in it, to uncouple it"); } }
             "o" => self.toggle(g, Open::Trains),
             "m" | "tab" => self.shortcut(g, Glyph::Map, false),
             "space" => g.s.player.trigger = Some(self.shift),
@@ -1011,6 +1012,7 @@ impl Ui {
                 else if g.car_in_hand().is_some() { g.s.player.rail.turn ^= 1; }
                 else if g.s.player.hand.get().map_or(false, |i| g.make(i).is_some()) { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; }
                 else if g.ghost().is_some() { g.s.player.hand_dir = (g.s.player.hand_dir + by) % 4; g.turn_line(); }
+                else if g.turn_coach() {}
                 else if g.s.player.aim_world { let (x, y) = g.s.player.aim; let id = g.entity_under(x, y); if id != 0 && self.touch(g, id) { let back = self.shift; g.turning(id, |g| g.rotate_entity(id, back)); } else { self.turn(g, |_, d, f| ((d + by) % 4, f)); } }
             }
             d if d.len() == 1 && d.as_bytes()[0].is_ascii_digit() => {

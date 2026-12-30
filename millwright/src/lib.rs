@@ -43,6 +43,7 @@ pub mod sim;
 pub mod standin;
 pub mod menu;
 pub mod terms;
+pub mod train_plans;
 pub mod train_ui;
 pub mod train_view;
 pub mod trains;
