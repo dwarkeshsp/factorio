@@ -144,7 +144,7 @@ fn target(cv: &mut Canvas, o: (f32, f32), u: f32, t: u64) { let k = 0.8 + 0.2 * 
 /// Shells on their way and spots marked for them, on the big map, and how many guns reach the pointer.
 pub fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     let z = ui.map_zoom;
-    let at = |x: i32, y: i32| ((ui.w / 2 + (((x - g.s.player.x + ui.map_pan.0) as i64 * z as i64).div_euclid(T as i64)) as i32) as f32, (ui.h / 2 + (((y - g.s.player.y + ui.map_pan.1) as i64 * z as i64).div_euclid(T as i64)) as i32) as f32);
+    let at = |x: i32, y: i32| ((ui.w / 2 + (((x - ui.centre(g).0) as i64 * z as i64).div_euclid(T as i64)) as i32) as f32, (ui.h / 2 + (((y - ui.centre(g).1) as i64 * z as i64).div_euclid(T as i64)) as i32) as f32);
     let c = &g.s.combat; let t = g.s.world.tick;
     for s in &c.scars { let o = at(s.x, s.y); disc(cv, o.0, o.1, 12.0 * z as f32, [40, 34, 30, 200]); }
     for s in c.shots.iter().filter(|s| s.what.is_some() && s.what == g.p.combat.shell_item) { let k = (t - s.start) as f32 / (s.land - s.start).max(1) as f32; let (a, b) = (at(s.from.0, s.from.1), at(s.to.0, s.to.1)); let o = (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k); cv.line(a.0, a.1, o.0, o.1, 1.0, [255, 190, 90, 110]); disc(cv, o.0, o.1, 3.0, rgb(0xffd070)); }

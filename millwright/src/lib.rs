@@ -24,6 +24,7 @@ pub mod plans;
 pub mod player;
 pub mod proto;
 pub mod robot_view;
+pub mod remote;
 pub mod robots;
 pub mod scenario;
 pub mod score;

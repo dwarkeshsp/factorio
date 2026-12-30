@@ -122,7 +122,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     let below = 34 + 30 * scene.iter().filter(|e| matches!(e, Elem::Area { act: Act::Alarm, .. })).count() as i32;
     if ui.open == Open::None { for (i, m) in g.news.iter().rev().filter(|m| g.s.world.tick - m.1 < 3600).take(6).enumerate() { cv.text_o(12, below + i as i32 * 22, &m.0, 13, rgb(0x9fe8b8)); } }
     // What was just mined or made by hand rises beside the character, with how many are carried now.
-    if ui.open == Open::None { let have = g.stock(); for (i, x) in g.gains.iter().rev().filter(|x| g.s.world.tick - x.2 < 600).take(5).enumerate() { let s = sp.icon(p, x.0, 18); let y = ui.h / 2 - 64 - i as i32 * 21; cv.blit(&s, ui.w / 2 + 26, y); cv.text_o(ui.w / 2 + 48, y, &format!("+{} {} ({})", x.1, p.items[x.0 as usize].name.to_lowercase(), have[x.0 as usize]), 12, rgb(0xffffff)); } }
+    if ui.open == Open::None && !ui.afar() { let have = g.stock(); for (i, x) in g.gains.iter().rev().filter(|x| g.s.world.tick - x.2 < 600).take(5).enumerate() { let s = sp.icon(p, x.0, 18); let y = ui.h / 2 - 64 - i as i32 * 21; cv.blit(&s, ui.w / 2 + 26, y); cv.text_o(ui.w / 2 + 48, y, &format!("+{} {} ({})", x.1, p.items[x.0 as usize].name.to_lowercase(), have[x.0 as usize]), 12, rgb(0xffffff)); } }
     // Tooltip for the slot under the pointer.
     let tip = scene.iter().rev().find_map(|e| match e { Elem::Slot { r, item: Some(i), act, .. } if r.has(ui.mouse) => Some((*i, *act)), _ => None });
     let word = scene.iter().rev().find_map(|e| match e { Elem::Glyph { r, tip, .. } if r.has(ui.mouse) => Some(tip.to_string()), Elem::Paper { r, name, .. } if r.has(ui.mouse) => Some(name.clone()), _ => None }).filter(|t| !t.is_empty());
@@ -223,7 +223,7 @@ fn stands(g: &Game, e: &Ent) -> bool { e.tracks.len() == 1 && e.tracks[0].lanes.
 
 /// The panel at the right that describes what the pointer is over.
 fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
-    if !g.s.player.aim_world || ui.open == Open::Map { return; }
+    if !g.s.player.aim_world || ui.more.chart { return; }
     let p = &*g.p;
     let (wx, wy) = g.s.player.aim;
     let (tx, ty) = (wx.div_euclid(T), wy.div_euclid(T));

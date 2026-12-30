@@ -182,7 +182,7 @@ impl Ui {
     /// Top right: small map, buttons for the big windows, and the research under way.
     pub fn corner(&self, g: &Game, v: &mut Vec<Elem>) {
         let x = self.w - 214;
-        v.push(Elem::Area { r: R::new(x, 6, 206, 206), act: Act::Do(Glyph::Map) });
+        if !self.more.chart { v.push(Elem::Area { r: R::new(x, 6, 206, 206), act: Act::Small }); }
         for (k, (gl, tip)) in [(Glyph::Tech, "Technologies  T"), (Glyph::Stats, "Production  P"), (Glyph::Map, "Map  M or Tab"), (Glyph::Library, "Blueprint library  B"), (Glyph::Help, "All controls  Esc")].into_iter().enumerate() { v.push(Elem::Glyph { r: R::new(x + k as i32 * 41 + 1, 215, 40, 30), g: gl, act: Act::Do(gl), on: false, tip }); }
         let b = R::new(x, 248, 206, 46);
         v.push(Elem::Area { r: b, act: Act::OpenTech });
@@ -195,7 +195,7 @@ impl Ui {
             None => { label(v, b.x + 8, b.y + 5, 12, true, SOFT, "No research selected"); label(v, b.x + 8, b.y + 24, 11, false, SOFT, "Press T for technologies"); }
         }
         // For someone who has read nothing.
-        if g.s.world.tick < 36_000 && self.open == Open::None { label(v, 12, 8, 13, true, rgb(0xffe9b0), "Esc: list of all controls"); }
+        if g.s.world.tick < 36_000 && self.open == Open::None && !self.afar() { label(v, 12, 8, 13, true, rgb(0xffe9b0), "Esc: list of all controls"); }
     }
 
     pub fn techs(&self, g: &Game, v: &mut Vec<Elem>) {
