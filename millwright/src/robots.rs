@@ -1,5 +1,6 @@
 //! Construction and logistic robots: the networks that roboports form, who is sent to do what, flying and charging.
 //! Who has been promised what is worked out from the robots themselves each time, so there is nothing else to keep in step.
+use crate::personal::ME;
 use crate::proto::*;
 use crate::sim::Game;
 use crate::world::*;
@@ -27,6 +28,8 @@ pub struct Robot {
     pub home: u32, pub charge: Option<(u32, Option<u8>)>,
     /// How much of the repair pack it carries is used up.
     pub used: i64,
+    /// Health lost, in thousandths.
+    #[serde(default)] pub hurt: i64,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Robots {
@@ -161,10 +164,12 @@ impl Game {
                 if self.fly(r, mid(o.cx, o.cy)) && self.insert(o.id, r.item, 1, false) == 1 { return false; }
             }
             Job::Fetch { from, item, n, task } => {
-                let Some(e) = self.s.world.get(from).filter(|_| self.spot(task).is_some()) else { r.job = Job::Rest; return true };
-                if !self.fly(r, mid(e.cx2(), e.cy2())) { return true; }
+                let at = if from == ME { self.near_me() } else { self.s.world.get(from).map(|e| mid(e.cx2(), e.cy2())) };
+                let Some(at) = at.filter(|_| self.spot(task).is_some()) else { r.job = Job::Rest; return true };
+                if !self.fly(r, at) { return true; }
                 let mut got = 0;
-                for s in self.s.world.get_mut(from).unwrap().slots.iter_mut().rev() { if s.n > 0 && s.item == item && got < n { let k = s.n.min(n - got); s.n -= k; got += k; } }
+                let slots = if from == ME { &mut self.s.player.logi.trash } else { &mut self.s.world.get_mut(from).unwrap().slots };
+                for s in slots.iter_mut().rev() { if s.n > 0 && s.item == item && got < n { let k = s.n.min(n - got); s.n -= k; got += k; } }
                 r.job = if got == 0 { Job::Rest } else { r.load.push(Stack::new(item, got)); Job::Work(task) };
             }
             Job::Work(task) => {
@@ -188,6 +193,14 @@ impl Game {
         }
         true
     }
+    /// The network whose orange area the player stands in.
+    pub fn my_net(&self) -> Option<usize> { let (x, y) = self.near_me()?; self.layout.robots.ports.iter().find(|o| { let m = mid(o.cx, o.cy); let r = o.reach as i64 * (F / 2) as i64; ((m.0 - x) as i64).abs() < r && ((m.1 - y) as i64).abs() < r }).map(|o| o.net) }
+    /// Where robots meet the player, while there is one, inside a logistic area.
+    fn near_me(&self) -> Option<(i32, i32)> {
+        let pl = &self.s.player;
+        let at = (pl.x * (F / T), pl.y * (F / T));
+        (pl.down.is_none() && self.layout.robots.ports.iter().any(|o| { let m = mid(o.cx, o.cy); let r = o.reach as i64 * (F / 2) as i64; ((m.0 - at.0) as i64).abs() < r && ((m.1 - at.1) as i64).abs() < r })).then_some(at)
+    }
     fn unload(&mut self, r: &mut Robot, id: u32) { for s in &mut r.load { if s.n > 0 { s.n -= self.insert(id, s.item, s.n, false); } } r.load.retain(|s| s.n > 0); }
     fn port_room(&self, id: u32, item: Id) -> bool { let (Some(e), Some(at)) = (self.s.world.get(id), self.port_slots(id, item)) else { return false }; e.slots[at].iter().any(|s| s.n == 0 || (s.item == item && s.n < self.p.stack(item))) }
     /// The nearest port, or the nearest with room for a robot.
@@ -198,7 +211,7 @@ impl Game {
         let id = match t {
             Task::Build(g) => { let g = l.ghosts.get(&g)?; let (w, h) = World::dims(&self.p, g.p, g.dir); return Some(mid(2 * g.x + w, 2 * g.y + h)); }
             Task::Upgrade(id) => { if !l.upgrade.contains_key(&id) { return None; } id } Task::Fill(id) => { if !l.wants.contains_key(&id) { return None; } id }
-            Task::Remove(id) => { if !l.decon.contains_key(&id) { return None; } id } Task::Mend(id) => { if !self.s.world.hurt.contains_key(&id) { return None; } id } Task::Give(id) => id,
+            Task::Remove(id) => { if !l.decon.contains_key(&id) { return None; } id } Task::Mend(id) => { if !self.s.world.hurt.contains_key(&id) { return None; } id } Task::Give(ME) => return self.near_me(), Task::Give(id) => id,
         };
         self.s.world.get(id).map(|e| mid(e.cx2(), e.cy2()))
     }
@@ -251,6 +264,8 @@ impl Game {
                 self.bridge(id);
                 self.s.world.remove(id);
             }
+            // What does not fit goes back to the network.
+            Task::Give(ME) => { for s in &mut r.load { let k = self.s.player.add(&p, s.item, s.n); s.n -= k; if k > 0 { self.gained(s.item, k); } } r.load.retain(|s| s.n > 0); }
             Task::Give(id) => self.unload(r, id),
         }
         true
@@ -297,9 +312,21 @@ impl Game {
             for (i, n) in sum {
                 let mut n = n.saturating_sub(held.get(&(*id, i)).copied().unwrap_or(0));
                 let mut rank = match role { Role::Active => 0, Role::Storage | Role::Buffer => 1, Role::Passive => 2, Role::Requester => 9 };
-                if role.asks() && e.setup.trash { let over = n.saturating_sub(asked(&e.setup, i)); if over > 0 { rank = 0; n = over; } }
+                if role.asks() && (e.setup.trash || !e.setup.caps.is_empty() || !e.setup.groups.is_empty()) {
+                    let a = e.setup.wanted().into_iter().find(|a| a.item == i);
+                    let keep = match (a, e.setup.trash) { (Some(a), true) => a.max.unwrap_or(a.min), (Some(a), false) => a.max.unwrap_or(u32::MAX), (None, true) => 0, (None, false) => u32::MAX };
+                    let over = n.saturating_sub(keep);
+                    if over > 0 { rank = 0; n = over; }
+                }
                 if n > 0 && rank < 9 { sh.stock.entry(i).or_default().push(Source { id: *id, rank, buffer: role == Role::Buffer && rank > 0, x: e.cx2() * (F / 2), y: e.cy2() * (F / 2), n }); }
             }
+        }
+        // The player's trash goes the same way.
+        if self.my_net() == Some(net) {
+            let (x, y) = self.near_me().unwrap();
+            let mut sum: BTreeMap<Id, u32> = BTreeMap::new();
+            for s in &self.s.player.logi.trash { if s.n > 0 { *sum.entry(s.item).or_insert(0) += s.n; } }
+            for (i, n) in sum { let n = n.saturating_sub(held.get(&(ME, i)).copied().unwrap_or(0)); if n > 0 { sh.stock.entry(i).or_default().push(Source { id: ME, rank: 0, buffer: false, x, y, n }); } }
         }
         // Robots that carry something without a place for it.
         let mut stuck = None;
@@ -359,7 +386,7 @@ impl Game {
         self.s.world.get_mut(port).unwrap().slots.iter_mut().find(|s| s.n > 0 && s.item == item).unwrap().n -= 1;
         self.s.robots.next += 1;
         let (x, y) = mid(o.cx, o.cy);
-        let r = Robot { id: self.s.robots.next, item, x, y, energy: self.robot(item).battery, load: vec![], job: Job::Rest, home: port, charge: None, used: 0 };
+        let r = Robot { id: self.s.robots.next, item, x, y, energy: self.robot(item).battery, load: vec![], job: Job::Rest, home: port, charge: None, used: 0, hurt: 0 };
         self.s.robots.list.push(r);
         Some(self.s.robots.list.len() - 1)
     }
@@ -432,14 +459,31 @@ impl Game {
     fn send_carriers(&mut self, sh: &mut Shelf) {
         let p = self.p.clone();
         let cargo = self.robot_cargo();
+        // The player comes before all chests.
+        if self.my_net() == Some(sh.net) && self.s.player.logi.on && self.has_logistics() {
+            let at = self.near_me().unwrap();
+            for a in self.s.player.logi.wanted() {
+                let i = a.item;
+                while sh.sent < SENDS {
+                    let there = self.carried(i) + sh.coming.get(&(ME, i)).copied().unwrap_or(0);
+                    if there >= a.min { break; }
+                    let Some(l) = sh.stock.get(&i) else { break };
+                    let Some(k) = l.iter().enumerate().filter(|s| s.1.n > 0 && s.1.id != ME).min_by_key(|s| (s.1.rank, dist2((s.1.x, s.1.y), at), s.1.id)).map(|s| s.0) else { break };
+                    let m = cargo.min(l[k].n).min(a.max.map_or(u32::MAX, |m| m.saturating_sub(there))).min(self.space_for(i).saturating_sub(sh.full.get(&ME).copied().unwrap_or(0)));
+                    if m == 0 { break; }
+                    if !self.send(sh, false, Some((k, i, m)), Task::Give(ME)) { return; }
+                    *sh.coming.entry((ME, i)).or_insert(0) += m; *sh.full.entry(ME).or_insert(0) += m;
+                }
+            }
+        }
         // Chests that ask, in turns: first those that may also be served from buffers, then the other requesters, then buffers.
-        let mut ask: Vec<(u8, u32)> = self.layout.robots.chests.iter().filter(|c| c.1 == sh.net).filter_map(|c| { let e = self.s.world.get(c.0)?; if e.setup.asks.is_empty() || shut(&e.setup) { return None; } match p.ents[e.p as usize].role? { Role::Requester => Some((!e.setup.from_buffers as u8, c.0)), Role::Buffer => Some((2, c.0)), _ => None } }).collect();
+        let mut ask: Vec<(u8, u32)> = self.layout.robots.chests.iter().filter(|c| c.1 == sh.net).filter_map(|c| { let e = self.s.world.get(c.0)?; if !e.setup.asks_any() || shut(&e.setup) { return None; } match p.ents[e.p as usize].role? { Role::Requester => Some((!e.setup.from_buffers as u8, c.0)), Role::Buffer => Some((2, c.0)), _ => None } }).collect();
         if !ask.is_empty() { let k = (self.s.world.tick / BEAT) as usize % ask.len(); ask.rotate_left(k); }
         ask.sort_by_key(|a| a.0);
         for (kind, id) in ask {
             let e = self.s.world.get(id).unwrap();
-            let (at, list) = (mid(e.cx2(), e.cy2()), e.setup.asks.clone());
-            for (i, n) in list {
+            let (at, list) = (mid(e.cx2(), e.cy2()), e.setup.wanted());
+            for (i, n) in list.into_iter().map(|a| (a.item, a.min)) {
                 loop {
                     let e = self.s.world.get(id).unwrap();
                     let have = count(e, i) + sh.coming.get(&(id, i)).copied().unwrap_or(0);
@@ -493,4 +537,4 @@ impl Game {
 }
 /// Has its circuit condition closed this chest to the robots?
 fn shut(s: &Setup) -> bool { s.circuit.as_ref().map_or(false, |c| c.shut) }
-pub fn asked(s: &Setup, i: Id) -> u32 { s.asks.iter().filter(|a| a.0 == i).map(|a| a.1).sum() }
+pub fn asked(s: &Setup, i: Id) -> u32 { s.wanted().iter().filter(|a| a.item == i).map(|a| a.min).sum() }

@@ -9,8 +9,25 @@ pub enum Join { End, Straight, Side { lane: usize } }
 #[derive(Clone, Copy, Debug)]
 pub struct Link { pub id: u32, pub track: usize, pub next: u32, pub next_track: usize, pub join: Join, pub len: [i32; 2], pub speed: i32 }
 
+#[derive(Default)]
 /// Joined pipes and tanks, sharing what they hold.
-pub struct Segment { pub fluid: Option<Id>, pub amount: i64, pub cap: i64, pub members: Vec<(u32, usize, i64)> }
+pub struct Segment { pub fluid: Option<Id>, pub amount: i64, pub cap: i64, pub members: Vec<(u32, usize, i64)>,
+    /// The heat in it, if it is steam, in joules; the box of tiles it spans; and whether that is wider than `REACH`, so that nothing flows until a pump breaks it up.
+    pub hot: i64, pub span: [i32; 4], pub long: bool }
+/// The most tiles pipes joined together may span.
+pub const REACH: i32 = 320;
+/// The most that passes one opening in a tick.
+const FLOW: i64 = 100_000;
+impl Segment {
+    /// How much an opening lets out of this in a tick, the more the fuller it is, and how much it lets in, the more the emptier.
+    pub fn gives(&self) -> i64 { if self.long || self.cap == 0 { 0 } else { (FLOW * self.amount + self.cap - 1) / self.cap } }
+    pub fn accepts(&self) -> i64 { if self.long || self.cap == 0 { 0 } else { (FLOW * (self.cap - self.amount) + self.cap - 1) / self.cap } }
+    /// Take fluid out; returns the heat that goes with it.
+    pub fn take(&mut self, n: i64) -> i64 { let j = if self.amount > 0 { (self.hot as i128 * n as i128 / self.amount as i128) as i64 } else { 0 }; self.amount -= n; self.hot -= j; if self.amount == 0 { self.hot = 0; } j }
+    pub fn put(&mut self, f: Id, n: i64, hot: i64) { self.fluid = Some(f); self.amount += n; self.hot += hot; }
+    /// Joules in a thousandth of a unit.
+    pub fn warmth(&self) -> i64 { if self.amount > 0 { self.hot / self.amount } else { 0 } }
+}
 
 /// Looks things up by entity and by its track or fluid box, without hashing: this is read many times a tick.
 #[derive(Default)]
@@ -44,6 +61,7 @@ pub struct Layout {
     pub robots: crate::robots::Net,
     /// Red and green networks, and the tracks of belts that a condition has stopped.
     pub web: crate::circuits::Web, pub held: Vec<bool>, pub any_held: bool,
+    pub heat: crate::heat::Net,
 }
 
 pub fn is_belt(k: Kind) -> bool { matches!(k, Kind::Belt | Kind::Underground | Kind::Splitter) }
@@ -81,10 +99,12 @@ pub fn ports(p: &Protos, e: &Ent) -> Vec<(usize, i32, i32, u8)> {
         Kind::Pipe => (0..4).map(|d| (0, e.x, e.y, d)).collect(),
         Kind::PipeGround => vec![(0, e.x, e.y, e.dir)],
         Kind::Pump => { let (x, y) = pump_outlet(e.x, e.y, e.dir); vec![(0, x, y, e.dir)] }
-        Kind::Boiler => vec![at(0, 0, 1, 3), at(0, 2, 1, 1), at(1, 1, 0, 0)],
-        Kind::Engine => vec![at(0, 1, 0, 0), at(0, 1, 4, 2)],
+        Kind::Boiler | Kind::Exchanger => vec![at(0, 0, 1, 3), at(0, 2, 1, 1), at(1, 1, 0, 0)],
+        Kind::Engine | Kind::Turbine => vec![at(0, 1, 0, 0), at(0, 1, 4, 2)],
         Kind::Tank => vec![at(0, 0, 0, 0), at(0, 0, 0, 3), at(0, 2, 2, 2), at(0, 2, 2, 1)],
         Kind::Mover => vec![at(0, 0, 1, 2), at(1, 0, 0, 0)],
+        // Over uranium only, and like a pipe: what one drill has no need of reaches the next.
+        Kind::Drill if !e.fl.is_empty() && q.w == 3 && !q.burner => vec![at(0, 0, 1, 3), at(0, 2, 1, 1), at(0, 1, 2, 2)],
         Kind::Flame => vec![at(0, 0, 2, 3), at(0, 1, 2, 1)],
         // The outlet does not turn with the machine: it is at the right end of the top or the top of the right side, and so on.
         Kind::Pumpjack => {
@@ -136,7 +156,7 @@ pub fn clash(w: &World, p: &Protos, l: &Layout, e: &Ent) -> Option<(Id, bool, Id
 /// The fluid a box can hold, if it is fixed, and whether it gives fluid out.
 fn meant(p: &Protos, e: &Ent, b: usize) -> (Option<Id>, bool) {
     match p.ents[e.p as usize].kind {
-        Kind::Pump => (Some(p.water), true), Kind::Boiler => if b == 0 { (Some(p.water), false) } else { (Some(p.steam), true) }, Kind::Engine => (Some(p.steam), false), Kind::Pumpjack => (Some(p.crude), true),
+        Kind::Pump => (Some(p.water), true), Kind::Boiler | Kind::Exchanger => if b == 0 { (Some(p.water), false) } else { (Some(p.steam), true) }, Kind::Drill => (Some(p.acid), false), Kind::Engine | Kind::Turbine => (Some(p.steam), false), Kind::Pumpjack => (Some(p.crude), true),
         Kind::Assembler => match e.recipe { Some(r) => { let r = &p.recipes[r as usize]; match r.fluid_in.get(b) { Some(f) => (Some(f.1), false), None => (r.fluid_out.get(b.wrapping_sub(r.fluid_in.len())).map(|f| f.1), true) } } None => (None, false) },
         Kind::Mover => (e.fl.first().filter(|f| f.1 > 0).map(|f| f.0), b == 1),
         _ => (None, false),
@@ -192,7 +212,7 @@ pub fn bend(w: &World, p: &Protos, e: &Ent) -> Option<u8> {
 }
 
 /// Machines that do something each tick, apart from belts and what makes or stores electricity.
-fn works(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar | Kind::Laser | Kind::Pad | Kind::Roboport | Kind::Combinator | Kind::Speaker) }
+fn works(k: Kind) -> bool { matches!(k, Kind::Inserter | Kind::Pump | Kind::Boiler | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo | Kind::Beacon | Kind::Lamp | Kind::Radar | Kind::Laser | Kind::Pad | Kind::Roboport | Kind::Combinator | Kind::Speaker | Kind::Reactor | Kind::Exchanger) }
 
 impl Layout {
     /// Something on this track changed: look at it and at the tracks that feed it.
@@ -200,15 +220,21 @@ impl Layout {
 
     pub fn rebuild(w: &mut World, p: &Protos, old: &Layout) -> Layout {
         // Put segment contents back into the entities before regrouping them.
-        for s in &old.segs { for (id, b, cap) in &s.members {
-            let share = if s.cap > 0 { s.amount * cap / s.cap } else { 0 };
-            if let Some(e) = w.get_mut(*id) { if let Some(q) = e.fl.get_mut(*b) { if keeps(p.ents[e.p as usize].kind) { q.1 += share; } else { *q = (s.fluid.unwrap_or(0), share); } } }
-        } }
+        // What was in a pipe or tank that has been taken away goes to what is left of its segment, as far as there is room.
+        for s in &old.segs {
+            let cap_left: i64 = s.members.iter().filter(|m| w.get(m.0).map_or(false, |e| e.fl.len() > m.1)).map(|m| m.2).sum();
+            let amount = s.amount.min(cap_left);
+            for (id, b, cap) in &s.members {
+                let share = if cap_left > 0 { (amount as i128 * *cap as i128 / cap_left as i128) as i64 } else { 0 };
+                let hot = if s.amount > 0 { (s.hot as i128 * share as i128 / s.amount as i128) as i64 } else { 0 };
+                if let Some(e) = w.get_mut(*id) { if let Some(q) = e.fl.get_mut(*b) { if keeps(p.ents[e.p as usize].kind) { q.1 += share; e.hot += hot; } else { *q = (s.fluid.unwrap_or(0), share); if share == 0 || s.fluid == Some(p.steam) { e.hot = if s.fluid == Some(p.steam) { hot } else { 0 }; } } } }
+            }
+        }
         let mut l = Layout { version: w.version, link_ix: Index::sized(w.ents.len()), seg_of: Index::sized(w.ents.len()), ..Default::default() };
         for e in w.iter() {
             let q = &p.ents[e.p as usize];
             if works(q.kind) { l.works.push(e.id); }
-            if matches!(q.kind, Kind::Engine | Kind::Solar | Kind::Accumulator) || (works(q.kind) && !q.burner && !(q.kind == Kind::Combinator && q.power == 0)) { l.electric.push(e.id); }
+            if matches!(q.kind, Kind::Engine | Kind::Turbine | Kind::Solar | Kind::Accumulator) || (works(q.kind) && q.wired() && !(q.kind == Kind::Combinator && q.power == 0)) { l.electric.push(e.id); }
         }
         l.pair_undergrounds(w, p);
         l.belts(w, p);
@@ -219,6 +245,7 @@ impl Layout {
         l.web = crate::circuits::Web::of(w, p);
         l.held = vec![false; l.links.len()];
         for id in l.web.users.clone() { let e = w.get(id).unwrap(); if p.ents[e.p as usize].kind == Kind::Belt && e.setup.circuit.as_ref().map_or(false, |c| c.mode == 2) { let v = crate::circuits::Web::line(&l, id); l.web.lines.insert(id, v); } }
+        l.heat = crate::heat::Net::of(w, p);
         l
     }
     /// Stop a belt, or let it run.
@@ -324,7 +351,7 @@ impl Layout {
         let mut set: Vec<Option<Id>> = vec![];
         for i in 0..nodes.len() {
             let r = root(&mut parent, i);
-            let s = *seg_ix.entry(r).or_insert_with(|| { self.segs.push(Segment { fluid: None, amount: 0, cap: 0, members: vec![] }); holds.push(BTreeMap::new()); set.push(None); self.segs.len() - 1 });
+            let s = *seg_ix.entry(r).or_insert_with(|| { self.segs.push(Segment { span: [SIZE, SIZE, 0, 0], ..Default::default() }); holds.push(BTreeMap::new()); set.push(None); self.segs.len() - 1 });
             let (id, b) = nodes[i];
             let e = w.get(id).unwrap();
             let joint = keeps(p.ents[e.p as usize].kind);
@@ -333,6 +360,9 @@ impl Layout {
             let (f, gives) = meant(p, e, b);
             if gives || set[s].is_none() { set[s] = f.or(set[s]); }
             self.segs[s].cap += cap;
+            let v = &mut self.segs[s].span; *v = [v[0].min(e.x), v[1].min(e.y), v[2].max(e.x + e.w), v[3].max(e.y + e.h)];
+            // Steam saved before its heat was kept came from a boiler.
+            if !joint && e.fl[b].0 == p.steam && e.fl[b].1 > 0 { self.segs[s].hot += if e.hot > 0 { e.hot } else { e.fl[b].1 * crate::heat::STEAM_J }; }
             self.segs[s].members.push((id, b, cap));
         }
         for (id, b, n) in taps { let r = root(&mut parent, n); self.seg_of.insert((id, b), seg_ix[&r]); }
@@ -341,6 +371,8 @@ impl Layout {
             let most = holds[s].iter().max_by_key(|h| h.1).map(|h| *h.0);
             seg.fluid = most.or(set[s]);
             seg.amount = seg.fluid.and_then(|f| holds[s].get(&f).copied()).unwrap_or(0).min(seg.cap);
+            if seg.fluid != Some(p.steam) || seg.amount == 0 { seg.hot = 0; }
+            seg.long = seg.span[2] - seg.span[0] > REACH || seg.span[3] - seg.span[1] > REACH;
         }
     }
 

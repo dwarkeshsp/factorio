@@ -130,7 +130,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     match g.s.player.tool {
         crate::plans::Tool::None => {}
         crate::plans::Tool::Ghost(i) => { let s = sp.icon(p, i, 28); cv.blit_a(&s, mx + 12, my + 12, 150, Some(rgb(0x6fb7ff))); }
-        t => { use crate::plans::Tool::*; let k = match t { Copy => Glyph::Copy, Cut => Glyph::Cut, Paste => Glyph::Paste, Decon => Glyph::Decon, Upgrade => Glyph::Upgrade, _ => Glyph::Print }; cv.rect(mx + 12, my + 12, 26, 26, [20, 24, 28, 210]); glyph(cv, k, mx + 25, my + 25, 22.0); }
+        t => { use crate::plans::Tool::*; let k = match t { Copy => Glyph::Copy, Cut => Glyph::Cut, Paste => Glyph::Paste, Decon => Glyph::Decon, Upgrade => Glyph::Upgrade, Artillery => Glyph::Artillery, _ => Glyph::Print }; cv.rect(mx + 12, my + 12, 26, 26, [20, 24, 28, 210]); glyph(cv, k, mx + 25, my + 25, 22.0); }
     }
     for (c, o) in [(EDGE, 1), (rgb(0xffffff), 0)] { for k in 0..14 { let len = if k < 11 { k * 7 / 10 + 1 } else { (13 - k).max(1) }; cv.rect(mx - o, my + k - o, len + 2 * o, 1 + 2 * o, c); } }
 }
@@ -144,6 +144,7 @@ fn glyph(cv: &mut Canvas, g: Glyph, x: i32, y: i32, s: f32) {
     let sheet = |l: &mut dyn FnMut(&[(f32, f32)], C), dx: f32, dy: f32, c: C| l(&[(dx - 0.2, dy - 0.28), (dx + 0.2, dy - 0.28), (dx + 0.2, dy + 0.28), (dx - 0.2, dy + 0.28), (dx - 0.2, dy - 0.28)], c);
     match g {
         Glyph::Undo | Glyph::Redo => { let m = if g == Glyph::Undo { 1.0 } else { -1.0 }; l(&[(-0.4 * m, -0.12), (0.15 * m, -0.12), (0.36 * m, 0.0), (0.36 * m, 0.2), (0.15 * m, 0.32), (-0.2 * m, 0.32)], white); l(&[(-0.18 * m, -0.34), (-0.4 * m, -0.12), (-0.18 * m, 0.1)], white); }
+        Glyph::Artillery => { l(&[(0.0, -0.42), (0.0, 0.42)], red); l(&[(-0.42, 0.0), (0.42, 0.0)], red); l(&[(-0.3, 0.0), (-0.21, -0.21), (0.0, -0.3), (0.21, -0.21), (0.3, 0.0), (0.21, 0.21), (0.0, 0.3), (-0.21, 0.21), (-0.3, 0.0)], white); }
         Glyph::Copy => { sheet(&mut l, -0.12, -0.1, white); sheet(&mut l, 0.14, 0.12, blue); }
         Glyph::Cut => { l(&[(-0.28, -0.4), (0.16, 0.24)], white); l(&[(0.28, -0.4), (-0.16, 0.24)], white); for m in [-1.0f32, 1.0] { l(&[(0.12 * m, 0.24), (0.3 * m, 0.18), (0.34 * m, 0.36), (0.18 * m, 0.42), (0.12 * m, 0.24)], red); } }
         Glyph::Paste => { l(&[(-0.32, -0.32), (0.32, -0.32), (0.32, 0.4), (-0.32, 0.4), (-0.32, -0.32)], white); l(&[(-0.14, -0.4), (0.14, -0.4)], gold); l(&[(-0.16, -0.05), (0.16, -0.05)], blue); l(&[(-0.16, 0.15), (0.16, 0.15)], blue); }
@@ -176,10 +177,8 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
     if let Some(r) = recipe { let rec = &p.recipes[r]; if rec.products.len() > 1 { for (i, n) in &rec.products { lines.push((Some(*i), format!("makes {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); } } }
     if let Some(m) = it.module { for (n, t) in [(m.speed, "speed"), (m.power, "energy use"), (m.productivity, "productivity"), (m.pollution, "pollution")] { if n != 0 { lines.push((None, format!("{}{}% {}", if n > 0 { "+" } else { "" }, n, t), TEXT)); } } }
     if it.module.map_or(false, |m| m.productivity > 0) { lines.push((None, "Only for intermediate products, and not in beacons".into(), SOFT)); }
-    if let Some(a) = p.combat.ammo_of[item as usize] { lines.push((None, if a.pellets > 1 { format!("{} shots of {} pellets, {} damage each", a.shots, a.pellets, a.damage / 1000) } else { format!("{} shots of {} damage", a.shots, a.damage / 1000) }, SOFT)); }
-    if let Some(a) = p.combat.gun_of[item as usize] { lines.push((None, format!("Range {}, {} shots a second", a.range, crate::combat_view::tenths(a.per_second)), SOFT)); }
+    for t in crate::ordnance_view::about(g, item) { lines.push((None, t, SOFT)); }
     if let Some(a) = p.combat.armor_of[item as usize] { for (k, n) in ["physical", "explosion", "acid", "fire", "laser", "impact", "electric", "poison"].iter().enumerate() { let (flat, pct) = a.0[k]; if flat + pct > 0 { lines.push((None, if flat > 0 { format!("{n}: {} less, then {pct}% less", flat / 1000) } else { format!("{n}: {pct}% less") }, SOFT)); } } }
-    if Some(item) == p.combat.grenade_item { let q = &p.combat.grenade; lines.push((None, format!("Hold it and click to throw, up to {} tiles", q.range), SOFT)); lines.push((None, format!("{} damage to everything within {}.{} tiles", q.damage / 1000, q.radius_x100 / 100, q.radius_x100 % 100 / 10), SOFT)); }
     if Some(item) == p.combat.repair_item { lines.push((None, "Hold left click on a damaged building to mend it".into(), SOFT)); }
     if let Some(q) = it.robot {
         lines.push((None, if q.builds { "Builds plans, removes, upgrades and repairs" } else { "Carries things between logistic chests" }.into(), SOFT));
@@ -193,12 +192,12 @@ fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: 
         let t = match q.kind {
             Kind::Drill => format!("Mines {}.{:02} ore a second from a {} by {} area", q.speed_pm / 1000, q.speed_pm % 1000 / 10, q.area, q.area), Kind::Inserter => format!("Moves {}.{:02} items a second, {} tile reach", 60 / q.cycle, 6000 / q.cycle % 100, q.range),
             Kind::Furnace | Kind::Assembler => format!("Crafting speed {}.{:02}", q.speed_pm / 1000, q.speed_pm % 1000 / 10), Kind::Belt | Kind::Splitter => format!("Carries {} items a second", q.speed * 15 / 8), Kind::Underground => format!("Runs up to {} tiles", q.range),
-            Kind::Chest => match q.role { Some(r) => format!("Holds {} stacks. {}", q.slots, crate::robot_view::about(r)), None => format!("Holds {} stacks", q.slots) }, Kind::Roboport => format!("Robots carry within {} by {} tiles of it and build within {} by {}", q.supply, q.supply, q.area, q.area), Kind::Pole => format!("Powers a {} by {} area, wire reach {}.{}", q.supply, q.supply, q.wire_x10 / 10, q.wire_x10 % 10), Kind::Engine => "Turns steam into 900 kW of electricity".into(),
+            Kind::Chest => match q.role { Some(r) => format!("Holds {} stacks. {}", q.slots, crate::robot_view::about(r)), None => format!("Holds {} stacks", q.slots) }, Kind::Roboport => format!("Robots carry within {} by {} tiles of it and build within {} by {}", q.supply, q.supply, q.area, q.area), Kind::Pole => format!("Powers a {} by {} area, wire reach {}.{}", q.supply, q.supply, q.wire_x10 / 10, q.wire_x10 % 10), Kind::Engine => "Turns steam into 900 kW of electricity".into(), Kind::Turbine => "Turns steam of 500 °C into 5.82 MW of electricity, and cooler steam into less".into(), Kind::Reactor => "Burns uranium fuel cells to make heat, up to 1,000 °C. Gives twice as much with another running reactor right beside it".into(), Kind::HeatPipe => "Carries heat from reactors to heat exchangers. Can be walked over".into(), Kind::Exchanger => "Turns water into steam of 500 °C, once it is that hot itself".into(),
             Kind::Boiler => "Burns fuel to turn water into steam for two engines".into(), Kind::Pump => "Stands on a shore and pumps water".into(), Kind::Lab => "Uses science packs to research".into(), Kind::PipeGround => format!("Runs up to {} tiles underground", q.range), Kind::Tank => "Holds 25,000 units of a fluid".into(), Kind::Mover => "Pushes 1,200 units a second one way".into(), Kind::Solar => "Makes 60 kW in full sun".into(), Kind::Accumulator => "Stores 5 MJ for the night".into(), Kind::Pumpjack => "Stands on an oil well".into(),
             Kind::Beacon => format!("Shares its modules with machines in a {} by {} area", q.area, q.area), Kind::Silo => "Builds and launches a rocket".into(), Kind::Laser => format!("Shoots enemies {} tiles away, on electricity alone", p.combat.laser.range), Kind::Flame => format!("Sets fire to enemies {} to {} tiles ahead of it. Needs crude, heavy or light oil by pipe", p.combat.flame.near, p.combat.flame.range), Kind::Pad => "Receives what rockets send back. Only one can stand".into(), Kind::Radar => "Maps the land around it".into(), Kind::Lamp => "Lights up at night".into(), Kind::Wall => "Holds enemies up".into(), Kind::Turret => format!("Shoots enemies within {} tiles, using magazines", p.combat.turret.range), _ => String::new(),
         };
         if !t.is_empty() { lines.push((None, t, SOFT)); }
-        if q.power > 0 && !matches!(q.kind, Kind::Engine | Kind::Solar | Kind::Accumulator) { lines.push((None, format!("Uses {} {}", crate::windows::watts(q.power * 60), if q.burner { "of fuel" } else { "of electricity" }), SOFT)); }
+        if q.power > 0 && !q.turns_steam() && !matches!(q.kind, Kind::Solar | Kind::Accumulator) { lines.push((None, format!("Uses {} {}", crate::windows::watts(q.power * 60), if q.burner || q.kind == Kind::Reactor { "of fuel" } else if q.kind == Kind::Exchanger { "of heat" } else { "of electricity" }), SOFT)); }
     }
     // A recipe goes by its own name: there may be several for one product.
     let name = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) => &p.recipes[r].name, _ => &it.name };
@@ -238,10 +237,10 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     } else if let Some(e) = g.s.world.get(g.entity_under(wx, wy)) {
         let q = &p.ents[e.p as usize];
         title = q.name.clone();
-        if q.kind.wild() && !matches!(q.kind, Kind::Nest | Kind::Worm) { let t = q.mine_ticks * 100_000 / (p.character.mining_speed_pm * g.s.player.mining_pct / 100).max(1) / 6; lines.push((None, format!("Takes {}.{} s to mine by hand", t / 100 / 10, t / 100 % 10), SOFT)); if !g.in_reach(e.id) { lines.push((None, "Too far away to reach".into(), BAD)); } }
+        if q.kind.wild() && !matches!(q.kind, Kind::Nest | Kind::Worm) { if q.kind == Kind::Cliff { lines.push((None, "Can't be crossed, mined or built on".into(), SOFT)); lines.push((None, "Cliff explosives blow it away".into(), SOFT)); } else { let t = q.mine_ticks * 100_000 / (p.character.mining_speed_pm * g.s.player.mining_pct / 100).max(1) / 6; lines.push((None, format!("Takes {}.{} s to mine by hand", t / 100 / 10, t / 100 % 10), SOFT)); if !g.in_reach(e.id) { lines.push((None, "Too far away to reach".into(), BAD)); } } }
         if g.s.player.plans.decon.contains_key(&e.id) { lines.push((None, "Marked for removal".into(), BAD)); if let Some(t) = g.robots_say(e.cx2(), e.cy2(), None, &[Task::Remove(e.id)]) { lines.push((None, t, TEXT)); } }
         if let Some(m) = g.s.player.plans.upgrade.get(&e.id) { lines.push((p.ents[m.3 as usize].item, "Marked for upgrade".into(), rgb(0xffd75a))); if let Some(t) = g.robots_say(e.cx2(), e.cy2(), p.ents[m.3 as usize].item, &[Task::Upgrade(e.id)]) { lines.push((None, t, TEXT)); } }
-        if !matches!(q.kind, Kind::Tree | Kind::Rock | Kind::Chest | Kind::Pole | Kind::Pipe | Kind::PipeGround | Kind::Tank | Kind::Wall | Kind::Nest | Kind::Worm) && !is_belt(q.kind) { lines.push((None, g.status_text(e), if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT })); }
+        if !matches!(q.kind, Kind::Tree | Kind::Rock | Kind::Cliff | Kind::HeatPipe | Kind::Chest | Kind::Pole | Kind::Pipe | Kind::PipeGround | Kind::Tank | Kind::Wall | Kind::Nest | Kind::Worm) && !is_belt(q.kind) { lines.push((None, g.status_text(e), if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT })); }
         if let Some(t) = g.starved(e) { lines.push((None, t, rgb(0xffd75a))); }
         if matches!(q.kind, Kind::Underground | Kind::PipeGround) && e.pair == 0 { lines.push((None, "Its other end is missing".into(), BAD)); }
         if let Some(r) = e.recipe { if q.kind == Kind::Assembler { let r = &p.recipes[r as usize]; lines.push((Some(r.item), r.name.clone(), TEXT)); } }
@@ -250,7 +249,7 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         for t in &e.tracks { for l in &t.lanes { for i in l { match held.iter_mut().find(|h| h.0 == i.0) { Some(h) => h.1 += 1, None => held.push((i.0, 1)) } } } }
         for (i, n) in held.iter().take(8) { lines.push((Some(*i), format!("{} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); }
         if stands(g, e) { lines.push((None, "Nothing on it is moving".into(), rgb(0xffd75a))); }
-        if q.burner { lines.push(match e.fuel.get() { Some(i) => (Some(i), format!("{} as fuel", e.fuel.n), TEXT), None => (None, "No fuel in stock".into(), SOFT) }); }
+        if q.burner || q.kind == Kind::Reactor { lines.push(match e.fuel.get() { Some(i) => (Some(i), format!("{} as fuel", e.fuel.n), TEXT), None => (None, "No fuel in stock".into(), SOFT) }); }
         for f in ui.facts(g, e, true) { lines.push((None, f, SOFT)); }
         for (i, n) in &q.drops { lines.push((Some(*i), format!("Gives {} {}", n, p.items[*i as usize].name.to_lowercase()), TEXT)); }
     } else if let Some((e, x, y, _)) = g.ghost().filter(|e| p.ents[e.0 as usize].kind == Kind::Drill) {

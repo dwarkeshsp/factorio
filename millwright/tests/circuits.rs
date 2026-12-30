@@ -461,6 +461,65 @@ fn a_display_panel_shows_the_first_message_that_fits() {
     tell(&mut g, k, &[(coal, 6), (iron, 60)]); run(&mut g, 2); assert_eq!(show(&g), Some((Some(iron), "plenty".into())));
 }
 
+#[test]
+fn gates_open_when_told_and_tell_who_comes() {
+    let mut g = flat();
+    let (w, a, _b) = (put(&mut g, "stone-wall", 99, 100, 0), put(&mut g, "gate", 100, 100, 0), put(&mut g, "gate", 101, 100, 0));
+    let k = constant(&mut g, 99, 96, &[]); red(&mut g, w, k);
+    let phase = |g: &Game| g.s.world.get(a).unwrap().phase;
+    let to = |g: &mut Game, x: i32, y: i32| { g.s.player.x = x * T + T / 2; g.s.player.y = y * T + T / 2; };
+    change(&mut g, w, |c| c.set(Op::Player, true, Some(v("G"))));
+    to(&mut g, 100, 120); run(&mut g, 30); assert_eq!((phase(&g), g.signals(w).get(v("G"))), (0, 0));
+    to(&mut g, 100, 102); run(&mut g, 30); assert_eq!((phase(&g), g.signals(w).get(v("G"))), (16, 1));
+    // With a condition of its own it opens for that alone.
+    change(&mut g, w, |c| { c.enable = true; c.cond = cond(v("A"), Cmp::More, 0); }); run(&mut g, 30); assert_eq!((phase(&g), g.signals(w).get(v("G"))), (0, 1));
+    tell(&mut g, k, &[(v("A"), 1)]); to(&mut g, 100, 120); run(&mut g, 30); assert_eq!(phase(&g), 16);
+}
+
+#[test]
+fn a_mine_goes_off_when_told() {
+    let mut g = flat();
+    let (m, k) = (put(&mut g, "land-mine", 100, 100, 0), constant(&mut g, 104, 100, &[])); red(&mut g, m, k);
+    change(&mut g, m, |c| { c.enable = true; c.cond = cond(v("A"), Cmp::More, 0); }); run(&mut g, 200);
+    assert!(g.s.world.get(m).is_some());
+    tell(&mut g, k, &[(v("A"), 1)]); run(&mut g, 3); assert!(g.s.world.at(100, 100).is_none());
+}
+
+#[test]
+fn turrets_tell_their_ammunition_and_can_be_switched_off() {
+    let mut g = flat();
+    let (t, k) = (put(&mut g, "gun-turret", 100, 100, 0), constant(&mut g, 104, 100, &[])); red(&mut g, t, k);
+    fill(&mut g, t, "firearm-magazine", 7);
+    change(&mut g, t, |c| { c.set(Op::Ammo, true, None); c.enable = true; c.cond = cond(v("A"), Cmp::Equal, 0); }); run(&mut g, 2);
+    assert_eq!(g.signals(t).get(it(&g, "firearm-magazine")), 7); assert_ne!(g.s.world.get(t).unwrap().status, Status::Disabled);
+    tell(&mut g, k, &[(v("A"), 1)]); run(&mut g, 2); assert_eq!(g.s.world.get(t).unwrap().status, Status::Disabled);
+}
+
+#[test]
+fn a_reactor_tells_its_heat_and_fuel() {
+    let mut g = flat();
+    let (r, p) = (put(&mut g, "nuclear-reactor", 100, 100, 0), probe(&mut g, 107, 102)); red(&mut g, r, p);
+    fill(&mut g, r, "uranium-fuel-cell", 5);
+    change(&mut g, r, |c| { c.set(Op::Heat, true, Some(v("T"))); c.set(Op::Fuel, true, None); }); run(&mut g, 600);
+    let e = g.s.world.get(r).unwrap();
+    assert!(g.signals(p).get(v("T")) > 15); assert_eq!((g.signals(p).get(v("T")) as i64, g.signals(p).get(it(&g, "uranium-fuel-cell"))), (g.degrees(e), 5));
+}
+
+#[test]
+fn a_lab_tells_the_cost_and_chooses_the_research() {
+    let mut g = powered();
+    // As at the start of a game but for what the test needs.
+    for d in g.s.research.done.iter_mut() { *d = true; }
+    let t = |g: &Game, s: &str| g.p.techs.iter().position(|t| t.id == s).unwrap();
+    let (a, b) = (t(&g, "logistics"), t(&g, "lamp")); g.s.research.done[a] = false; g.s.research.done[b] = false; g.s.research.current = Some(a);
+    let (l, k) = (put(&mut g, "lab", 95, 98, 0), constant(&mut g, 99, 95, &[])); red(&mut g, l, k);
+    change(&mut g, l, |c| c.set(Op::Cost, true, None)); run(&mut g, 2);
+    assert_eq!(g.signals(l).get(it(&g, "automation-science-pack")) as i64, g.cost(a));
+    change(&mut g, l, |c| { c.set(Op::Cost, false, None); c.set(Op::SetResearch, true, None); c.tech = Some(b as u16); c.cond = cond(v("A"), Cmp::More, 0); });
+    tell(&mut g, k, &[(v("A"), 1)]); run(&mut g, 2); g.queue_tick();
+    assert_eq!(g.s.research.current, Some(b)); assert!(g.research_ruled());
+}
+
 // ---- keeping wires ----
 
 #[test]

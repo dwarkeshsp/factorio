@@ -59,7 +59,7 @@ fn details(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         if e.setup.plain() { continue; }
         let c = (sx + e.w * z / 2, sy + e.h * z / 2);
         // What a chest asks for, up to four things.
-        for (n, (i, _)) in e.setup.asks.iter().take(4).enumerate() { let k = z * 3 / 8; let (x, y) = (sx + z / 2 + (n as i32 % 2 * 2 - 1) * k / 2 - k / 2, sy + z / 2 + (n as i32 / 2 * 2 - 1) * k / 2 - k / 2); cv.rect(x, y, k, k, [20, 24, 28, 190]); let s = sp.icon(p, *i, k); cv.blit(&s, x, y); }
+        for (n, i) in e.setup.wanted().iter().map(|a| &a.item).take(4).enumerate() { let k = z * 3 / 8; let (x, y) = (sx + z / 2 + (n as i32 % 2 * 2 - 1) * k / 2 - k / 2, sy + z / 2 + (n as i32 / 2 * 2 - 1) * k / 2 - k / 2); cv.rect(x, y, k, k, [20, 24, 28, 190]); let s = sp.icon(p, *i, k); cv.blit(&s, x, y); }
         if let Some(i) = e.setup.filters.first() { cv.rect(c.0 - k / 2 - 1, c.1 - k / 2 - 1, k + 2, k + 2, [20, 24, 28, 190]); let s = sp.icon(p, *i, k); cv.blit(&s, c.0 - k / 2, c.1 - k / 2); if e.setup.except { cv.line((c.0 - k / 2) as f32, (c.1 + k / 2) as f32, (c.0 + k / 2) as f32, (c.1 - k / 2) as f32, 2.0, rgb(0xf0453a)); } }
         // An arrowhead on the side a splitter prefers, at the back for input and the front for output.
         if p.ents[e.p as usize].kind == Kind::Splitter { for (io, m) in e.setup.prio.iter().enumerate().filter(|m| *m.1 != 0) {
