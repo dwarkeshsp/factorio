@@ -253,7 +253,10 @@ impl Game {
     pub fn fill_ghosts(&mut self, id: u32, by_hand: bool) {
         let Some(e) = self.s.world.get(id) else { return };
         let (ep, x, y, w, h) = (e.p, e.x, e.y, e.w, e.h);
-        for g in self.s.player.plans.clear(x, y, w, h) { if (g.x, g.y) == (x, y) && self.p.ents[g.p as usize].kind == self.p.ents[ep as usize].kind { self.apply(id, &g.set); if !g.mods.is_empty() { self.ask_modules(id, g.mods, by_hand); } if g.p == ep && g.dir == self.s.world.get(id).unwrap().dir { self.s.world.get_mut(id).unwrap().entrance = g.entrance; self.s.world.version += 1; } } }
+        for g in self.s.player.plans.clear(x, y, w, h) { if (g.x, g.y) == (x, y) && self.p.ents[g.p as usize].kind == self.p.ents[ep as usize].kind {
+            // A plain assembling machine goes down facing north; its pipes belong where the plan has them.
+            if by_hand && self.p.ents[ep as usize].kind == Kind::Assembler && faces(&self.p, &g) { let e = self.s.world.get_mut(id).unwrap(); (e.dir, e.flip) = (g.dir, g.flip); self.s.world.version += 1; }
+            self.apply(id, &g.set); if !g.mods.is_empty() { self.ask_modules(id, g.mods, by_hand); } if g.p == ep && g.dir == self.s.world.get(id).unwrap().dir { self.s.world.get_mut(id).unwrap().entrance = g.entrance; self.s.world.version += 1; } } }
     }
 
     /// Leave a plan where something of ours was destroyed.

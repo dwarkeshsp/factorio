@@ -130,6 +130,29 @@ fn undoing_a_removal_leaves_a_ghost_that_the_item_fills() {
 }
 
 #[test]
+fn a_machine_put_on_its_ghost_faces_the_way_the_ghost_did() {
+    let mut s = field();
+    let acid = (0..s.g.p.recipes.len()).find(|r| s.g.p.recipes[*r].name == "Processing unit").unwrap() as u16;
+    s.g.s.research.enabled[acid as usize] = true;
+    hold(&mut s, "assembling-machine-2");
+    click(&mut s, &[], "left", 4, 0);
+    key(&mut s, "q");
+    let e = at(&s, 4, 0).unwrap().id;
+    millwright::ui::set_recipe(&mut s.g, e, acid as usize);
+    s.g.s.world.get_mut(e).unwrap().dir = 1;
+    let p = px(&s, 4, 0);
+    s.event(&Event::Move { x: p.0, y: p.1, ticks: 1 });
+    s.event(&Event::Down { button: "right".into() }); s.run(60); s.event(&Event::Up { button: "right".into() });
+    assert_eq!(name(&s, 4, 0), "");
+    key(&mut s, "ctrl+z");
+    assert_eq!(ghost(&s, 4, 0).unwrap().dir, 1);
+    key(&mut s, "q");
+    click(&mut s, &[], "left", 4, 0);
+    let e = at(&s, 4, 0).unwrap();
+    assert_eq!((e.recipe, e.dir, ghost(&s, 4, 0)), (Some(acid), 1, None));
+}
+
+#[test]
 fn planners_mark_and_unmark_and_building_on_top_upgrades() {
     let mut s = field();
     hold(&mut s, "assembling-machine-1");
