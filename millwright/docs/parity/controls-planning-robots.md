@@ -32,6 +32,7 @@ Each row is something the real base game (2.0, no Space Age) does, the wiki page
 | The place a stack was taken from is kept for it | Inventory | same | interface: the_place_of_a_stack_in_hand_is_not_filled_by_other_things |
 | Middle click keeps a slot for one thing; Shift+right and Shift+left copy that to other slots | Controls | same | keys: a_slot_kept_for_one_thing_takes_nothing_else; kept: the_filter_of_a_slot_is_copied_to_another_with_shift |
 | Craft one, five, all; parts are made on the way | Crafting | same | rates: hand_crafting_makes_the_parts_it_needs |
+| Parts made on the way stand in the queue in their own color | Crafting | same | afar: parts_that_are_made_on_the_way_stand_in_the_queue |
 | Cancel one, five, all of a kind; what went in and what was made on the way comes back | Crafting | same | keys: shift_click_takes_all_of_one_thing_out_of_the_queue; standin: a_cancelled_craft_gives_back_what_was_made_on_the_way |
 | Ten quickbars, one to four on screen; Shift+number chooses, X swaps, the number opens the list | Quickbar | same; two are on screen at first | interface: quickbars_pages_and_links; menu: up_to_four_quickbars_are_on_screen |
 | Links to things, blueprints, books and planners; middle click clears | Quickbar | same | interface: quickbars_pages_and_links |
@@ -52,11 +53,12 @@ Each row is something the real base game (2.0, no Space Age) does, the wiki page
 | What is in the way stops a paste; Shift marks trees, rocks and cliffs and leaves out what doesn't fit | Copy and paste | same | interface: trees_block_a_paste_until_shift_marks_them |
 | Ctrl+Shift marks every building in the way and takes belts below | Blueprint | same | planners: belts_go_below_what_is_forced_down_on_them |
 | Over water a forced blueprint plans landfill | Blueprint | same | plans: a_print_over_water_plans_landfill_first |
-| Pasting over the same building passes on its settings | Copy and paste | same | interface: filters_and_limits_bind_machines_and_travel_with_copies |
+| Pasting over the same building passes on its settings, plain ones too | Copy and paste | same | interface: filters_and_limits_bind_machines_and_travel_with_copies; afar: a_plain_building_pasted_over_a_set_one_takes_its_settings_away |
 | Names, up to four pictures, description, parts left out, contents with or without floors, modules, trains, vehicles | Blueprint | same | interface: blueprints_are_named_kept_and_placed; vehicles: a_blueprint_holds_a_vehicle_and_robots_build_it |
 | Ctrl+drag takes things out of a selection | Controls | missing; kinds are taken out in the window | |
 | Grid snapping, relative and absolute | Blueprint | same | plans: a_print_with_a_grid_repeats_side_by_side |
 | Parameters: recipes, things, signals, numbers with formulas, conditions, pictures in names | Blueprint | same | planners: a_blueprint_asks_for_signals_conditions_numbers_and_pictures_in_names; plans: a_print_asks_for_its_recipe_each_time, formulas_count_as_written |
+| Descriptions of blueprints, books and planners | Blueprint | same | afar: blueprints_books_and_planners_have_descriptions |
 | Books, books in books, Shift+wheel leafs through | Blueprint book | same | plans: books_hold_prints_that_the_wheel_leafs_through |
 | "My blueprints" go along into every game, "Game blueprints" stay | Blueprint library | same | kept: my_blueprints_go_into_every_game_and_those_of_a_game_stay_with_it |
 | Blueprints, books and planners are things in inventories, chests and on belts | Blueprint | simplified: at most 40 loose ones of a kind in a game, and a new blueprint is also filed in the library by itself | papers: all |
@@ -77,9 +79,13 @@ Each row is something the real base game (2.0, no Space Age) does, the wiki page
 | What | Wiki page | State | Test |
 |---|---|---|---|
 | Seen from afar the world can be planned, set and marked, not touched | Remote view | same | remote: from_afar_the_hand_plans_and_the_right_button_marks |
+| Items asked for from afar: robots put them into slots, or take out what lies there | Logistic network | same in use; a left click asks for a stack, a right click for one | afar: robots_fill_and_empty_a_machine_looked_at_from_afar, a_chest_is_filled_and_emptied_from_afar_and_an_order_can_be_taken_back |
+| Changing the recipe of a machine that has things in it, from afar | Logistic network | simplified: refused until it is empty | |
+| Wires from afar | Remote view | same | afar: wires_are_tied_from_afar_where_something_sees |
+| Ctrl+F searches the map: tags, stops, recipes, ores | Map | same | afar: the_map_is_searched_for_tags_stops_products_and_ores |
 | Without radar the picture is the last one seen | Map | same | remote: what_no_radar_sees_shows_as_the_map_has_it |
 | Layers of the map are switched one by one | Map | same | standin: the_map_shows_the_layers_asked_for |
-| Tags, moved by dragging; pins; zoom of the small map | Map, Controls | same | keys: tags_name_places_on_the_map, a_pin_keeps_a_building_in_sight, shift_alt_wheel_zooms_the_small_map |
+| Tags, moved by dragging; pins; zoom of the small map | Map, Controls | same | keys: tags_name_places_on_the_map; afar: a_tag_is_done_with_one_enter_and_given_up_with_escape; keys: a_pin_keeps_a_building_in_sight, shift_alt_wheel_zooms_the_small_map |
 | Alerts beside the quickbar for 5 to 30 seconds; a click goes there; kinds are switched off | Alerts | same, but without sound there is nothing to mute | alerts: plans_without_robots_or_material_raise_alerts_that_lead_there, a_speakers_words_show_as_an_alert_for_ten_seconds |
 | Production, fluids, buildings, pollution, kills; nine spans of time; click to choose lines | Production statistics | same | alerts: statistics_have_pages_for_fluids_pollution_and_kills, the_graph_over_the_whole_game_keeps_every_count |
 | Technologies: queue, double click, order, goals several steps away | Research | same | interface: the_research_queue_runs_in_order, control_and_shift_put_a_technology_first; standin: two_clicks_on_a_technology_queue_it |

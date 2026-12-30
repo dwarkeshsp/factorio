@@ -138,13 +138,13 @@ impl Ui {
     fn tag_here(&self, g: &Game) -> Option<u32> { g.s.player.notes.tags.iter().rev().find(|(_, t)| { let q = self.to_screen(g, t.x, t.y); (q.0 - self.mouse.0).abs() <= 13 && (q.1 - self.mouse.1).abs() <= 13 }).map(|t| *t.0) }
     /// A click on the map with nothing in the hand: the right button makes a tag, the left opens or drags one. Says whether it was used.
     pub fn tag_click(&mut self, g: &mut Game, right: bool) -> bool {
-        if let Some(i) = self.tag_here(g) { if right { self.open_tag(g, i); } else { self.more.dragged = Some((i, self.mouse)); } return true; }
+        if let Some(i) = self.tag_here(g) { if right { self.open_tag(g, i); } else { self.more.dragged = Some((i, self.mouse)); } self.more.new_tag = None; return true; }
         if !right { return false; }
         let (x, y) = g.s.player.aim;
         let n = &mut g.s.player.notes;
         n.next += 1; let i = n.next;
         n.tags.insert(i, Tag { x, y, ..Default::default() });
-        self.open_tag(g, i);
+        self.open_tag(g, i); self.more.new_tag = Some(i);
         true
     }
     fn open_tag(&mut self, g: &Game, i: u32) { self.show(Open::Tag(i)); self.more.text = g.s.player.notes.tags.get(&i).map_or(String::new(), |t| t.text.clone()); self.field = Some(Field::Text); }
@@ -162,7 +162,15 @@ impl Ui {
         v.push(Elem::Slot { r: R::new(x + 14, y + 46, S, S), item: t.icon, n: 0, act: Act::TagIcon, dim: false, mark: false });
         v.push(Elem::Field { r: R::new(x + 64, y + 52, 280, 28), text: self.more.text.clone(), hint: "Name of the place", field: Field::Text, on: self.field == Some(Field::Text), all: self.all });
         v.push(Elem::Button { r: R::new(x + 14, y + 104, 150, 30), text: "Remove".into(), act: Act::TagGone, on: true });
-        v.push(Elem::Button { r: R::new(x + 194, y + 104, 150, 30), text: "Confirm  Enter".into(), act: Act::Close, on: true });
+        v.push(Elem::Button { r: R::new(x + 194, y + 104, 150, 30), text: "Confirm  Enter".into(), act: Act::TagDone, on: true });
+    }
+    /// The window of a tag closes. A new one that is given up, or one with neither a name nor a picture, goes from the map.
+    pub fn tag_done(&mut self, g: &mut Game, keep: bool) {
+        let Open::Tag(i) = self.open else { return };
+        let new = self.more.new_tag.take() == Some(i);
+        let tags = &mut g.s.player.notes.tags;
+        if (new && !keep) || tags.get(&i).map_or(false, |t| t.text.trim().is_empty() && t.icon.is_none()) { tags.remove(&i); }
+        self.show(Open::None);
     }
     /// The text of the open tag was changed.
     pub fn tag_typed(&mut self, g: &mut Game) { if let Open::Tag(i) = self.open { if self.more.text.chars().count() > 40 { self.more.text = self.more.text.chars().take(40).collect(); } if let Some(t) = g.s.player.notes.tags.get_mut(&i) { t.text = self.more.text.clone(); } } }

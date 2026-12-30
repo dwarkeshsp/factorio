@@ -474,7 +474,7 @@ impl Game {
         let mixed = pair(Kind::Pipe, Kind::PipeGround) || pair(Kind::Wall, Kind::Gate) || pair(Kind::Engine, Kind::Turbine) && (o.w, o.h) == World::dims(&self.p, e, dir);
         if mixed && (o.x, o.y) == (x, y) { return true; }
         let same = a.kind == b.kind || matches!((a.kind, b.kind), (Kind::Signal, Kind::ChainSignal) | (Kind::ChainSignal, Kind::Signal)) || (is_belt(a.kind) && is_belt(b.kind) && a.w == 1 && b.w == 1);
-        same && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Pole | Kind::Signal | Kind::ChainSignal) && (a.kind != Kind::Pole || a.w == 1) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter)))
+        same && a.crafts.first() == b.crafts.first() && matches!(a.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Chest | Kind::Furnace | Kind::Assembler | Kind::Pole | Kind::Drill | Kind::Signal | Kind::ChainSignal) && (a.kind != Kind::Drill || o.p == e) && (a.kind != Kind::Pole || a.w == 1) && (o.x, o.y) == (x, y) && (o.w, o.h) == World::dims(&self.p, e, dir) && (o.p != e || (o.dir != dir && matches!(a.kind, Kind::Belt | Kind::Inserter | Kind::Splitter | Kind::Drill)))
     }
 
     pub fn drag_build(&mut self) { self.build_at_aim(); }
@@ -609,16 +609,22 @@ impl Game {
         let p = self.p.clone();
         let item = self.s.player.hand.item;
         let kind = p.ents[e as usize].kind;
-        let mut steps = vec![];
+        let (mut steps, mut was) = (vec![], None);
         if let Some(belts) = self.belts_under(e, x, y, dir) {
-            for id in belts { let o = self.s.world.get(id).unwrap().clone(); steps.push(Step::Del(self.as_ghost(&o))); for s in self.stacks(&o) { self.s.player.stow(&p, s); } self.s.world.remove(id); }
+            for id in belts { let o = self.s.world.get(id).unwrap().clone(); steps.push(Step::Del(self.as_ghost(&o))); let had = self.stacks(&o); self.s.world.remove(id); for s in had { self.hand_over(s); } }
         }
         if self.s.world.at(x, y).is_some() {
             let old = self.s.world.at(x, y).unwrap().clone();
-            if old.p == e { let o = self.s.world.get_mut(old.id).unwrap(); o.dir = dir; self.s.world.version += 1; self.s.player.last_built = Some((x, y)); return true; }
+            if old.p == e {
+                let from = (old.dir, old.flip, old.entrance);
+                self.s.world.get_mut(old.id).unwrap().dir = dir; self.s.world.version += 1; self.s.player.last_built = Some((x, y));
+                self.did("Turned", vec![Step::Turn { x, y, from, to: (dir, from.1, from.2) }]);
+                return true;
+            }
             let (id, spare) = self.swap_in(old.id, e, dir);
             self.worn(id, self.s.player.hand.hurt);
-            for s in spare { self.s.player.stow(&p, s); }
+            for s in spare { self.hand_over(s); }
+            was = Some(old);
             if kind == Kind::PipeGround { dir = (dir + 2) % 4; self.s.player.hand_dir = dir; }
             if let Some(w) = self.s.player.plans.wants.get(&id) { let m = w.3.clone(); self.ask_modules(id, m, true); }
         } else {
@@ -626,14 +632,19 @@ impl Game {
             let (id, lying) = self.raise(e, x, y, dir, entrance, self.flip_for(e));
             if kind == Kind::Mine { let n = self.nudge(); self.s.world.get_mut(id).unwrap().setup.nudge = n; }
             self.worn(id, self.s.player.hand.hurt);
-            for s in lying { self.s.player.add(&p, s.item, s.n); }
+            for s in lying { self.hand_over(s); }
             if kind == Kind::PipeGround { dir = (dir + 2) % 4; self.s.player.hand_dir = dir; }
         }
         if kind == Kind::Belt && self.s.player.line.is_none() { self.s.player.line = Some((x, y)); }
         let id = self.s.world.id_at(x, y);
         if kind == Kind::Pole { self.drag_wires(self.s.player.last_built, (x, y)); }
-        let g = self.as_ghost(self.s.world.get(id).unwrap());
-        self.did(&format!("Built {}", p.ents[e as usize].name), { steps.push(Step::Add(g)); steps });
+        let now = self.s.world.get(id).unwrap();
+        match was {
+            // Undoing a replacement orders the old thing back.
+            Some(o) if family(&p, o.p, e) => { if o.dir != now.dir { steps.push(Step::Turn { x, y, from: (o.dir, o.flip, o.entrance), to: (now.dir, now.flip, now.entrance) }); } steps.push(Step::Upgrade { x, y, to: e, from: Some(o.p) }); }
+            _ => steps.push(Step::Add(self.as_ghost(now))),
+        }
+        self.did(&format!("Built {}", p.ents[e as usize].name), steps);
         self.fill_ghosts(id, true);
         if let Some(k) = self.s.player.history.placed.get_mut(e as usize) { *k += 1; }
         self.s.player.hand.n -= 1;
@@ -832,10 +843,29 @@ impl Game {
             self.say(format!("Not enough ingredients to craft {}{lack}", p.recipes[r].name)); }
         done
     }
+    /// Into the inventory; what has no room there falls on the ground.
+    pub fn hand_over(&mut self, s: Stack) {
+        let left = s.n - self.s.player.stow(&self.p.clone(), s);
+        if left == 0 { return; }
+        self.say(format!("Inventory is full: {left} {} on the ground", self.p.items[s.item as usize].name.to_lowercase()));
+        let at = (self.s.player.x.div_euclid(T), self.s.player.y.div_euclid(T), 1, 1);
+        self.spill(at, s.item, left, false);
+    }
+    /// Lay things on the free ground around a box, one to a tile, for robots to fetch if `mark` says so.
+    pub fn spill(&mut self, (x, y, w, h): (i32, i32, i32, i32), item: Id, n: u32, mark: bool) {
+        let mut left = n;
+        for r in 1..SIZE { for ty in y - r..y + h + r { for tx in x - r..x + w + r {
+            if left == 0 { return; }
+            let edge = ty == y - r || ty == y + h + r - 1 || tx == x - r || tx == x + w + r - 1;
+            if !edge || World::ix(tx, ty).is_none() || self.s.world.id_at(tx, ty) != 0 || self.s.world.is_water(tx, ty) || self.s.world.ground.contains_key(&(tx, ty)) { continue; }
+            self.s.world.ground.insert((tx, ty), item); left -= 1;
+            if mark { self.s.player.plans.litter.insert(tile(tx, ty)); }
+        } } }
+    }
     pub fn cancel_job(&mut self, i: usize) {
         if i >= self.s.player.jobs.len() { return; }
         let j = self.s.player.jobs.remove(i);
-        for (k, n) in self.refund(&j) { self.s.player.add(&self.p.clone(), k, n); }
+        for (k, n) in self.refund(&j) { self.hand_over(Stack::new(k, n)); }
     }
     pub fn job_ticks(&self, j: &Job) -> i64 { j.steps.iter().map(|(r, n)| self.p.recipes[*r as usize].ticks * *n as i64).sum() }
     fn craft_tick(&mut self) {
@@ -848,7 +878,7 @@ impl Game {
         self.s.player.jobs.remove(0);
         self.s.player.add(&p, rec.item, rec.count);
         self.gained(rec.item, rec.count);
-        for (i, n) in &j.spare { self.s.player.add(&p, *i, *n); }
+        for (i, n) in &j.spare { self.hand_over(Stack::new(*i, *n)); }
         for (r, n) in &j.steps { let q = &p.recipes[*r as usize]; self.made(q.item, q.count * n, false); for (i, k) in &q.ingr { if let Some(u) = self.s.player.history.hand_used.get_mut(*i as usize) { *u += (k * n) as u64; } } }
     }
 }

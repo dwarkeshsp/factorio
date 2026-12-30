@@ -39,6 +39,8 @@ pub enum What { Print(Print), Decon(Decon), Upgrade(Pairs), /** A book, with the
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 pub struct Sheet { name: String, #[serde(default, deserialize_with = "pictures")] icons: Vec<Sig>, #[serde(default)] pub notes: String, pub within: Option<usize>, pub at: u32, pub what: What }
 impl Sheet {
+    /// Its name, and below it its description.
+    pub fn told(&self) -> String { if self.notes.is_empty() { self.title() } else { format!("{}\n{}", self.title(), self.notes) } }
     pub fn new(what: What, within: Option<usize>) -> Sheet { Sheet { name: String::new(), icons: vec![], notes: String::new(), within, at: 0, what } }
     pub fn name(&self) -> &str { match &self.what { What::Print(p) => &p.name, _ => &self.name } }
     pub fn name_mut(&mut self) -> &mut String { match &mut self.what { What::Print(p) => &mut p.name, _ => &mut self.name } }

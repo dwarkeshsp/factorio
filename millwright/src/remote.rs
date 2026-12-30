@@ -29,7 +29,7 @@ impl Ui {
         self.more.far = Some((x, y));
     }
     /// Open the map, or leave it and any place looked at from afar.
-    pub fn toggle_map(&mut self, g: &Game) { let on = self.afar(); self.show(Open::None); self.more.chart = !on; self.more.far = if on { None } else { Some((g.s.player.x, g.s.player.y)) }; }
+    pub fn toggle_map(&mut self, g: &Game) { let on = self.afar(); self.show(Open::None); self.more.finding = None; self.more.chart = !on; self.more.far = if on { None } else { Some((g.s.player.x, g.s.player.y)) }; }
     /// Move the view by pixels.
     pub fn pan_view(&mut self, dx: i32, dy: i32) { let z = self.scale(); if let Some(c) = &mut self.more.far { *c = ((c.0 - dx * T / z).clamp(0, SIZE * T), (c.1 - dy * T / z).clamp(0, SIZE * T)); } }
     /// Zoom while looking from afar, about the spot under the mouse. The map turns into the world itself when close enough.

@@ -10,14 +10,14 @@ use std::collections::BTreeSet;
 pub type End = (i32, i32, u8);
 
 impl World {
-    fn cable(&mut self, a: (u32, u8), b: (u32, u8), hue: Hue, on: bool) {
+    pub fn cable(&mut self, a: (u32, u8), b: (u32, u8), hue: Hue, on: bool) {
         for ((i, t), (o, s)) in [(a, b), (b, a)] {
             if let Some(e) = self.get_mut(i) { let c = Cable { hue, from: t, to: o, into: s }; match (e.cables.binary_search(&c), on) { (Err(k), true) => e.cables.insert(k, c), (Ok(k), false) => { e.cables.remove(k); } _ => {} } }
         }
         self.version += 1;
     }
     /// Is there a wire between these two?
-    fn joined(&self, a: (u32, u8), b: (u32, u8), hue: Hue) -> bool { self.get(a.0).map_or(false, |e| e.cables.contains(&Cable { hue, from: a.1, to: b.0, into: b.1 })) }
+    pub fn joined(&self, a: (u32, u8), b: (u32, u8), hue: Hue) -> bool { self.get(a.0).map_or(false, |e| e.cables.contains(&Cable { hue, from: a.1, to: b.0, into: b.1 })) }
 }
 
 impl Ghost {
@@ -157,13 +157,13 @@ impl Game {
     pub fn wire_fits(&self, a: End, b: End, hue: Hue) -> bool { match (self.end_at(a), self.end_at(b)) { (Some(x), Some(y)) => self.spans((x.0, x.1, x.2), (y.0, y.1, y.2), hue), _ => false } }
 
     /// A click with a wire in hand: the first chooses where it starts, every further one ties it on, or unties it if it was there, and goes on from there.
-    pub fn wire_click(&mut self, hue: Hue) {
+    pub fn wire_click(&mut self, hue: Hue, afar: bool) {
         let Some(b) = self.end_here(hue) else {
             let some = { let a = self.s.player.aim; self.end_at((a.0.div_euclid(T), a.1.div_euclid(T), 0)) };
             if let Some(s) = some { let n = self.p.ents[s.0 as usize].name.to_lowercase(); self.say(format!("A {} wire cannot be tied to the {n}", match hue { Hue::Red => "red", Hue::Green => "green", Hue::Copper => "copper" })); }
             return;
         };
-        if self.far(b) { self.say("Too far away to reach"); return; }
+        if afar { if !self.end_at(b).map_or(false, |x| self.s.world.in_sight(x.1 / 2, x.2 / 2)) { self.say("Nothing here can see this place: it takes a radar"); return; } } else if self.far(b) { self.say("Too far away to reach"); return; }
         let Some(a) = self.s.circuits.anchor.filter(|a| self.end_at(*a).is_some()) else { self.s.circuits.anchor = Some(b); return };
         if a == b { return; }
         if (a.0, a.1) == (b.0, b.1) && hue == Hue::Copper { self.say("Both ends are on the same power switch"); return; }

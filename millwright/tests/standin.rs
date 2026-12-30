@@ -189,3 +189,22 @@ fn the_artillery_remote_counts_the_guns_that_reach() {
     assert_eq!(shown(&s), n.to_string());
     let t = s.g.s.player.tile(); assert_eq!(s.g.guns_for((t.0 + 60) * T, t.1 * T), 1, "only the loaded one");
 }
+
+#[test]
+fn modules_and_ores_change_places_with_what_is_in_the_hand() {
+    let mut s = field();
+    let (x, y) = s.g.s.player.tile(); let p = s.g.p.clone();
+    let a = s.g.s.world.place_raw(&p, p.ent("assembling-machine-3"), x + 3, y, 0);
+    let gear = p.recipe_for(p.item("iron-gear-wheel")).unwrap(); s.g.set_recipe(a, Some(gear));
+    let (speed, eff) = (p.item("speed-module"), p.item("efficiency-module"));
+    s.g.s.world.get_mut(a).unwrap().mods[0] = Stack::new(speed, 1);
+    s.g.refresh(); s.ui.open = Open::Entity(a); s.g.s.player.hand = Stack::new(eff, 1);
+    press(&mut s, |a| a == Act::Ent(SlotRef::Mod(0)), false);
+    assert_eq!((s.g.s.world.get(a).unwrap().mods[0].item, s.g.s.player.hand), (eff, Stack::new(speed, 1)));
+    let f = s.g.s.world.place_raw(&p, p.ent("stone-furnace"), x + 7, y, 0);
+    let (iron, copper) = (p.item("iron-ore"), p.item("copper-ore"));
+    s.g.insert(f, iron, 10, true);
+    s.g.refresh(); s.ui.open = Open::Entity(f); s.g.s.player.hand = Stack::new(copper, 20);
+    press(&mut s, |a| a == Act::Ent(SlotRef::Slot(0)), false);
+    assert_eq!((s.g.s.world.get(f).unwrap().slots[0], s.g.s.player.hand), (Stack::new(copper, 20), Stack::new(iron, 10)));
+}

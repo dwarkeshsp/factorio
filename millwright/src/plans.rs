@@ -49,7 +49,7 @@ pub struct Param { pub what: Asked, pub name: String, #[serde(default)] pub of: 
 pub enum Wish { #[default] None, Lay(Id), Lift }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
-pub enum Step { Add(Ghost), Del(Ghost), Upgrade { x: i32, y: i32, to: Id }, Cancel { x: i32, y: i32, to: Id }, Set { x: i32, y: i32, from: Settings, to: Settings },
+pub enum Step { Add(Ghost), Del(Ghost), Upgrade { x: i32, y: i32, to: Id, /** What stood there before. */ #[serde(default)] from: Option<Id> }, Cancel { x: i32, y: i32, to: Id }, Set { x: i32, y: i32, from: Settings, to: Settings },
     /// A floor tile laid, swapped or taken up; and water filled in, which stays.
     Floor { x: i32, y: i32, from: Option<Id>, to: Option<Id> }, Fill,
     /// A building turned: direction, flipped, and whether it is the way in.
@@ -78,6 +78,7 @@ pub struct Plans {
     /// Marked entities, with what and where they were so that a reused number is not mistaken for them.
     pub decon: BTreeMap<u32, (Id, i32, i32)>, pub upgrade: BTreeMap<u32, (Id, i32, i32, Id)>,
     /// Modules that machines built from a plan still wait for, with what and where the machines are.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub orders: BTreeMap<u32, crate::orders::Order>,
     #[serde(default)] pub wants: BTreeMap<u32, (Id, i32, i32, Vec<Id>)>,
     pub clips: Vec<Print>, pub clip: usize,
     /// While the deconstruction planner is dragged: 1 for its filters the other way round, 2 for floors along with things.
@@ -278,7 +279,7 @@ impl Game {
     /// Give an entity settings copied elsewhere, as far as they fit it.
     pub fn apply(&mut self, id: u32, s: &Settings) {
         let Some(e) = self.s.world.get(id) else { return };
-        if self.p.ents[e.p as usize].kind == Kind::Assembler { if let Some(r) = s.recipe { if self.s.research.enabled[r as usize] && self.p.makes(e.p, r as usize) { crate::ui::set_recipe(self, id, r as usize); } } if let Some(e) = self.s.world.get_mut(id) { e.setup = s.setup.clone(); } }
+        if self.p.ents[e.p as usize].kind == Kind::Assembler { if let Some(r) = s.recipe { if self.s.research.enabled[r as usize] && self.p.makes(e.p, r as usize) { crate::ui::set_recipe(self, id, r as usize); } } else if e.recipe.is_some() { crate::ui::clear_recipe(self, id); } if let Some(e) = self.s.world.get_mut(id) { e.setup = s.setup.clone(); } }
         else if can_set(self.p.ents[e.p as usize].kind) { let mut n = s.setup.clone(); n.nudge = self.s.world.get(id).unwrap().setup.nudge; self.adopt_groups(&mut n); self.s.world.get_mut(id).unwrap().setup = n; }
         self.circuits_changed(id);
     }
@@ -316,6 +317,7 @@ impl Game {
         l.decon.retain(|id, m| w.get(*id).map_or(false, |e| (e.p, e.x, e.y) == *m));
         l.upgrade.retain(|id, m| w.get(*id).map_or(false, |e| (e.p, e.x, e.y) == (m.0, m.1, m.2)));
         l.wants.retain(|id, m| w.get(*id).map_or(false, |e| (e.p, e.x, e.y) == (m.0, m.1, m.2) && (l.swaps.contains(id) || e.mods.iter().any(|s| s.n == 0))));
+        l.orders.retain(|id, o| w.get(*id).map_or(false, |e| (e.p, e.x, e.y) == o.at) && !(o.put.is_empty() && o.out.is_empty()));
         let wants = &l.wants; l.swaps.retain(|id| wants.contains_key(id));
         l.litter.retain(|t| w.ground.contains_key(&untile(*t)));
         let f = &self.s.terrain.fish;
@@ -436,13 +438,13 @@ impl Game {
         for (mut g, f) in parts.into_iter().zip(fits) {
             let on = cover(&p, &g);
             match f {
-                Fit::Same => { let o = self.stands(&g).unwrap(); let (id, from) = (o.id, self.settings(o)); if g.set != Settings::default() && from != g.set { self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } steps.extend(self.tie_up(id, &g.ties)); if !g.mods.is_empty() { let near = self.in_reach(id); self.ask_modules(id, g.mods, near); } }
+                Fit::Same => { let o = self.stands(&g).unwrap(); let (id, from) = (o.id, self.settings(o)); if (pr.w > 0 || g.set != Settings::default()) && from != g.set { g.set.setup.nudge = from.setup.nudge; if from == g.set { continue; } self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } steps.extend(self.tie_up(id, &g.ties)); if !g.mods.is_empty() { let near = self.in_reach(id); self.ask_modules(id, g.mods, near); } }
                 Fit::Turn | Fit::Blocked if force < 2 => {}
                 Fit::Swap | Fit::Turn => {
                     let o = self.s.world.at(g.x, g.y).unwrap(); let (id, op, od) = (o.id, o.p, (o.dir, o.flip));
                     if od != (g.dir, g.flip) { let mut e = self.as_ghost(self.s.world.get(id).unwrap()); steps.push(Step::Del(e.clone())); { let o = self.s.world.get_mut(id).unwrap(); o.dir = g.dir; o.flip = g.flip; } self.s.world.version += 1; self.s.world.rail_version += 1; e.dir = g.dir; e.flip = g.flip; steps.push(Step::Add(e)); }
-                    if op != g.p { self.plan_upgrade(id, g.p); steps.push(Step::Upgrade { x: g.x, y: g.y, to: g.p }); }
-                    if g.set != Settings::default() { self.apply(id, &g.set); }
+                    if op != g.p { self.plan_upgrade(id, g.p); steps.push(Step::Upgrade { x: g.x, y: g.y, to: g.p, from: Some(op) }); }
+                    if pr.w > 0 || g.set != Settings::default() { self.apply(id, &g.set); }
                     steps.extend(self.tie_up(id, &g.ties));
                     if !g.mods.is_empty() { self.ask_modules(id, g.mods, false); }
                 }
@@ -627,7 +629,7 @@ impl Game {
                     for i in &ids { if let Some(m) = self.better_modules(*i) { self.s.player.plans.swaps.insert(*i); let near = self.in_reach(*i); self.ask_modules(*i, m, near); } }
                     for i in &gs { let l: Vec<Id> = self.s.player.plans.ghosts[i].mods.iter().map(|m| self.module_upgrade(*m).unwrap_or(*m)).collect(); self.s.player.plans.ghosts.get_mut(i).unwrap().mods = l; }
                 }
-                for i in ids { let e = self.s.world.get(i).unwrap(); let (x, y, ep) = (e.x, e.y, e.p); if let Some(to) = up(self, ep) { if self.plan_upgrade(i, to) { steps.push(Step::Upgrade { x, y, to }); } } }
+                for i in ids { let e = self.s.world.get(i).unwrap(); let (x, y, ep) = (e.x, e.y, e.p); if let Some(to) = up(self, ep) { if self.plan_upgrade(i, to) { steps.push(Step::Upgrade { x, y, to, from: Some(ep) }); } } }
                 for i in gs { let to = up(self, self.s.player.plans.ghosts[&i].p); if let (Some(to), Some(g)) = (to, self.s.player.plans.ghosts.get_mut(&i)) { let old = g.clone(); g.p = to; let new = g.clone(); steps.push(Step::Del(old)); steps.push(Step::Add(new)); } }
             }
             _ => {}
@@ -692,7 +694,13 @@ impl Game {
         match s {
             Step::Add(g) => { if forward { self.want(g); } else { self.unwant(g); } }
             Step::Del(g) => { if forward { self.unwant(g); } else { self.want(g); } }
-            Step::Upgrade { x, y, to } => mark(self, *x, *y, *to, forward),
+            Step::Upgrade { x, y, to, from } => {
+                let id = self.s.world.id_at(*x, *y);
+                let (now, want) = (self.s.world.get(id).map(|e| e.p), if forward { Some(*to) } else { *from });
+                self.s.player.plans.upgrade.remove(&id);
+                // What has been swapped already is ordered back.
+                if let (Some(a), Some(b)) = (now, want) { if a != b && family(&self.p, a, b) { self.plan_upgrade(id, b); } }
+            }
             Step::Cancel { x, y, to } => mark(self, *x, *y, *to, !forward),
             // Like buildings, floors are planned again or marked to be taken up.
             Step::Floor { x, y, from, to } => { let now = if forward { *to } else { *from }; self.plan_floor(*x, *y, now.map_or(Wish::Lift, Wish::Lay), &mut vec![]); }
@@ -712,7 +720,8 @@ impl Game {
         // What was built stays until it is taken away, and what was taken away is only planned again.
         let there = |s: &Step| match s { Step::Add(g) => self.stands(g).map_or(false, |e| self.s.player.plans.decon.contains_key(&e.id)), Step::Floor { x, y, .. } => self.s.player.plans.wish(*x, *y) == Wish::Lift, _ => false };
         let gone = |s: &Step| match s { Step::Del(g) => self.s.player.plans.planned(&self.p, g).is_some(), Step::Floor { x, y, .. } => matches!(self.s.player.plans.wish(*x, *y), Wish::Lay(_)), _ => false };
-        let next = if d.steps.iter().any(there) { ". Marked in red to be mined" } else if d.steps.iter().any(gone) { ". Planned again, to be built" } else { "" };
+        let back = |s: &Step| match s { Step::Upgrade { x, y, .. } => self.s.player.plans.upgrade.contains_key(&self.s.world.id_at(*x, *y)), _ => false };
+        let next = if d.steps.iter().any(there) { ". Marked in red to be mined" } else if d.steps.iter().any(gone) { ". Planned again, to be built" } else if d.steps.iter().any(back) { ". Marked to be changed back" } else { "" };
         self.say(format!("Undone: {}{next}", d.name.to_lowercase()));
         self.s.player.plans.redo.push(d); self.s.world.version += 1;
     }
@@ -733,13 +742,18 @@ impl Game {
         self.s.player.plans.queue = q;
     }
     /// Could this technology be queued now: everything it needs is done or already waiting?
-    pub fn can_queue(&self, t: usize) -> bool { let q = &self.s.player.plans.queue; let x = &self.p.techs[t]; !self.s.research.done[t] && x.trigger.is_none() && !q.contains(&t) && q.len() < 7 && x.prereqs.iter().all(|k| self.s.research.done[*k] || q.contains(k)) }
+    pub fn can_queue(&self, t: usize) -> bool { let q = &self.s.player.plans.queue; let x = &self.p.techs[t]; !self.s.research.done[t] && x.trigger.is_none() && (!q.contains(&t) || x.grow.is_some()) && q.len() < 7 && x.prereqs.iter().all(|k| self.s.research.done[*k] || q.contains(k)) }
     /// A technology and everything still to be done before it that is not queued yet, in an order that works.
     pub fn needed(&self, t: usize) -> Vec<usize> {
         fn add(g: &Game, t: usize, out: &mut Vec<usize>) { if g.s.research.done[t] || g.s.player.plans.queue.contains(&t) || out.contains(&t) { return; } for q in &g.p.techs[t].prereqs { add(g, *q, out); } out.push(t); }
-        let mut out = vec![]; add(self, t, &mut out); out
+        let mut out = vec![]; add(self, t, &mut out);
+        // The level after the ones that wait already.
+        if out.is_empty() && self.p.techs[t].grow.is_some() { out.push(t); }
+        out
     }
     pub fn dequeue(&mut self, t: usize) {
+        // Of an endless technology waiting more than once, the last level goes.
+        if self.s.player.plans.queue.iter().filter(|k| **k == t).count() > 1 { let k = self.s.player.plans.queue.iter().rposition(|k| *k == t).unwrap(); self.s.player.plans.queue.remove(k); return; }
         // Whatever waited on it leaves the queue too.
         let mut out = vec![t];
         let l = &mut self.s.player.plans.queue;

@@ -111,6 +111,7 @@ impl Game {
         for (id, g) in &l.ghosts { let (w, h) = World::dims(&p, g.p, g.dir); if let (Some(i), Some(d)) = (p.ents[g.p as usize].item, near(2 * g.x + w, 2 * g.y + h)) { jobs.push((d, Task::Build(*id), Some(i), 1)); } }
         for (t, need) in self.coach_jobs() { if let Some(d) = self.coach_task(t).flatten().and_then(|q| near(q.0 * 2 / T, q.1 * 2 / T)) { jobs.push((d, t, need.map(|n| n.0), need.map_or(1, |n| n.1))); } }
         for id in l.wants.keys() { if let Some(e) = self.s.world.get(*id) { if let Some(d) = near(e.cx2(), e.cy2()) { let k = self.lacks(*id); if let Some(i) = k.first() { jobs.push((d, Task::Fill(*id), Some(*i), k.iter().filter(|x| *x == i).count() as u32)); } } } }
+        for (id, o) in &l.orders { if let Some(d) = self.s.world.get(*id).and_then(|e| near(e.cx2(), e.cy2())) { if let Some((i, n)) = o.put.first() { jobs.push((d, Task::Bring(*id), Some(*i), *n)); } if !o.out.is_empty() { jobs.push((d, Task::Take(*id), None, 0)); } } }
         for (t, need, n, (x, y)) in self.car_jobs() { if let Some(d) = near(x * 2 / T, y * 2 / T) {
             // Its own robots cannot take a vehicle apart: they would bring everything back to it.
             if matches!(t, Task::Remove(k) if k ^ CAR == o) { continue; }

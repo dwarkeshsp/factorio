@@ -130,7 +130,7 @@ impl Game {
                 _ => *self.s.research.bonus.entry(k.clone()).or_insert(0) += v,
             }
         }
-        if tech.grow.is_some() { self.s.research.levels[t] += 1; self.s.research.done[t] = false; self.s.research.progress[t] = 0; }
+        if tech.grow.is_some() { self.s.research.levels[t] += 1; self.s.research.done[t] = false; self.s.research.progress[t] = 0; let q = &mut self.s.player.plans.queue; if let Some(k) = q.iter().position(|k| *k == t) { q.remove(k); } }
         self.first(format!("tech:{}", tech.id));
         self.tell(format!("Research finished: {}", if tech.grow.is_some() { format!("{} {}", tech.name, self.level(t) - 1) } else { tech.name.clone() }));
         // A trigger already met by earlier production counts as soon as its prerequisites are done.
@@ -891,15 +891,11 @@ impl Game {
         let Some(sp) = p.find_item("space-science-pack") else { return };
         let n = self.s.orbit.remove(0).1;
         self.made(sp, n, true);
-        let mut left = n - self.insert(pad, sp, n, true);
-        // What does not fit falls on the ground around it.
+        let left = n - self.insert(pad, sp, n, true);
+        // What does not fit after all falls on the ground around it.
         let e = self.s.world.get(pad).unwrap();
         let (x, y, w, h) = (e.x, e.y, e.w, e.h);
-        for r in 1..12 { for ty in y - r..y + h + r { for tx in x - r..x + w + r {
-            if left == 0 { return; }
-            let edge = ty == y - r || ty == y + h + r - 1 || tx == x - r || tx == x + w + r - 1;
-            if edge && self.s.world.id_at(tx, ty) == 0 && !self.s.world.is_water(tx, ty) && !self.s.world.ground.contains_key(&(tx, ty)) { self.s.world.ground.insert((tx, ty), sp); self.s.player.plans.litter.insert(crate::plans::tile(tx, ty)); left -= 1; }
-        } } }
+        if left > 0 { self.spill((x, y, w, h), sp, left, true); }
     }
     /// Why a silo's rocket cannot go now, or None.
     pub fn no_launch(&self, id: u32) -> Option<&'static str> {
@@ -908,6 +904,12 @@ impl Game {
         if e.cursor > 0 { return Some(if e.cursor > Self::READY { "The last rocket is still on its way up" } else { "The rocket is being made ready" }); }
         if e.slots.last().map_or(true, |s| s.n == 0) { return Some("The rocket needs a satellite to carry"); }
         if self.s.world.pad(&self.p).is_none() && self.p.ents.iter().any(|q| q.kind == Kind::Pad) { return Some("Build a cargo landing pad first, for what the rocket sends back"); }
+        // Room for these packs and those already on their way.
+        if e.slots.last().map_or(false, |s| self.p.items[s.item as usize].id == "satellite") { if let (Some(pad), Some(sp)) = (self.s.world.pad(&self.p).and_then(|k| self.s.world.get(k)), self.p.find_item("space-science-pack")) {
+            let cap = self.p.stack(sp);
+            let room: u32 = pad.slots.iter().map(|s| if s.n == 0 { cap } else if s.item == sp { cap.saturating_sub(s.n) } else { 0 }).sum();
+            if room < 1000 + self.s.orbit.iter().map(|o| o.1).sum::<u32>() { return Some("The cargo landing pad has no room for what the rocket sends back"); }
+        } }
         None
     }
     /// Send up a finished rocket with its satellite, which sends back a thousand space science packs.
@@ -920,7 +922,7 @@ impl Game {
         // Only a satellite sends anything back. A fish does not.
         if self.p.items[load.item as usize].id == "satellite" { let t = self.s.world.tick + Self::BACK as u64; self.s.orbit.push((t, 1000)); }
         self.s.stats.rockets += 1;
-        for t in 0..self.p.techs.len() { if self.p.techs[t].launched && !self.s.research.done[t] && self.p.techs[t].prereqs.iter().all(|q| self.s.research.done[*q]) { self.finish_tech(t); } }
+        if self.p.items[load.item as usize].id == "satellite" { for t in 0..self.p.techs.len() { if self.p.techs[t].launched && !self.s.research.done[t] && self.p.techs[t].prereqs.iter().all(|q| self.s.research.done[*q]) { self.finish_tech(t); } } }
         let first = self.first("rocket".into());
         self.say(if first { "The rocket is away. You have finished the game, and can play on" } else { "The rocket is away" });
         true

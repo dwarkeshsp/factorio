@@ -82,7 +82,7 @@ fn tags_name_places_on_the_map() {
     s.event(&Event::Down { button: "right".into() }); s.run(1); s.event(&Event::Up { button: "right".into() });
     word(&mut s, "coal field"); press(&mut s, |a| a == Act::TagIcon, false);
     let coal = s.g.p.item("coal"); choose(&mut s, coal); show(&mut s, "tag");
-    press(&mut s, |a| a == Act::Close, false);
+    press(&mut s, |a| a == Act::TagDone, false);
     let (_, t) = s.g.s.player.notes.tags.iter().next().unwrap();
     assert_eq!((t.text.as_str(), t.icon), ("coal field", Some(coal)));
     let was = t.x; assert!(s.ui.more.chart, "the map is still there");

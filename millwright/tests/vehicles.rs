@@ -935,3 +935,19 @@ fn personal_robots_build_and_take_away_vehicles() {
     run(&mut g, 600);
     assert_eq!((g.s.garage.cars.len(), g.s.player.count(car)), (0, 1));
 }
+#[test]
+fn a_slowdown_capsule_slows_a_spidertron() {
+    let mut g = flat();
+    let i = g.p.item("spidertron");
+    let id = g.add_car(i, C * T, C * T, 0);
+    g.enter();
+    g.s.player.keys[1] = true;
+    run(&mut g, 200);
+    let until = g.s.world.tick + 1000;
+    let mut go = |g: &mut Game| { let x = g.car(id).unwrap().x; run(g, 300); g.car(id).unwrap().x - x };
+    let free = go(&mut g);
+    g.s.garage.cars[0].slowed = (until, 25);
+    run(&mut g, 100);
+    let slow = go(&mut g);
+    assert!(slow * 3 < free && slow > 0, "{slow} {free}");
+}

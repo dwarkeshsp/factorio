@@ -2269,7 +2269,7 @@
    "stack": 100,
    "icon": "rail",
    "color": "#8c8f92",
-   "tab": "intermediate",
+   "tab": "logistics",
    "place": "rail"
   },
   {
@@ -2412,7 +2412,7 @@
    "stack": 100,
    "icon": "wrench",
    "color": "#c9a23c",
-   "tab": "combat"
+   "tab": "production"
   },
   {
    "id": "submachine-gun",
