@@ -239,7 +239,7 @@ impl Game {
 
     /// Would an inserter's drop spot take this item now? Used before picking it up.
     fn wants(&self, x: i32, y: i32, item: Id) -> bool {
-        if let Some(c) = self.docked(x, y) { return self.car(c).map_or(false, |c| self.car_room(c, item, false) > 0); }
+        if let Some(c) = self.docked(x, y) { return self.coach(c).map_or(false, |c| self.car_room(c, item, false) > 0); }
         let Some(e) = self.s.world.at(x, y) else { return !self.s.world.is_water(x, y) && self.s.world.rails_on(x, y).is_empty() };
         let room = |s: &Stack, cap: u32| s.n == 0 || (s.item == item && s.n < cap);
         let k = self.p.ents[e.p as usize].kind;
@@ -254,7 +254,7 @@ impl Game {
         let Stack { item, n, .. } = more;
         let id = self.s.world.id_at(x, y);
         if id == 0 {
-            if let Some(c) = self.docked(x, y) { return self.load_car(c, item, n, false); }
+            if let Some(c) = self.docked(x, y) { return self.load_coach(c, item, n, false); }
             if self.s.world.is_water(x, y) || !self.s.world.rails_on(x, y).is_empty() || self.s.world.ground.contains_key(&(x, y)) { return 0; }
             self.s.world.ground.insert((x, y), item);
             return 1;

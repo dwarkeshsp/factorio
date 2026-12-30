@@ -219,7 +219,7 @@ pub fn window_map(cv: &mut Canvas, g: &Game, ui: &Ui, r: R) {
     cv.clip = (r.x, r.y, r.x + r.w, r.y + r.h);
     for y in 0..r.h { let mut last = ((i32::MIN, 0), INK); for x in 0..r.w { let t = ((c.0 + (x - r.w / 2) * T / z).div_euclid(T), (c.1 + (y - r.h / 2) * T / z).div_euclid(T)); if t != last.0 { last = (t, crate::view::map_color(g, t.0, t.1)); } cv.dot(r.x + x, r.y + y, last.1); } }
     let at = |x: i32, y: i32| (r.x + r.w / 2 + ((x - c.0) * z).div_euclid(T), r.y + r.h / 2 + ((y - c.1) * z).div_euclid(T));
-    let mine = if let Open::Car(id) = ui.open { g.car_at(id).map(|x| x.0.id) } else { None };
+    let mine = if let Open::Coach(id) = ui.open { g.car_at(id).map(|x| x.0.id) } else { None };
     on_map(cv, g, &at, z, z >= 2, mine);
     cv.clip = was;
 }
@@ -362,7 +362,7 @@ pub fn above(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         // Where the cars of a train would stand at a stop.
         let stop = match held { Some((Kind::TrainStop, e)) => Some((e.1, e.2, e.3)), Some(_) => None, None => w.get(g.entity_under(g.s.player.aim.0, g.s.player.aim.1)).filter(|e| p.ents[e.p as usize].kind == Kind::TrainStop).map(|e| (e.x, e.y, e.dir)) };
         if let Some(s) = stop { for (k, s) in g.stands_at(s, 7).iter().enumerate() { outline(cv, g, ui, s, if k == 0 { rgb(0xffb04a) } else { rgb(0xb8c4cc) }, 2.0); } }
-        if held.is_none() && g.car_in_hand().is_none() && g.track_in_hand().is_none() { if let Some(id) = g.car_under(g.s.player.aim.0, g.s.player.aim.1) { if let Some(s) = g.yard.spots.values().flatten().find(|s| s.id == id) { outline(cv, g, ui, s, if g.car_near(id) { rgb(0xffe27a) } else { rgb(0xff7a6a) }, 2.0); } } }
+        if held.is_none() && g.car_in_hand().is_none() && g.track_in_hand().is_none() { if let Some(id) = g.coach_under(g.s.player.aim.0, g.s.player.aim.1) { if let Some(s) = g.yard.spots.values().flatten().find(|s| s.id == id) { outline(cv, g, ui, s, if g.car_near(id) { rgb(0xffe27a) } else { rgb(0xff7a6a) }, 2.0); } } }
     }
     if let Some((t, _)) = g.s.trains.rider.and_then(|c| g.car_at(c)) {
         let s = format!("{}.  Enter: get out", g.train_status(t));

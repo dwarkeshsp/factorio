@@ -79,7 +79,7 @@ pub fn short_sign(v: u8) -> &'static str { match VIRTUAL[v as usize].0 { "everyt
 
 impl Ui {
     fn rail(&self) -> &RailUi { &self.more.rail }
-    fn train_shown<'a>(&self, g: &'a Game) -> Option<&'a Train> { if let Open::Car(c) = self.open { g.car_at(c).map(|x| x.0) } else { None } }
+    fn train_shown<'a>(&self, g: &'a Game) -> Option<&'a Train> { if let Open::Coach(c) = self.open { g.car_at(c).map(|x| x.0) } else { None } }
     /// The orders on show and, for an interrupt, what sets it off.
     fn orders(&self, g: &Game) -> (Vec<Order>, Vec<Term>) {
         match &self.rail().editing { Some(n) => g.s.trains.interrupts.get(n).map(|i| (i.orders.clone(), i.when.clone())).unwrap_or_default(), None => (self.train_shown(g).map(|t| t.plan.orders.clone()).unwrap_or_default(), vec![]) }
@@ -414,7 +414,7 @@ impl Ui {
         let c = self.rail_map_middle(g)?; let (r, z) = (self.map_box(), self.rail().zoom_now());
         Some((c.0 + (m.0 - r.x - r.w / 2) * T / z, c.1 + (m.1 - r.y - r.h / 2) * T / z))
     }
-    pub fn rail_map_middle(&self, g: &Game) -> Option<(i32, i32)> { let Open::Car(id) = self.open else { return None }; let s = g.yard.spots.values().flatten().find(|s| s.id == id)?; Some((s.x - self.rail().pan.0, s.y - self.rail().pan.1)) }
+    pub fn rail_map_middle(&self, g: &Game) -> Option<(i32, i32)> { let Open::Coach(id) = self.open else { return None }; let s = g.yard.spots.values().flatten().find(|s| s.id == id)?; Some((s.x - self.rail().pan.0, s.y - self.rail().pan.1)) }
     pub fn map_panel(&self, x: i32, y: i32, v: &mut Vec<Elem>) {
         panel(v, R::new(x, y, 432, HEIGHT), "Map");
         let r = self.map_box();
@@ -469,7 +469,7 @@ impl Ui {
 
     pub fn rail_press(&mut self, g: &mut Game, a: Rail, b: Mouse) {
         let right = b == Mouse::Right;
-        let car = if let Open::Car(c) = self.open { Some(c) } else { None };
+        let car = if let Open::Coach(c) = self.open { Some(c) } else { None };
         let stop = if let Open::Entity(e) = self.open { Some(e) } else { None };
         let train = self.train_shown(g).map(|t| t.id);
         if b == Mouse::Middle && !matches!(a, Rail::Slot(_)) { return; }
@@ -483,7 +483,7 @@ impl Ui {
             Rail::Sign(s) => {
                 match self.more.rail.menu {
                     Some(Menu::Signal(at, k, on_right)) => self.change_term(g, at, k, |t| if let Some(c) = cond(&mut t.what) { if on_right { c.right = Value::Sig(s); } else { c.left = Some(s); } }),
-                    Some(Menu::Sieve(i)) => if let (Sig::Item(x), Some(c)) = (s, car.and_then(|c| g.car_mut(c))) { if let Some(f) = c.sieve.get_mut(i) { *f = Some(x); } },
+                    Some(Menu::Sieve(i)) => if let (Sig::Item(x), Some(c)) = (s, car.and_then(|c| g.coach_mut(c))) { if let Some(f) = c.sieve.get_mut(i) { *f = Some(x); } },
                     Some(Menu::NameIcon) => if let Some(id) = stop { if let Some(n) = g.halt(id).map(|h| h.name.clone()) { let t = token(&g.p, s); g.rename_stop(id, &format!("{n}{t}"), false); } },
                     _ => {}
                 }
@@ -503,7 +503,7 @@ impl Ui {
             Rail::Done => { self.more.rail.editing = None; self.more.rail.roll = 0; }
             Rail::Inside => if let Some(i) = self.more.rail.editing.as_ref().and_then(|n| g.s.trains.interrupts.get_mut(n)) { i.inside = !i.inside; },
             Rail::Map => if self.ctrl || self.shift { if let (Some(t), Some(at)) = (train, self.rail_map_at(g, self.mouse)) { self.map_order(g, t, at); } } else { self.more.rail.drag = Some(self.mouse); },
-            Rail::Train(id) => if let Some(t) = g.train(id) { let c = t.cars.iter().find(|c| car_kind(&g.p, c.item) == Some(CarKind::Loco)).unwrap_or(&t.cars[0]).id; self.show(Open::Car(c)); self.more.rail.map = true; },
+            Rail::Train(id) => if let Some(t) = g.train(id) { let c = t.cars.iter().find(|c| car_kind(&g.p, c.item) == Some(CarKind::Loco)).unwrap_or(&t.cars[0]).id; self.show(Open::Coach(c)); self.more.rail.map = true; },
             // For a stop.
             Rail::LimitOn => if let Some(id) = stop { g.adjust(id, |s| if let Some(h) = &mut s.stop { h.limit = if h.limit.is_some() { None } else { Some(1) }; }); },
             Rail::StopPaint(k) => if let Some(id) = stop { g.adjust(id, |s| if let Some(h) = &mut s.stop { h.color = k.map(|k| PAINTS[k as usize]); }); },
@@ -514,7 +514,7 @@ impl Ui {
         let right = b == Mouse::Right;
         match a {
             Rail::Auto(on) => if g.train(train).map_or(false, |t| t.auto != on) { g.set_auto(train, on); },
-            Rail::Paint(k) => if let Some(c) = g.car_mut(car) { c.color = k.map(|k| PAINTS[k as usize]); },
+            Rail::Paint(k) => if let Some(c) = g.coach_mut(car) { c.color = k.map(|k| PAINTS[k as usize]); },
             Rail::Side(on) => self.more.rail.map = on,
             Rail::Go(k) => g.go_to_order(train, k),
             Rail::DropExtra(k) => { if let Some(t) = g.train_mut(train) { if k < t.extra.len() { t.extra.remove(k); if t.extra.is_empty() { t.cut_in = false; } } } if k == 0 { g.send_again(train); } }
@@ -522,13 +522,13 @@ impl Ui {
             Rail::Edit(k) => { self.more.rail.editing = g.train(train).and_then(|t| t.plan.interrupts.get(k).cloned()); self.more.rail.roll = 0; }
             Rail::Forget(k) => g.edit_plan(train, |p| if k < p.interrupts.len() { p.interrupts.remove(k); }),
             Rail::Raise(k, up) => g.edit_plan(train, |p| { let j = if up { k.wrapping_sub(1) } else { k + 1 }; if k < p.interrupts.len() && j < p.interrupts.len() { p.interrupts.swap(k, j); } }),
-            Rail::Limit => if self.limiting || right { if let Some(c) = g.car_mut(car) { c.limit = None; } self.limiting = false; } else { self.limiting = true; },
-            Rail::Flush => if let Some(c) = g.car_mut(car) { c.fl = (0, 0); },
-            Rail::Guns => if let Some(c) = g.car_mut(car) { c.held = !c.held; },
-            Rail::Slot(i) if self.limiting => { if let Some(c) = g.car_mut(car) { c.limit = Some(i as u16); } self.limiting = false; }
+            Rail::Limit => if self.limiting || right { if let Some(c) = g.coach_mut(car) { c.limit = None; } self.limiting = false; } else { self.limiting = true; },
+            Rail::Flush => if let Some(c) = g.coach_mut(car) { c.fl = (0, 0); },
+            Rail::Guns => if let Some(c) = g.coach_mut(car) { c.held = !c.held; },
+            Rail::Slot(i) if self.limiting => { if let Some(c) = g.coach_mut(car) { c.limit = Some(i as u16); } self.limiting = false; }
             Rail::Slot(i) if b == Mouse::Middle => {
                 let held = g.s.player.hand.get().filter(|i| !g.p.fluid(*i));
-                let Some(c) = g.car_mut(car) else { return };
+                let Some(c) = g.coach_mut(car) else { return };
                 let here = c.slots.get(i).and_then(|s| s.get());
                 let Some(f) = c.sieve.get_mut(i) else { return };
                 if f.is_some() { *f = None; } else if let Some(x) = held.or(here) { *f = Some(x); } else { self.open_menu(Menu::Sieve(i)); }
@@ -542,7 +542,7 @@ impl Ui {
     fn car_slot(&mut self, g: &mut Game, id: u32, i: usize, fuel: bool, right: bool) {
         if !g.car_near(id) { g.say("Too far away to reach"); return; }
         let p = g.p.clone();
-        let Some(c) = g.car(id) else { return };
+        let Some(c) = g.coach(id) else { return };
         let gun = car_kind(&p, c.item) == Some(CarKind::Gun);
         let here = (if fuel { &c.fuel } else { &c.slots }).get(i).copied().unwrap_or_default();
         let kept = c.sieve.get(i).copied().flatten();
@@ -554,15 +554,15 @@ impl Ui {
             let n = if fuel { nf } else { ns };
             for k in 0..n {
                 if !self.ctrl && k != i { continue; }
-                let s = if fuel { g.car(id).unwrap().fuel[k] } else { g.car(id).unwrap().slots[k] };
+                let s = if fuel { g.coach(id).unwrap().fuel[k] } else { g.coach(id).unwrap().slots[k] };
                 if s.n == 0 || (here.n > 0 && s.item != here.item) { continue; }
                 let m = g.s.player.add(&p, s.item, some(s.n));
-                let c = g.car_mut(id).unwrap(); (if fuel { &mut c.fuel[k] } else { &mut c.slots[k] }).n -= m;
+                let c = g.coach_mut(id).unwrap(); (if fuel { &mut c.fuel[k] } else { &mut c.slots[k] }).n -= m;
             }
             g.touch_train(id);
             return;
         }
-        let set = |g: &mut Game, s: Stack| { let c = g.car_mut(id).unwrap(); if let Some(q) = (if fuel { &mut c.fuel } else { &mut c.slots }).get_mut(i) { *q = s; } };
+        let set = |g: &mut Game, s: Stack| { let c = g.coach_mut(id).unwrap(); if let Some(q) = (if fuel { &mut c.fuel } else { &mut c.slots }).get_mut(i) { *q = s; } };
         if hand.n == 0 {
             if here.n > 0 { let k = some(here.n); set(g, Stack { n: here.n - k, ..here }); g.s.player.hand = Stack::new(here.item, k); g.touch_train(id); }
             return;
@@ -579,7 +579,7 @@ impl Ui {
         if !g.car_near(id) { g.say("Too far away to reach"); return; }
         let list: Vec<(Id, u32)> = if s.n == 0 { g.s.player.inv.iter().filter(|s| s.n > 0).map(|s| (s.item, s.n)).collect() } else { vec![(s.item, if self.ctrl { g.s.player.count(s.item) } else { s.n })] };
         for (i, n) in list {
-            let k = g.load_car(id, i, if right { (n + 1) / 2 } else { n }, true);
+            let k = g.load_coach(id, i, if right { (n + 1) / 2 } else { n }, true);
             g.s.player.take(i, k);
             if k == 0 && s.n > 0 { g.say(format!("There is no room for {} there", g.p.items[i as usize].name.to_lowercase())); }
         }
@@ -589,19 +589,19 @@ impl Ui {
         if !g.car_near(id) { g.say("Too far away to reach"); return; }
         let p = g.p.clone();
         let some = |n: u32| if half { (n + 1) / 2 } else { n };
-        let name = p.items[g.car(id).unwrap().item as usize].name.to_lowercase();
+        let name = p.items[g.coach(id).unwrap().item as usize].name.to_lowercase();
         let h = g.s.player.hand;
         if h.n > 0 {
-            let k = g.load_car(id, h.item, some(h.n), true);
+            let k = g.load_coach(id, h.item, some(h.n), true);
             g.s.player.hand.n -= k;
             g.s.player.spent = (g.s.player.hand.n == 0).then_some((g.s.player.aim, g.s.world.tick));
             let item = p.items[h.item as usize].name.to_lowercase();
             g.say(if k > 0 { format!("Put {k} {item} in the {name}, {} left", g.s.player.hand.n + g.s.player.count(h.item)) } else { format!("The {name} has no room for {item}") });
             return;
         }
-        let list: Vec<(usize, Stack)> = g.car(id).unwrap().slots.iter().copied().enumerate().filter(|s| s.1.n > 0).collect();
+        let list: Vec<(usize, Stack)> = g.coach(id).unwrap().slots.iter().copied().enumerate().filter(|s| s.1.n > 0).collect();
         let mut got = std::collections::BTreeMap::new();
-        for (k, s) in list { let m = g.s.player.add(&p, s.item, some(s.n)); g.car_mut(id).unwrap().slots[k].n -= m; if m > 0 { *got.entry(s.item).or_insert(0) += m; } }
+        for (k, s) in list { let m = g.s.player.add(&p, s.item, some(s.n)); g.coach_mut(id).unwrap().slots[k].n -= m; if m > 0 { *got.entry(s.item).or_insert(0) += m; } }
         g.touch_train(id);
         g.say(if got.is_empty() { format!("Nothing to take from the {name}") } else { format!("Took {}", got.iter().map(|(i, n)| format!("{n} {}", p.items[*i as usize].name.to_lowercase())).collect::<Vec<_>>().join(", ")) });
     }

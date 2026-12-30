@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub const ZOOMS: [i32; 8] = [6, 8, 12, 16, 24, 32, 48, 64];
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory, Strings, Answers, /** A locomotive or wagon. */ Car(u32), Trains }
+pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory, Strings, Answers, /** A locomotive or wagon. */ Coach(u32), Trains }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 /// What the item selection window is choosing for.
@@ -187,7 +187,7 @@ impl Ui {
             Open::Map => { v.push(Elem::Area { r: R::new(0, 0, w, h), act: Act::MapArea }); v.push(Elem::Label { x: 14, y: 10, size: 14, bold: true, text: "Map. Drag to move, scroll to zoom, M or E to close".into(), c: TEXT }); }
             Open::Stats => self.stats(g, &mut v), Open::Power(id) => self.power(g, id, &mut v),
             Open::Help => self.help(&mut v), Open::Victory => self.victory(g, &mut v), Open::Library => self.library(g, &mut v), Open::Draft => self.drafting(g, &mut v), Open::Planner(up) => self.planner(g, up, &mut v), Open::Strings => self.strings(&mut v), Open::Answers => self.answers(g, &mut v),
-            Open::Car(id) => if g.car(id).is_some() { let (ax, ay) = self.place(868, crate::train_ui::HEIGHT); if self.more.rail.map { self.map_panel(ax, ay, &mut v); } else { self.inventory(g, ax, ay, &mut v, "Inventory"); } self.car_window(g, id, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); },
+            Open::Coach(id) => if g.coach(id).is_some() { let (ax, ay) = self.place(868, crate::train_ui::HEIGHT); if self.more.rail.map { self.map_panel(ax, ay, &mut v); } else { self.inventory(g, ax, ay, &mut v, "Inventory"); } self.car_window(g, id, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); },
             Open::Trains => self.trains_window(g, &mut v),
         }
         self.rail_menu(g, &mut v);
@@ -506,7 +506,7 @@ impl Ui {
     }
     pub fn scroll(&mut self, g: &mut Game, up: bool) {
         let n = if up { 1 } else { -1 };
-        if self.more.rail.menu.is_some() || (matches!(self.open, Open::Car(_) | Open::Trains) && self.under(g).is_some()) { self.rail_scroll(g, -n); }
+        if self.more.rail.menu.is_some() || (matches!(self.open, Open::Coach(_) | Open::Trains) && self.under(g).is_some()) { self.rail_scroll(g, -n); }
         else if self.open == Open::Map { self.map_zoom = (self.map_zoom + n).clamp(1, 10); }
         else if self.open == Open::Tech { if self.shift { self.move_tree(&g.p, n * 95, 0); } else { self.move_tree(&g.p, 0, n * 84); } }
         else if self.open == Open::Library && self.pick.is_none() { let n0 = g.s.player.plans.sheets_in(self.more.folder).len() as i32; self.rows[0] = (self.rows[0] - n).clamp(0, ((n0 + 6) / 7 - 3).max(0)); }
@@ -557,8 +557,8 @@ impl Ui {
         if matches!(tool, Tool::Print(_)) && !right { g.say("This book is empty"); return; }
         if !right && g.paver().is_some() && (force > 0 || matches!(tool, Tool::Ghost(_))) { g.s.player.left = true; g.s.player.planning = Some(force); g.plan_brush(); return; }
         if !right && g.track_in_hand().is_some() { g.rail_click(self.shift, self.ctrl); return; }
-        if !right && g.car_in_hand().is_some() && !self.ctrl && !self.shift { g.place_car(); return; }
-        if let Some(c) = g.car_under(ax, ay) { if !right && g.ghost().is_none() && !self.shift { if self.ctrl { self.quick_car(g, c, false); } else if g.car_near(c) { self.show(Open::Car(c)); } else { g.say("Too far away to open: walk closer"); } return; } if right && self.ctrl { self.quick_car(g, c, true); return; } }
+        if !right && g.car_in_hand().is_some() && !self.ctrl && !self.shift { g.place_coach(); return; }
+        if let Some(c) = g.coach_under(ax, ay) { if !right && g.ghost().is_none() && !self.shift { if self.ctrl { self.quick_car(g, c, false); } else if g.car_near(c) { self.show(Open::Coach(c)); } else { g.say("Too far away to open: walk closer"); } return; } if right && self.ctrl { self.quick_car(g, c, true); return; } }
         let id = g.entity_under(ax, ay);
         let reach = id != 0 && g.in_reach(id);
         let kind = g.s.world.get(id).map(|e| g.p.ents[e.p as usize].kind);
@@ -585,7 +585,7 @@ impl Ui {
         if id != 0 && kind.map_or(false, |k| openable(k) || holds_fluid(k)) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
     }
     /// Open a window, or close them all.
-    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; let map = self.more.rail.map && matches!(o, Open::Car(_)); self.more.rail = crate::train_ui::RailUi { map, zoom: self.more.rail.zoom, ..Default::default() }; self.more.sure = None; self.more.params = false; self.more.no_tiles = false; self.more.no_mods = false; if o != Open::Answers { self.more.asking = None; } }
+    pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; self.more.names = None; self.more.section = 0; let map = self.more.rail.map && matches!(o, Open::Coach(_)); self.more.rail = crate::train_ui::RailUi { map, zoom: self.more.rail.zoom, ..Default::default() }; self.more.sure = None; self.more.params = false; self.more.no_tiles = false; self.more.no_mods = false; if o != Open::Answers { self.more.asking = None; } }
 
     pub fn press(&mut self, g: &mut Game, act: Act, b: Mouse) {
         let right = b == Mouse::Right;
@@ -686,7 +686,7 @@ impl Ui {
             Act::Inv(i) => {
                 let s = g.s.player.inv.get(i).copied().unwrap_or_default();
                 g.s.player.tool = Tool::None;
-                if let (Open::Car(id), true) = (self.open, (s.n > 0 && self.shift) || self.ctrl) { self.give_car(g, id, s, right); return; }
+                if let (Open::Coach(id), true) = (self.open, (s.n > 0 && self.shift) || self.ctrl) { self.give_car(g, id, s, right); return; }
                 // An empty slot stands for everything carried.
                 if s.n == 0 && self.ctrl { if let Open::Entity(id) = self.open { for s in g.s.player.inv.clone() { if s.n > 0 { let k = g.insert_worn(id, s.some(if right { (s.n + 1) / 2 } else { s.n }), true); g.s.player.take(s.item, k); } } } return; }
                 if s.n > 0 && (self.shift || self.ctrl) {
@@ -881,7 +881,7 @@ impl Ui {
             }
             "enter" => { if g.board() { self.show(Open::None); } else { g.say("Nothing to get into here"); } }
             "g" => { if !g.couple() { g.say("Point at a train, or ride in it, to couple it"); } }
-            "v" if g.ghost().is_none() && g.held_print().is_none() && (g.riding() || g.car_under(g.s.player.aim.0, g.s.player.aim.1).is_some()) => { g.uncouple(); }
+            "v" if g.ghost().is_none() && g.held_print().is_none() && (g.riding() || g.coach_under(g.s.player.aim.0, g.s.player.aim.1).is_some()) => { g.uncouple(); }
             "o" => self.toggle(g, Open::Trains),
             "m" => self.shortcut(g, Glyph::Map, false),
             "space" => g.s.player.trigger = Some(self.shift),
@@ -940,7 +940,7 @@ impl Ui {
         let (ax, ay) = g.s.player.aim;
         let (x, y) = (ax.div_euclid(T), ay.div_euclid(T));
         let p = g.p.clone();
-        if let Some(i) = g.car_under(ax, ay).and_then(|c| g.car(c)).map(|c| c.item) { self.take(g, Link::Item(i), false); return; }
+        if let Some(i) = g.coach_under(ax, ay).and_then(|c| g.coach(c)).map(|c| c.item) { self.take(g, Link::Item(i), false); return; }
         let from = g.s.world.get(g.entity_under(ax, ay)).map(|e| (e.p, e.dir, e.flip)).or(g.s.player.plans.ghost_at(x, y).map(|o| (o.1.p, o.1.dir, o.1.flip)));
         if let Some((e, d, f)) = from { if let Some(i) = p.ents[e as usize].item { if crate::plans::turns(p.ents[e as usize].kind) { if p.ents[e as usize].kind.rail() { g.s.player.rail.turn = d; } else { g.s.player.hand_dir = d; g.s.player.hand_flip = f; } } self.take(g, Link::Item(i), false); } return; }
         // Over ore: the best drill carried.
@@ -951,7 +951,7 @@ impl Ui {
     }
 
     pub fn tidy(&mut self, g: &Game) {
-        if let Open::Car(id) = self.open { if g.car(id).is_none() { self.show(Open::None); } }
+        if let Open::Coach(id) = self.open { if g.coach(id).is_none() { self.show(Open::None); } }
         // Also when a silo launched by itself.
         if self.won == 0 && g.s.stats.rockets > 0 { self.won = g.s.world.tick; }
         if self.won > 0 && g.s.world.tick == self.won + 300 { self.show(Open::Victory); }

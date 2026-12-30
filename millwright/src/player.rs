@@ -117,7 +117,7 @@ pub fn layout_free(p: &Protos, e: Id) -> bool { p.ents[e as usize].crafts.iter()
 impl Game {
     /// Does it stand in the way of walking and of shot?
     pub fn blocks(&self, e: &Ent) -> bool { let k = self.p.ents[e.p as usize].kind; inset(k, e.w).is_some() && !(k == Kind::Gate && e.phase >= crate::gates::OPEN) }
-    pub fn solid(&self, x: i32, y: i32) -> bool { self.solid_ground(x, y) || (!self.yard.spots.is_empty() && self.car_blocks(x, y)) }
+    pub fn solid(&self, x: i32, y: i32) -> bool { self.solid_ground(x, y) || (!self.yard.spots.is_empty() && self.coach_blocks(x, y)) }
     /// The same, but for trains.
     pub fn solid_ground(&self, x: i32, y: i32) -> bool {
         for ty in (y - HALF).div_euclid(T)..=(y + HALF).div_euclid(T) { for tx in (x - HALF).div_euclid(T)..=(x + HALF).div_euclid(T) {
@@ -194,7 +194,7 @@ impl Game {
     /// Is there anything under this point that the right button does something with?
     pub fn minable(&self, wx: i32, wy: i32) -> bool {
         let t = (wx.div_euclid(T), wy.div_euclid(T));
-        self.entity_under(wx, wy) != 0 || self.car_under(wx, wy).is_some() || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.s.player.plans.floors.contains_key(&crate::plans::tile(t.0.clamp(0, SIZE - 1), t.1.clamp(0, SIZE - 1))) || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
+        self.entity_under(wx, wy) != 0 || self.coach_under(wx, wy).is_some() || self.s.player.plans.ghost_at(t.0, t.1).is_some() || self.s.player.plans.floors.contains_key(&crate::plans::tile(t.0.clamp(0, SIZE - 1), t.1.clamp(0, SIZE - 1))) || self.paving().is_some() || self.s.world.ground.contains_key(&t) || self.corpse_under().is_some()
             || self.by_hand(t.0, t.1) || self.fish_near(wx, wy, T).is_some()
     }
 
@@ -205,7 +205,7 @@ impl Game {
             if let Some((id, _, _)) = pl.mining.filter(|m| m.0 != 0) { let k = pl.mine_prog * 100 / self.mine_need().max(1); if k >= 20 { if let Some(e) = self.s.world.get(id) { let n = self.p.ents[e.p as usize].name.to_lowercase(); self.say(format!("Stopped mining the {n} at {k}%: hold until it is gone")); } } }
             self.s.player.mining = None; self.s.player.mine_prog = 0; self.s.player.mined = false; return;
         }
-        if self.loot() || self.mine_car() { return; }
+        if self.loot() || self.mine_coach() { return; }
         if self.paving().is_some() { self.unpave(); return; }
         let pl = &self.s.player;
         let (tx, ty) = (pl.aim.0.div_euclid(T), pl.aim.1.div_euclid(T));

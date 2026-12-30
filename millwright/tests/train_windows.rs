@@ -48,19 +48,19 @@ fn a_train_is_put_together_and_filled_by_hand() {
     assert_eq!(loco.fuel[0].item, coal); assert!(loco.fuel[0].n > 0);
     // The wagon's window: shift+click moves a stack over, a slot can be kept for an item, and machines be kept off slots.
     click(&mut s, &[], "left", -7, L);
-    assert_eq!(s.ui.open, Open::Car(wagon));
+    assert_eq!(s.ui.open, Open::Coach(wagon));
     let i = s.g.s.player.inv.iter().position(|k| k.n > 0 && k.item == iron).unwrap();
     press_with(&mut s, &["shift"], "left", |a| a == Act::Inv(i));
-    assert_eq!(s.g.car(wagon).unwrap().slots[0], Stack::new(iron, 100));
+    assert_eq!(s.g.coach(wagon).unwrap().slots[0], Stack::new(iron, 100));
     press_with(&mut s, &[], "middle", |a| a == Act::Rail(Rail::Slot(0)));
-    assert_eq!(s.g.car(wagon).unwrap().sieve[0], Some(iron));
+    assert_eq!(s.g.coach(wagon).unwrap().sieve[0], Some(iron));
     press_with(&mut s, &[], "middle", |a| a == Act::Rail(Rail::Slot(5)));
     let c = s.g.p.item("copper-plate"); let n = "copper plate"; key(&mut s, "ctrl+f"); word(&mut s, n); rail(&mut s, Rail::Sign(Sig::Item(c)));
-    assert_eq!(s.g.car(wagon).unwrap().sieve[5], Some(c));
+    assert_eq!(s.g.coach(wagon).unwrap().sieve[5], Some(c));
     rail(&mut s, Rail::Limit); rail(&mut s, Rail::Slot(10));
-    assert_eq!(s.g.car(wagon).unwrap().limit, Some(10));
+    assert_eq!(s.g.coach(wagon).unwrap().limit, Some(10));
     press_with(&mut s, &["shift"], "left", |a| a == Act::Rail(Rail::Slot(0)));
-    assert_eq!(s.g.car(wagon).unwrap().slots[0].n, 0);
+    assert_eq!(s.g.coach(wagon).unwrap().slots[0].n, 0);
     key(&mut s, "e");
     assert_eq!(s.ui.open, Open::None);
     // Held right button: the wagon comes back to the inventory.
@@ -162,5 +162,5 @@ fn a_click_on_the_map_sends_a_train() {
     }
     assert!(train(&s).auto);
     key(&mut s, "e"); key(&mut s, "o"); assert_eq!(s.ui.open, Open::Trains);
-    let t = train(&s).id; rail(&mut s, Rail::Train(t)); assert!(matches!(s.ui.open, Open::Car(_)));
+    let t = train(&s).id; rail(&mut s, Rail::Train(t)); assert!(matches!(s.ui.open, Open::Coach(_)));
 }

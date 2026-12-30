@@ -308,12 +308,12 @@ fn put(g: &mut Game, item: &str, x: f64, y: f64, turned: bool) -> u32 {
     g.s.player.rail.turn = turned as u8;
     g.s.player.hand = Stack::new(p.item(item), 1);
     let last = g.s.trains.last_id;
-    assert!(g.place_car(), "{item} at {x} {y}: {:?}", g.car_place().map(|b| b.wrong));
+    assert!(g.place_coach(), "{item} at {x} {y}: {:?}", g.car_place().map(|b| b.wrong));
     assert_eq!(g.s.player.hand.n, 0);
     (g.s.player.x, g.s.player.y, g.s.player.hand, g.s.player.kept, g.s.player.rail) = was;
     g.car_at(last + 1).unwrap().0.id
 }
-fn fuel(g: &mut Game, id: u32, item: &str, n: u32) { let i = g.p.item(item); let t = g.train(id).unwrap(); let cars: Vec<u32> = t.cars.iter().filter(|c| car_kind(&g.p, c.item) == Some(CarKind::Loco)).map(|c| c.id).collect(); for c in cars { g.load_car(c, i, n, true); } }
+fn fuel(g: &mut Game, id: u32, item: &str, n: u32) { let i = g.p.item(item); let t = g.train(id).unwrap(); let cars: Vec<u32> = t.cars.iter().filter(|c| car_kind(&g.p, c.item) == Some(CarKind::Loco)).map(|c| c.id).collect(); for c in cars { g.load_coach(c, i, n, true); } }
 fn named(s: &str) -> Order { Order { to: Place::Named(s.into()), waits: vec![] } }
 fn with(s: &str, w: What) -> Order { Order { to: Place::Named(s.into()), waits: vec![Term { or: false, what: w }] } }
 /// A stop for trains that reach this joint, with a name.
@@ -373,7 +373,7 @@ fn speed_and_fuel_are_those_of_the_game() {
                 v = (v - 0.5 * n / w).max(0.0) + 10.0 * bonus / w; v *= 1.0 - 0.0075 / (w / 1000.0); v = v.min(1.2 * m);
                 let own = g.train(id).unwrap().speed as f64 / FX as f64;
                 assert!((own - v).abs() < 1e-4, "{item} {wagons} tick {t}: {own} and {v}");
-                if lit == 0 && g.car(g.s.trains.rider.unwrap()).unwrap().fuel.iter().map(|s| s.n).sum::<u32>() < 4 { lit = t; }
+                if lit == 0 && g.coach(g.s.trains.rider.unwrap()).unwrap().fuel.iter().map(|s| s.n).sum::<u32>() < 4 { lit = t; }
             }
             // A locomotive alone gets there; one with wagons only just.
             let now = kmh(g.train(id).unwrap().speed + FX / 432);
@@ -577,7 +577,7 @@ fn couple_uncouple_and_take_away() {
     assert!(!g.solid(g.s.player.x, g.s.player.y));
     // Taking a wagon away gives back what is in it.
     let w = g.s.trains.list.iter().flat_map(|t| &t.cars).find(|c| c.id != car).unwrap().id;
-    g.load_car(w, p.item("iron-plate"), 250, true);
+    g.load_coach(w, p.item("iron-plate"), 250, true);
     let s = g.spots_of(g.car_at(w).unwrap().0)[0];
     stand(&mut g, s.x / T + 4, s.y / T);
     aim(&mut g, s.x as f64 / 256.0, s.y as f64 / 256.0);
@@ -653,7 +653,7 @@ fn trains_crash() {
     let (ca, cb) = (g.train(a).unwrap().cars[0].id, g.train(b).unwrap().cars[0].id);
     g.train_mut(a).unwrap().speed = FX;
     for _ in 0..200 { g.tick(); }
-    let (x, y) = (g.car(ca).unwrap().hurt, g.car(cb).unwrap().hurt);
+    let (x, y) = (g.coach(ca).unwrap().hurt, g.coach(cb).unwrap().hurt);
     assert!(x > 50_000 && x == y, "{x} {y}");
     assert_eq!(g.train(a).unwrap().speed, 0);
     // They do not overlap.
@@ -681,7 +681,7 @@ fn a_fluid_wagon_fills_in_42_seconds() {
     assert_eq!(g.hose(pump, false), None);
     let mut t = 0;
     // The pump is kept full, as by a pipe that never runs dry.
-    while g.car(car).unwrap().fl.1 < 50_000_000 { g.s.world.get_mut(pump).unwrap().fl[0] = (water, 400_000); assert_eq!(g.pump_car(pump, true, 20_000, 0, &|_| false), Some(true)); t += 1; }
+    while g.coach(car).unwrap().fl.1 < 50_000_000 { g.s.world.get_mut(pump).unwrap().fl[0] = (water, 400_000); assert_eq!(g.pump_car(pump, true, 20_000, 0, &|_| false), Some(true)); t += 1; }
     assert_eq!((t + 59) / 60, 42);
     // Another at the same third of the wagon gets nothing.
     let other = g.s.world.place_raw(&p, p.ent("pump"), 302, y, 1);
@@ -691,7 +691,7 @@ fn a_fluid_wagon_fills_in_42_seconds() {
     g.refresh();
     assert_eq!(g.hose(third, false), Some(car));
     assert_eq!(g.pump_car(third, false, 20_000, 400_000, &|_| false), Some(true));
-    assert_eq!(g.car(car).unwrap().fl.1, 49_980_000);
+    assert_eq!(g.coach(car).unwrap().fl.1, 49_980_000);
     // Never a second fluid on top of the first.
     g.s.world.get_mut(pump).unwrap().fl[0] = (p.crude, 400_000);
     assert_eq!(g.pump_car(pump, true, 20_000, 0, &|_| false), Some(false));
@@ -708,7 +708,7 @@ fn conditions_and_groups_of_them() {
     let w = g.train(id).unwrap().cars[1].id;
     let t = |g: &Game, w: What| g.term(g.train(id).unwrap(), &w, None, false);
     assert!(t(&g, What::Empty) && !t(&g, What::Cargo) && !t(&g, What::Full) && t(&g, What::NoRider) && !t(&g, What::FullFuel));
-    g.load_car(w, ore, 100, false);
+    g.load_coach(w, ore, 100, false);
     assert!(!t(&g, What::Empty) && t(&g, What::Cargo));
     let more = |n: i32| What::Items(Cond::new(Sig::Item(ore), Cmp::AtLeast, Value::Num(n)));
     assert!(t(&g, more(100)) && !t(&g, more(101)));
@@ -720,11 +720,11 @@ fn conditions_and_groups_of_them() {
     assert!(h(&g, &terms(What::Empty, What::Empty, What::Cargo)));
     assert!(h(&g, &[]));
     // A slot limit and filters: full then means as full as allowed.
-    let c = g.car_mut(w).unwrap(); c.limit = Some(3); c.sieve[2] = Some(p.item("coal"));
-    assert_eq!(g.load_car(w, ore, 500, false), 0);
-    assert_eq!(g.load_car(w, p.item("coal"), 500, false), 50);
+    let c = g.coach_mut(w).unwrap(); c.limit = Some(3); c.sieve[2] = Some(p.item("coal"));
+    assert_eq!(g.load_coach(w, ore, 500, false), 0);
+    assert_eq!(g.load_coach(w, p.item("coal"), 500, false), 50);
     assert!(t(&g, What::Full));
-    assert_eq!(g.load_car(w, ore, 5000, true), 37 * 50, "by hand past the limit, but not past a filter");
+    assert_eq!(g.load_coach(w, ore, 5000, true), 37 * 50, "by hand past the limit, but not past a filter");
 }
 
 #[test]
@@ -750,8 +750,8 @@ fn interrupts_break_into_a_schedule() {
         if seen.last() == Some(&n) { continue; }
         seen.push(n.clone());
         let cars: Vec<u32> = tr.cars.iter().map(|c| c.id).collect();
-        if n == "Fuel" { fuel(&mut g, id, "coal", 150); if seen.len() < 8 { g.load_car(cars[1], p.item("iron-ore"), 10, true); } }
-        if n.starts_with("Ore") { g.car_mut(cars[1]).unwrap().slots[0] = Stack::default(); }
+        if n == "Fuel" { fuel(&mut g, id, "coal", 150); if seen.len() < 8 { g.load_coach(cars[1], p.item("iron-ore"), 10, true); } }
+        if n.starts_with("Ore") { g.coach_mut(cars[1]).unwrap().slots[0] = Stack::default(); }
         if seen.len() > 6 { break; }
         assert!(t < 19_000, "{seen:?} {}", g.train_status(g.train(id).unwrap()));
     }

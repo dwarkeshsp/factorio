@@ -145,8 +145,8 @@ impl Game {
     pub fn train_mut(&mut self, id: u32) -> Option<&mut Train> { self.s.trains.list.iter_mut().find(|t| t.id == id) }
     /// The train a car is in, and its place there.
     pub fn car_at(&self, id: u32) -> Option<(&Train, usize)> { self.s.trains.list.iter().find_map(|t| t.cars.iter().position(|c| c.id == id).map(|k| (t, k))) }
-    pub fn car(&self, id: u32) -> Option<&Car> { self.car_at(id).map(|(t, k)| &t.cars[k]) }
-    pub fn car_mut(&mut self, id: u32) -> Option<&mut Car> { self.s.trains.list.iter_mut().find_map(|t| t.cars.iter_mut().find(|c| c.id == id)) }
+    pub fn coach(&self, id: u32) -> Option<&Car> { self.car_at(id).map(|(t, k)| &t.cars[k]) }
+    pub fn coach_mut(&mut self, id: u32) -> Option<&mut Car> { self.s.trains.list.iter_mut().find_map(|t| t.cars.iter_mut().find(|c| c.id == id)) }
     pub fn riding(&self) -> bool { self.s.trains.rider.is_some() }
 
     fn new_car(&mut self, item: Id) -> Car {
@@ -312,8 +312,8 @@ impl Game {
             // The train that struck is out of the list just now.
             let id = t.id;
             self.put(std::mem::take(t));
-            self.hurt_car(other, Harm::Impact, blow);
-            self.hurt_car(own, Harm::Impact, blow);
+            self.hurt_coach(other, Harm::Impact, blow);
+            self.hurt_coach(own, Harm::Impact, blow);
             if let Some(x) = self.lift(id) { *t = x; }
             self.tell("Two trains have crashed");
             let at = q(to); let now = self.s.world.tick;
@@ -322,10 +322,10 @@ impl Game {
         true
     }
     /// Harm to a car, in thousandths. A car that is wrecked leaves its train in two.
-    pub fn hurt_car(&mut self, id: u32, harm: Harm, d: i64) {
+    pub fn hurt_coach(&mut self, id: u32, harm: Harm, d: i64) {
         let _ = harm;
         let p = self.p.clone();
-        let Some(c) = self.car_mut(id) else { return };
+        let Some(c) = self.coach_mut(id) else { return };
         c.hurt += d;
         if c.hurt < p.items[c.item as usize].vehicle.as_ref().unwrap().health * 1000 { return; }
         let (name, key) = (p.items[c.item as usize].name.to_lowercase(), p.items[c.item as usize].id.clone());
@@ -386,7 +386,7 @@ impl Game {
         }
     }
     /// Does a car fill this place, for someone on foot?
-    pub fn car_blocks(&self, x: i32, y: i32) -> bool { self.yard.spots.values().flatten().any(|s| (x - s.x).abs() < 5 * T && (y - s.y).abs() < 5 * T && { let (f, side) = along_across(s, x, y); f.abs() < HALF * T as i64 + 20 && side.abs() < T as i64 + 20 }) }
+    pub fn coach_blocks(&self, x: i32, y: i32) -> bool { self.yard.spots.values().flatten().any(|s| (x - s.x).abs() < 5 * T && (y - s.y).abs() < 5 * T && { let (f, side) = along_across(s, x, y); f.abs() < HALF * T as i64 + 20 && side.abs() < T as i64 + 20 }) }
 
     /// Rails that went while a train stood on them: whatever stood there is lost, and the rest falls into pieces.
     fn check_ways(&mut self) {
@@ -449,14 +449,14 @@ impl Game {
         }
     }
     /// Put items into a car. Returns how many went in.
-    pub fn load_car(&mut self, id: u32, item: Id, n: u32, by_hand: bool) -> u32 {
+    pub fn load_coach(&mut self, id: u32, item: Id, n: u32, by_hand: bool) -> u32 {
         let p = self.p.clone();
-        let Some(c) = self.car(id) else { return 0 };
+        let Some(c) = self.coach(id) else { return 0 };
         let k = self.car_room(c, item, by_hand).min(n);
         if k == 0 { return 0; }
         let kind = car_kind(&p, c.item).unwrap();
         let cap = if kind == CarKind::Gun { SHELLS } else { p.stack(item) };
-        let c = self.car_mut(id).unwrap();
+        let c = self.coach_mut(id).unwrap();
         let mut left = k;
         let open = if by_hand || kind != CarKind::Cargo { usize::MAX } else { c.limit.map_or(usize::MAX, |k| k as usize) };
         let sieve = c.sieve.clone();
@@ -472,9 +472,9 @@ impl Game {
     }
     /// Take one item an inserter can use out of a car.
     pub fn unload_car(&mut self, id: u32, ok: &dyn Fn(&Game, Id) -> bool) -> Option<Id> {
-        let c = self.car(id)?;
+        let c = self.coach(id)?;
         let j = c.slots.iter().position(|s| s.n > 0 && ok(self, s.item))?;
-        let s = &mut self.car_mut(id)?.slots[j];
+        let s = &mut self.coach_mut(id)?.slots[j];
         s.n -= 1;
         let i = s.item;
         self.touch_train(id);
@@ -490,7 +490,7 @@ impl Game {
         // A pump is one tile wide and two long; it lets out at the end it faces.
         let (x, y) = if out { match d { 0 => (e.x, e.y - 1), 1 => (e.x + e.w, e.y), 2 => (e.x, e.y + e.h), _ => (e.x - 1, e.y) } } else { match d { 0 => (e.x, e.y + e.h), 1 => (e.x - 1, e.y), 2 => (e.x, e.y - 1), _ => (e.x + e.w, e.y) } };
         let id = self.docked(x, y)?;
-        let c = self.car(id)?;
+        let c = self.coach(id)?;
         if car_kind(&self.p, c.item) != Some(CarKind::Fluid) { return None; }
         let s = self.yard.spots.values().flatten().find(|s| s.id == id)?;
         let (f, _) = along_across(s, x * T + T / 2, y * T + T / 2);
@@ -502,8 +502,8 @@ impl Game {
     pub fn pump_car(&mut self, pump: u32, out: bool, most: i64, cap: i64, not: &dyn Fn(Id) -> bool) -> Option<bool> {
         let car = self.hose(pump, out)?;
         let have = self.s.world.get(pump)?.fl[0];
-        let room = self.p.items[self.car(car)?.item as usize].vehicle.as_ref()?.fluid * 1000;
-        let c = self.car_mut(car)?;
+        let room = self.p.items[self.coach(car)?.item as usize].vehicle.as_ref()?.fluid * 1000;
+        let c = self.coach_mut(car)?;
         let (from, to, cap) = if out { (have, c.fl, room) } else { (c.fl, have, cap) };
         if from.1 == 0 { return Some(true); }
         if (to.1 > 0 && to.0 != from.0) || (!out && not(from.0)) { return Some(false); }
@@ -572,7 +572,7 @@ impl Game {
         match near { Some((d, id)) if d < (4 * T as i64).pow(2) => { self.s.trains.rider = Some(id); self.s.player.walking = false; self.carry_rider(); true } _ => false }
     }
     /// The car under a point.
-    pub fn car_under(&self, x: i32, y: i32) -> Option<u32> { self.yard.spots.values().flatten().find(|s| (x - s.x).abs() < 5 * T && (y - s.y).abs() < 5 * T && { let (f, side) = along_across(s, x, y); f.abs() < HALF * T as i64 && side.abs() < T as i64 }).map(|s| s.id) }
+    pub fn coach_under(&self, x: i32, y: i32) -> Option<u32> { self.yard.spots.values().flatten().find(|s| (x - s.x).abs() < 5 * T && (y - s.y).abs() < 5 * T && { let (f, side) = along_across(s, x, y); f.abs() < HALF * T as i64 && side.abs() < T as i64 }).map(|s| s.id) }
     pub fn car_near(&self, id: u32) -> bool { self.s.trains.rider == Some(id) || self.yard.spots.values().flatten().find(|s| s.id == id).map_or(false, |s| off_line((self.s.player.x, self.s.player.y), s.a, s.b) <= ((self.p.character.reach * T) as i64).pow(2)) }
     /// A piece of rolling stock in the hand.
     pub fn car_in_hand(&self) -> Option<Id> { if self.s.player.tool != crate::plans::Tool::None { return None; } self.s.player.hand.get().filter(|i| car_kind(&self.p, *i).is_some()) }
@@ -651,7 +651,7 @@ impl Game {
         (0..n).map(|k| (SPACING * k + HALF) * FX).take_while(|d| d + HALF * FX <= total).map(|d| self.spot_at(&way, d, 0)).collect()
     }
     /// Put the car in the hand on the track.
-    pub fn place_car(&mut self) -> bool {
+    pub fn place_coach(&mut self) -> bool {
         self.refresh();
         let Some(b) = self.car_place() else { self.say("Rolling stock goes on tracks"); return false };
         if let Some(w) = b.wrong { self.say(w); return false; }
@@ -718,7 +718,7 @@ impl Game {
         t.cars.pop()
     }
     /// The train that G and V are about: the one ridden in, or under the pointer.
-    fn train_meant(&self) -> Option<u32> { let c = self.s.trains.rider.or_else(|| self.car_under(self.s.player.aim.0, self.s.player.aim.1))?; self.car_at(c).map(|x| x.0.id) }
+    fn train_meant(&self) -> Option<u32> { let c = self.s.trains.rider.or_else(|| self.coach_under(self.s.player.aim.0, self.s.player.aim.1))?; self.car_at(c).map(|x| x.0.id) }
     /// G: couple the train to one that stands just before or behind it.
     pub fn couple(&mut self) -> bool {
         let Some(id) = self.train_meant() else { return false };
@@ -780,11 +780,11 @@ impl Game {
         true
     }
     /// What taking a car away gives back.
-    pub fn car_contents(&self, c: &Car) -> Vec<(Id, u32)> { let mut v = vec![(c.item, 1)]; v.extend(c.fuel.iter().chain(&c.slots).filter(|s| s.n > 0).map(|s| (s.item, s.n))); v }
+    pub fn coach_contents(&self, c: &Car) -> Vec<(Id, u32)> { let mut v = vec![(c.item, 1)]; v.extend(c.fuel.iter().chain(&c.slots).filter(|s| s.n > 0).map(|s| (s.item, s.n))); v }
     /// The right button is held on a car: half a second, then it and what is in it are in the inventory.
-    pub fn mine_car(&mut self) -> bool {
+    pub fn mine_coach(&mut self) -> bool {
         let (x, y) = self.s.player.aim;
-        let Some(id) = self.car_under(x, y) else { return false };
+        let Some(id) = self.coach_under(x, y) else { return false };
         const MINE: (i32, i32) = (-1, 0);
         if !self.car_near(id) { self.say("Too far away to mine"); return true; }
         let speed = self.p.character.mining_speed_pm * self.s.player.mining_pct / 100;
@@ -795,7 +795,7 @@ impl Game {
         if self.s.player.mine_prog < 30_000 { return true; }
         self.s.player.mine_prog = 0; self.s.player.mining = None; self.s.player.mined = true;
         let p = self.p.clone();
-        let gain = self.car_contents(self.car(id).unwrap());
+        let gain = self.coach_contents(self.coach(id).unwrap());
         if !self.s.player.fits(&p, &gain) { self.say("Inventory is full"); return true; }
         self.take_car(id);
         for (i, n) in gain { self.s.player.add(&p, i, n); self.gained(i, n); }
