@@ -1,6 +1,7 @@
 //! Millwright: a factory-building game for people and language models.
 pub mod art;
 pub mod belts;
+pub mod circuits;
 pub mod combat;
 pub mod combat_view;
 pub mod creatures;

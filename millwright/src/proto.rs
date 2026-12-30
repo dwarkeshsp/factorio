@@ -107,7 +107,11 @@ impl Tech {
 
 pub struct Protos {
     pub name: String, pub items: Vec<Item>, pub recipes: Vec<Recipe>, pub ents: Vec<EntP>, pub techs: Vec<Tech>, pub character: Character,
+<<<<<<< HEAD
     pub start_items: Vec<(Id, u32)>, pub price: Vec<i64>, pub combat: crate::combat::Rules, pub water: Id, pub steam: Id, pub crude: Id, /** Uranium ore, and the acid it takes to mine it. */ pub uranium: Id, pub acid: Id, pub packs: Vec<Id>, item_ix: HashMap<String, Id>, ent_ix: HashMap<String, Id>,
+=======
+    pub start_items: Vec<(Id, u32)>, pub price: Vec<i64>, pub combat: crate::combat::Rules, pub water: Id, pub steam: Id, pub crude: Id, pub packs: Vec<Id>, /** The place of each item in the game's lists. */ pub order: Vec<u16>, item_ix: HashMap<String, Id>, ent_ix: HashMap<String, Id>,
+>>>>>>> origin/claude/project-thread-xklanh
 }
 
 fn hex(s: &str) -> [u8; 3] { let v = u32::from_str_radix(&s[1..], 16).expect("colour"); [(v >> 16) as u8, (v >> 8) as u8, v as u8] }
@@ -182,7 +186,12 @@ impl Protos {
         let (uranium, acid) = (find("uranium-ore"), find("sulfuric-acid"));
         let packs: Vec<Id> = (0..items.len() as Id).filter(|i| techs.iter().any(|t: &Tech| t.packs.contains(i))).collect();
         let mut combat = raw.combat; combat.index(&ents, &items)?;
+<<<<<<< HEAD
         let mut p = Protos { combat, water, steam, crude, uranium, acid, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix };
+=======
+        let order = crate::circuits::order(&items);
+        let mut p = Protos { order, combat, water, steam, crude, packs, name: raw.name, items, recipes, ents, techs, character: raw.character, start_items, price: vec![], item_ix, ent_ix };
+>>>>>>> origin/claude/project-thread-xklanh
         p.set_prices();
         Ok(p)
     }
