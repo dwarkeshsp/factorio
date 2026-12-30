@@ -153,6 +153,29 @@ fn a_machine_put_on_its_ghost_faces_the_way_the_ghost_did() {
 }
 
 #[test]
+fn the_window_of_a_pipe_empties_the_whole_line() {
+    let mut s = field();
+    give(&mut s.g, "pipe", 20);
+    hold(&mut s, "pipe");
+    drag(&mut s, &[], "left", &[(3, 0), (6, 0)]);
+    // With pipes in hand, clicking a pipe opens nothing.
+    click(&mut s, &[], "left", 4, 0);
+    assert_eq!(s.ui.open, Open::None);
+    key(&mut s, "q");
+    s.g.refresh();
+    let id = at(&s, 3, 0).unwrap().id;
+    let water = s.g.p.water;
+    let k = s.g.layout.seg_of.get(&(id, 0)).unwrap();
+    (s.g.layout.segs[k].fluid, s.g.layout.segs[k].amount) = (Some(water), 250_000);
+    click(&mut s, &[], "left", 5, 0);
+    assert!(matches!(s.ui.open, Open::Entity(_)));
+    press(&mut s, |a| a == Act::Flush, false);
+    s.run(2);
+    let k = s.g.layout.seg_of.get(&(id, 0)).unwrap();
+    assert_eq!((s.g.layout.segs[k].fluid, s.g.layout.segs[k].amount), (None, 0));
+}
+
+#[test]
 fn planners_mark_and_unmark_and_building_on_top_upgrades() {
     let mut s = field();
     hold(&mut s, "assembling-machine-1");
