@@ -37,19 +37,23 @@ pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub r
     #[serde(default)] pub robots: crate::robots::Robots, #[serde(default)] pub garage: crate::vehicles::Garage, #[serde(default)] pub circuits: crate::circuits::Memory, #[serde(default)] pub terrain: crate::terrain::Terrain,
     #[serde(default)] pub trains: crate::trains::Trains }
 
+/// Room in the counts for every item there is by now.
+pub fn widen(p: &Protos, s: &mut State) {
+    let (n, st) = (p.items.len(), &mut s.stats);
+    for v in [&mut st.machine_made, &mut st.machine_used, &mut st.hand_made, &mut st.hand_mined, &mut st.science_used] { v.resize(n, 0); }
+    for v in &mut st.made_by_minute { v.resize(n, 0); }
+}
 /// Make a game saved before something was added to the rules fit the rules as they are now.
 fn catch_up(p: &Protos, s: &mut State) {
     // Rockets on their way when the silo itself still kept what they were to bring.
     let t = s.world.tick;
     for i in s.world.built.clone() { if let Some(e) = s.world.get_mut(i).filter(|e| e.back > 0) { s.orbit.push((t + e.cursor as u64, std::mem::take(&mut e.back))); e.cursor = e.cursor.min(Game::READY); } }
     s.orbit.sort();
-    let (n, t) = (p.items.len(), p.techs.len());
+    let t = p.techs.len();
     // The areas of a map from before maps grew.
     let (old, now) = ((OLD / 32) as usize, (SIZE / 32) as usize);
     if s.combat.areas.len() == old * old { let mut v = vec![Default::default(); now * now]; for y in 0..old { v[y * now..y * now + old].copy_from_slice(&s.combat.areas[y * old..(y + 1) * old]); } s.combat.areas = v; }
-    let st = &mut s.stats;
-    for v in [&mut st.machine_made, &mut st.machine_used, &mut st.hand_made, &mut st.hand_mined, &mut st.science_used] { v.resize(n, 0); }
-    for v in &mut st.made_by_minute { v.resize(n, 0); }
+    widen(p, s);
     let r = &mut s.research;
     let was = r.done.len();
     r.done.resize(t, false); r.progress.resize(t, 0); r.levels.resize(t, 0);
@@ -81,7 +85,7 @@ impl Game {
         g.load_up();
         g
     }
-    pub fn from_state(p: Protos, mut s: State) -> Game { catch_up(&p, &mut s); s.player.plans.unpack(); Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default(), live: Default::default(), net: Default::default(), yard: Default::default() } }
+    pub fn from_state(mut p: Protos, mut s: State) -> Game { for b in &s.garage.more { p.add_spares(*b); } catch_up(&p, &mut s); s.player.plans.unpack(); Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default(), live: Default::default(), net: Default::default(), yard: Default::default() } }
     /// Say something that should not be missed.
     pub fn tell(&mut self, m: impl Into<String>) { let t = self.s.world.tick; let m = m.into(); self.news.retain(|x| x.0 != m && t - x.1 < 3600); self.news.push((m.clone(), t)); self.say(m); }
     /// Something new in the inventory, made or mined by hand.
@@ -339,6 +343,7 @@ impl Game {
     }
 
     pub fn tick(&mut self) {
+        self.stock_spares();
         self.refresh();
         self.s.world.tick += 1;
         self.circuits_heed();

@@ -78,7 +78,7 @@ impl Game {
         let planned = || -> Vec<u32> { l.plans.iter().filter(|c| c.1.touches(r)).map(|c| *c.0).collect() };
         match t {
             Tool::Decon if other => (stand(&|i| l.marked.contains(&i)), vec![]),
-            Tool::Decon => (if rules.takes_sort(7) { stand(&|i| !l.marked.contains(&i)) } else { vec![] }, if rules.takes_sort(7) || rules.takes_sort(5) { planned() } else { vec![] }),
+            Tool::Decon => (stand(&|i| !l.marked.contains(&i) && self.coach(i).map_or(false, |c| rules.takes_car(c.item))), planned().into_iter().filter(|i| rules.takes_car(l.plans[i].set.item) || rules.takes_sort(5)).collect()),
             Tool::Copy | Tool::Cut | Tool::NewPrint => (stand(&|i| !l.marked.contains(&i)), planned()),
             _ => (vec![], vec![]),
         }

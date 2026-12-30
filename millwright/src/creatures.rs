@@ -236,7 +236,7 @@ impl Game {
         let dead: Vec<(i32, i32, u8, u8)> = self.s.combat.units.iter().filter(|u| u.health <= 0).map(|u| (u.x, u.y, u.kind, u.face)).collect();
         if dead.is_empty() { return; }
         self.s.combat.units.retain(|u| u.health > 0);
-        for (x, y, k, f) in dead { *self.s.combat.kills.entry(self.p.combat.units[k as usize].id.clone()).or_insert(0) += 1; self.s.combat.show(x, y, t, Show::Body { unit: k, face: f }); }
+        for (x, y, k, f) in dead { *self.s.combat.kills.entry(self.p.combat.units[k as usize].id.clone()).or_insert(0) += 1; self.s.combat.lie(x, y, t, Show::Body { unit: k, face: f }); }
     }
 
     /// Its target is gone: go on with the march, look for the next thing to break, or go home.
@@ -337,7 +337,7 @@ impl Game {
         let pl = &self.s.player;
         let mut to = to;
         if (pl.x, pl.y) == to && pl.walking { let v = pl.speed; to = (to.0 + v.0 * fly as i32, to.1 + v.1 * fly as i32); }
-        self.s.combat.shots.push(Shot { from, to, start: t, land: t + fly, by: Some(by), fuel: 0, what: None, pct: 100, foe: None });
+        self.s.combat.shots.push(Shot { from, to, start: t, land: t + fly, by: Some(by), fuel: 0, what: None, pct: 100, foe: None, dry: false });
     }
 
     pub fn worms_tick(&mut self) {

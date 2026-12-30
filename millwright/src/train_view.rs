@@ -161,7 +161,7 @@ pub fn hand(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
 
 /// Words with pictures among them, cut off where the box ends.
 pub fn rich(cv: &mut Canvas, sp: &mut Sprites, p: &crate::proto::Protos, r: R, size: u8, bold: bool, text: &str, c: C) {
-    use crate::circuits::{Sig, VIRTUAL};
+    use crate::circuits::Sig;
     use crate::train_ui::Bit;
     let (mut x, end) = (r.x, r.x + r.w);
     let k = size as i32 + 6;
@@ -173,17 +173,7 @@ pub fn rich(cv: &mut Canvas, sp: &mut Sprites, p: &crate::proto::Protos, r: R, s
             cv.text(x, r.y, &(s + "…"), size, bold, c); return;
         }
         Bit::Sign(Sig::Item(i)) => { if x + k > end { return; } let s = sp.icon(p, i, k); cv.blit(&s, x, r.y - 1); x += k + 1; }
-        Bit::Sign(Sig::Virt(v)) => {
-            let t = crate::train_ui::short_sign(v);
-            // Colors are shown as such.
-            let own = match VIRTUAL[v as usize].0 { "red" => Some(rgb(0xd8443a)), "green" => Some(rgb(0x4fb35a)), "blue" => Some(rgb(0x4a86d8)), "yellow" => Some(rgb(0xe0c23c)), "pink" => Some(rgb(0xd860b0)), "cyan" => Some(rgb(0x4fc0c8)), "white" => Some(rgb(0xe6e6e6)), "grey" => Some(rgb(0x8d9399)), "black" => Some(rgb(0x1a1c1e)), _ => None };
-            let s = if t.chars().count() > 2 { 8 } else { size };
-            let w = if own.is_some() { k } else { (cv.text_width(t, s, true) + 4).max(k) };
-            if x + w > end + 4 { return; }
-            cv.rect(x, r.y - 1, w, k, rgb(0x14181b)); cv.rect(x + 1, r.y, w - 2, k - 2, own.unwrap_or(rgb(0x5a4a78)));
-            if own.is_none() { let tw = cv.text_width(t, s, true); cv.text(x + (w - tw) / 2, r.y + (k - s as i32 - 5) / 2, t, s, true, rgb(0xffffff)); }
-            x += w + 1;
-        }
+        Bit::Sign(v) => { if x + k > end { return; } crate::circuit_draw::sign(cv, sp, p, v, x, r.y - 1, k); x += k + 1; }
     } }
 }
 /// Tracks, trains and stops on a map: `at` gives the point of the screen for a point of the world, and `z` how big a tile is there.

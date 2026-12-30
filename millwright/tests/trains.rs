@@ -1215,8 +1215,8 @@ fn a_marked_train_stops_and_the_filter_for_trains_holds() {
     g.set_auto(id, true);
     for _ in 0..400 { g.tick(); }
     assert!(g.train(id).unwrap().speed > 0);
-    let trains = millwright::sheets::SORTS.iter().position(|s| s.0 == "Trains").unwrap();
-    g.s.player.plans.decon_rules.sorts = 1 << trains;
+    let stock = ["locomotive", "cargo-wagon"].map(|i| g.p.item(i));
+    g.s.player.plans.decon_rules.cars = stock.to_vec();
     g.use_tool(Tool::Decon, false, (290, 380), (310, 510));
     assert_eq!((g.s.trains.marked.len(), g.s.player.plans.decon.len()), (2, 0), "trains only");
     for _ in 0..600 { g.tick(); }
@@ -1229,7 +1229,7 @@ fn a_marked_train_stops_and_the_filter_for_trains_holds() {
     assert!(g.s.trains.marked.is_empty());
     for _ in 0..300 { g.tick(); }
     assert_ne!(nose(&g, id), at);
-    g.s.player.plans.decon_rules.sorts = 0; g.s.player.plans.decon_rules.only = vec![g.p.ent("rail")];
+    g.s.player.plans.decon_rules.cars.clear(); g.s.player.plans.decon_rules.only = vec![g.p.ent("rail")];
     g.use_tool(Tool::Decon, false, (290, 380), (310, 510));
     assert!(g.s.trains.marked.is_empty() && !g.s.player.plans.decon.is_empty());
 }
@@ -1262,6 +1262,50 @@ fn enemies_go_around_a_standing_train_or_break_through() {
         assert!(!inside, "it never stands in a car");
         if walled { assert!(hurt, "with no way around it bites through the train: {bit} {:?}", g.s.combat.units.iter().map(|u| (u.x / T, u.y / T, u.stuck, u.path.len(), u.patience, format!("{:?} {:?}", u.mode, u.target))).collect::<Vec<_>>()); } else { assert!(bit && !hurt, "it goes around: {bit} {hurt}"); }
     }
+}
+
+#[test]
+fn trains_and_vehicles_share_a_plan() {
+    use millwright::plans::*;
+    let mut g = flat();
+    let p = g.p.clone();
+    let (_, _, id) = two_stops(&mut g);
+    let (port, chest) = yard(&mut g);
+    let tank = g.add_car(p.item("tank"), 295 * T, 474 * T, 0);
+    let area = ((292, 464), (303, 482));
+    let pr = g.use_tool(Tool::Copy, false, area.0, area.1).unwrap();
+    assert_eq!((pr.cars.len(), pr.coaches.len()), (1, 2));
+    // Both keep their places to each other through turns, flips and text.
+    let apart = |q: &Print| (q.cars[0].x - q.coaches[0].x, q.cars[0].y - q.coaches[0].y);
+    let (dx, dy) = apart(&pr);
+    let mut q = pr.clone(); q.turn(&p, false); assert_eq!(apart(&q), (-dy, dx));
+    for _ in 0..3 { q.turn(&p, false); } assert_eq!((&q.cars, &q.coaches), (&pr.cars, &pr.coaches));
+    q.flip(&p, false); assert_eq!(apart(&q), (-dx, dy)); q.flip(&p, true); assert_eq!(apart(&q), (-dx, -dy));
+    let text = g.export_print(&pr);
+    let n = g.import(&text, None).unwrap();
+    let millwright::sheets::What::Print(q) = &g.s.player.plans.shelf[&n].what else { panic!() };
+    assert_eq!((&q.cars, &q.coaches, q.w, q.h, q.parts.len()), (&pr.cars, &pr.coaches, pr.w, pr.h, pr.parts.len()));
+    // A filter for one leaves the other, and goes through text too.
+    g.s.player.plans.decon_rules.cars = vec![p.item("locomotive")];
+    assert_eq!((g.chosen_cars(Tool::Decon, false, area.0, area.1).0.len(), g.chosen_coaches(Tool::Decon, false, area.0, area.1).0.len()), (0, 1));
+    let rules = g.s.player.plans.decon_rules.clone();
+    let n = g.s.player.plans.file(millwright::sheets::Sheet::new(millwright::sheets::What::Decon(rules.clone()), None));
+    let text = g.export(n).unwrap(); let n = g.import(&text, None).unwrap();
+    assert!(matches!(&g.s.player.plans.shelf[&n].what, millwright::sheets::What::Decon(d) if *d == rules));
+    g.s.player.plans.decon_rules = Default::default();
+    // Robots take both away and build both again; one undo takes back both.
+    g.use_tool(Tool::Cut, false, area.0, area.1).unwrap();
+    assert_eq!((g.s.garage.marked.len(), g.s.trains.marked.len()), (1, 2));
+    g.undo(); assert_eq!((g.s.garage.marked.len(), g.s.trains.marked.len()), (0, 0)); g.redo();
+    g.s.player.plans.decon.clear();
+    for _ in 0..20000 { g.s.world.get_mut(port).unwrap().energy = 100_000_000; g.tick(); if g.s.trains.list.is_empty() && g.s.garage.cars.is_empty() && g.s.robots.list.is_empty() { break; } }
+    assert_eq!(["locomotive", "cargo-wagon", "tank"].map(|i| held(&g, chest, i)), [1, 1, 1], "{id} {tank}");
+    let loco = pr.coaches.iter().find(|c| c.set.item == p.item("locomotive")).unwrap();
+    let only = Print { parts: vec![], ..pr.clone() };
+    assert!(g.place_print(&only, (301 * T - loco.x) / T, (470 * T - loco.y) / T, 0, "Planned"));
+    assert_eq!((g.s.garage.ghosts.len(), g.s.trains.plans.len()), (1, 2));
+    for _ in 0..20000 { g.s.world.get_mut(port).unwrap().energy = 100_000_000; g.tick(); if g.s.trains.plans.is_empty() && g.s.garage.ghosts.is_empty() { break; } }
+    assert_eq!((g.s.garage.cars.len(), g.s.trains.list.len(), g.s.trains.list[0].cars.len()), (1, 1, 2));
 }
 
 /// Sixty trains on thirty loops, each loop with its own signals. `BUSY=dir cargo test --release --test trains busy -- --ignored --nocapture` times it and leaves a save to look at.

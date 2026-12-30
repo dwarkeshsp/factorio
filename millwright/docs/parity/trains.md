@@ -31,7 +31,10 @@ Base game 2.0, one player, no elevated rails (Space Age). "Same" follows the wik
 | Trains in blueprints, copy and cut, with schedule, color, filters, limit and the fuel they had | same; the fuel is asked for as it was when copied | `a_train_in_a_blueprint_turns_and_flips_with_its_track`, `a_train_in_a_blueprint_goes_through_text` |
 | Planned cars are built by hand or by robots, and get their fuel; a complete train with a schedule sets out by itself | same | `robots_take_a_train_away_and_build_it_again` |
 | Deconstruction planner on trains, with a filter; a marked train stops and stays | same; the fluid in a wagon is lost | `robots_take_a_train_away_and_build_it_again`, `a_marked_train_stops_and_the_filter_for_trains_holds` |
-| Leaving trains out of a new blueprint | same: a switch in its window | by reading the code only |
+| Leaving trains out of a new blueprint | same: one switch in its window for trains and all other vehicles | by hand |
+| Trains and other vehicles in one plan, one undo and one list of filters | same | `trains_and_vehicles_share_a_plan` |
+| Schedules, filters and fuel in a blueprint that asks for its settings | same | by reading the code only |
+| A destroyed car leaves no ghost, unlike other vehicles | same | by reading the code only |
 | Cargo wagon: 40 slots, a filter on each (middle click), a red limit | same | `a_train_is_put_together_and_filled_by_hand` (w) |
 | Inserters load and empty standing trains, and take fuel from locomotives | same | `a_train_runs_its_schedule_and_is_loaded`, `inserters_take_fuel_out_of_a_locomotive` |
 | Fluid wagon: 50,000, filled and emptied by pumps on any of its three connections | same | `a_fluid_wagon_fills_in_42_seconds` |

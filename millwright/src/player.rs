@@ -13,7 +13,7 @@ pub struct Job { pub recipe: u16, pub steps: Vec<(u16, u32)>, pub used: Vec<(Id,
 
 /// What a quickbar slot leads to: an item, or a planning tool or blueprint.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Link { Item(Id), Tool(Tool) }
+pub enum Link { Item(Id), Tool(Tool), /** A remote with its own spidertrons, by its number in `Garage::remotes`. */ Spiders(u32) }
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Player {
@@ -162,7 +162,8 @@ impl Game {
         let (mut dx, mut dy) = (k[1] as i32 - k[3] as i32, k[2] as i32 - k[0] as i32);
         let at = self.s.player.tile();
         let floor = self.s.world.floor.get(&at).map_or(100, |i| self.p.items[*i as usize].floor.max(100));
-        let sp = self.p.character.walk * self.s.player.slow.0 as i32 / 100 * floor / 100 * (100 + self.s.garage.aid.legs as i32) / 100;
+        let shot = if self.s.player.shot_slow.1 > self.s.world.tick { self.s.player.shot_slow.0 as i32 } else { 100 };
+        let sp = self.p.character.walk * self.s.player.slow.0 as i32 / 100 * shot / 100 * floor / 100 * (100 + self.s.garage.aid.legs as i32) / 100;
         self.s.player.walking = dx != 0 || dy != 0;
         if self.s.player.walking {
             self.s.player.face = [[7, 0, 1], [6, self.s.player.face, 2], [5, 4, 3]][(dy.signum() + 1) as usize][(dx.signum() + 1) as usize];
@@ -198,9 +199,10 @@ impl Game {
         let (tx, ty) = (wx.div_euclid(T), wy.div_euclid(T));
         let id = self.s.world.id_at(tx, ty);
         if id != 0 { return id; }
-        for y in (ty..=ty + 2).rev() { for x in [tx, tx - 1, tx + 1] {
+        for y in (ty - 1..=ty + 2).rev() { for x in [tx, tx - 1, tx + 1] {
             let Some(e) = self.s.world.at(x, y) else { continue };
             let (dx, dy) = (wx - (x * T + T / 2), wy - (y * T + T / 2));
+            if e.setup.nudge != (0, 0) { let m = e.mid(); if (wx - m.0).abs() <= T * 2 / 5 && (wy - m.1).abs() <= T * 2 / 5 { return e.id; } }
             if self.p.ents[e.p as usize].kind == Kind::Tree && dx.abs() <= T * 4 / 5 && (-T * 2..=T / 2).contains(&dy) { return e.id; }
         } }
         self.track_under(wx, wy)
@@ -345,7 +347,18 @@ impl Game {
             let mut e2 = Ent { p: e, x, y, w, h, dir, ..Ent::default() }; e2.fl = vec![(0, 0)];
             return would_mix(&self.s.world, &self.p, &self.layout, &e2).map(|_| "That would join pipes holding different fluids");
         }
+        if self.p.ents[e as usize].kind == Kind::Mine && self.mine_clash(x, y) { return Some("Something is in the way"); }
         self.no_room(e, x, y, dir, self.flip_for(e))
+    }
+    /// Where in its tile a mine set down at the pointer would lie.
+    pub fn nudge(&self) -> (i16, i16) { let (x, y) = self.s.player.aim; ((x.rem_euclid(T) - T / 2) as i16, (y.rem_euclid(T) - T / 2) as i16) }
+    /// Would a mine at the pointer lie on something in one of the tiles around?
+    fn mine_clash(&self, x: i32, y: i32) -> bool {
+        let m = self.s.player.aim;
+        (y - 1..=y + 1).any(|ty| (x - 1..=x + 1).any(|tx| (tx, ty) != (x, y) && self.s.world.at(tx, ty).map_or(false, |o| {
+            let k = self.p.ents[o.p as usize].kind;
+            if k == Kind::Mine { let c = o.mid(); (c.0 - m.0).abs() < T * 4 / 5 && (c.1 - m.1).abs() < T * 4 / 5 } else { k != Kind::Tree && juts(m, (o.x, o.y, o.w, o.h)) }
+        })))
     }
     /// The thing in hand would take the place of what is under the pointer, were it within reach.
     pub fn upgrade_too_far(&self) -> bool {
@@ -546,7 +559,9 @@ impl Game {
         let from = self.s.player.last_built.replace((x, y));
         if self.p.ents[e as usize].kind == Kind::Belt && self.s.player.line.is_none() { self.s.player.line = Some((x, y)); }
         let entrance = self.goes_down(e, x, y, dir);
-        let done = self.place_ghost(Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip: self.flip_for(e), ties: vec![], strung: false }, force);
+        let mut set = Settings::default();
+        if self.p.ents[e as usize].kind == Kind::Mine { set.setup.nudge = self.nudge(); }
+        let done = self.place_ghost(Ghost { p: e, x, y, dir, entrance, set, mods: vec![], flip: self.flip_for(e), ties: vec![], strung: false }, force);
         if done && self.p.ents[e as usize].kind == Kind::Pole { self.drag_wires(from, (x, y)); }
         // Easily taken for the real thing.
         if let (true, crate::plans::Tool::Ghost(i)) = (done, self.s.player.tool) { let n = self.p.items[i as usize].name.to_lowercase(); self.say(format!("You have no {n}: only planned it, as a ghost")); }
@@ -609,6 +624,7 @@ impl Game {
         } else {
             let entrance = self.goes_down(e, x, y, dir);
             let (id, lying) = self.raise(e, x, y, dir, entrance, self.flip_for(e));
+            if kind == Kind::Mine { let n = self.nudge(); self.s.world.get_mut(id).unwrap().setup.nudge = n; }
             self.worn(id, self.s.player.hand.hurt);
             for s in lying { self.s.player.add(&p, s.item, s.n); }
             if kind == Kind::PipeGround { dir = (dir + 2) % 4; self.s.player.hand_dir = dir; }
@@ -636,6 +652,7 @@ impl Game {
         let p = self.p.clone();
         let (w, h) = World::dims(&p, e, dir);
         let step = self.aside(e, x, y, w, h);
+        self.s.combat.clear_ruins(x, y, w, h);
         let id = self.s.world.place_raw(&p, e, x, y, dir);
         { let n = self.s.world.get_mut(id).unwrap(); n.entrance = entrance; n.flip = flip; }
         if let Aside::To(px, py) = step { self.s.player.x = px; self.s.player.y = py; }

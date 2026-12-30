@@ -10,19 +10,20 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 /// Things without an item of their own that a deconstruction planner can be set to, with their names in strings.
-pub const SORTS: [(&str, &str); 8] = [("Trees", "tree"), ("Rocks", "big-rock"), ("Cliffs", "cliff"), ("Fish", "fish"), ("Dropped", "item-on-ground"), ("Ghosts", "entity-ghost"), ("Floor ghosts", "tile-ghost"), ("Trains", "locomotive")];
+pub const SORTS: [(&str, &str); 7] = [("Trees", "tree"), ("Rocks", "big-rock"), ("Cliffs", "cliff"), ("Fish", "fish"), ("Dropped", "item-on-ground"), ("Ghosts", "entity-ghost"), ("Floor ghosts", "tile-ghost")];
 /// What a deconstruction planner takes. Tiles: 0 if nothing else is in the area, 1 always, 2 never, 3 nothing but tiles.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, Debug)]
 #[serde(default)]
-pub struct Decon { pub only: Vec<Id>, /** Filters that are not buildings, from `SORTS`, a bit each. */ pub sorts: u16, pub except: bool, pub wild: bool, pub tiles: Vec<Id>, pub tiles_except: bool, pub mode: u8 }
+pub struct Decon { pub only: Vec<Id>, /** Vehicles among the filters, by item. */ #[serde(default)] pub cars: Vec<Id>, /** Filters that are not buildings, from `SORTS`, a bit each. */ pub sorts: u8, pub except: bool, pub wild: bool, pub tiles: Vec<Id>, pub tiles_except: bool, pub mode: u8 }
 impl Decon {
-    fn set(&self) -> bool { !self.only.is_empty() || self.sorts != 0 }
+    fn set(&self) -> bool { !self.only.is_empty() || !self.cars.is_empty() || self.sorts != 0 }
     pub fn takes(&self, p: &Protos, e: Id) -> bool {
         let k = p.ents[e as usize].kind;
         if self.wild { return self.mode != 3 && matches!(k, Kind::Tree | Kind::Rock) != self.except; }
-        let sort = match k { Kind::Tree => 0, Kind::Rock => 1, Kind::Cliff => 2, _ => 15 };
+        let sort = match k { Kind::Tree => 0, Kind::Rock => 1, Kind::Cliff => 2, _ => 7 };
         self.mode != 3 && (!self.set() || (self.only.contains(&e) || self.sorts >> sort & 1 == 1) != self.except)
     }
+    pub fn takes_car(&self, i: Id) -> bool { self.mode != 3 && if self.wild { self.except } else { !self.set() || self.cars.contains(&i) != self.except } }
     /// The same for things that are not buildings.
     pub fn takes_sort(&self, k: usize) -> bool { self.mode != 3 && if self.wild { self.except } else { !self.set() || (self.sorts >> k & 1 == 1) != self.except } }
     pub fn takes_tile(&self, i: Id) -> bool { self.mode != 2 && !self.wild && (self.tiles.is_empty() || self.tiles.contains(&i) != self.tiles_except) }
@@ -156,7 +157,7 @@ impl Game {
         let list = |v: &Vec<String>| v.iter().enumerate().map(|(k, n)| json!({ "name": n, "index": k + 1 })).collect::<Vec<_>>();
         match &s.what {
             What::Print(p) => { let mut v = self.print_json(p); if !s.notes.is_empty() { v["description"] = json!(s.notes); } json!({ "blueprint": v }) }
-            What::Decon(d) => json!({ "deconstruction_planner": head("deconstruction-planner", json!({ "settings": { "entity_filters": list(&d.only.iter().map(|e| ent(*e)).chain((0..SORTS.len()).filter(|k| d.sorts >> k & 1 == 1).map(|k| SORTS[k].1.to_string())).collect()), "entity_filter_mode": d.except as u8, "trees_and_rocks_only": d.wild, "tile_filters": list(&d.tiles.iter().map(|i| item(*i)).collect()), "tile_filter_mode": d.tiles_except as u8, "tile_selection_mode": d.mode } })) }),
+            What::Decon(d) => json!({ "deconstruction_planner": head("deconstruction-planner", json!({ "settings": { "entity_filters": list(&d.only.iter().map(|e| ent(*e)).chain(d.cars.iter().map(|i| item(*i))).chain((0..SORTS.len()).filter(|k| d.sorts >> k & 1 == 1).map(|k| SORTS[k].1.to_string())).collect()), "entity_filter_mode": d.except as u8, "trees_and_rocks_only": d.wild, "tile_filters": list(&d.tiles.iter().map(|i| item(*i)).collect()), "tile_filter_mode": d.tiles_except as u8, "tile_selection_mode": d.mode } })) }),
             What::Upgrade(l) => json!({ "upgrade_planner": head("upgrade-planner", json!({ "settings": { "mappers": l.iter().enumerate().map(|(k, (a, b))| { let one = |i: Id| json!({ "type": if self.p.items[i as usize].module.is_some() { "item" } else { "entity" }, "name": item(i) }); let mut v = json!({ "index": k, "from": one(*a) }); if let Some(b) = b { v["to"] = one(*b); } v }).collect::<Vec<_>>() } })) }),
             What::Book(open) => { let ids = l.sheets_in(Some(id)); let v: Vec<Value> = ids.iter().enumerate().map(|(k, i)| { let mut v = self.sheet_json(*i); v["index"] = json!(k); v }).collect(); json!({ "blueprint_book": head("blueprint-book", json!({ "blueprints": v, "active_index": open.and_then(|o| ids.iter().position(|i| *i == o)).unwrap_or(0) })) }) }
         }
@@ -170,18 +171,23 @@ impl Game {
             let mut v = json!({ "entity_number": k + 1, "name": q.id, "position": { "x": half(2 * g.x + w), "y": half(2 * g.y + h) } });
             // Tracks and their signals have more ways to lie than there are directions.
             if matches!(q.kind, Kind::Rail | Kind::Signal | Kind::ChainSignal) { v["millwright-lie"] = json!(g.dir); }
+            let n = g.set.setup.nudge;
+            if n != (0, 0) { v["position"] = json!({ "x": g.x as f64 + 0.5 + n.0 as f64 / T as f64, "y": g.y as f64 + 0.5 + n.1 as f64 / T as f64 }); }
             // An inserter of the real game faces what it takes from.
             let d = if q.kind == Kind::Inserter { (g.dir + 2) % 4 } else { g.dir };
             if d > 0 { v["direction"] = json!(d * 4); }
             if q.kind == Kind::Underground { v["type"] = json!(if g.entrance { "input" } else { "output" }); }
             if g.flip { v["mirror"] = json!(true); }
             if let Some(r) = g.set.recipe { v["recipe"] = json!(self.p.recipes[r as usize].id); }
+            if !g.set.setup.targets.is_empty() { v["priority-list"] = json!(g.set.setup.targets.iter().enumerate().map(|(k, q)| json!({ "index": k + 1, "name": match q { crate::aims::Prey::Worm(_) => format!("{}-turret", q.id(&self.p)), _ => q.id(&self.p).to_string() } })).collect::<Vec<_>>()); }
+            if g.set.setup.only_targets { v["ignore-unprioritised"] = json!(true); }
             if !g.set.setup.plain() { v["millwright"] = json!(self.setup_names(&g.set.setup)); }
             if !g.mods.is_empty() { let mut at: Vec<(Id, Vec<usize>)> = vec![]; for (n, m) in g.mods.iter().enumerate() { match at.iter_mut().find(|a| a.0 == *m) { Some(a) => a.1.push(n), None => at.push((*m, vec![n])) } } v["items"] = json!(at.iter().map(|(i, l)| json!({ "id": { "name": self.p.items[*i as usize].id }, "items": { "in_inventory": l.iter().map(|n| json!({ "inventory": 4, "stack": n })).collect::<Vec<_>>() } })).collect::<Vec<_>>()); }
             v
         }).collect();
+        let ents: Vec<Value> = ents.into_iter().chain(p.cars.iter().enumerate().map(|(k, c)| self.car_json(c, p.parts.len() + k + 1))).collect();
         // Trains the way the real game notes them: a turn is one, and north is nought.
-        let ents: Vec<Value> = ents.into_iter().chain(p.coaches.iter().enumerate().map(|(k, c)| json!({ "entity_number": p.parts.len() + k + 1, "name": self.p.items[c.set.item as usize].id, "position": { "x": c.x as f64 / T as f64, "y": c.y as f64 / T as f64 }, "orientation": ((c.way + 16) % 64) as f64 / 64.0, "millwright": self.names_in(json!(c)) }))).collect();
+        let ents: Vec<Value> = ents.into_iter().chain(p.coaches.iter().enumerate().map(|(k, c)| json!({ "entity_number": p.parts.len() + p.cars.len() + k + 1, "name": self.p.items[c.set.item as usize].id, "position": { "x": c.x as f64 / T as f64, "y": c.y as f64 / T as f64 }, "orientation": ((c.way + 16) % 64) as f64 / 64.0, "millwright": self.names_in(json!(c)) }))).collect();
         let mut v = json!({ "item": "blueprint", "label": p.name, "icons": self.icons_json(&p.icons), "entities": ents, "version": VERSION });
         let wires = wires_out(&self.p, &p.parts); if !wires.is_empty() { v["wires"] = json!(wires); }
         if p.parts.iter().any(|g| g.strung) { v["millwright-strung"] = json!(true); }
@@ -197,7 +203,7 @@ impl Game {
             let name = |g: &Game, n: &Value| n.as_u64().and_then(|i| g.p.items.get(i as usize)).map_or(n.clone(), |i| json!(i.id));
             match v {
                 Value::Object(m) => for (k, x) in m.iter_mut() { if k == "item" { *x = name(g, x); } else { walk(g, x, k); } },
-                Value::Array(l) => for x in l { if key == "filters" { *x = name(g, x); } else if matches!(key, "asks" | "caps") && x.is_array() { x[0] = name(g, &x[0].clone()); } else { walk(g, x, ""); } },
+                Value::Array(l) => for x in l { if key == "filters" { *x = name(g, x); } else if key == "targets" { if let Ok(q) = serde_json::from_value::<crate::aims::Prey>(x.clone()) { *x = json!(q.id(&g.p)); } } else if matches!(key, "asks" | "caps") && x.is_array() { x[0] = name(g, &x[0].clone()); } else { walk(g, x, ""); } },
                 _ => {}
             }
         }
@@ -208,7 +214,7 @@ impl Game {
             let num = |g: &Game, n: &Value| n.as_str().and_then(|i| g.p.find_item(i)).map_or(n.clone(), |i| json!(i));
             match v {
                 Value::Object(m) => for (k, x) in m.iter_mut() { if k == "item" { *x = num(g, x); } else { walk(g, x, k); } },
-                Value::Array(l) => for x in l { if key == "filters" { *x = num(g, x); } else if matches!(key, "asks" | "caps") && x.is_array() { x[0] = num(g, &x[0].clone()); } else { walk(g, x, ""); } },
+                Value::Array(l) => for x in l { if key == "filters" { *x = num(g, x); } else if key == "targets" { if let Some(q) = x.as_str().and_then(|n| crate::aims::Prey::find(&g.p, n)) { *x = json!(q); } } else if matches!(key, "asks" | "caps") && x.is_array() { x[0] = num(g, &x[0].clone()); } else { walk(g, x, ""); } },
                 _ => {}
             }
         }
@@ -231,7 +237,7 @@ impl Game {
             let q = &b["settings"];
             let names = |v: &Value| v.as_array().map_or(vec![], |l| l.iter().map(|x| x["name"].clone()).collect::<Vec<_>>());
             let sorts = names(&q["entity_filters"]).iter().filter_map(|n| SORTS.iter().position(|s| Some(s.1) == n.as_str())).fold(0, |m, k| m | 1 << k);
-            let d = Decon { sorts, only: names(&q["entity_filters"]).iter().filter_map(|n| ent(n)).filter(|e| p.ents[*e as usize].item.is_some()).collect(), except: q["entity_filter_mode"].as_u64() == Some(1), wild: q["trees_and_rocks_only"].as_bool() == Some(true), tiles: names(&q["tile_filters"]).iter().filter_map(|n| tile_item(&p, n.as_str()?)).collect(), tiles_except: q["tile_filter_mode"].as_u64() == Some(1), mode: q["tile_selection_mode"].as_u64().unwrap_or(0).min(3) as u8 };
+            let d = Decon { cars: names(&q["entity_filters"]).iter().filter_map(|n| item(n)).filter(|i| p.items[*i as usize].vehicle.is_some() || crate::trains::car_kind(&p, *i).is_some()).collect(), sorts, only: names(&q["entity_filters"]).iter().filter_map(|n| ent(n)).filter(|e| p.ents[*e as usize].item.is_some()).collect(), except: q["entity_filter_mode"].as_u64() == Some(1), wild: q["trees_and_rocks_only"].as_bool() == Some(true), tiles: names(&q["tile_filters"]).iter().filter_map(|n| tile_item(&p, n.as_str()?)).collect(), tiles_except: q["tile_filter_mode"].as_u64() == Some(1), mode: q["tile_selection_mode"].as_u64().unwrap_or(0).min(3) as u8 };
             return Some(self.s.player.plans.file(finish(Sheet::new(What::Decon(d), within), b)));
         }
         if let Some(b) = v.get("upgrade_planner") {
@@ -261,7 +267,9 @@ impl Game {
             coaches.push(c);
         }
         let mut number: Vec<Option<u64>> = vec![];
+        let mut cars = vec![];
         for e in b["entities"].as_array().into_iter().flatten() {
+            if let Some(c) = self.car_from(e) { cars.push(c); continue; }
             let Some(id) = e["name"].as_str().and_then(|n| p.ents.iter().position(|q| q.id == n)).map(|i| i as Id) else { continue };
             let q = &p.ents[id as usize];
             if q.item.is_none() { continue; }
@@ -281,21 +289,26 @@ impl Game {
                 for f in e["request_filters"].as_array().into_iter().flatten() { if let Some(i) = f["name"].as_str().and_then(|n| p.find_item(n)) { setup.asks.push((i, f["count"].as_u64().unwrap_or(0) as u32)); } }
                 for f in e["filters"].as_array().into_iter().flatten() { if let Some(i) = f["name"].as_str().and_then(|n| p.find_item(n)) { setup.filters.push(i); } }
                 setup.except = e["filter_mode"].as_str() == Some("blacklist");
+                for f in e["priority-list"].as_array().into_iter().flatten() { if let Some(q) = f["name"].as_str().and_then(|n| crate::aims::Prey::find(p, n)) { if !setup.targets.contains(&q) { setup.targets.push(q); } } }
+                setup.only_targets = e["ignore-unprioritised"].as_bool() == Some(true);
                 if let Some(n) = e["bar"].as_u64() { setup.limit = Some(n as u16); }
                 for (k, t) in ["input_priority", "output_priority"].iter().enumerate() { setup.prio[k] = match e[*t].as_str() { Some("left") => -1, Some("right") => 1, _ => 0 }; }
             }
             number.push(e["entity_number"].as_u64());
-            parts.push(Ghost { p: id, x: place(&e["position"]["x"], w), y: place(&e["position"]["y"], h), dir, entrance: e["type"].as_str() != Some("output"), set: Settings { recipe, setup }, mods, flip: e["mirror"].as_bool() == Some(true), ties: vec![], strung: false });
+            // Mines lie anywhere: the tile, and where in it.
+            let loose = |v: &Value| { let v = (v.as_f64().unwrap_or(0.0).clamp(-100_000.0, 100_000.0) * T as f64).floor() as i32; (v.div_euclid(T), (v.rem_euclid(T) - T / 2) as i16) };
+            let at = if q.kind == Kind::Mine { let (a, b) = (loose(&e["position"]["x"]), loose(&e["position"]["y"])); setup.nudge = (a.1, b.1); (a.0, b.0) } else { (place(&e["position"]["x"], w), place(&e["position"]["y"], h)) };
+            parts.push(Ghost { p: id, x: at.0, y: at.1, dir, entrance: e["type"].as_str() != Some("output"), set: Settings { recipe, setup }, mods, flip: e["mirror"].as_bool() == Some(true), ties: vec![], strung: false });
         }
         let strung = wires_in(p, &mut parts, &number, &b["wires"]) || b["millwright-strung"] == json!(true);
         for g in &mut parts { g.strung = strung && p.ents[g.p as usize].kind == Kind::Pole; }
         let tiles: Vec<(i32, i32, Id)> = b["tiles"].as_array().into_iter().flatten().filter_map(|t| Some((t["position"]["x"].as_f64()? as i32, t["position"]["y"].as_f64()? as i32, tile_item(p, t["name"].as_str()?)?))).collect();
-        if parts.is_empty() && tiles.is_empty() && coaches.is_empty() { return None; }
-        let mut d = Print { parts, tiles, coaches, ..Default::default() };
+        if parts.is_empty() && tiles.is_empty() && cars.is_empty() && coaches.is_empty() { return None; }
+        let mut d = Print { parts, tiles, cars, coaches, ..Default::default() };
         d.square(p);
         let g = &b["snap-to-grid"];
         if let (Some(w), Some(h)) = (g["x"].as_i64(), g["y"].as_i64()) { let o = &b["position-relative-to-grid"]; let f = &b["millwright-offset"]; d.grid = Some(Grid { w: w.clamp(1, 1000) as i32, h: h.clamp(1, 1000) as i32, fixed: b["absolute-snapping"].as_bool() == Some(true), dx: o["x"].as_i64().unwrap_or(0) as i32, dy: o["y"].as_i64().unwrap_or(0) as i32, ox: f[0].as_i64().unwrap_or(0) as i32, oy: f[1].as_i64().unwrap_or(0) as i32 }); }
-        for q in b["millwright-parameters"].as_array().into_iter().flatten() { let mut q = q.clone(); if let Some(i) = q["what"]["Item"].as_str().and_then(|n| p.find_item(n)) { q["what"] = json!({ "Item": i }); } if let Ok(q) = serde_json::from_value(q) { d.params.push(q); } }
+        for q in b["millwright-parameters"].as_array().into_iter().flatten() { let mut q = q.clone(); if let Some(i) = q["what"]["Item"].as_str().and_then(|n| p.find_item(n)) { q["what"] = json!({ "Item": i }); } if let Ok(q) = serde_json::from_value::<Param>(q) { if !matches!(q.what, Asked::Virt(v) if v as usize >= crate::circuits::VIRTUAL.len()) { d.params.push(q); } } }
         Some(d)
     }
 }

@@ -71,6 +71,10 @@ pub struct Setup {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub stop: Option<Box<crate::dispatch::Halt>>,
     /// What it does with red and green wires, and what only combinators, lamps and the like have.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub circuit: Option<Box<crate::circuits::Circuit>>,
+    /// How far a mine lies from the middle of its tile: they keep to no grid.
+    #[serde(default, skip_serializing_if = "level")] pub nudge: (i16, i16),
+    /// The enemies a turret aims at first, best first, and whether it leaves all others alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub targets: Vec<crate::aims::Prey>, #[serde(default, skip_serializing_if = "no")] pub only_targets: bool,
     /// The most of each of those that may stay, and further groups of requests.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub caps: Vec<(Id, u32)>, #[serde(default, skip_serializing_if = "Vec::is_empty")] pub groups: Vec<crate::personal::Section>,
     /// The fewest idle robots a roboport wants to have in it: those that carry, and those that build.
@@ -78,6 +82,7 @@ pub struct Setup {
 }
 fn idle(b: &[u16; 2]) -> bool { *b == [0, 0] }
 pub fn no(b: &bool) -> bool { !*b }
+fn level(n: &(i16, i16)) -> bool { *n == (0, 0) }
 fn nil(n: &i64) -> bool { *n == 0 }
 fn none(n: &u32) -> bool { *n == 0 }
 impl Setup {
@@ -119,7 +124,11 @@ pub struct Ent {
     pub mods: Vec<Stack>, pub bonus: i64,
     #[serde(default, skip_serializing_if = "Setup::plain")] pub setup: Setup,
 }
+/// Does a mine with its middle here lie on a building's ground? A mine is four fifths of a tile wide, and buildings leave a little room.
+pub fn juts(m: (i32, i32), b: (i32, i32, i32, i32)) -> bool { let k = T * 3 / 10; m.0 > b.0 * T - k && m.0 < (b.0 + b.2) * T + k && m.1 > b.1 * T - k && m.1 < (b.1 + b.3) * T + k }
 impl Ent {
+    /// Its middle, in 1/256 tiles.
+    pub fn mid(&self) -> (i32, i32) { (self.cx2() * T / 2 + self.setup.nudge.0 as i32, self.cy2() * T / 2 + self.setup.nudge.1 as i32) }
     pub fn cx2(&self) -> i32 { self.x * 2 + self.w }
     pub fn cy2(&self) -> i32 { self.y * 2 + self.h }
     pub fn covers(&self, x: i32, y: i32) -> bool { x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h }
@@ -427,6 +436,11 @@ impl World {
         for ty in y..y + h { for tx in x..x + w {
             if World::ix(tx, ty).is_none() { return Some("Outside the map"); }
             if self.id_at(tx, ty) != 0 || !self.rails_on(tx, ty).is_empty() && !(kind == Kind::Gate && self.level_crossing(tx, ty, dir)) { return Some("Something is in the way"); }
+        } }
+        // A mine lying across the edge of the next tile.
+        for ty in y - 1..=y + h { for tx in x - 1..=x + w {
+            if (y..y + h).contains(&ty) && (x..x + w).contains(&tx) { continue; }
+            if let Some(o) = self.at(tx, ty).filter(|o| o.setup.nudge != (0, 0) && p.ents[o.p as usize].kind == Kind::Mine) { if kind != Kind::Mine && juts(o.mid(), (x, y, w, h)) { return Some("Something is in the way"); } }
         } }
         if kind == Kind::Pump {
             // The outlet end stands on the shore, the other end in the water.
