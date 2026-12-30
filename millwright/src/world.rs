@@ -28,14 +28,14 @@ impl Stack {
 pub struct Track { pub lanes: [Vec<(Id, i32)>; 2] }
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Debug)]
-pub enum Status { #[default] Idle, Working, NoFuel, NoPower, LowPower, NoIngredients, OutputFull, NoRecipe, NoResources, NoWater, NoSteam, NoScience, NoResearch, NoFluid, WrongFluid, Ready, Marked, NoAmmo }
+pub enum Status { #[default] Idle, Working, NoFuel, NoPower, LowPower, NoIngredients, OutputFull, NoRecipe, NoResources, NoWater, NoSteam, NoScience, NoResearch, NoFluid, WrongFluid, Ready, Marked, NoAmmo, Disabled }
 impl Status {
     pub fn text(&self) -> &'static str {
         use Status::*;
         match self {
             Idle => "Idle", Working => "Working", NoFuel => "No fuel", NoPower => "No power: not connected", LowPower => "Low power", NoIngredients => "Waiting for ingredients",
             OutputFull => "Output full", NoRecipe => "No recipe set", NoResources => "No minable resources", NoWater => "No water", NoSteam => "No steam",
-            NoScience => "Missing science packs", NoResearch => "No research selected", NoAmmo => "No ammunition",
+            NoScience => "Missing science packs", NoResearch => "No research selected", NoAmmo => "No ammunition", Disabled => "Disabled by circuit network",
             NoFluid => "Waiting for fluid", WrongFluid => "Wrong fluid in the pipe", Ready => "Rocket ready to launch", Marked => "Stopped: marked for removal",
         }
     }
@@ -55,13 +55,17 @@ pub struct Setup {
     #[serde(default)] pub auto: bool,
     /// What a requester or buffer chest asks the logistic robots for, whether it may be served from buffer chests, and whether they take away the rest.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub asks: Vec<(Id, u32)>, #[serde(default, skip_serializing_if = "no")] pub from_buffers: bool, #[serde(default, skip_serializing_if = "no")] pub trash: bool,
+    /// What it does with red and green wires, and what only combinators, lamps and the like have.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub circuit: Option<Box<crate::circuits::Circuit>>,
 }
 pub fn no(b: &bool) -> bool { !*b }
 fn none(n: &u32) -> bool { *n == 0 }
 impl Setup {
     pub fn plain(&self) -> bool { *self == Setup::default() }
     /// Does an inserter's filter let this through?
-    pub fn passes(&self, i: Id) -> bool { self.filters.is_empty() || self.filters.contains(&i) != self.except }
+    pub fn passes(&self, i: Id) -> bool { (self.filters.is_empty() && (self.except || !self.told_filters())) || !self.filters.is_empty() && self.filters.contains(&i) != self.except }
+    /// Do signals choose the filters? Then none chosen means that nothing passes.
+    fn told_filters(&self) -> bool { self.circuit.as_ref().map_or(false, |c| c.has(crate::circuits::Op::SetFilters)) }
     /// The slots of a chest that machines may fill.
     pub fn open(&self, n: usize) -> usize { self.limit.map_or(n, |k| (k as usize).min(n)) }
 }
@@ -83,6 +87,8 @@ pub struct Ent {
     /// Items a launched rocket is still to send back.
     #[serde(default, skip_serializing_if = "none")] pub back: u32,
     pub wires: Vec<u32>,
+    /// Red and green wires, and copper ones to power switches.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub cables: Vec<crate::circuits::Cable>,
     pub cursor: u32,
     /// What each fluid box holds: the fluid and its amount in thousandths of a unit. A crafting machine has one box for each
     /// fluid of its recipe, inputs first. Pipes and tanks show their share of the pipe network as it was when last rebuilt.
@@ -118,6 +124,8 @@ pub struct World {
     pub touched: Vec<u32>,
     /// Health lost by whatever has been damaged, in thousandths, by entity id.
     pub hurt: BTreeMap<u32, i64>,
+    /// Items that came onto wired belts this tick, and the last item that moved from one belt to the next. Not saved.
+    pub entered: Vec<(u32, Id)>, pub last_moved: Option<Id>,
 }
 
 /// A world as it is written to a save: long runs of the same thing are counted, and trees and rocks keep only what they need.
@@ -153,7 +161,7 @@ impl From<Saved> for World {
             s.charted = runs(&widen(unrun(&s.charted), a / 32, b / 32, false));
         }
         let mut w = World { seed: s.seed, tick: s.tick, water: unrun(&s.water), ore: s.ore.iter().flat_map(|x| std::iter::repeat(Ore { item: x.1, n: x.2 }).take(x.0 as usize)).collect(), grid: vec![0; (SIZE * SIZE) as usize], ents: vec![None; s.count as usize], free: s.free,
-            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect(), touched: vec![], hurt: s.hurt,
+            ground: s.ground.iter().map(|x| ((x.0, x.1), x.2)).collect(), charted: unrun(&s.charted), start: s.start, version: s.version, built: s.ents.iter().map(|e| e.id).collect(), touched: vec![], hurt: s.hurt, entered: vec![], last_moved: None,
             floor: s.floor.iter().map(|x| ((x.0, x.1), x.2)).collect(), wells: s.wells.iter().map(|x| ((x.0, x.1), x.2)).collect() };
         let wild = s.wild.into_iter().map(|(id, p, x, y, n)| Ent { id, p, x, y, w: n, h: n, ..Ent::default() });
         for e in s.ents.into_iter().chain(s.nests).chain(wild) { for y in e.y..e.y + e.h { for x in e.x..e.x + e.w { w.grid[(y * SIZE + x) as usize] = e.id; } } let i = e.id as usize; w.ents[i] = Some(e); }
@@ -206,7 +214,7 @@ impl World {
         let n = (SIZE * SIZE) as usize;
         let c = SIZE / 2;
         let mut w = World { seed, tick: 0, water: vec![false; n], ore: vec![Ore::default(); n], grid: vec![0; n], ents: vec![None], free: vec![], ground: BTreeMap::new(), floor: BTreeMap::new(), wells: BTreeMap::new(),
-            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1, built: vec![], touched: vec![], hurt: BTreeMap::new() };
+            charted: vec![false; (SIZE / 32 * SIZE / 32) as usize], start: (c, c), version: 1, built: vec![], touched: vec![], hurt: BTreeMap::new(), entered: vec![], last_moved: None };
         // Eight compass points, shuffled by the seed, hold the starting lake and the starting ore fields.
         let mut spots: Vec<usize> = (0..8).collect();
         for i in (1..8).rev() { spots.swap(i, hash(seed ^ 77, i as i32, 3) as usize % (i + 1)); }
@@ -301,6 +309,7 @@ impl World {
         let mut ent = Ent { id, p: e, x, y, w, h, dir, slots: vec![Stack::default(); slots], out: vec![Stack::default(); out], tracks: vec![Track::default(); tracks], entrance: true, fl: vec![(0, 0); boxes], mods: vec![Stack::default(); q.modules], ..Ent::default() };
         // A silo makes one thing only, and has a slot more for what the rocket carries.
         if q.kind == Kind::Silo { if let Some(r) = (0..p.recipes.len()).find(|r| p.makes(e, *r)) { ent.recipe = Some(r as u16); ent.slots = vec![Stack::default(); p.recipes[r].solid.len() + 1]; } }
+        if matches!(q.kind, Kind::Combinator | Kind::Switch | Kind::Speaker | Kind::Panel) { ent.setup.circuit = Some(Box::new(crate::circuits::Circuit::fresh(p, e))); }
         for ty in y..y + h { for tx in x..x + w { self.grid[(ty * SIZE + tx) as usize] = id; } }
         self.ents[id as usize] = Some(ent);
         if !q.kind.wild() { if let Err(i) = self.built.binary_search(&id) { self.built.insert(i, id); } self.version += 1; }
@@ -314,6 +323,7 @@ impl World {
         let e = self.ents.get_mut(id as usize)?.take()?;
         for ty in e.y..e.y + e.h { for tx in e.x..e.x + e.w { self.grid[(ty * SIZE + tx) as usize] = 0; } }
         for w in &e.wires { if let Some(o) = self.get_mut(*w) { o.wires.retain(|k| *k != id); } }
+        for c in &e.cables { if let Some(o) = self.get_mut(c.to) { o.cables.retain(|k| k.to != id); } }
         self.free.push(id); self.hurt.remove(&id);
         if let Ok(i) = self.built.binary_search(&id) { self.built.remove(i); self.version += 1; }
         Some(e)

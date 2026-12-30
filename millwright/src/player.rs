@@ -245,6 +245,7 @@ impl Game {
         for (i, n) in gain { self.s.player.add(&p, i, n); self.gained(i, n); }
         if q.item.is_some() { let g = self.as_ghost(&e); self.did("Removed", vec![Step::Del(g)]); }
         if let Some(k) = self.s.player.history.taken.get_mut(e.p as usize) { *k += 1; }
+        self.bridge(id);
         self.s.world.remove(id);
     }
 
@@ -434,14 +435,6 @@ impl Game {
         let p = self.p.clone();
         if let Some(e) = self.s.world.get_mut(id) { if p.ents[e.p as usize].kind == Kind::Belt { e.dir = dir; self.s.world.version += 1; } }
     }
-    /// Take all wires off a pole.
-    pub fn unwire(&mut self, id: u32) {
-        let w = &mut self.s.world;
-        let Some(e) = w.get_mut(id) else { return };
-        for o in std::mem::take(&mut e.wires) { if let Some(o) = w.get_mut(o) { o.wires.retain(|k| *k != id); } }
-        w.version += 1;
-        self.say("Wires removed");
-    }
 
     /// Put a ghost of what is in hand at the aim.
     pub fn plan_at_aim(&mut self, force: u8) -> bool {
@@ -450,7 +443,7 @@ impl Game {
         self.s.player.last_built = Some((x, y));
         if self.p.ents[e as usize].kind == Kind::Belt && self.s.player.line.is_none() { self.s.player.line = Some((x, y)); }
         let entrance = self.goes_down(e, x, y, dir);
-        let done = self.place_ghost(Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip: self.flip_for(e) }, force);
+        let done = self.place_ghost(Ghost { p: e, x, y, dir, entrance, set: Settings::default(), mods: vec![], flip: self.flip_for(e), ties: vec![] }, force);
         // Easily taken for the real thing.
         if let (true, crate::plans::Tool::Ghost(i)) = (done, self.s.player.tool) { let n = self.p.items[i as usize].name.to_lowercase(); self.say(format!("You have no {n}: only planned it, as a ghost")); }
         done
@@ -547,6 +540,7 @@ impl Game {
         let mut spare: Vec<Stack> = p.ents[old.p as usize].item.map(|i| Stack::new(i, 1)).into_iter().collect();
         let wants = self.s.player.plans.wants.remove(&old.id);
         let down = self.goes_down(e, old.x, old.y, dir);
+        let ties = self.ties(&old);
         self.s.world.remove(old.id);
         let id = self.s.world.place_raw(&p, e, old.x, old.y, dir);
         let n = self.s.world.get_mut(id).unwrap();
@@ -555,6 +549,8 @@ impl Game {
         if p.ents[old.p as usize].kind == kind { n.entrance = old.entrance; } else if kind == Kind::Underground { n.entrance = down; }
         if kind == Kind::Chest { let k = p.ents[e as usize].slots; spare.extend(n.slots.drain(k.min(n.slots.len())..)); n.slots.resize(k, Stack::default()); }
         n.fl = old.fl; n.flip = old.flip;
+        self.tie_up(id, &ties);
+        let n = self.s.world.get_mut(id).unwrap();
         // Modules move across as far as there are slots; a recipe the new machine cannot make is dropped.
         let mut mods = old.mods; let k = n.mods.len().min(mods.len()); for (i, m) in mods.drain(..k).enumerate() { n.mods[i] = m; }
         spare.extend(mods);
@@ -569,7 +565,7 @@ impl Game {
         let Some(e) = self.s.world.get_mut(id) else { return };
         let q = &p.ents[e.p as usize];
         let piped = e.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid());
-        if !matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Drill | Kind::Pumpjack | Kind::Tank | Kind::Mover | Kind::PipeGround) && !(q.kind == Kind::Assembler && (piped || !layout_free(&p, e.p))) { return; }
+        if !matches!(q.kind, Kind::Belt | Kind::Underground | Kind::Splitter | Kind::Inserter | Kind::Drill | Kind::Pumpjack | Kind::Tank | Kind::Mover | Kind::PipeGround | Kind::Combinator) && !(q.kind == Kind::Assembler && (piped || !layout_free(&p, e.p))) { return; }
         if !e.fl.is_empty() {
             // What a pipe held stays behind in the pipes it leaves.
             let mut to = e.clone();

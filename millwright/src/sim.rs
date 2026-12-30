@@ -35,7 +35,7 @@ pub struct Research { pub done: Vec<bool>, pub progress: Vec<i64>, pub current: 
 pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub research: Research, pub power: Vec<(i64, i64)>, #[serde(default)] pub combat: crate::combat::Combat,
     /// Machines without any power, and all machines that need it, when last counted.
     #[serde(default)] pub dark: (u32, u32),
-    #[serde(default)] pub robots: crate::robots::Robots }
+    #[serde(default)] pub robots: crate::robots::Robots, #[serde(default)] pub circuits: crate::circuits::Memory }
 
 /// Make a game saved before something was added to the rules fit the rules as they are now.
 fn catch_up(p: &Protos, s: &mut State) {
@@ -59,7 +59,10 @@ const ADDED: [&str; 11] = ["shotgun_damage_pct", "cannon_damage_pct", "shotgun_s
 
 enum SlotAt { Slot(usize), Fuel }
 
-pub struct Game { pub p: Rc<Protos>, pub s: State, pub layout: Layout, pub messages: Vec<(String, u64)>, /** Things worth knowing that stay on the screen for a minute, and what the player has gained in the last seconds. */ pub news: Vec<(String, u64)>, pub gains: Vec<(Id, u32, u64)>, pub search: crate::creatures::Search, /** Turrets and radars, and the world version the list was made for. */ pub guns: (u64, Vec<u32>) }
+pub struct Game { pub p: Rc<Protos>, pub s: State, pub layout: Layout, pub messages: Vec<(String, u64)>, /** Things worth knowing that stay on the screen for a minute, and what the player has gained in the last seconds. */ pub news: Vec<(String, u64)>, pub gains: Vec<(Id, u32, u64)>, pub search: crate::creatures::Search, /** Turrets and radars, and the world version the list was made for. */ pub guns: (u64, Vec<u32>), /** Values on the circuit networks. */ pub live: crate::circuits::Live }
+
+/// Does a pump's filter keep this fluid out?
+fn e_filter(s: &Setup, f: Id) -> bool { s.filters.first().map_or(s.circuit.as_ref().map_or(false, |c| c.has(crate::circuits::Op::SetFilter)), |k| *k != f) }
 
 impl Game {
     pub fn new(p: Protos, seed: u64) -> Game {
@@ -70,11 +73,11 @@ impl Game {
         let stats = Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
         let research = Research { done: vec![false; p.techs.len()], progress: vec![0; p.techs.len()], current: None, enabled: p.recipes.iter().map(|r| r.enabled).collect(), lab_speed_pct: 100, hand: 0, bulk_hand: 0, drill_productivity_pct: 0, levels: vec![0; p.techs.len()], bonus: Default::default() };
         let combat = crate::combat::Combat::new(&p, &world);
-        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, dark: (0, 0), robots: Default::default() }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default() };
+        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, dark: (0, 0), robots: Default::default(), circuits: Default::default() }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), live: Default::default() };
         g.load_up();
         g
     }
-    pub fn from_state(p: Protos, mut s: State) -> Game { catch_up(&p, &mut s); Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default() } }
+    pub fn from_state(p: Protos, mut s: State) -> Game { catch_up(&p, &mut s); Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), live: Default::default() } }
     /// Say something that should not be missed.
     pub fn tell(&mut self, m: impl Into<String>) { let t = self.s.world.tick; let m = m.into(); self.news.retain(|x| x.0 != m && t - x.1 < 3600); self.news.push((m.clone(), t)); self.say(m); }
     /// Something new in the inventory, made or mined by hand.
@@ -255,7 +258,9 @@ impl Game {
             // The far lane, seen from the hand; the right-hand lane when in line with the belt. Drills use the near lane.
             let lane = if e.dir % 2 == dir % 2 { 1 } else { let left_is_away = (e.dir + 3) % 4 == dir; if left_is_away != near { 0 } else { 1 } };
             let len = self.layout.link_ix.get(&(id, t)).map_or(T, |i| self.layout.links[i].len[lane]);
-            return belts::drop_on(&mut self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane], item, len) as u32;
+            let k = belts::drop_on(&mut self.s.world.get_mut(id).unwrap().tracks[t].lanes[lane], item, len) as u32;
+            if k > 0 && self.wired(id) { self.s.world.entered.push((id, item)); }
+            return k;
         }
         // An inserter looks for room before it picks up. If another has filled it by the time this one arrives, it puts its things in all the same,
         // up to a whole stack: otherwise two inserters at one laboratory could leave a hand holding a pack for good.
@@ -309,6 +314,7 @@ impl Game {
     pub fn tick(&mut self) {
         self.refresh();
         self.s.world.tick += 1;
+        self.circuits_heed();
         self.player_tick();
         self.refresh();
         let sat = self.power_tick();
@@ -318,17 +324,19 @@ impl Game {
             let e = self.s.world.get(id).unwrap();
             let q = e.p as usize;
             if self.s.player.plans.decon.contains_key(&id) { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::Marked; e.active = false; continue; }
+            if self.off(id) { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::Disabled; continue; }
             // Share of full speed this machine's power allows, in thousandths.
             let s = if self.p.ents[q].burner { 1000 } else { let n = self.layout.net[id as usize]; if n < 0 { 0 } else { sat[n as usize] } };
             match self.p.ents[q].kind {
                 Kind::Inserter => self.inserter(id, s), Kind::Pump => self.pump(id), Kind::Boiler => self.boiler(id), Kind::Drill => self.drill(id, s),
                 Kind::Furnace => self.furnace(id, s), Kind::Assembler => self.assembler(id, s), Kind::Lab => self.lab(id, s), Kind::Pumpjack => self.pumpjack(id, s), Kind::Mover => self.mover(id, s), Kind::Silo => self.silo(id, s),
-                Kind::Radar => { self.steady(id, s); self.radar(id, s); } Kind::Pad => self.pad_view(id), Kind::Roboport => self.port_power(id, s), Kind::Beacon | Kind::Lamp => self.steady(id, s), Kind::Laser => self.charge(id, s), _ => {}
+                Kind::Radar => { self.steady(id, s); self.radar(id, s); } Kind::Pad => self.pad_view(id), Kind::Roboport => self.port_power(id, s), Kind::Beacon | Kind::Lamp | Kind::Combinator | Kind::Speaker => self.steady(id, s), Kind::Laser => self.charge(id, s), _ => {}
             }
         }
         belts::step(&mut self.s.world, &mut self.layout);
         self.combat_tick();
         self.robots_tick();
+        self.circuits_settle(&sat);
         if self.s.world.tick % 3600 == 0 {
             let st = &mut self.s.stats;
             st.value_by_minute.push(st.value);
@@ -341,9 +349,10 @@ impl Game {
     pub fn draw(&self, e: &Ent) -> i64 {
         let q = &self.p.ents[e.p as usize];
         if q.burner { return 0; }
+        if self.off(e.id) { return if q.kind == Kind::Lamp { 0 } else { q.drain }; }
         match q.kind {
             Kind::Inserter | Kind::Drill | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Pumpjack | Kind::Mover | Kind::Silo => q.drain + if e.active { q.power * (100 + self.fx(e.id).power) / 100 } else { 0 },
-            Kind::Beacon => q.drain, Kind::Radar => q.power, Kind::Roboport => q.drain + (q.store - e.energy).clamp(0, q.power), Kind::Laser => q.drain + self.laser_draw(e), Kind::Lamp => if daylight(self.s.world.tick) < 500 { q.power } else { 0 },
+            Kind::Beacon => q.drain, Kind::Radar => q.power, Kind::Roboport => q.drain + (q.store - e.energy).clamp(0, q.power), Kind::Laser => q.drain + self.laser_draw(e), Kind::Lamp => if self.lit(e) { q.power } else { 0 }, Kind::Combinator | Kind::Speaker => q.power,
             _ => 0,
         }
     }
@@ -431,7 +440,8 @@ impl Game {
     /// Things that only need to be switched on.
     fn steady(&mut self, id: u32, s: i64) {
         if s == 0 { self.no_power(id); return; }
-        let lamp_off = self.p.ents[self.s.world.get(id).unwrap().p as usize].kind == Kind::Lamp && daylight(self.s.world.tick) >= 500;
+        let lamp_off = { let e = self.s.world.get(id).unwrap(); self.p.ents[e.p as usize].kind == Kind::Lamp && !self.lit(e) };
+        if s > 0 && self.p.ents[self.s.world.get(id).unwrap().p as usize].power == 0 { self.s.world.get_mut(id).unwrap().status = Status::Working; return; }
         self.s.world.get_mut(id).unwrap().status = if lamp_off { Status::Idle } else if s < 1000 { Status::LowPower } else { Status::Working };
     }
     /// A radar keeps the areas around it on the map and looks at one more every half minute or so, nearest first.
@@ -507,7 +517,7 @@ impl Game {
         let mut ok = true;
         if let Some(g) = self.layout.seg_of.get(&(id, 0)) { if let Some(f) = self.layout.segs[g].fluid {
             let have = self.s.world.get(id).unwrap().fl[0];
-            if have.1 == 0 || have.0 == f { ok &= self.draw_in(id, 0, f, q.fluid * 1000, most); } else { ok = false; }
+            if e_filter(&self.s.world.get(id).unwrap().setup, f) { ok = have.1 > 0; } else if have.1 == 0 || have.0 == f { ok &= self.draw_in(id, 0, f, q.fluid * 1000, most); } else { ok = false; }
         } }
         let before = self.s.world.get(id).unwrap().fl[0].1;
         ok &= self.let_out(id, 0, 1, most);
@@ -621,6 +631,7 @@ impl Game {
         // What is left of the tick counts towards the next craft, if that can start.
         e.active = false; e.prog -= rec.ticks * 1000;
         let k = 1 + self.bonus(id, self.fx(id).productivity);
+        self.pulse(id, crate::circuits::Op::Finished, None, k as i32);
         let e = self.s.world.get_mut(id).unwrap();
         if p.ents[e.p as usize].kind == Kind::Silo { for x in &rec.products { self.made(x.0, x.1 * k, true); } return k; }
         if !rec.chances.is_empty() {
@@ -914,6 +925,8 @@ impl Game {
             let e = self.s.world.get_mut(id).unwrap();
             e.prog = if got { 0 } else if from_belt { e.prog + 1 } else { PATIENCE };
             e.held.n += got as u32;
+            if got { self.took(id, held.item, 1); }
+            let e = self.s.world.get_mut(id).unwrap();
             if e.held.n < most { return; }
         }
         let held = self.s.world.get(id).unwrap().held;
@@ -951,5 +964,6 @@ impl Game {
         if self.s.world.at(fx, fy).map_or(false, |e| !is_belt(p.ents[e.p as usize].kind)) { while n < most && self.pick_up(fx, fy, dir, &|_, k| k == i).is_some() { n += 1; } }
         let e = self.s.world.get_mut(id).unwrap();
         e.held = Stack::new(i, n); e.status = Status::Working; e.active = true; e.prog = 0;
+        self.took(id, i, n);
     }
 }

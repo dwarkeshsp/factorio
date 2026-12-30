@@ -248,6 +248,7 @@ impl Game {
                 for (i, n) in &q.drops { self.made(*i, *n, false); }
                 if let Some(k) = self.s.player.history.taken.get_mut(e.p as usize) { *k += 1; }
                 self.s.player.plans.decon.remove(&id);
+                self.bridge(id);
                 self.s.world.remove(id);
             }
             Task::Give(id) => self.unload(r, id),
@@ -290,6 +291,7 @@ impl Game {
         for (id, _) in self.layout.robots.chests.iter().filter(|c| c.1 == net) {
             let e = self.s.world.get(*id).unwrap();
             let role = p.ents[e.p as usize].role.unwrap();
+            if shut(&e.setup) { continue; }
             let mut sum: BTreeMap<Id, u32> = BTreeMap::new();
             for s in &e.slots { if s.n > 0 { *sum.entry(s.item).or_insert(0) += s.n; } }
             for (i, n) in sum {
@@ -327,7 +329,7 @@ impl Game {
             let e = self.s.world.get(*id).unwrap();
             let rank = match self.p.ents[e.p as usize].role.unwrap() {
                 Role::Storage => match e.setup.filters.first() { Some(f) if *f == i => 1, Some(_) => continue, None => if count(e, i) > 0 { 2 } else { 3 } },
-                k if builder && k.asks() && asked(&e.setup, i) > count(e, i) + sh.coming.get(&(*id, i)).copied().unwrap_or(0) => 0,
+                k if builder && k.asks() && !shut(&e.setup) && asked(&e.setup, i) > count(e, i) + sh.coming.get(&(*id, i)).copied().unwrap_or(0) => 0,
                 _ => continue,
             };
             if best.map_or(true, |b| rank < b.0) && self.room(sh, *id, i) > 0 { best = Some((rank, *id)); }
@@ -431,7 +433,7 @@ impl Game {
         let p = self.p.clone();
         let cargo = self.robot_cargo();
         // Chests that ask, in turns: first those that may also be served from buffers, then the other requesters, then buffers.
-        let mut ask: Vec<(u8, u32)> = self.layout.robots.chests.iter().filter(|c| c.1 == sh.net).filter_map(|c| { let e = self.s.world.get(c.0)?; if e.setup.asks.is_empty() { return None; } match p.ents[e.p as usize].role? { Role::Requester => Some((!e.setup.from_buffers as u8, c.0)), Role::Buffer => Some((2, c.0)), _ => None } }).collect();
+        let mut ask: Vec<(u8, u32)> = self.layout.robots.chests.iter().filter(|c| c.1 == sh.net).filter_map(|c| { let e = self.s.world.get(c.0)?; if e.setup.asks.is_empty() || shut(&e.setup) { return None; } match p.ents[e.p as usize].role? { Role::Requester => Some((!e.setup.from_buffers as u8, c.0)), Role::Buffer => Some((2, c.0)), _ => None } }).collect();
         if !ask.is_empty() { let k = (self.s.world.tick / BEAT) as usize % ask.len(); ask.rotate_left(k); }
         ask.sort_by_key(|a| a.0);
         for (kind, id) in ask {
@@ -473,7 +475,7 @@ impl Game {
     /// What a network's chests hold that robots may take, most first.
     pub fn robot_stock(&self, net: usize) -> Vec<(Id, u32)> {
         let mut m: BTreeMap<Id, u32> = BTreeMap::new();
-        for (id, _) in self.layout.robots.chests.iter().filter(|c| c.1 == net) { let e = self.s.world.get(*id).unwrap(); if self.p.ents[e.p as usize].role != Some(Role::Requester) { for s in &e.slots { if s.n > 0 { *m.entry(s.item).or_insert(0) += s.n; } } } }
+        for (id, _) in self.layout.robots.chests.iter().filter(|c| c.1 == net) { let e = self.s.world.get(*id).unwrap(); if self.p.ents[e.p as usize].role != Some(Role::Requester) && !shut(&e.setup) { for s in &e.slots { if s.n > 0 { *m.entry(s.item).or_insert(0) += s.n; } } } }
         let mut v: Vec<_> = m.into_iter().collect(); v.sort_by_key(|x| (std::cmp::Reverse(x.1), x.0)); v
     }
     /// What the robots will do about a plan or a mark at a place, given in half tiles, and the item it takes.
@@ -489,4 +491,6 @@ impl Game {
         Some("Waiting for a robot".into())
     }
 }
+/// Has its circuit condition closed this chest to the robots?
+fn shut(s: &Setup) -> bool { s.circuit.as_ref().map_or(false, |c| c.shut) }
 pub fn asked(s: &Setup, i: Id) -> u32 { s.asks.iter().filter(|a| a.0 == i).map(|a| a.1).sum() }
