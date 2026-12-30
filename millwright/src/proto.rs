@@ -75,9 +75,11 @@ impl Recipe {
     pub fn has_fluid(&self) -> bool { !self.fluid_in.is_empty() || !self.fluid_out.is_empty() }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Tank, Mover, Pump, Boiler, Engine, Solar, Accumulator, Lamp, Drill, Pumpjack, Furnace, Assembler, Lab, Beacon, Silo, Pad, Wall, Turret, Laser, Flame, Radar, Roboport, Tree, Rock, Nest, Worm,
+pub enum Kind { Rail, Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGround, Tank, Mover, Pump, Boiler, Engine, Solar, Accumulator, Lamp, Drill, Pumpjack, Furnace, Assembler, Lab, Beacon, Silo, Pad, Wall, Turret, Laser, Flame, Radar, Roboport, Tree, Rock, Nest, Worm,
     TrainStop, Signal, ChainSignal, Combinator, Switch, Speaker, Panel, Reactor, HeatPipe, Exchanger, Turbine, Gate, Mine, Artillery, Cliff }
 impl Kind {
+    /// Part of the railway: tracks, signals and stops.
+    pub fn rail(&self) -> bool { matches!(self, Kind::Rail | Kind::TrainStop | Kind::Signal | Kind::ChainSignal) }
     /// Shoots at enemies by itself.
     pub fn guard(&self) -> bool { matches!(self, Kind::Turret | Kind::Laser | Kind::Flame | Kind::Artillery) }
     pub fn wild(&self) -> bool { matches!(self, Kind::Tree | Kind::Rock | Kind::Nest | Kind::Worm | Kind::Cliff) } }
@@ -162,7 +164,7 @@ impl Protos {
                 "pipe" => Pipe, "pipe_ground" => PipeGround, "pump" => Pump, "boiler" => Boiler, "engine" => Engine, "drill" => Drill,
                 "furnace" => Furnace, "assembler" => Assembler, "lab" => Lab, "tank" => Tank, "mover" => Mover, "solar" => Solar, "accumulator" => Accumulator, "lamp" => Lamp, "pumpjack" => Pumpjack, "beacon" => Beacon, "silo" => Silo, "pad" => Pad,
                 "wall" => Wall, "turret" => Turret, "laser" => Laser, "flame" => Flame, "radar" => Radar, "roboport" => Roboport, "tree" => Tree, "rock" => Rock, "nest" => Nest, "worm" => Worm,
-                "train_stop" => TrainStop, "signal" => Signal, "chain_signal" => ChainSignal, "combinator" => Combinator, "switch" => Switch, "speaker" => Speaker, "panel" => Panel, "reactor" => Reactor, "heat_pipe" => HeatPipe, "exchanger" => Exchanger, "turbine" => Turbine, "gate" => Gate, "mine" => Mine, "artillery" => Artillery, "cliff" => Cliff, k => return Err(format!("unknown entity type {k}")),
+                "rail" => Rail, "train_stop" => TrainStop, "signal" => Signal, "chain_signal" => ChainSignal, "combinator" => Combinator, "switch" => Switch, "speaker" => Speaker, "panel" => Panel, "reactor" => Reactor, "heat_pipe" => HeatPipe, "exchanger" => Exchanger, "turbine" => Turbine, "gate" => Gate, "mine" => Mine, "artillery" => Artillery, "cliff" => Cliff, k => return Err(format!("unknown entity type {k}")),
             };
             let item = items.iter().position(|t| t.place == Some(i as Id)).map(|p| p as Id);
             let name = item.map(|p| items[p as usize].name.clone()).unwrap_or_else(|| raw.combat.name(&x.id).unwrap_or(match x.id.as_str() { "tree" => "Tree", "dead-tree" => "Dead tree", "cliff" => "Cliff", "huge-rock" => "Huge rock", _ => "Rock" }).into());

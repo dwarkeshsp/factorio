@@ -27,6 +27,7 @@ pub const VIRTUAL: &[(&str, &str)] = &[
     ("up", "Up arrow"), ("up-right", "Up right arrow"), ("right", "Right arrow"), ("down-right", "Down right arrow"), ("down", "Down arrow"), ("down-left", "Down left arrow"), ("left", "Left arrow"), ("up-left", "Up left arrow"),
     ("input", "Input"), ("output", "Output"), ("fuel", "Fuel"), ("lightning", "Lightning"), ("battery-low", "Battery low"), ("battery-half", "Battery half full"), ("battery-full", "Battery full"), ("radioactivity", "Radioactivity"), ("cold", "Low temperature"), ("hot", "High temperature"),
     ("stack", "Stack size"), ("trash", "Trash bin"), ("flask", "Science pack"), ("flag", "White flag"), ("lock", "Lock"), ("unlock", "Unlock"), ("skull", "Skull"), ("moon", "Moon"), ("sun", "Sun"), ("damage", "Damage"), ("clock", "Clock"),
+    ("item-parameter", "Item parameter"), ("fuel-parameter", "Fuel parameter"), ("fluid-parameter", "Fluid parameter"), ("signal-parameter", "Signal parameter"),
 ];
 pub const EVERYTHING: Sig = Sig::Virt(0);
 pub const ANYTHING: Sig = Sig::Virt(1);
@@ -652,6 +653,7 @@ impl Game {
                     let c = self.robot_count(n);
                     tell(&mut o, match op { Op::FreeCarriers => c[1].0, Op::Carriers => c[1].1, Op::FreeBuilders => c[0].0, Op::Builders => c[0].1, _ => self.layout.robots.ports.iter().filter(|r| r.net == n).count() as u32 } as i64);
                 },
+                (op, k) if k.rail() => self.rail_tells(e, *op, *sig, &mut o),
                 _ => {}
             }
         }

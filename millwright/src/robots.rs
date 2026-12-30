@@ -241,7 +241,7 @@ impl Game {
         match task {
             Task::Build(k) => {
                 let g = self.s.player.plans.ghosts[&k].clone();
-                if r.load.first().map(|s| s.item) != p.ents[g.p as usize].item || self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { return true; }
+                if r.load.first().map(|s| s.item) != p.ents[g.p as usize].item || r.load[0].n < crate::rails::cost(&p, g.p, g.dir) || self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { return true; }
                 let (id, spill) = self.raise(g.p, g.x, g.y, g.dir, g.entrance, g.flip);
                 self.worn(id, r.load.first().map_or(0, |s| s.hurt));
                 r.load.clear(); r.load.extend(spill);
@@ -453,7 +453,7 @@ impl Game {
         true
     }
     /// The chest closest to a place that has some of an item to spare.
-    fn source(&self, sh: &Shelf, i: Id, at: (i32, i32)) -> Option<usize> { sh.stock.get(&i)?.iter().enumerate().filter(|s| s.1.n > 0).min_by_key(|s| (dist2((s.1.x, s.1.y), at), s.1.id)).map(|s| s.0) }
+    fn source(&self, sh: &Shelf, i: Id, at: (i32, i32), n: u32) -> Option<usize> { sh.stock.get(&i)?.iter().enumerate().filter(|s| s.1.n >= n).min_by_key(|s| (dist2((s.1.x, s.1.y), at), s.1.id)).map(|s| s.0) }
 
     fn send_builders(&mut self, sh: &mut Shelf, claims: BTreeMap<Task, u32>, packs: Vec<usize>, stuck: &mut Option<Id>) {
         let p = self.p.clone();
@@ -489,7 +489,7 @@ impl Game {
         for (id, m) in &self.s.player.plans.upgrade { if let (false, Some(i), Some(e)) = (done(Task::Upgrade(*id)), p.ents[m.3 as usize].item, self.s.world.get(*id)) { if here(self, e) && !self.s.player.plans.decon.contains_key(id) { jobs.push((Task::Upgrade(*id), Some((i, 1)))); } } }
         for (id, g) in &self.s.player.plans.ghosts {
             let (w, h) = World::dims(&p, g.p, g.dir);
-            if let (false, Some(i)) = (done(Task::Build(*id)), p.ents[g.p as usize].item) { if self.layout.robots.builds_at(sh.net, 2 * g.x + w, 2 * g.y + h) { jobs.push((Task::Build(*id), Some((i, 1)))); } }
+            if let (false, Some(i)) = (done(Task::Build(*id)), p.ents[g.p as usize].item) { if self.layout.robots.builds_at(sh.net, 2 * g.x + w, 2 * g.y + h) { jobs.push((Task::Build(*id), Some((i, crate::rails::cost(&p, g.p, g.dir))))); } }
         }
         for id in self.s.player.plans.wants.keys() { if let (false, Some(e)) = (done(Task::Fill(*id)), self.s.world.get(*id)) { if here(self, e) { let l = self.lacks(*id); if let Some(i) = l.first() { jobs.push((Task::Fill(*id), Some((*i, (l.iter().filter(|k| *k == i).count() as u32).min(cargo))))); } } } }
         // Floors and things on the ground: up to four to a flight, along a row.
@@ -518,7 +518,7 @@ impl Game {
                 if none.contains(&i) { short(self); continue; }
                 if let Task::Build(k) = task { let g = &self.s.player.plans.ghosts[&k]; if self.no_room(g.p, g.x, g.y, g.dir, g.flip).is_some() { continue; } }
                 let Some(at) = self.spot(task) else { continue };
-                let Some(k) = self.source(sh, i, at) else { none.insert(i); short(self); continue };
+                let Some(k) = self.source(sh, i, at, if matches!(task, Task::Build(_)) { n } else { 1 }) else { none.insert(i); short(self); continue };
                 Some((k, i, n.min(sh.stock[&i][k].n)))
             } else {
                 if let Task::Remove(id) = task { let e = self.s.world.get(id).unwrap(); let q = &p.ents[e.p as usize]; let i = e.slots.iter().find(|s| s.n > 0 && q.kind != Kind::Roboport).map(|s| s.item).or(q.item).or(q.drops.first().map(|d| d.0)); if let Some(i) = i { if self.store_for(sh, i, true).is_none() { *stuck = Some(i); if let Some(at) = self.spot(task) { self.alarm(at.0 / (F / T), at.1 / (F / T), Alarm::NoStorage); } continue; } } }

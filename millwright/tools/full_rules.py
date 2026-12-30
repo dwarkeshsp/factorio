@@ -90,6 +90,7 @@ def add(it, things, r, e, t, T, I, fluids):
     e('nuclear-reactor', 'reactor', 5, 5, .5, power_w=40_000_000); e('heat-pipe', 'heat_pipe', 1, 1, .1); e('heat-exchanger', 'exchanger', 3, 2, .1, fluid=200, power_w=10_000_000); e('steam-turbine', 'turbine', 3, 5, .3, fluid=200, power_w=5_820_000)
     e('gate', 'gate', 1, 1, .1); e('land-mine', 'mine', 1, 1, .5); e('artillery-turret', 'artillery', 3, 3, .5)
     e('cliff', 'cliff', 2, 2, 0)
+    e('rail', 'rail', 2, 2, .2)
 
     # ---- technologies ----
     def more(id, unlock=(), **bonus): tech[id]['unlocks'] += list(unlock); tech[id]['bonus'].update(bonus)

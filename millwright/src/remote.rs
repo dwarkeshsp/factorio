@@ -40,7 +40,7 @@ impl Ui {
         if let Some(c) = &mut self.more.far { *c = ((c.0 + at.0 - now.0).clamp(0, SIZE * T), (c.1 + at.1 - now.1).clamp(0, SIZE * T)); }
     }
     /// Is there something in the hand that works on the map?
-    pub fn plans_on_map(&self, g: &Game) -> bool { g.s.player.tool != Tool::None || g.ghost().is_some() || g.paver().is_some() }
+    pub fn plans_on_map(&self, g: &Game) -> bool { g.s.player.tool != Tool::None || g.track_in_hand().is_some() || g.ghost().is_some() || g.paver().is_some() }
     /// A click on the world from afar, with nothing in the hand that was dealt with before. Only plans, marks and settings change from here.
     pub fn click_afar(&mut self, g: &mut Game, right: bool) {
         let (ax, ay) = g.s.player.aim;

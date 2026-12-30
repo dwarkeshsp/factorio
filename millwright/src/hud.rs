@@ -71,6 +71,8 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 else { crate::overlay::parts(cv, sp, p, &[crate::plans::Ghost { x: 0, y: 0, set: Default::default(), mods: vec![], ..g.as_ghost(e) }], sx, sy, z, &|_| (255, None)); }
                 cv.clip = (0, 0, cv.w, cv.h);
             }
+            Elem::Rich { r, size, bold, text, c } => crate::train_view::rich(cv, sp, p, *r, *size, *bold, text, *c),
+            Elem::RailMap { r } => crate::train_view::window_map(cv, g, ui, *r),
             Elem::Clip(c) => cv.clip = c.map_or((0, 0, cv.w, cv.h), |c| (c.x, c.y, c.x + c.w, c.y + c.h)),
             Elem::Tab { r, text, on, .. } => { let hot = r.has(ui.mouse); cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, if *on { rgb(0x2f6f68) } else if hot { rgb(0x4a5660) } else { rgb(0x343d46) }); let tw = cv.text_width(text, 12, true); cv.text(r.x + (r.w - tw) / 2, r.y + (r.h - 17) / 2, text, 12, true, if *on { TEXT } else { SOFT }); }
             Elem::Field { r, text, hint, on, all, .. } => {
@@ -260,13 +262,15 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         { let (w, h) = World::dims(p, o.p, o.dir); let k = g.s.player.plans.ghost_at(tx, ty).unwrap().0; if let Some(t) = g.robots_say(2 * o.x + w, 2 * o.y + h, p.ents[o.p as usize].item, &[Task::Build(k)]) { lines.push((None, t, TEXT)); } }
         if let Some(r) = o.set.recipe { let r = &p.recipes[r as usize]; lines.push((Some(r.item), format!("Set to {}", r.name.to_lowercase()), TEXT)); }
         if !o.mods.is_empty() { lines.push((Some(o.mods[0]), format!("With {}", g.modules_text(&o.mods)), TEXT)); }
+    } else if let Some(c) = g.coach_under(wx, wy) { (title, lines) = g.car_lines(c);
     } else if let Some(e) = g.s.world.get(g.entity_under(wx, wy)) {
         let q = &p.ents[e.p as usize];
         title = q.name.clone();
         if q.kind.wild() && !matches!(q.kind, Kind::Nest | Kind::Worm) { if q.kind == Kind::Cliff { lines.push((None, "Can't be crossed, mined or built on".into(), SOFT)); lines.push((None, "Cliff explosives blow it away".into(), SOFT)); } else { let t = q.mine_ticks * 100_000 / (p.character.mining_speed_pm * g.s.player.mining_pct / 100).max(1) / 6; lines.push((None, format!("Takes {}.{} s to mine by hand", t / 100 / 10, t / 100 % 10), SOFT)); if !g.in_reach(e.id) { lines.push((None, "Too far away to reach".into(), BAD)); } } }
         if g.s.player.plans.decon.contains_key(&e.id) { lines.push((None, "Marked for removal".into(), BAD)); if let Some(t) = g.robots_say(e.cx2(), e.cy2(), None, &[Task::Remove(e.id)]) { lines.push((None, t, TEXT)); } }
         if let Some(m) = g.s.player.plans.upgrade.get(&e.id) { lines.push((p.ents[m.3 as usize].item, "Marked for upgrade".into(), rgb(0xffd75a))); if let Some(t) = g.robots_say(e.cx2(), e.cy2(), p.ents[m.3 as usize].item, &[Task::Upgrade(e.id)]) { lines.push((None, t, TEXT)); } }
-        if !matches!(q.kind, Kind::Tree | Kind::Rock | Kind::Cliff | Kind::HeatPipe | Kind::Chest | Kind::Pole | Kind::Pipe | Kind::PipeGround | Kind::Tank | Kind::Wall | Kind::Nest | Kind::Worm) && !is_belt(q.kind) { lines.push((None, g.status_text(e), if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT })); }
+        lines.extend(g.rail_lines(e));
+        if !matches!(q.kind, Kind::Rail | Kind::TrainStop | Kind::Signal | Kind::ChainSignal | Kind::Tree | Kind::Rock | Kind::Cliff | Kind::HeatPipe | Kind::Chest | Kind::Pole | Kind::Pipe | Kind::PipeGround | Kind::Tank | Kind::Wall | Kind::Nest | Kind::Worm) && !is_belt(q.kind) { lines.push((None, g.status_text(e), if e.status.bad() { BAD } else if e.status == Status::Working { GOOD } else { SOFT })); }
         if let Some(t) = g.starved(e) { lines.push((None, t, rgb(0xffd75a))); }
         if matches!(q.kind, Kind::Underground | Kind::PipeGround) && e.pair == 0 { lines.push((None, "Its other end is missing".into(), BAD)); }
         if let Some(r) = e.recipe { if q.kind == Kind::Assembler { let r = &p.recipes[r as usize]; lines.push((Some(r.item), r.name.clone(), TEXT)); } }

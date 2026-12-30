@@ -34,7 +34,8 @@ pub struct Research { pub done: Vec<bool>, pub progress: Vec<i64>, pub current: 
 pub struct State { pub world: World, pub player: Player, pub stats: Stats, pub research: Research, pub power: Vec<(i64, i64)>, /** What launched rockets are still to send back: when, and how many science packs. */ #[serde(default)] pub orbit: Vec<(u64, u32)>, #[serde(default)] pub combat: crate::combat::Combat, #[serde(default)] pub alerts: crate::alerts::Alerts,
     /// Machines without any power, and all machines that need it, when last counted.
     #[serde(default)] pub dark: (u32, u32),
-    #[serde(default)] pub robots: crate::robots::Robots, #[serde(default)] pub garage: crate::vehicles::Garage, #[serde(default)] pub circuits: crate::circuits::Memory, #[serde(default)] pub terrain: crate::terrain::Terrain }
+    #[serde(default)] pub robots: crate::robots::Robots, #[serde(default)] pub garage: crate::vehicles::Garage, #[serde(default)] pub circuits: crate::circuits::Memory, #[serde(default)] pub terrain: crate::terrain::Terrain,
+    #[serde(default)] pub trains: crate::trains::Trains }
 
 /// Make a game saved before something was added to the rules fit the rules as they are now.
 fn catch_up(p: &Protos, s: &mut State) {
@@ -62,7 +63,7 @@ const ADDED: [&str; 11] = ["shotgun_damage_pct", "cannon_damage_pct", "shotgun_s
 
 enum SlotAt { Slot(usize), Fuel }
 
-pub struct Game { pub p: Rc<Protos>, pub s: State, pub layout: Layout, pub messages: Vec<(String, u64)>, /** Things worth knowing that stay on the screen for a minute, and what the player has gained in the last seconds. */ pub news: Vec<(String, u64)>, pub gains: Vec<(Id, u32, u64)>, pub search: crate::creatures::Search, /** Turrets and radars, and the world version the list was made for. */ pub guns: (u64, Vec<u32>), pub arms: crate::ordnance::Arms, /** Values on the circuit networks. */ pub live: crate::circuits::Live }
+pub struct Game { pub p: Rc<Protos>, pub s: State, pub layout: Layout, /** How the tracks join. */ pub net: crate::rails::Net, pub yard: crate::trains::Yard, pub messages: Vec<(String, u64)>, /** Things worth knowing that stay on the screen for a minute, and what the player has gained in the last seconds. */ pub news: Vec<(String, u64)>, pub gains: Vec<(Id, u32, u64)>, pub search: crate::creatures::Search, /** Turrets and radars, and the world version the list was made for. */ pub guns: (u64, Vec<u32>), pub arms: crate::ordnance::Arms, /** Values on the circuit networks. */ pub live: crate::circuits::Live }
 
 /// Does a pump's filter keep this fluid out?
 fn e_filter(s: &Setup, f: Id) -> bool { s.filters.first().map_or(s.circuit.as_ref().map_or(false, |c| c.has(crate::circuits::Op::SetFilter)), |k| *k != f) }
@@ -76,18 +77,18 @@ impl Game {
         let stats = Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
         let research = Research { done: vec![false; p.techs.len()], progress: vec![0; p.techs.len()], current: None, enabled: p.recipes.iter().map(|r| r.enabled).collect(), lab_speed_pct: 100, hand: 0, bulk_hand: 0, drill_productivity_pct: 0, levels: vec![0; p.techs.len()], bonus: Default::default() };
         let combat = crate::combat::Combat::new(&p, &world);
-        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], orbit: vec![], combat, alerts: Default::default(), dark: (0, 0), robots: Default::default(), garage: Default::default(), terrain: Default::default(), circuits: Default::default() }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default(), live: Default::default() };
+        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], orbit: vec![], combat, alerts: Default::default(), dark: (0, 0), robots: Default::default(), garage: Default::default(), terrain: Default::default(), circuits: Default::default(), trains: Default::default() }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default(), live: Default::default(), net: Default::default(), yard: Default::default() };
         g.load_up();
         g
     }
-    pub fn from_state(p: Protos, mut s: State) -> Game { catch_up(&p, &mut s); s.player.plans.unpack(); Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default(), live: Default::default() } }
+    pub fn from_state(p: Protos, mut s: State) -> Game { catch_up(&p, &mut s); s.player.plans.unpack(); Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default(), live: Default::default(), net: Default::default(), yard: Default::default() } }
     /// Say something that should not be missed.
     pub fn tell(&mut self, m: impl Into<String>) { let t = self.s.world.tick; let m = m.into(); self.news.retain(|x| x.0 != m && t - x.1 < 3600); self.news.push((m.clone(), t)); self.say(m); }
     /// Something new in the inventory, made or mined by hand.
     pub fn gained(&mut self, i: Id, n: u32) { let t = self.s.world.tick; self.gains.retain(|x| t - x.2 < 600); match self.gains.iter_mut().find(|x| x.0 == i) { Some(x) => { x.1 += n; x.2 = t; } None => self.gains.push((i, n, t)) } }
     pub fn say(&mut self, m: impl Into<String>) { let t = self.s.world.tick; let m = m.into(); self.messages.retain(|x| x.0 != m && t - x.1 < 600); self.messages.push((m, t)); }
 
-    pub fn refresh(&mut self) { if self.layout.version != self.s.world.version { self.layout = Layout::rebuild(&mut self.s.world, &self.p, &self.layout); if self.layout.web.any { self.hold_belts(); } } }
+    pub fn refresh(&mut self) { if self.layout.version != self.s.world.version { self.layout = Layout::rebuild(&mut self.s.world, &self.p, &self.layout); if self.layout.web.any { self.hold_belts(); } } if self.net.version != Some(self.s.world.rail_version) { self.net = crate::rails::Net::build(&self.s.world, &self.p); } }
 
     pub fn first(&mut self, key: String) -> bool { let t = self.s.world.tick; if self.s.stats.firsts.contains_key(&key) { false } else { self.s.stats.firsts.insert(key, t); true } }
 
@@ -242,7 +243,8 @@ impl Game {
 
     /// Would an inserter's drop spot take this item now? Used before picking it up.
     fn wants(&self, x: i32, y: i32, item: Id) -> bool {
-        let Some(e) = self.s.world.at(x, y) else { return self.car_wants(x, y, item).unwrap_or(!self.s.world.is_water(x, y) && self.s.player.plans.ghost_at(x, y).is_none()) };
+        if let Some(c) = self.docked(x, y) { return self.coach(c).map_or(false, |c| self.car_room(c, item, false) > 0); }
+        let Some(e) = self.s.world.at(x, y) else { return self.car_wants(x, y, item).unwrap_or(!self.s.world.is_water(x, y) && self.s.world.rails_on(x, y).is_empty() && self.s.player.plans.ghost_at(x, y).is_none()) };
         let room = |s: &Stack, cap: u32| s.n == 0 || (s.item == item && s.n < cap);
         let k = self.p.ents[e.p as usize].kind;
         if is_belt(k) { return true; }
@@ -256,8 +258,9 @@ impl Game {
         let Stack { item, n, .. } = more;
         let id = self.s.world.id_at(x, y);
         if id == 0 {
+            if let Some(c) = self.docked(x, y) { return self.load_coach(c, item, n, false); }
             if let Some(k) = self.car_put(x, y, more) { return k; }
-            if self.s.world.is_water(x, y) || self.s.world.ground.contains_key(&(x, y)) { return 0; }
+            if self.s.world.is_water(x, y) || !self.s.world.rails_on(x, y).is_empty() || self.s.world.ground.contains_key(&(x, y)) { return 0; }
             self.s.world.ground.insert((x, y), item);
             return 1;
         }
@@ -297,7 +300,7 @@ impl Game {
             self.made(fish, 1, false);
             return Some(Stack::new(fish, 1));
         }
-        if id == 0 { let it = *self.s.world.ground.get(&(x, y))?; if ok(self, it) { self.s.world.ground.remove(&(x, y)); return Some(Stack::new(it, 1)); } return None; }
+        if id == 0 { if let Some(c) = self.docked(x, y) { return self.unload_car(c, ok).map(|i| Stack::new(i, 1)); } let it = *self.s.world.ground.get(&(x, y))?; if ok(self, it) { self.s.world.ground.remove(&(x, y)); return Some(Stack::new(it, 1)); } return None; }
         let e = self.s.world.get(id).unwrap();
         let kind = self.p.ents[e.p as usize].kind;
         if is_belt(kind) {
@@ -356,6 +359,7 @@ impl Game {
             }
         }
         belts::step(&mut self.s.world, &mut self.layout);
+        self.trains_tick();
         self.combat_tick();
         self.robots_tick(); self.alerts_tick(); self.landings();
         self.squad_tick();
@@ -564,12 +568,14 @@ impl Game {
         if s == 0 { self.no_power(id); return; }
         let most = q.rate * 1000 / 60 * s / 1000;
         let mut ok = true;
-        if let Some(g) = self.layout.seg_of.get(&(id, 0)) { if let Some(f) = self.layout.segs[g].fluid {
+        let set = self.s.world.get(id).unwrap().setup.clone();
+        if let Some(k) = self.pump_car(id, false, most, q.fluid * 1000, &|f| e_filter(&set, f)) { ok = k; }
+        else if let Some(g) = self.layout.seg_of.get(&(id, 0)) { if let Some(f) = self.layout.segs[g].fluid {
             let have = self.s.world.get(id).unwrap().fl[0];
             if e_filter(&self.s.world.get(id).unwrap().setup, f) { ok = have.1 > 0; } else if have.1 == 0 || have.0 == f { ok &= self.draw_in(id, 0, f, q.fluid * 1000, most); } else { ok = false; }
         } }
         let before = self.s.world.get(id).unwrap().fl[0].1;
-        ok &= self.let_out(id, 0, 1, most);
+        ok &= match self.pump_car(id, true, most, 0, &|_| false) { Some(k) => k, None => self.let_out(id, 0, 1, most) };
         let e = self.s.world.get_mut(id).unwrap();
         e.active = e.fl[0].1 < before;
         e.status = if !ok { Status::WrongFluid } else if e.active { Status::Working } else if e.fl[0].1 > 0 { Status::OutputFull } else { Status::NoFluid };
@@ -745,6 +751,7 @@ impl Game {
     /// What a machine is doing, naming what it waits for or what is in its way.
     pub fn status_text(&self, e: &Ent) -> String {
         let p = &self.p;
+        if p.ents[e.p as usize].kind == Kind::TrainStop { return self.stop_status(e.id); }
         let net = self.layout.net.get(e.id as usize).copied().unwrap_or(-1);
         if e.status == Status::LowPower && net >= 0 {
             if let Some((need, can)) = self.s.power.get(net as usize) {
@@ -1020,7 +1027,7 @@ impl Game {
         let seen = std::cell::Cell::new((Id::MAX, false));
         let Some(mut hand) = self.pick_up(fx, fy, dir, &|g, i| { if seen.get().0 != i { seen.set((i, set.passes(i) && g.wants(tx, ty, i))); } seen.get().1 }) else { let e = self.s.world.get_mut(id).unwrap(); e.status = if on { Status::Idle } else { Status::NoPower }; e.active = false; return };
         // From anything but a belt or the ground the hand fills in one go.
-        if self.s.world.at(fx, fy).map_or(false, |e| !is_belt(p.ents[e.p as usize].kind)) { while hand.n < most { let Some(s) = self.pick_up(fx, fy, dir, &|_, k| k == hand.item) else { break }; hand.pour(s, 1); } }
+        if self.s.world.at(fx, fy).map_or(self.docked(fx, fy).is_some(), |e| !is_belt(p.ents[e.p as usize].kind)) { while hand.n < most { let Some(s) = self.pick_up(fx, fy, dir, &|_, k| k == hand.item) else { break }; hand.pour(s, 1); } }
         let e = self.s.world.get_mut(id).unwrap();
         e.held = hand; e.status = Status::Working; e.active = true; e.prog = 0;
         self.took(id, hand.item, hand.n);

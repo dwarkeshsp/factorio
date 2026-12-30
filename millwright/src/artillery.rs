@@ -44,7 +44,7 @@ impl Game {
         self.big_guns().iter().filter(|g| { let d = dist(**g, (x, y)); d <= far && d >= near }).count()
     }
     /// Where the loaded guns stand. Those on wagons belong here too.
-    pub fn big_guns(&self) -> Vec<(i32, i32)> { self.arms.big.iter().filter_map(|i| self.s.world.get(*i)).filter(|e| e.slots[0].n > 0).map(|e| (e.cx2() * T / 2, e.cy2() * T / 2)).collect() }
+    pub fn big_guns(&self) -> Vec<(i32, i32)> { self.arms.big.iter().filter_map(|i| self.s.world.get(*i)).filter(|e| e.slots[0].n > 0).map(|e| (e.cx2() * T / 2, e.cy2() * T / 2)).chain(self.wagon_guns()).collect() }
 
     pub fn artillery_tick(&mut self) {
         let t = self.s.world.tick;

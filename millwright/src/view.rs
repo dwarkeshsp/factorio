@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 pub type Pic = Rc<(Sprite, Shade)>;
 #[derive(Default)]
-pub struct Sprites { map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, creatures: HashMap<(u8, u8, u8, i32), Pic>, rigs: HashMap<(String, i32), Option<Pic>> }
+pub struct Sprites { rigs: HashMap<(String, i32), Option<Pic>>, map: HashMap<(u16, u16, i32), Pic>, icons: HashMap<(Id, i32), Rc<Sprite>>, recipes: HashMap<(usize, i32), Rc<Sprite>>, belts: HashMap<(u16, i32), Rc<Sprite>>, people: HashMap<(u8, u8, i32), Pic>, ground: Ground, small_map: Option<(u64, Vec<C>)>, pub cars: HashMap<(String, [u8; 3], i32), Pic>, creatures: HashMap<(u8, u8, u8, i32), Pic>, pub rails: HashMap<(u8, u8, i32), Rc<Sprite>> }
 
 impl Sprites {
     pub fn creature(&mut self, q: &crate::combat::UnitP, kind: u8, face: u8, step: u8, z: i32) -> Pic { self.creatures.entry((kind, face, step, z)).or_insert_with(|| Rc::new(crate::combat_view::creature(q, face, step, z))).clone() }
@@ -76,6 +76,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         let (sx, sy) = at(x, y); let u = z as f32; let (fx, fy) = (sx as f32 + ((k >> 3) % 10) as f32 * 0.08 * u + t * 0.2 * u, sy as f32 + ((k >> 12) % 10) as f32 * 0.09 * u);
         let l = (0.12 + ((k >> 20) % 5) as f32 * 0.05) * u; cv.line(fx, fy, fx + l, fy - 0.02 * u, 0.045 * u, [186, 214, 208, (g * 62.0) as u8]);
     } } } }
+    crate::train_view::tracks(cv, sp, g, ui);
     crate::overlay::fish(cv, g, &|x, y| ui.to_screen(g, x, y), z, (tx0, ty0, tx1, ty1));
     let ph = (w.tick / 2 % 16) as u8;
     let list: Vec<&Ent> = w.within(tx0 - 5, ty0 - 2, tx1 + 1, ty1 + 6).into_iter().filter(|e| w.is_charted(e.x, e.y)).collect();
@@ -130,7 +131,7 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         };
         let frame = if q.kind == Kind::Flame { combat_view::sweep(e) } else if q.kind == Kind::Gate { (e.phase * 4 / crate::gates::OPEN).clamp(0, 4) as u8 } else if q.kind.guard() && q.kind != Kind::Laser && q.kind != Kind::Turret { 0 } else if on && q.kind != Kind::Laser { ph } else { 0 };
         let on = if q.kind == Kind::HeatPipe { g.degrees(e) >= heat::WORKS } else { on || q.kind.guard() || q.kind == Kind::Gate };
-        (e, sp.entity(p, e.p, pose, frame, on, z))
+        (e, if q.kind == Kind::TrainStop { crate::train_view::stop_pic(sp, e, z) } else { sp.entity(p, e.p, pose, frame, on, z) })
     }).collect();
     solid.sort_by_key(|(e, _)| (e.y + e.h, e.x));
     for (e, s) in &solid { let (sx, sy) = at(e.x, e.y); cv.cast(&s.1, sx, sy); }
@@ -154,8 +155,9 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let (pic, half) = match crate::vehicle_view::suit(g) { "person" => (pic, z / 2), s => sp.rig(format!("{s}/{}/{step}", g.s.player.face % 8), 1.0, z).map_or((pic, z / 2), |s| (s, 0)) };
     let feet = ui.to_screen(g, g.s.player.x, g.s.player.y); let feet = (feet.0 - half, feet.1 - half);
     let mut walkers = combat_view::walkers(sp, g, ui);
+    walkers.extend(crate::train_view::cars(sp, g, ui));
     walkers.append(&mut crate::vehicle_view::rollers(sp, g, ui));
-    if g.s.player.down.is_none() && g.s.garage.riding.is_none() { walkers.push((g.s.player.y, pic, feet.0, feet.1)); }
+    if g.s.player.down.is_none() && g.s.garage.riding.is_none() && !g.riding() { walkers.push((g.s.player.y, pic, feet.0, feet.1)); }
     walkers.sort_by_key(|k| k.0);
     for k in &walkers { cv.cast(&k.1 .1, k.2, k.3); }
     cv.settle();
@@ -209,8 +211,10 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             if on || q.kind == Kind::HeatPipe && g.degrees(e) >= heat::WORKS { lights.push((c.0 as f32, c.1 as f32, l.0 * u, l.1)); } }
         // Uranium ore glows by itself.
         for y in ty0..=ty1 { for x in tx0..=tx1 { if (x + y) % 2 == 0 { if let Some(i) = World::ix(x, y) { if w.ore[i].n > 0 && w.ore[i].item == p.uranium && w.grid[i] == 0 { let (sx, sy) = at(x, y); lights.push(((sx + z / 2) as f32, (sy + z / 2) as f32, 1.5 * u, 0.4)); } } } } }
+        crate::train_view::beams(g, ui, &mut lights);
         cv.night(dark, &lights);
     }
+    crate::train_view::above(cv, sp, g, ui);
     // What each machine makes, and what is wrong with it.
     for e in &list {
         let q = &p.ents[e.p as usize];
@@ -244,6 +248,8 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     }
     crate::robot_view::ground(cv, g, ui);
     crate::remote::fog(cv, g, ui);
+    // Trains are seen everywhere.
+    if ui.afar() { for k in crate::train_view::cars(sp, g, ui) { let q = ui.to_world(g, (k.2, k.3)); if !g.s.world.in_sight(q.0.div_euclid(T), q.1.div_euclid(T)) { cv.blit(&k.1 .0, k.2, k.3); } } }
     crate::overlay::plans(cv, sp, g, ui);
     combat_view::above(cv, sp, g, ui);
     crate::vehicle_view::over(cv, sp, g, ui);
@@ -279,6 +285,8 @@ fn world(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         // Right after building, the pointer still rests on what was built: that needs no words.
         let just_built = w.at(x, y).map_or(false, |o| o.p == e && (o.x, o.y) == (x, y));
         if let (Some(why), false) = (g.problem_text(), just_built) { let tw = cv.text_width(&why, 12, true); let up = if q.kind == Kind::Inserter && dir % 2 == 0 { q.range * z } else { 0 }; let (wx, wy) = ((sx + gw * z / 2 - tw / 2).max(8), (sy - up - 24).max(6)); cv.rect(wx - 5, wy - 2, tw + 10, 20, [18, 22, 26, 215]); cv.text(wx, wy, &why, 12, true, rgb(0xff9a8c)); }
+    } else if over_world && g.track_in_hand().is_some() { crate::train_view::hand(cv, sp, g, ui);
+    } else if over_world && g.car_in_hand().is_some() { crate::train_view::hand_car(cv, sp, g, ui);
     } else if let (Some(i), true) = (g.paver(), over_world) {
         let (x, y, n) = g.brush();
         let bad = g.paving_problem();
@@ -378,6 +386,7 @@ fn minimap(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     cv.rect(x - 3, y - 3, n + 6, n + 6, EDGE);
     let v = &sp.small_map.as_ref().unwrap().1;
     for j in 0..n { for i in 0..n { cv.dot(x + i, y + j, v[(j * n + i) as usize]); } }
+    { let was = cv.clip; cv.clip = (x, y, x + n, y + n); let (ox, oy) = (px * T, py * T); crate::train_view::on_map(cv, g, &|a, b| (x + n / 2 + ui.small_pixels((a - ox).div_euclid(T)), y + n / 2 + ui.small_pixels((b - oy).div_euclid(T))), 1, false, None); cv.clip = was; }
     for (t, c, s) in combat_view::dots(g).into_iter().chain(crate::alerts::dots(g, None)) { let at = (ui.small_pixels(t.0 - px) + n / 2, ui.small_pixels(t.1 - py) + n / 2); let (i, j) = (at.0.clamp(0, n - 1), at.1.clamp(0, n - 1)); if s < 7 && (i, j) != at { continue; } cv.rect((x + i - s / 2).max(x), (y + j - s / 2).max(y), s, s, c); }
     cv.rect(x + n / 2 - 2, y + n / 2 - 2, 5, 5, EDGE);
     cv.rect(x + n / 2 - 1, y + n / 2 - 1, 3, 3, rgb(0xffffff));
@@ -386,6 +395,7 @@ pub fn map_tile(g: &Game, ui: &Ui, m: (i32, i32)) -> (i32, i32) { let q = ui.to_
 fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     for y in 0..ui.h { let mut last = ((i32::MIN, 0), rgb(0)); for x in 0..ui.w { let t = map_tile(g, ui, (x, y)); if t != last.0 { last = (t, map_color(g, t.0, t.1)); } cv.dot(x, y, last.1); } }
     crate::robot_view::map(cv, g, ui);
+    { let z = ui.map_zoom; crate::train_view::on_map(cv, g, &|x, y| ui.to_screen(g, x, y), z, z >= 2, g.helm().and_then(|c| g.car_at(c)).map(|x| x.0.id)); }
     crate::ordnance_view::map(cv, g, ui);
     crate::vehicle_view::map(cv, g, ui);
     let z = ui.map_zoom;

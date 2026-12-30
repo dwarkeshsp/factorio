@@ -43,7 +43,7 @@ impl Game {
         for row in self.arms.gates.clone() {
             let ents: Vec<&Ent> = row.iter().filter_map(|i| self.s.world.get(*i)).collect();
             // Those standing close hold it open; those coming towards it get it opened in time, sooner the faster they are.
-            let open = ents.iter().any(|e| who.iter().any(|(at, v)| {
+            let open = ents.iter().any(|e| self.yard.gates.contains(&e.id) || who.iter().any(|(at, v)| {
                 let m = (e.x * T + T / 2, e.y * T + T / 2);
                 let d = dist(*at, m);
                 let speed = isqrt((v.0 as i64).pow(2) + (v.1 as i64).pow(2));
@@ -57,7 +57,7 @@ impl Game {
             let t2 = |e: &Ent| ((e.x, e.y), e.id);
             let spots: Vec<((i32, i32), u32)> = ents.iter().map(|e| t2(e)).collect();
             // It never shuts on anyone standing in it.
-            let busy = |g: &Game| spots.iter().any(|((x, y), _)| who.iter().any(|(a, _)| (a.0 - x * T - T / 2).abs() < T && (a.1 - y * T - T / 2).abs() < T) || g.s.combat.units.iter().any(|u| (u.x - x * T - T / 2).abs() < T * 3 / 4 && (u.y - y * T - T / 2).abs() < T * 3 / 4));
+            let busy = |g: &Game| ids.iter().any(|i| g.yard.gates.contains(i)) || spots.iter().any(|((x, y), _)| who.iter().any(|(a, _)| (a.0 - x * T - T / 2).abs() < T && (a.1 - y * T - T / 2).abs() < T) || g.s.combat.units.iter().any(|u| (u.x - x * T - T / 2).abs() < T * 3 / 4 && (u.y - y * T - T / 2).abs() < T * 3 / 4));
             let now = ents.first().map_or(0, |e| e.phase);
             let next = if open { (now + 1).min(OPEN) } else if now > 0 && busy(self) { now } else { (now - 1).max(0) };
             if next != now || ents.iter().any(|e| e.phase != next) { for (_, id) in &spots { let e = self.s.world.get_mut(*id).unwrap(); e.phase = next; e.active = held; } }

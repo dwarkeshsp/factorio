@@ -150,7 +150,7 @@ impl Game {
     /// The vehicle that answers to the keys, whether the character sits in it or not.
     pub fn driven(&self) -> Option<u32> { self.s.garage.pilot.or(self.s.garage.riding) }
     /// What the screen is centred on.
-    pub fn eye(&self) -> (i32, i32) { self.s.garage.pilot.and_then(|id| self.car(id)).map_or((self.s.player.x, self.s.player.y), |c| c.at()) }
+    pub fn eye(&self) -> (i32, i32) { if let Some(s) = self.s.trains.pilot.and_then(|id| self.spot_of(id)) { return (s.x, s.y); } self.s.garage.pilot.and_then(|id| self.car(id)).map_or((self.s.player.x, self.s.player.y), |c| c.at()) }
     /// How far a point is from a vehicle's side.
     pub fn car_gap(&self, c: &Car, x: i32, y: i32) -> i32 {
         let (u, (hw, hl)) = (way(c.heading), self.make(c.item).unwrap().half());
@@ -244,9 +244,16 @@ impl Game {
         for c in &mut g.cars { c.goals.retain(|o| *o != Goal::Car(id)); }
     }
     /// Enter: into the nearest vehicle, out of the one the character is in, or back from the remote.
+    pub fn get_in(&mut self) {
+        let (x, y) = (self.s.player.x, self.s.player.y);
+        let car = self.s.garage.cars.iter().map(|c| self.car_gap(c, x, y)).min().filter(|d| *d <= 3 * T);
+        let coach = self.coach_gap(x, y).filter(|d| *d <= 3 * T);
+        let on_foot = self.driven().is_none() && self.s.garage.riding.is_none();
+        if self.s.player.down.is_none() && self.s.garage.pilot.is_none() && self.s.trains.pilot.is_none() && (self.riding() || on_foot && coach.map_or(false, |d| car.map_or(true, |c| d < c))) { self.board(); } else { self.enter(); }
+    }
     pub fn enter(&mut self) {
         if self.s.player.down.is_some() { return; }
-        if self.s.garage.pilot.take().is_some() { return; }
+        if self.s.garage.pilot.take().is_some() || self.s.trains.pilot.take().is_some() { return; }
         if self.s.garage.riding.is_some() { self.get_out(false); return; }
         let (x, y) = (self.s.player.x, self.s.player.y);
         let near = self.s.garage.cars.iter().map(|c| (self.car_gap(c, x, y), c.id)).filter(|k| k.0 <= 3 * T).min();
@@ -359,6 +366,8 @@ impl Game {
             let (w, q) = (way(o.heading), self.make(o.item).unwrap().half());
             if (-2..=2).any(|a| (-1..=1).any(|b| { let (l, s) = (q.1 * a / 2, q.0 * b); meet(u, half, ((o.x - x) as i64 + (w.0 * l - w.1 * s) / F, (o.y - y) as i64 + (w.1 * l + w.0 * s) / F), (20, 20)) })) { v.push(Hit::Car(o.id)); }
         } }
+        // Locomotives and wagons.
+        if self.yard.spots.values().flatten().any(|s| (s.x - x).abs() < 6 * T && (s.y - y).abs() < 6 * T && (-4..=4).any(|a| (-1..=1).any(|b| { let (l, k) = (a * crate::trains::HALF as i64 * T as i64 / 4, b * T as i64 * 3 / 4); meet(u, half, ((s.x - x) as i64 + (s.dir.0 as i64 * l - s.dir.1 as i64 * k) / F, (s.y - y) as i64 + (s.dir.1 as i64 * l + s.dir.0 as i64 * k) / F), (60, 60)) }))) && !v.contains(&Hit::Wall) { v.push(Hit::Wall); }
         for k in &self.s.combat.units { if k.health > 0 && (k.x - x).abs() < r + 2 * T && (k.y - y).abs() < r + 2 * T { let s = (self.p.combat.units[k.kind as usize].scale * T / 260) as i64; if meet(u, half, ((k.x - x) as i64, (k.y - y) as i64), (s, s)) { v.push(Hit::Unit(k.id)); } } }
         v
     }

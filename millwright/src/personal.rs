@@ -333,6 +333,7 @@ impl Ui {
             g.edit_sections(who, |l| if let Some(s) = l.get_mut(k) { if s.name != name { s.name = name; if let Some(a) = known { s.asks = a; } } });
             self.search.clear();
         }
-        self.field = None; self.all = false;
+        let was = self.field.take(); self.all = false;
+        if let Some(Field::Rail(b)) = was { self.rail_typed(g, b, false); }
     }
 }
