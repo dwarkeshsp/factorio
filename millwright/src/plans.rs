@@ -26,7 +26,7 @@ pub struct Deed { pub name: String, pub steps: Vec<Step> }
 
 /// What the pointer carries when it is not an item.
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Tool { #[default] None, Copy, Cut, Paste, NewPrint, Print(usize), Decon, Upgrade, Ghost(Id) }
+pub enum Tool { #[default] None, Copy, Cut, Paste, NewPrint, Print(usize), Decon, Upgrade, Ghost(Id), /** The remote for the artillery. */ Artillery }
 impl Tool { pub fn selects(&self) -> bool { matches!(self, Tool::Copy | Tool::Cut | Tool::NewPrint | Tool::Decon | Tool::Upgrade) } }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -50,7 +50,7 @@ pub struct Plans {
 pub enum Fit { Free, Same, Swap, Turn, Wild, Blocked }
 
 /// Does it matter which way this faces?
-pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Pad | Kind::Wall | Kind::Turret | Kind::Laser | Kind::Radar | Kind::Roboport | Kind::Tree | Kind::Rock) }
+pub fn turns(k: Kind) -> bool { !matches!(k, Kind::Chest | Kind::Pole | Kind::Pipe | Kind::Furnace | Kind::Lab | Kind::Solar | Kind::Accumulator | Kind::Lamp | Kind::Beacon | Kind::Silo | Kind::Pad | Kind::Wall | Kind::Turret | Kind::Laser | Kind::Mine | Kind::Artillery | Kind::Radar | Kind::Roboport | Kind::Tree | Kind::Rock) }
 /// The same for a planned thing: an ordinary assembling machine has a front only when its recipe needs pipes.
 fn faces(p: &Protos, g: &Ghost) -> bool { let k = p.ents[g.p as usize].kind; turns(k) && !(k == Kind::Assembler && crate::player::layout_free(p, g.p) && !g.set.recipe.map_or(false, |r| p.recipes[r as usize].has_fluid())) }
 fn tile(x: i32, y: i32) -> u32 { (y * SIZE + x) as u32 }

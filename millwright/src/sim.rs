@@ -59,7 +59,7 @@ const ADDED: [&str; 11] = ["shotgun_damage_pct", "cannon_damage_pct", "shotgun_s
 
 enum SlotAt { Slot(usize), Fuel }
 
-pub struct Game { pub p: Rc<Protos>, pub s: State, pub layout: Layout, pub messages: Vec<(String, u64)>, /** Things worth knowing that stay on the screen for a minute, and what the player has gained in the last seconds. */ pub news: Vec<(String, u64)>, pub gains: Vec<(Id, u32, u64)>, pub search: crate::creatures::Search, /** Turrets and radars, and the world version the list was made for. */ pub guns: (u64, Vec<u32>) }
+pub struct Game { pub p: Rc<Protos>, pub s: State, pub layout: Layout, pub messages: Vec<(String, u64)>, /** Things worth knowing that stay on the screen for a minute, and what the player has gained in the last seconds. */ pub news: Vec<(String, u64)>, pub gains: Vec<(Id, u32, u64)>, pub search: crate::creatures::Search, /** Turrets and radars, and the world version the list was made for. */ pub guns: (u64, Vec<u32>), pub arms: crate::ordnance::Arms }
 
 impl Game {
     pub fn new(p: Protos, seed: u64) -> Game {
@@ -70,11 +70,11 @@ impl Game {
         let stats = Stats { machine_made: vec![0; n], machine_used: vec![0; n], hand_made: vec![0; n], hand_mined: vec![0; n], science_used: vec![0; n], ..Default::default() };
         let research = Research { done: vec![false; p.techs.len()], progress: vec![0; p.techs.len()], current: None, enabled: p.recipes.iter().map(|r| r.enabled).collect(), lab_speed_pct: 100, hand: 0, bulk_hand: 0, drill_productivity_pct: 0, levels: vec![0; p.techs.len()], bonus: Default::default() };
         let combat = crate::combat::Combat::new(&p, &world);
-        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, dark: (0, 0), robots: Default::default() }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default() };
+        let mut g = Game { p, s: State { world, player, stats, research, power: vec![], combat, dark: (0, 0), robots: Default::default() }, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default() };
         g.load_up();
         g
     }
-    pub fn from_state(p: Protos, mut s: State) -> Game { catch_up(&p, &mut s); Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default() } }
+    pub fn from_state(p: Protos, mut s: State) -> Game { catch_up(&p, &mut s); Game { p: Rc::new(p), s, layout: Layout::default(), messages: vec![], news: vec![], gains: vec![], search: Default::default(), guns: Default::default(), arms: Default::default() } }
     /// Say something that should not be missed.
     pub fn tell(&mut self, m: impl Into<String>) { let t = self.s.world.tick; let m = m.into(); self.news.retain(|x| x.0 != m && t - x.1 < 3600); self.news.push((m.clone(), t)); self.say(m); }
     /// Something new in the inventory, made or mined by hand.
@@ -159,7 +159,8 @@ impl Game {
                 (q.kind == Kind::Silo && p.items[item as usize].id == "satellite").then_some((SlotAt::Slot(r.solid.len()), 1))
             }
             Kind::Lab => { let i = p.packs.iter().position(|x| *x == item)?; let t = self.s.research.current.map_or(600, |t| p.techs[t].unit_ticks); Some((SlotAt::Slot(i), crafts(t * 100 / self.s.research.lab_speed_pct))) }
-            Kind::Turret => p.combat.ammo_of[item as usize].map_or(false, |a| !a.shell).then_some((SlotAt::Slot(0), p.combat.turret.magazines)),
+            Kind::Turret => p.combat.ammo_of[item as usize].map_or(false, |a| a.fits == crate::combat::Fits::Bullet).then_some((SlotAt::Slot(0), p.combat.turret.magazines)),
+            Kind::Artillery => (Some(item) == p.combat.shell_item).then_some((SlotAt::Slot(0), p.combat.artillery.holds)),
             Kind::Drill | Kind::Boiler | Kind::Inserter => (q.burner && fuel).then_some((SlotAt::Fuel, 5)),
             _ => None,
         }

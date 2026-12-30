@@ -1084,10 +1084,98 @@
     "shots": 10
    },
    "shotgun-shell": {
+    "fits": "shell",
     "damage": 8,
     "shots": 10,
-    "pellets": 12,
-    "shell": true
+    "pellets": 12
+   },
+   "piercing-shotgun-shell": {
+    "fits": "shell",
+    "damage": 12,
+    "shots": 10,
+    "pellets": 18
+   },
+   "rocket": {
+    "fits": "rocket",
+    "hit": {
+     "explosion": 200
+    },
+    "shots": 1
+   },
+   "explosive-rocket": {
+    "fits": "rocket",
+    "hit": {
+     "explosion": 50
+    },
+    "area": {
+     "explosion": 100
+    },
+    "radius_x100": 650,
+    "shots": 1
+   },
+   "atomic-bomb": {
+    "fits": "rocket",
+    "hit": {
+     "explosion": 400
+    },
+    "range_pct": 150,
+    "rate_pct": 10,
+    "nuke": true,
+    "shots": 1
+   },
+   "flamethrower-ammo": {
+    "fits": "flame",
+    "hit": {
+     "fire": 2
+    },
+    "shots": 100
+   },
+   "cannon-shell": {
+    "fits": "cannon",
+    "damage": 1000,
+    "hit": {
+     "explosion": 100
+    },
+    "pierce": 1000,
+    "shots": 1
+   },
+   "explosive-cannon-shell": {
+    "fits": "cannon",
+    "damage": 180,
+    "area": {
+     "explosion": 300
+    },
+    "radius_x100": 400,
+    "pierce": 100,
+    "shots": 1
+   },
+   "uranium-cannon-shell": {
+    "fits": "cannon",
+    "damage": 2000,
+    "hit": {
+     "explosion": 200
+    },
+    "pierce": 2200,
+    "shots": 1
+   },
+   "explosive-uranium-cannon-shell": {
+    "fits": "cannon",
+    "damage": 350,
+    "area": {
+     "explosion": 315
+    },
+    "radius_x100": 425,
+    "pierce": 150,
+    "shots": 1
+   },
+   "artillery-shell": {
+    "fits": "artillery",
+    "area": {
+     "physical": 1000,
+     "explosion": 1000
+    },
+    "radius_x100": 400,
+    "shots": 1
    }
   },
   "guns": {
@@ -1100,10 +1188,185 @@
     "per_second": 10
    },
    "shotgun": {
+    "fits": "shell",
+    "range": 15,
+    "per_second": 1.5
+   },
+   "combat-shotgun": {
+    "fits": "shell",
+    "range": 15,
+    "per_second": 2,
+    "damage_pct": 150
+   },
+   "rocket-launcher": {
+    "fits": "rocket",
+    "range": 36,
+    "per_second": 1
+   },
+   "flamethrower": {
+    "fits": "flame",
+    "range": 15,
+    "per_second": 60
+   },
+   "vehicle-machine-gun": {
+    "range": 20,
+    "per_second": 15
+   },
+   "tank-cannon": {
+    "fits": "cannon",
+    "range": 30,
+    "per_second": 0.667
+   },
+   "tank-flamethrower": {
+    "fits": "flame",
+    "range": 9,
+    "per_second": 67.5
+   },
+   "spidertron-rocket-launcher": {
+    "fits": "rocket",
+    "range": 36,
+    "per_second": 1
+   }
+  },
+  "capsules": {
+   "grenade": {
+    "range": 15,
+    "per_second": 2,
+    "radius_x100": 650,
+    "area": {
+     "explosion": 35
+    }
+   },
+   "cluster-grenade": {
+    "range": 20,
+    "per_second": 2,
+    "radius_x100": 1100,
+    "splits": 7,
+    "into": "grenade"
+   },
+   "poison-capsule": {
+    "range": 25,
+    "per_second": 2,
+    "radius_x100": 1100,
+    "cloud": {
+     "poison": 8
+    },
+    "every": 30,
+    "ticks": 1200
+   },
+   "slowdown-capsule": {
+    "range": 25,
+    "per_second": 2,
+    "radius_x100": 900,
+    "slow_pct": 25,
+    "ticks": 1800
+   },
+   "defender-capsule": {
+    "range": 20,
+    "per_second": 4,
+    "helper": "defender",
+    "helpers": 1
+   },
+   "distractor-capsule": {
+    "range": 25,
+    "per_second": 2,
+    "helper": "distractor",
+    "helpers": 3
+   },
+   "destroyer-capsule": {
+    "range": 25,
+    "per_second": 2,
+    "helper": "destroyer",
+    "helpers": 5
+   },
+   "cliff-explosives": {
+    "range": 10,
+    "per_second": 2,
+    "radius_x100": 150,
+    "cliffs": true
+   }
+  },
+  "helpers": [
+   {
+    "id": "defender",
+    "name": "Defender",
+    "health": 60,
+    "resist": {
+     "acid": [
+      0,
+      80
+     ],
+     "fire": [
+      0,
+      95
+     ]
+    },
+    "ticks": 2700,
+    "damage": 8,
+    "harm": "physical",
+    "range": 15,
+    "per_second": 3,
+    "follows": true
+   },
+   {
+    "id": "distractor",
+    "name": "Distractor",
+    "health": 180,
+    "resist": {
+     "acid": [
+      0,
+      85
+     ],
+     "fire": [
+      0,
+      95
+     ]
+    },
+    "ticks": 5400,
+    "damage": 5,
+    "harm": "laser",
     "range": 15,
     "per_second": 1.5,
-    "shell": true
+    "follows": false
+   },
+   {
+    "id": "destroyer",
+    "name": "Destroyer",
+    "health": 60,
+    "resist": {
+     "acid": [
+      0,
+      90
+     ],
+     "fire": [
+      0,
+      95
+     ]
+    },
+    "ticks": 7200,
+    "damage": 20,
+    "harm": "electric",
+    "range": 20,
+    "per_second": 3,
+    "follows": true
    }
+  ],
+  "mine": {
+   "arms": 120,
+   "reach_x100": 250,
+   "radius_x100": 600,
+   "area": {
+    "explosion": 250
+   },
+   "stun": 180
+  },
+  "artillery": {
+   "range": 224,
+   "far": 560,
+   "near": 32,
+   "per_second": 0.3,
+   "holds": 15,
+   "flare": 3600
   },
   "turret": {
    "range": 18,
@@ -1145,6 +1408,60 @@
     "fire": [
      0,
      30
+    ]
+   },
+   "modular-armor": {
+    "physical": [
+     6,
+     30
+    ],
+    "acid": [
+     0,
+     50
+    ],
+    "explosion": [
+     30,
+     35
+    ],
+    "fire": [
+     0,
+     40
+    ]
+   },
+   "power-armor": {
+    "physical": [
+     8,
+     30
+    ],
+    "acid": [
+     0,
+     60
+    ],
+    "explosion": [
+     40,
+     40
+    ],
+    "fire": [
+     0,
+     60
+    ]
+   },
+   "power-armor-mk2": {
+    "physical": [
+     10,
+     40
+    ],
+    "acid": [
+     0,
+     70
+    ],
+    "explosion": [
+     60,
+     50
+    ],
+    "fire": [
+     0,
+     70
     ]
    }
   },

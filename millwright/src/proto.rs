@@ -79,7 +79,7 @@ pub enum Kind { Belt, Underground, Splitter, Inserter, Chest, Pole, Pipe, PipeGr
     TrainStop, Signal, ChainSignal, Combinator, Switch, Speaker, Panel, Reactor, HeatPipe, Exchanger, Turbine, Gate, Mine, Artillery, Cliff }
 impl Kind {
     /// Shoots at enemies by itself.
-    pub fn guard(&self) -> bool { matches!(self, Kind::Turret | Kind::Laser | Kind::Flame) }
+    pub fn guard(&self) -> bool { matches!(self, Kind::Turret | Kind::Laser | Kind::Flame | Kind::Artillery) }
     pub fn wild(&self) -> bool { matches!(self, Kind::Tree | Kind::Rock | Kind::Nest | Kind::Worm | Kind::Cliff) } }
 pub struct EntP {
     pub id: String, pub name: String, pub kind: Kind, pub w: i32, pub h: i32, pub mine_ticks: i64, pub speed: i32, pub range: i32, pub cycle: i32,
