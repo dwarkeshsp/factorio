@@ -53,3 +53,9 @@ fn new_buttons_do_their_work() {
         match g { Glyph::Logi => assert_ne!(s.g.s.player.logi.on, on), Glyph::Import => assert_eq!(s.ui.open, Open::Strings), _ => assert!(s.ui.open == Open::Library && s.g.s.player.plans.shelf.len() == books + 1) }
     }
 }
+#[test]
+fn the_list_of_controls_fits_on_its_three_pages() {
+    let mut s = field();
+    s.ui.show(Open::Help);
+    for k in 0..3 { s.ui.more.help = k; show(&mut s, &format!("help{k}")); for e in s.ui.scene(&s.g) { if let Elem::Label { x, y, text, .. } = e { if y > 60 && y < 630 && x == 516 { assert!(text.len() < 95, "{text}"); } } } }
+}
