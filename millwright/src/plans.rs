@@ -49,7 +49,7 @@ pub struct Deed { pub name: String, pub steps: Vec<Step> }
 
 /// What the pointer carries when it is not an item.
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Tool { #[default] None, Copy, Cut, Paste, NewPrint, /** A sheet of the library, by its number: a blueprint, a planner or a book. */ Print(usize), Decon, Upgrade, Ghost(Id), Wire(crate::circuits::Hue), /** The upgrade planner backwards. */ Downgrade, /** The remote for the artillery. */ Artillery }
+pub enum Tool { #[default] None, Copy, Cut, Paste, NewPrint, /** A sheet of the library, by its number: a blueprint, a planner or a book. */ Print(usize), Decon, Upgrade, Ghost(Id), Wire(crate::circuits::Hue), /** The upgrade planner backwards. */ Downgrade, /** The remote for the artillery. */ Artillery, /** The remote for spidertrons. */ Spider, /** The one for discharge defenses. */ Zap }
 impl Tool { pub fn selects(&self) -> bool { matches!(self, Tool::Copy | Tool::Cut | Tool::NewPrint | Tool::Decon | Tool::Upgrade) } }
 
 #[derive(Clone, Default, Serialize, Deserialize)]

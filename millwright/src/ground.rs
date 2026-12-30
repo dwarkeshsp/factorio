@@ -25,6 +25,8 @@ fn wants(s: u64, x: f32, y: f32) -> [f32; 4] {
     let near = |c: f32, w: f32| 1.0 - ((wet - c) / w).abs();
     [if wet > 0.6 { 1.0 } else { near(0.6, 0.12) }, near(0.48, 0.12), if wet < 0.37 { 1.0 } else { near(0.37, 0.12) } - (sand - 0.55).max(0.0) * 4.0, (sand - 0.5) * 3.2 + (0.5 - wet) * 1.5]
 }
+/// What a tile is made of: 0 grass, 1 dry grass, 2 dirt, 3 sand.
+pub fn surface(s: u64, x: i32, y: i32) -> usize { let w = wants(s, x as f32 + 0.5, y as f32 + 0.5); (0..4).fold(0, |b, k| if w[k] > w[b] { k } else { b }) }
 pub fn ore_level(n: u32) -> u8 { if n > 500 { 3 } else if n > 180 { 2 } else if n > 50 { 1 } else { 0 } }
 
 fn over(d: &mut Sprite, s: &Sprite, x: i32, y: i32) {

@@ -47,7 +47,7 @@ pub fn ground(cv: &mut Canvas, g: &Game, ui: &Ui) {
 pub fn flying(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let (p, z, t) = (&*g.p, ui.scale(), g.s.world.tick);
     // Robots on the same errand would hide each other, so each flies a little to one side.
-    let mut list: Vec<_> = g.s.robots.list.iter().filter_map(|r| { let k = if r.charge.map_or(false, |c| c.1.is_some()) { 0 } else { hash(7, r.id as i32, 0) as i32 }; let (x, y) = ui.to_screen(g, r.x / (F / T) + (k & 127) - 63, r.y / (F / T) + (k >> 8 & 127) - 63); (x > -2 * z && y > -3 * z && x < ui.w + 2 * z && y < ui.h + 4 * z).then_some((y, x, r)) }).collect();
+    let mut list: Vec<_> = g.s.robots.list.iter().chain(&g.s.garage.squad).filter_map(|r| { let k = if r.charge.map_or(false, |c| c.1.is_some()) { 0 } else { hash(7, r.id as i32, 0) as i32 }; let (x, y) = ui.to_screen(g, r.x / (F / T) + (k & 127) - 63, r.y / (F / T) + (k >> 8 & 127) - 63); (x > -2 * z && y > -3 * z && x < ui.w + 2 * z && y < ui.h + 4 * z).then_some((y, x, r)) }).collect();
     list.sort_by_key(|l| (l.0, l.2.id));
     let u = z as f32;
     for (y, x, _) in &list { cv.disc_shade(*x as f32 + 0.9 * u, *y as f32 + 0.32 * u, 0.26 * u, 85); }
@@ -66,7 +66,7 @@ pub fn flying(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
             for (w, c) in [(0.3, rgb(0x1d1c1a)), (0.23, c)] { cv.line(x as f32, cy - 0.02 * u, x as f32 + 0.01, cy, w * u, c); }
         }
         // Mending throws sparks on the building below.
-        if matches!(r.job, Job::Work(crate::robots::Task::Mend(_))) && r.used > 0 && t / 4 % 2 == 0 { let k = hash(t / 4, r.id as i32, 0); cv.line(x as f32, cy + 0.2 * u, x as f32 + ((k % 9) as f32 - 4.0) * 0.08 * u, y as f32 - (k / 9 % 5) as f32 * 0.08 * u, (0.05 * u).max(1.0), [255, 214, 110, 230]); }
+        if matches!(r.job, Job::Work(crate::robots::Task::Mend(_))) && (r.used > 0 || r.home == 0) && t / 4 % 2 == 0 { let k = hash(t / 4, r.id as i32, 0); cv.line(x as f32, cy + 0.2 * u, x as f32 + ((k % 9) as f32 - 4.0) * 0.08 * u, y as f32 - (k / 9 % 5) as f32 * 0.08 * u, (0.05 * u).max(1.0), [255, 214, 110, 230]); }
     }
 }
 

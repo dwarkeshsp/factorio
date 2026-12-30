@@ -25,7 +25,7 @@ pub fn about(g: &Game, item: Id) -> Vec<String> {
         if a.pierce > 0 { v.push(format!("Flies on through what it kills, up to {} damage", a.pierce / 1000)); }
         if a.nuke { v.push("Lays waste to everything within 35 tiles, yourself included".into()); }
         if a.fits == Fits::Flame { let f = &p.combat.flame; v.push(format!("Sets fire to what it touches: {} damage a second", f.burn * pct / 100_000)); }
-        v.push(match a.fits { Fits::Bullet => "For pistols, submachine guns, gun turrets and vehicles", Fits::Shell => "For shotguns", Fits::Rocket => "For rocket launchers", Fits::Flame => "For flamethrowers", Fits::Cannon => "For tanks", Fits::Artillery => return v }.into());
+        v.push(match a.fits { Fits::Bullet => "For pistols, submachine guns, gun turrets and vehicles", Fits::Shell => "For shotguns", Fits::Rocket => "For rocket launchers", Fits::Flame => "For flamethrowers and tanks", Fits::Cannon => "For tanks", Fits::Artillery => return v }.into());
     }
     if let Some(q) = p.combat.gun_of[item as usize] {
         v.push(format!("Range {}, {} shots a second", q.range, tenths(q.per_second * (100 + g.power(q.fits).1) / 100)));

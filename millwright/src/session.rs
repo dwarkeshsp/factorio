@@ -77,10 +77,10 @@ impl Session {
         serde_json::to_string(&Save { rules: self.rules.clone(), state: self.g.s.clone(), ui: self.ui.clone(), shifts: self.shifts.clone(), score: self.score.clone(), start: self.start }).unwrap()
     }
     pub fn load(text: &str) -> Result<Session, String> {
-        let s: Save = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let mut s: Save = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let (mut p, mut rules) = (Protos::parse(&s.rules)?, s.rules);
         // A normal game saved before the rules grew goes on under the rules of today: what was there has kept its place in the lists.
-        if p.name == "base" { let now = Protos::base(); if now.items.len() > p.items.len() && p.items.iter().zip(&now.items).all(|(a, b)| a.id == b.id) && p.ents.iter().zip(&now.ents).all(|(a, b)| a.id == b.id) && p.recipes.iter().zip(&now.recipes).all(|(a, b)| a.id == b.id) && p.techs.iter().zip(&now.techs).all(|(a, b)| a.id == b.id) { p = now; rules = include_str!("../data/base.json").to_string(); } }
+        if p.name == "base" { let now = Protos::base(); if now.raw_items > p.raw_items && p.items[..p.raw_items].iter().zip(&now.items).all(|(a, b)| a.id == b.id) && p.ents.iter().zip(&now.ents).all(|(a, b)| a.id == b.id) && p.recipes.iter().zip(&now.recipes).all(|(a, b)| a.id == b.id) && p.techs.iter().zip(&now.techs).all(|(a, b)| a.id == b.id) { crate::equipment::move_kept(&mut s.state, p.raw_items, now.raw_items as i64 - p.raw_items as i64); p = now; rules = include_str!("../data/base.json").to_string(); } }
         Ok(Session { g: Game::from_state(p, s.state), ui: s.ui, cv: Canvas::new(W, H), sp: Sprites::default(), rules, shifts: s.shifts, score: s.score, start: s.start })
     }
     /// What a harness records and a player never sees.

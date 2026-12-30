@@ -29,7 +29,7 @@ fn milli<'de, D: serde::Deserializer<'de>>(d: D) -> Result<i64, D::Error> { Ok((
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Harm { #[serde(alias = "physical")] Physical, #[serde(alias = "explosion")] Explosion, #[serde(alias = "acid")] Acid, #[serde(alias = "fire")] Fire, #[serde(alias = "laser")] Laser, #[serde(alias = "impact")] Impact, #[serde(alias = "electric")] Electric, #[serde(alias = "poison")] Poison }
 /// What is taken off each kind of harm: a flat amount in thousandths, then a percentage.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Debug)]
 pub struct Resist(pub [(i64, i64); 8]);
 impl<'de> Deserialize<'de> for Resist {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Resist, D::Error> {

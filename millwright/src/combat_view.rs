@@ -215,7 +215,7 @@ pub fn map_color(k: Kind) -> Option<C> { Some(match k { Kind::Nest | Kind::Worm 
 /// Creatures in sight of the player or a radar, bodies with things in them, and flashing alarms, as (tile, colour, size).
 pub fn dots(g: &Game) -> Vec<((i32, i32), C, i32)> {
     let (px, py) = g.s.player.tile();
-    let mut v = vec![];
+    let mut v = crate::vehicle_view::dots(g);
     let radars: Vec<(i32, i32)> = g.guns.1.iter().filter_map(|i| g.s.world.get(*i)).filter(|e| g.p.ents[e.p as usize].kind == Kind::Radar && e.status == Status::Working).map(|e| (e.x, e.y)).collect();
     for u in &g.s.combat.units { let (x, y) = (u.x / T, u.y / T); let near = |a: i32, b: i32, d: i32| (a - x).abs() < d && (b - y).abs() < d; if g.s.world.is_charted(x, y) && (near(px, py, 80) || radars.iter().any(|r| near(r.0, r.1, 112))) { v.push(((x, y), rgb(0xff5a48), 2)); } }
     for c in &g.s.combat.corpses { v.push(((c.x / T, c.y / T), rgb(0xffffff), 5)); }
@@ -230,15 +230,15 @@ pub fn scene(g: &Game, ui: &Ui, v: &mut Vec<Elem>) {
     // To the right of the quickbars and the shortcut bar.
     let (x, y) = (ui.w / 2 + 10 * (S + 2) + 32, ui.h - 2 * (S + 2) - 6);
     v.push(Elem::Area { r: R::new(x - 6, y - 6, 4 * (S + 2) + 14, 2 * (S + 2) + 12), act: Act::Rack });
-    v.push(Elem::Slot { r: R::new(x + 3 * (S + 2) + 4, y + (S + 2) / 2, S, S), item: pl.armor.get(), n: 0, act: Act::Armor, dim: false, mark: false });
-    for i in 0..3 {
+    let driving = crate::vehicle_view::rack(g, x, y, v);
+    if !driving { v.push(Elem::Slot { r: R::new(x + 3 * (S + 2) + 4, y + (S + 2) / 2, S, S), item: pl.armor.get(), n: 0, act: Act::Armor, dim: false, mark: false }); }
+    for i in 0..if driving { 0 } else { 3 } {
         let r = |k: i32| R::new(x + i as i32 * (S + 2), y + k * (S + 2), S, S);
         v.push(Elem::Slot { r: r(0), item: pl.guns[i].get(), n: 0, act: Act::Gun(i), dim: false, mark: i == pl.gun && pl.guns[i].n > 0 });
         v.push(Elem::Slot { r: r(1), item: pl.ammo[i].get().or(pl.open_mag[i].get()), n: pl.ammo[i].n, act: Act::Ammo(i), dim: pl.ammo[i].n == 0, mark: false });
         if pl.open_mag[i].n > 0 { let most = g.p.combat.ammo_of[pl.open_mag[i].item as usize].map_or(10, |a| a.shots) as i32; v.push(Elem::Bar { r: R::new(r(1).x + 3, r(1).y + S - 5, S - 6, 3), k: pl.open_mag[i].n as i32 * 100 / most, c: rgb(0xe0b036) }); }
     }
-    let (now, most) = g.player_health();
-    if now < most { let k = (now * 100 / most) as i32; v.push(Elem::Bar { r: R::new(ui.w / 2 - 210, if pl.tool == crate::plans::Tool::None { y - 18 } else { y - 46 }, 420, 9), k, c: if k > 50 { rgb(0x4fc25a) } else if k > 25 { rgb(0xe0b036) } else { RED } }); }
+    crate::vehicle_view::bars(g, ui.w / 2 - 210, if pl.tool == crate::plans::Tool::None { y - 18 } else { y - 46 }, v);
     let t = g.s.world.tick;
     let mut row = 0;
     // Said once, for two minutes: from here on there will be attacks.
@@ -272,6 +272,7 @@ pub fn backs(cv: &mut Canvas, g: &Game, e: &Elem) {
 
 /// Lines for the hover panel: a creature or a body under the pointer.
 pub fn describe(g: &Game, x: i32, y: i32) -> Option<(String, Vec<(Option<Id>, String, C)>)> {
+    if let Some(d) = crate::vehicle_view::describe(g, x, y) { return Some(d); }
     let p = &g.p;
     if let Some(crate::weapons::Foe::Unit(id)) = g.foe_under(x, y) {
         let u = g.s.combat.unit(id)?; let q = &p.combat.units[u.kind as usize];

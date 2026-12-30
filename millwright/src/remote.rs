@@ -19,6 +19,7 @@ impl Game {
         let q = self.s.player.tile();
         let mut v = vec![(q.0, q.1, 96)];
         v.extend(self.guns.1.iter().filter_map(|i| self.s.world.get(*i)).filter(|e| self.p.ents[e.p as usize].kind == Kind::Radar && e.status == Status::Working).map(|e| (e.x + 1, e.y + 1, 112)));
+        v.extend(self.s.garage.cars.iter().map(|c| (c.x.div_euclid(T), c.y.div_euclid(T), 96)));
         v.extend(self.layout.robots.ports.iter().map(|o| (o.cx / 2, o.cy / 2, 48)));
         v
     }
@@ -31,7 +32,7 @@ pub fn seen(eyes: &[(i32, i32, i32)], x: i32, y: i32) -> bool {
 
 impl Ui {
     /// The point of the world in the middle of the screen.
-    pub fn centre(&self, g: &Game) -> (i32, i32) { self.more.far.unwrap_or((g.s.player.x, g.s.player.y)) }
+    pub fn centre(&self, g: &Game) -> (i32, i32) { self.more.far.unwrap_or_else(|| g.eye()) }
     /// Looking at a place from afar, on the map or close up.
     pub fn afar(&self) -> bool { self.more.far.is_some() }
     /// Can this be opened, set and turned: within reach, or from afar where it can be seen.

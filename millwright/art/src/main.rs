@@ -5,6 +5,7 @@ mod items;
 mod models;
 mod nuclear;
 mod solid;
+mod vehicles;
 mod weapons;
 use solid::*;
 use std::io::Write;
