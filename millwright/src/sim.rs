@@ -875,7 +875,9 @@ impl Game {
             if let Some(f) = self.pick_up(fx, fy, dir, &|g, i| g.p.items[i as usize].fuel_j > 0) { self.s.world.get_mut(id).unwrap().fuel = Stack::new(f, 1); return; }
             if self.s.world.get(id).unwrap().energy < q.power { self.s.world.get_mut(id).unwrap().status = Status::NoFuel; return; }
         }
-        let Some(i) = self.pick_up(fx, fy, dir, &|g, i| set.passes(i) && g.wants(tx, ty, i)) else { let e = self.s.world.get_mut(id).unwrap(); e.status = if on { Status::Idle } else { Status::NoPower }; e.active = false; return };
+        // What it would take is the same for every piece of one kind, and a belt mostly carries one or two kinds.
+        let seen = std::cell::Cell::new((Id::MAX, false));
+        let Some(i) = self.pick_up(fx, fy, dir, &|g, i| { if seen.get().0 != i { seen.set((i, set.passes(i) && g.wants(tx, ty, i))); } seen.get().1 }) else { let e = self.s.world.get_mut(id).unwrap(); e.status = if on { Status::Idle } else { Status::NoPower }; e.active = false; return };
         // From anything but a belt or the ground the hand fills in one go.
         let mut n = 1;
         if self.s.world.at(fx, fy).map_or(false, |e| !is_belt(p.ents[e.p as usize].kind)) { while n < most && self.pick_up(fx, fy, dir, &|_, k| k == i).is_some() { n += 1; } }
