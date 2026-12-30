@@ -31,6 +31,8 @@ pub enum Act {
     Bar(usize), SetBar(usize, usize), Do(Glyph), Tab(usize), Span(usize), Focus(Field), Choose(Id), Only(Id), AllLines, Take(usize), SaveDraft, DropDraft, UpgradeDraft, DraftIcon(usize), Rule(usize, bool), Filter(usize), Wild, Look(usize), Launch, Auto, Rack, Alarm, Armor, Gun(usize), Ammo(usize), TechBar(bool), ListBar(usize),
     /// Settings of the open machine: a filter slot, filter meaning, preferred side, chest limit, and hand size.
     Sieve(usize), Except(bool), Side(usize, i8), Limit, Hand(i8),
+    /// Empty the pipes the open thing is part of.
+    Flush,
     /// A chest's requests: a slot, more or fewer, and the two switches.
     Ask(usize), AskMore(i32), Buffers, Rid,
 }
@@ -120,6 +122,9 @@ pub const S: i32 = 40;
 /// Tabs of the crafting window, in order.
 pub const TABS: [(&str, &str); 5] = [("logistics", "Logistics"), ("production", "Production"), ("intermediate", "Products"), ("combat", "Combat"), ("fluid", "Fluids")];
 pub fn openable(k: Kind) -> bool { matches!(k, Kind::Chest | Kind::Pad | Kind::Furnace | Kind::Assembler | Kind::Lab | Kind::Boiler | Kind::Drill | Kind::Inserter | Kind::Engine | Kind::Tank | Kind::Pumpjack | Kind::Solar | Kind::Accumulator | Kind::Beacon | Kind::Silo | Kind::Mover | Kind::Radar | Kind::Splitter | Kind::Laser | Kind::Flame | Kind::Turret | Kind::Roboport) }
+
+/// Pipes and tanks: their window can empty them. With something to build in hand, a click on a pipe goes on building.
+pub fn holds_fluid(k: Kind) -> bool { matches!(k, Kind::Pipe | Kind::PipeGround | Kind::Tank) }
 
 impl Ui {
     pub fn new(w: i32, h: i32) -> Ui {
@@ -231,8 +236,8 @@ impl Ui {
         let lx = x + 14;
         c.push(Elem::Portrait { r: R::new(lx, y + 44, 104, 104), id });
         let on_belt = q.kind == Kind::Splitter;
-        c.push(Elem::Box { r: R::new(lx + 118, y + 49, 9, 9), c: if e.status.bad() || e.status == Status::Marked { BAD } else if on_belt || e.status == Status::Working || (q.kind == Kind::Tank && crate::layout::joined(&g.s.world, p, e, 0)) { GOOD } else { rgb(0xd9a52f) } });
-        let said = if on_belt { "Working".into() } else { g.status_text(e) };
+        c.push(Elem::Box { r: R::new(lx + 118, y + 49, 9, 9), c: if e.status.bad() || e.status == Status::Marked { BAD } else if on_belt || e.status == Status::Working || matches!(q.kind, Kind::Pipe | Kind::PipeGround) || (q.kind == Kind::Tank && crate::layout::joined(&g.s.world, p, e, 0)) { GOOD } else { rgb(0xd9a52f) } });
+        let said = if on_belt { "Working".into() } else if matches!(q.kind, Kind::Pipe | Kind::PipeGround) { "All the pipes joined here hold".into() } else { g.status_text(e) };
         let mut fy = y + 44;
         for t in crate::windows::wrap(&said, 36) { c.push(Elem::Label { x: lx + 134, y: fy, size: 13, bold: true, text: t, c: TEXT }); fy += 17; }
         fy += 7;
@@ -300,6 +305,13 @@ impl Ui {
             Kind::Turret => { rule(&mut c, &mut ly); label(&mut c, lx, ly + 12, "Ammunition"); slot(&mut c, lx + 90, ly, &e.slots[0], None, SlotRef::Slot(0)); ly += 54; }
             _ => {}
         }
+        if holds_fluid(q.kind) {
+            let some = g.layout.seg_of.get(&(id, 0)).map_or(false, |s| g.layout.segs[s].amount > 0);
+            rule(&mut c, &mut ly);
+            c.push(Elem::Button { r: R::new(lx, ly, 100, 28), text: "Flush".into(), act: Act::Flush, on: some });
+            label(&mut c, lx + 114, ly - 1, "Empties every pipe and tank joined here."); label(&mut c, lx + 114, ly + 15, "The fluid is lost");
+            ly += 40;
+        }
         if q.burner || q.modules > 0 { rule(&mut c, &mut ly); }
         if q.modules > 0 { label(&mut c, lx, ly + 12, "Modules"); let mut lacks = g.lacks(id).into_iter(); for i in 0..e.mods.len() { let hint = if e.mods[i].n == 0 { lacks.next() } else { None }; slot(&mut c, lx + 70 + i as i32 * (S + 2), ly, &e.mods[i], hint, SlotRef::Mod(i)); }
             if e.mods.iter().all(|m| m.n == 0) { let at = lx + 78 + e.mods.len() as i32 * (S + 2); label(&mut c, at, ly + 4, "Shift+click a module"); label(&mut c, at, ly + 20, "to put it in"); }
@@ -344,7 +356,7 @@ impl Ui {
         }
         if e.status == Status::WrongFluid { if let Some((want, out, got)) = crate::layout::clash(&g.s.world, &g.p, &g.layout, e) {
             let n = |i: Id| g.p.items[i as usize].name.to_lowercase();
-            f.push(format!("{} {}, but the", if out { "Gives" } else { "Needs" }, n(want))); f.push(format!("pipe there holds {}", n(got)));
+            f.push(format!("{} {}, but the", if out { "Gives" } else { "Needs" }, n(want))); f.push(format!("pipe there holds {}.", n(got))); f.push("Click the pipe to empty it".into());
         } }
         if q.kind == Kind::Silo && all { if e.phase >= Game::PARTS { f.push("A rocket is ready".into()); } f.push(format!("Rocket parts: {} of {}", if e.phase >= Game::PARTS { e.phase - Game::PARTS } else { e.phase }, Game::PARTS)); }
         let lacks = g.lacks(e.id);
@@ -490,7 +502,7 @@ impl Ui {
         if building && g.upgrade_too_far() { g.say("Too far away to build: walk closer"); return; }
         if building && (id == 0 || g.ghost_problem().is_none() || !kind.map_or(false, openable)) { g.s.player.left = true; g.s.player.last_built = None; g.build(false); return; }
         if kind == Some(Kind::Pole) { if reach { self.show(Open::Power(id)); } else { g.say("Too far away to open: walk closer"); } return; }
-        if id != 0 && kind.map_or(false, openable) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
+        if id != 0 && kind.map_or(false, |k| openable(k) || holds_fluid(k)) { if reach { self.show(Open::Entity(id)); } else { g.say("Too far away to open: walk closer"); } }
     }
     /// Open a window, or close them all.
     pub fn show(&mut self, o: Open) { self.open = o; self.pick = None; self.field = None; self.all = false; self.search.clear(); self.bar_menu = None; self.only.clear(); self.rows = [0, 0]; self.limiting = false; self.asking = None; }
@@ -572,6 +584,7 @@ impl Ui {
             Act::Except(on) => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.except = on); },
             Act::Side(io, to) => if let Open::Entity(id) = self.open { g.adjust(id, |s| { s.prio[io] = to; if io == 1 && to == 0 { s.filters.clear(); } }); },
             Act::Hand(d) => if let Open::Entity(id) = self.open { let most = g.s.world.get(id).map_or(1, |e| g.hand_size(&p.ents[e.p as usize])) as i32; g.adjust(id, |s| { let now = if s.hand == 0 { most } else { s.hand as i32 }; let to = (now + d as i32).clamp(1, most); s.hand = if to == most { 0 } else { to as u8 }; }); },
+            Act::Flush => if let Open::Entity(id) = self.open { g.flush(id); },
             Act::Limit => if let Open::Entity(id) = self.open { if self.limiting || right { g.adjust(id, |s| s.limit = None); self.limiting = false; } else { self.limiting = true; } },
             Act::Ent(SlotRef::Slot(i)) if self.limiting => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.limit = Some(i as u16)); self.limiting = false; },
             Act::Auto => if let Open::Entity(id) = self.open { g.adjust(id, |s| s.auto = !s.auto); },
@@ -759,9 +772,9 @@ impl Ui {
                 let (dx, dy) = match k { "up" => (0, 1), "down" => (0, -1), "left" => (1, 0), "right" => (-1, 0), "pageup" => (0, 6), "pagedown" => (0, -6), "home" => (99, 99), _ => (0, -99) };
                 match self.open { Open::Stats | Open::Power(_) => { let i = self.list_side(); self.move_list(g, i, -dy); } Open::Tech => self.move_tree(&g.p, dx * 95, dy * 84), Open::Map => { self.map_pan.0 += dx * 60 * T / self.map_zoom; self.map_pan.1 += dy * 60 * T / self.map_zoom; } _ => {} }
             }
-            "m" | "tab" => self.shortcut(g, Glyph::Map, false),
+            "m" => self.shortcut(g, Glyph::Map, false),
             "space" => g.s.player.trigger = Some(self.shift),
-            "c" => g.next_gun(),
+            "tab" | "c" => g.next_gun(),
             "f" => { g.s.player.picking = true; g.pick_ground(); }
             "z" => g.drop_one(),
             "x" => self.bars.swap(0, 1),

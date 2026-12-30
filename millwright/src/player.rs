@@ -294,6 +294,17 @@ impl Game {
         let by = if why == "Something is in the way" { (y..y + h).flat_map(|b| (x..x + w).map(move |a| (a, b))).find_map(|t| self.s.world.at(t.0, t.1)) } else { None };
         Some(by.map_or(why.into(), |o| format!("{why}: {}", self.p.ents[o.p as usize].name.to_lowercase())))
     }
+    /// Empty the pipes something is part of. The fluid is lost.
+    pub fn flush(&mut self, id: u32) {
+        let Some(s) = self.layout.seg_of.get(&(id, 0)) else { return };
+        let g = &mut self.layout.segs[s];
+        let (Some(f), true) = (g.fluid, g.amount > 0) else { return };
+        let n = g.amount / 1000;
+        (g.amount, g.fluid) = (0, None);
+        self.s.world.version += 1;
+        let name = self.p.items[f as usize].name.to_lowercase();
+        self.say(format!("Flushed {n} {name}"));
+    }
     pub fn flip_for(&self, e: Id) -> bool { self.s.player.hand_flip && crate::layout::mirrors(&self.p, e) }
     /// Where the player steps for a building to go here.
     fn aside(&self, e: Id, x: i32, y: i32, w: i32, h: i32) -> Aside {

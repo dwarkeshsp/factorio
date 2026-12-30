@@ -7,4 +7,6 @@ mkdir -p web/dist/data/plans
 cp web/index.html web/bench.html web/dist/
 cp target/wasm32-unknown-unknown/release/millwright.wasm assets/art.bin web/dist/
 cp data/parts.json data/changed-numbers.json web/dist/data/
+mkdir -p web/dist/data/saves
+for f in data/saves/*.json.gz; do gunzip -c "$f" > "web/dist/data/saves/$(basename "$f" .gz)"; done
 cp data/plans/*.json web/dist/data/plans/ 2>/dev/null || true
