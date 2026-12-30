@@ -210,9 +210,24 @@ def test_a_game_taken_over_forgets_the_last_players_deaths():
 
 
 def test_what_the_last_player_dropped_is_still_there_without_enemies(tmp_path):
+    seen = []
     for x in ("hand-636", "hand-636-calm"):
         with run.Game(seed=7, plan=Path(__file__).parents[2] / "data" / "plans" / f"{x}.json") as g:
             g.events([{"t": "wait", "ticks": 60}])
             g.save(tmp_path / x)
-    bodies = [json.loads((tmp_path / x).read_text())["state"]["combat"]["corpses"] for x in ("hand-636", "hand-636-calm")]
-    assert bodies[0] == bodies[1] and any(i["n"] == 100 for b in bodies[1] for i in b["items"])
+        seen.append(json.loads((tmp_path / x).read_text()))
+    bodies = [s["state"]["combat"]["corpses"] for s in seen]
+    assert bodies[0] == bodies[1] and len(bodies[0]) == 11
+
+
+def test_the_supplies_in_the_notes_are_in_chests(tmp_path):
+    with run.Game(seed=7, plan=Path(__file__).parents[2] / "data" / "plans" / "hand-636.json") as g:
+        g.save(tmp_path / "s")
+    s = json.loads((tmp_path / "s").read_text())
+    rules = json.loads(s["rules"])
+    chest = [e["id"] for e in rules["entities"]].index("steel-chest")
+    found = {(e["x"] - 512, e["y"] - 512): json.dumps(e) for e in s["state"]["world"]["ents"] if e and e["p"] == chest}
+    n = {i["id"]: k for k, i in enumerate(rules["items"])}
+    assert s["state"]["player"]["down"] is None
+    assert set(found) == {(-50, 46), (-50, 47), (-94, 159)}
+    assert f'"item": {n["concrete"]}' in found[-50, 46] and f'"item": {n["processing-unit"]}' in found[-50, 46] and f'"item": {n["radar"]}' in found[-94, 159]
