@@ -409,7 +409,7 @@ pub fn lights(g: &Game, ui: &Ui, v: &mut Vec<(f32, f32, f32, f32)>) {
     }
 }
 /// Night vision lifts the dark for whoever wears it or sits in a vehicle that has it.
-pub fn dark(g: &Game, k: u32) -> u32 { if g.s.garage.aid.night && g.s.garage.pilot.is_none() || g.driven().and_then(|i| g.car(i)).map_or(false, |c| c.aid.night) { k / 5 } else { k } }
+pub fn dark(g: &Game, k: u32) -> u32 { if g.s.garage.aid.night || g.driven().and_then(|i| g.car(i)).map_or(false, |c| c.aid.night) { k / 5 } else { k } }
 
 /// Over everything in the world: health of vehicles, where they are bound, what is about to be set down.
 pub fn over(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {

@@ -1087,3 +1087,25 @@ fn the_kills_page_shows_who_was_killed() {
     let mut sp = Sprites::default();
     for q in v { assert!(sp.prey(&g.p, q, 26).is_some(), "{q:?} has a picture"); }
 }
+#[test]
+fn a_key_pressed_again_in_the_same_instant_sets_off() {
+    use millwright::ui::Ui;
+    let mut g = flat();
+    let mut ui = Ui::new(1280, 720);
+    let id = drive(&mut g, "car", "coal");
+    ui.key_pressed(&mut g, "w"); run(&mut g, 60); ui.key_released(&mut g, "w");
+    ui.key_pressed(&mut g, "s"); run(&mut g, 300);
+    assert_eq!(g.car(id).unwrap().speed, 0, "it brakes to a stop and stays there");
+    ui.key_released(&mut g, "s"); ui.key_pressed(&mut g, "s"); run(&mut g, 30);
+    assert!(g.car(id).unwrap().speed < 0);
+}
+#[test]
+fn night_vision_in_a_suit_works_while_a_vehicle_is_driven_from_afar() {
+    let mut g = flat();
+    let i = g.p.item("spidertron");
+    let id = g.add_car(i, (C + 30) * T, C * T, 0);
+    g.s.garage.pilot = Some(id);
+    assert_eq!(millwright::vehicle_view::dark(&g, 200), 200);
+    g.s.garage.aid.night = true;
+    assert_eq!(millwright::vehicle_view::dark(&g, 200), 40);
+}

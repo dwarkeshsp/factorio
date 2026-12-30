@@ -996,7 +996,7 @@ impl Ui {
     pub fn key_released(&mut self, g: &mut Game, k: &str) {
         match k {
             "w" | "a" | "s" | "d" if std::mem::take(&mut self.more.keys[match k { "w" => 0, "d" => 1, "s" => 2, _ => 3 }]) => {}
-            "w" => g.s.player.keys[0] = false, "d" => g.s.player.keys[1] = false, "s" => g.s.player.keys[2] = false, "a" => g.s.player.keys[3] = false, "f" => g.s.player.picking = false,
+            "w" => { g.s.player.keys[0] = false; g.let_go_of_brake(); } "d" => g.s.player.keys[1] = false, "s" => { g.s.player.keys[2] = false; g.let_go_of_brake(); } "a" => g.s.player.keys[3] = false, "f" => g.s.player.picking = false,
             "shift" => self.shift = false, "space" => g.s.player.trigger = None, "ctrl" => self.ctrl = false,
             "alt" => { self.alt_down = false; if !self.alt_used { self.alt = !self.alt; } }
             _ => {}

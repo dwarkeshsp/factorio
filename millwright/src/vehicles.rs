@@ -482,6 +482,8 @@ impl Game {
         self.trigger_car();
     }
 
+    /// The key that braked was let go, even if it is pressed again in the same instant: the next press sets off.
+    pub fn let_go_of_brake(&mut self) { if let Some(c) = self.driven().and_then(|id| self.car_mut(id)) { c.held = false; } }
     /// A car or a tank rolls: the engine, the brakes, the wheel, and what is in the way.
     fn roll(&mut self, id: u32, make: Make, k: [bool; 4]) {
         let mut c = self.car(id).unwrap().clone();
