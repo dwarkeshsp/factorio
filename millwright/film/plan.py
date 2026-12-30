@@ -35,7 +35,7 @@ CRF = 19
 CARD = 82.5
 W_, G_, S_ = (255, 255, 255, 255), (255, 200, 92, 255), (226, 226, 218, 255)
 TITLE_CARD = [(470, "big", "Claude Opus 5.6 builds a rocket", W_), (552, "sub", "It takes over a working factory of 3,175 pieces. One goal: launch.", S_), (606, "small", "Mouse, keyboard and screenshots only", G_)]
-END_CARD = [(420, "big", "Launched after 3 hours 24 minutes", W_), (505, "sub", "{built} pieces standing, up from 3,175", S_), (556, "sub", "3,244 turns of looking at the screen and acting", S_), (640, "small", "Game time. Every frame drawn from an exact replay of the run", G_)]
+END_CARD = [(420, "big", "Launched after 3 hours 24 minutes", W_), (505, "sub", "{built} pieces standing, up from 3,175", S_), (556, "sub", "3,244 turns of looking at the screen and acting", S_), (640, "small", "Game time. Drawn from an exact replay of the run, with smoke and flame added at launch", G_)]
 # (game minute, seconds later, seconds shown, title, note)
 CAPTIONS = [
     (4.5, 0, 3.4, "More iron, more copper", "New mines and smelters down the west side"),
