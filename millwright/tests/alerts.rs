@@ -10,7 +10,7 @@ fn plans_without_robots_or_material_raise_alerts_that_lead_there() {
     let mut s = field();
     let q = put(&mut s, "roboport", 6, 6, 0); power(&mut s, q);
     let (tx, ty) = s.g.s.player.tile();
-    for x in 0..3 { let g = Ghost { p: s.g.p.ent("steel-chest"), x: tx + 20 + x, y: ty + 10, dir: 0, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![] }; s.g.place_ghost(g, 0); }
+    for x in 0..3 { let g = Ghost { p: s.g.p.ent("steel-chest"), x: tx + 20 + x, y: ty + 10, dir: 0, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![], strung: false }; s.g.place_ghost(g, 0); }
     s.run(130);
     assert_eq!(s.g.s.alerts.count(Alarm::NoBuilders), 3);
     let robot = s.g.p.item("construction-robot"); s.g.insert(q, robot, 5, true);

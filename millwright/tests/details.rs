@@ -187,7 +187,7 @@ fn inserters_wait_for_what_is_only_planned() {
     let i = put(&mut g, "burner-inserter", 101, 100, 1);
     give(&mut g, i, "coal", 1);
     let chest = g.p.ent("iron-chest");
-    let plan = millwright::plans::Ghost { p: chest, x: 102, y: 100, dir: 0, entrance: true, set: Default::default(), mods: vec![], flip: false, ties: vec![] };
+    let plan = millwright::plans::Ghost { p: chest, x: 102, y: 100, dir: 0, entrance: true, set: Default::default(), mods: vec![], flip: false, ties: vec![], strung: false };
     for c in &mut g.s.world.charted { *c = true; }
     assert!(g.place_ghost(plan, 0));
     run(&mut g, 300);

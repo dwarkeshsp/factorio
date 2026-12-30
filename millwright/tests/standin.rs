@@ -3,7 +3,7 @@ mod common;
 use common::*;
 use millwright::{plans::*, session::*, standin::*, ui::*, world::*};
 
-fn plan(s: &mut Session, id: &str, x: i32, y: i32) { let (tx, ty) = s.g.s.player.tile(); let g = Ghost { p: s.g.p.ent(id), x: tx + x, y: ty + y, dir: 0, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![] }; assert!(s.g.place_ghost(g, 0)); s.g.s.player.tool = Tool::None; }
+fn plan(s: &mut Session, id: &str, x: i32, y: i32) { let (tx, ty) = s.g.s.player.tile(); let g = Ghost { p: s.g.p.ent(id), x: tx + x, y: ty + y, dir: 0, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![], strung: false }; assert!(s.g.place_ghost(g, 0)); s.g.s.player.tool = Tool::None; }
 
 #[test]
 fn a_plan_opens_like_the_machine_it_stands_for() {

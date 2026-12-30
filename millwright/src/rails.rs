@@ -480,7 +480,7 @@ impl Game {
     }
     fn plan_track(&mut self, ent: Id, q: &[(u8, i32, i32)], force: u8) {
         if q.is_empty() { return; }
-        let parts = q.iter().map(|(s, x, y)| Ghost { p: ent, x: *x, y: *y, dir: *s, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![] }).collect();
+        let parts = q.iter().map(|(s, x, y)| Ghost { p: ent, x: *x, y: *y, dir: *s, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![], strung: false }).collect();
         self.place_print(&Print { parts, w: if q.len() == 1 { 0 } else { 1 }, ..Default::default() }, 0, 0, force, "Planned");
     }
     /// Lay pieces one after another as far as the rails last. Returns how many.

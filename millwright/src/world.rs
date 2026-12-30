@@ -451,6 +451,6 @@ impl World {
 }
 
 /// Wires a pole gets by itself at most.
-const WIRES: usize = 5;
+pub const WIRES: usize = 5;
 /// The land tile of an offshore pump.
 pub fn pump_outlet(x: i32, y: i32, dir: u8) -> (i32, i32) { match dir { 0 => (x, y), 1 => (x + 1, y), 2 => (x, y + 1), _ => (x, y) } }

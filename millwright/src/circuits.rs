@@ -848,8 +848,10 @@ impl Arith {
         let Some(out) = self.out else { return o };
         let (la, lb) = (self.a == Value::Sig(EACH), self.b == Value::Sig(EACH));
         if !la && !lb { if out != EACH { o.add(out, self.sum.of(self.a.read(a), self.b.read(b))); } return o; }
-        for x in if la { &a.0 } else { &b.0 } {
-            let v = self.sum.of(if la { x.1 } else { self.a.read(a) }, if lb { x.1 } else { self.b.read(b) });
+        // With Each on both sides, every signal of either side is worked with its own namesake on the other.
+        let both = if la && lb { let mut m = a.clone(); for x in &b.0 { if a.get(x.0) == 0 { m.0.push((x.0, 0)); } } m.0.sort_by_key(|x| x.0); Some(m) } else { None };
+        for x in &both.as_ref().unwrap_or(if la { a } else { b }).0 {
+            let v = self.sum.of(if la { a.get(x.0) } else { self.a.read(a) }, if lb { b.get(x.0) } else { self.b.read(b) });
             o.add(if out == EACH { x.0 } else { out }, v);
         }
         o
