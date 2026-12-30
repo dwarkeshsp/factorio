@@ -3,6 +3,7 @@ pub mod art;
 pub mod artillery;
 pub mod alerts;
 pub mod belts;
+pub mod binding;
 pub mod circuits;
 pub mod circuit_draw;
 pub mod circuit_view;

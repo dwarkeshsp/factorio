@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 pub const ZOOMS: [i32; 8] = [6, 8, 12, 16, 24, 32, 48, 64];
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory, Strings, Answers, /** The logistic networks, a tag on the map, and all about a thing. */ Nets, Tag(u32), Pedia(crate::pedia::Topic), Car(u32), /** The body lying at a spot. */ Body(i32, i32), /** A locomotive or wagon. */ Coach(u32), Trains, /** An equipment grid. */ Grid(crate::equipment::GridOf), /** The menu, the saved games (to save or to load), preferences, and the making of a new world. */ Menu, Files(bool), Settings, World }
+pub enum Open { None, Character, Entity(u32), Tech, Map, Stats, Help, Power(u32), Library, Draft, Planner(bool), Victory, Strings, Answers, /** The logistic networks, a tag on the map, and all about a thing. */ Nets, Tag(u32), Pedia(crate::pedia::Topic), Car(u32), /** The body lying at a spot. */ Body(i32, i32), /** A locomotive or wagon. */ Coach(u32), Trains, /** An equipment grid. */ Grid(crate::equipment::GridOf), /** The menu, the saved games (to save or to load), preferences, and the making of a new world. */ Menu, Files(bool), Settings, World, /** Other keys for the controls. */ Keys }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum SlotRef { Slot(usize), Out(usize), Fuel, Mod(usize) }
 /// What the item selection window is choosing for.
@@ -105,7 +105,7 @@ pub enum Mouse { Left, Right, Middle }
 #[serde(default)]
 pub struct More {
     /// The shortcut bar as the player ordered it, by number in `strip::STRIP`; empty as usual. Its list, and the row held there.
-    pub strip: Vec<(u8, bool)>, pub strip_open: bool, pub strip_grab: Option<usize>, /** The first save in sight, and the map of one as text. */ pub file_row: usize, pub map_text: String, /** The filter of a slot that was copied. */ pub sieve: Option<Id>, /** The page of the list of controls. */ pub help: u8,
+    pub strip: Vec<(u8, bool)>, pub strip_open: bool, pub strip_grab: Option<usize>, /** The first save in sight, and the map of one as text. */ pub file_row: usize, pub bound: crate::binding::Bound, pub map_text: String, /** The filter of a slot that was copied. */ pub sieve: Option<Id>, /** The page of the list of controls. */ pub help: u8,
     /// The page of the character window: crafting, logistics, abilities.
     pub page: u8,
     /// The vehicle whose window shows its logistics instead of its trunk.
@@ -216,7 +216,7 @@ impl Ui {
             Open::Entity(id) => if g.s.world.get(id).is_some() && !self.circuit_window(g, id, &mut v) { if self.more.circuit.page > 0 { self.connection(g, id, ax, ay, &mut v); } else { self.inventory(g, ax, ay, &mut v, "Inventory"); } self.entity(g, id, ax + 436, ay, &mut v); self.connect_buttons(g, id, ax + 864, ay, &mut v); v.push(close(ax + 864, ay)); },
             Open::Car(id) => { self.inventory(g, ax, ay, &mut v, "Inventory"); self.vehicle(g, id, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); }
             Open::Grid(of) => { self.inventory(g, ax, ay, &mut v, "Inventory"); self.grid(g, of, ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); }
-            Open::Menu => self.menu(g, &mut v), Open::Files(s) => self.files(s, &mut v), Open::Settings => self.settings(&mut v), Open::World => self.making(g, &mut v),
+            Open::Menu => self.menu(g, &mut v), Open::Files(s) => self.files(s, &mut v), Open::Settings => self.settings(&mut v), Open::Keys => self.keys(&mut v), Open::World => self.making(g, &mut v),
             Open::Tech => self.techs(g, &mut v),
             Open::Stats => self.stats(g, &mut v), Open::Power(id) => self.power(g, id, &mut v),
             Open::Body(bx, by) => { self.inventory(g, ax, ay, &mut v, "Inventory"); crate::combat_view::body(g, (bx, by), ax + 436, ay, &mut v); v.push(close(ax + 864, ay)); }
@@ -566,6 +566,7 @@ impl Ui {
         let n = if up { 1 } else { -1 };
         if self.open == Open::World && self.slide(g, up) {}
         else if matches!(self.open, Open::Files(_)) { self.file_scroll(-n); }
+        else if self.open == Open::Keys { self.key_scroll(-n); }
         else if let Some(most) = self.shelf_here(g) { self.more.shelf = (self.more.shelf.min(most) - n).clamp(0, most); }
         else if self.more.rail.menu.is_some() || (matches!(self.open, Open::Coach(_) | Open::Trains) && self.under(g).is_some()) { self.rail_scroll(g, -n); }
         else if matches!(self.open, Open::Entity(_)) && self.under(g).is_some() && self.circuit_scroll(g, -n) {}
@@ -673,7 +674,7 @@ impl Ui {
         if b == Mouse::Middle { if let Act::Quick(i) = act { let k = self.shown_bar(i / 10) * 10 + i % 10; g.s.player.quick[k] = g.s.player.quick[k].is_none().then(|| g.s.player.hand.get().map(Link::Item)).flatten(); } if let Act::Inv(i) = act { self.keep_slot(g, i); } return; }
         let p = g.p.clone();
         match act {
-            Act::Menu(m) => self.menu_press(g, m),
+            Act::Menu(crate::menu::Menu::Key(i)) => self.key_press(i, right), Act::Menu(m) => self.menu_press(g, m),
             Act::Strip(a) => self.strip_press(a),
             Act::HelpPage(k) => self.more.help = k,
             Act::Panel | Act::Look(_) | Act::Rack | Act::Alarm | Act::Followers => {}
@@ -945,7 +946,7 @@ impl Ui {
     fn planners(&mut self, up: bool) { self.show(Open::Planner(up)); self.more.planner = None; }
     fn text_mut(&mut self) -> &mut String { match self.field { Some(Field::Circuit(crate::circuit_view::Text::Num)) => return &mut self.more.circuit.num, Some(Field::Circuit(_)) => return &mut self.more.circuit.text, _ => {} } if self.field == Some(Field::Text) { return &mut self.more.text; } if self.field == Some(Field::Name) && !matches!(self.open, Open::Car(_)) { if let Some(d) = &mut self.draft { return &mut d.name; } } &mut self.search }
 
-    pub fn key_up(&mut self, g: &mut Game, k: &str) {
+    pub fn key_released(&mut self, g: &mut Game, k: &str) {
         match k {
             "w" | "a" | "s" | "d" if std::mem::take(&mut self.more.keys[match k { "w" => 0, "d" => 1, "s" => 2, _ => 3 }]) => {}
             "w" => g.s.player.keys[0] = false, "d" => g.s.player.keys[1] = false, "s" => g.s.player.keys[2] = false, "a" => g.s.player.keys[3] = false, "f" => g.s.player.picking = false,
@@ -954,7 +955,7 @@ impl Ui {
             _ => {}
         }
     }
-    pub fn key_down(&mut self, g: &mut Game, k: &str) {
+    pub fn key_pressed(&mut self, g: &mut Game, k: &str) {
         self.aim(g);
         match k { "shift" => { self.shift = true; return; } "ctrl" => { self.ctrl = true; return; } "alt" => { self.alt_down = true; self.alt_used = false; return; } _ => {} }
         g.s.player.same_press = false;
