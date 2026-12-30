@@ -455,16 +455,6 @@ impl World {
         for (_, o) in near { if linked.len() < WIRES && !self.get(o).unwrap().wires.iter().any(|k| linked.contains(k)) { linked.push(o); } }
         linked
     }
-    /// Give a pole that took the place of another its wires, as far as they reach.
-    pub fn rewire(&mut self, p: &Protos, id: u32, to: &[u32]) {
-        let (e, cx, cy) = { let e = self.get(id).unwrap(); (e.p, e.cx2(), e.cy2()) };
-        for o in to {
-            let Some(q) = self.get(*o) else { continue };
-            let r = p.ents[e as usize].wire_x10.min(p.ents[q.p as usize].wire_x10) as i64;
-            if (((q.cx2() - cx) as i64).pow(2) + ((q.cy2() - cy) as i64).pow(2)) * 100 > 4 * r * r { continue; }
-            self.get_mut(*o).unwrap().wires.push(id); self.get_mut(id).unwrap().wires.push(*o);
-        }
-    }
     /// Connect a new pole to the poles in reach.
     pub fn wire_up(&mut self, p: &Protos, id: u32) {
         let (e, cx, cy) = { let e = self.get(id).unwrap(); (e.p, e.cx2(), e.cy2()) };
@@ -475,6 +465,6 @@ impl World {
 }
 
 /// Wires a pole gets by itself at most.
-const WIRES: usize = 5;
+pub const WIRES: usize = 5;
 /// The land tile of an offshore pump.
 pub fn pump_outlet(x: i32, y: i32, dir: u8) -> (i32, i32) { match dir { 0 => (x, y), 1 => (x + 1, y), 2 => (x, y + 1), _ => (x, y) } }

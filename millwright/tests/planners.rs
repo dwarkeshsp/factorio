@@ -58,7 +58,7 @@ fn belts_go_below_what_is_forced_down_on_them() {
     let p = s.g.p.clone();
     for x in 0..9 { put(&mut s, "transport-belt", x, 3, 1); }
     let (tx, ty) = s.g.s.player.tile();
-    let pr = Print { w: 3, h: 3, parts: vec![Ghost { p: p.ent("assembling-machine-1"), x: 0, y: 0, dir: 0, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![] }], ..Default::default() };
+    let pr = Print { w: 3, h: 3, parts: vec![Ghost { p: p.ent("assembling-machine-1"), x: 0, y: 0, dir: 0, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![], strung: false }], ..Default::default() };
     assert!(s.g.place_print(&pr, tx + 3, ty + 2, 2, "Planned"));
     let u = |x: i32| ghost(&s, x, 3).map(|g| (p.ents[g.p as usize].id.clone(), g.entrance));
     assert_eq!((u(2), u(6)), (Some(("underground-belt".into(), true)), Some(("underground-belt".into(), false))));

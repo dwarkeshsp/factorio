@@ -319,7 +319,7 @@ impl Ui {
     pub fn lib_press(&mut self, g: &mut Game, a: Lib, right: bool) {
         let sure = self.more.sure.take();
         match a {
-            Lib::Into(b) => { self.more.folder = b; self.rows = [0, 0]; }
+            Lib::Into(b) => { self.more.folder = b; self.rows = [0; 3]; }
             Lib::Here => if let Tool::Print(h) = g.s.player.tool { if g.s.player.plans.move_to(h, self.more.folder) { g.s.player.tool = Tool::None; } },
             Lib::Take(i) => { self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None); }
             Lib::Copy(i) => { let to = g.s.player.plans.shelf.get(&i).and_then(|s| s.within); if g.s.player.plans.copy(i, to).is_some() { g.say("Copied: the copy lies beside it in the library"); } }
@@ -327,7 +327,7 @@ impl Ui {
             Lib::UpgradeAll(i) => { g.upgrade_sheet(i); g.say("Upgraded by the upgrade planner"); }
             Lib::String(i) => if let Some(t) = g.export(i) { self.show(Open::Strings); self.more.text = t; self.field = Some(Field::Text); self.all = true; },
             Lib::DraftString => if let Some(d) = self.trimmed(&g.p) { let t = g.export_print(&d); let (d, of) = (self.draft.take(), self.draft_of); self.show(Open::Strings); self.draft = d; self.draft_of = of; self.more.text = t; self.field = Some(Field::Text); self.all = true; },
-            Lib::NewBook => { let b = g.s.player.plans.file(Sheet::new(What::Book(None), self.more.folder)); self.more.folder = Some(b); self.rows = [0, 0]; }
+            Lib::NewBook => { let b = g.s.player.plans.file(Sheet::new(What::Book(None), self.more.folder)); self.more.folder = Some(b); self.rows = [0; 3]; }
             Lib::NewDecon | Lib::NewUpgrade => { let i = g.s.player.plans.file(Sheet::new(if a == Lib::NewDecon { What::Decon(Decon::default()) } else { What::Upgrade(vec![]) }, self.more.folder)); self.open_sheet(g, i); }
             Lib::Keep => { let up = self.open == Open::Planner(true); let l = &g.s.player.plans; let w = if up { What::Upgrade(l.upgrade_rules.clone()) } else { What::Decon(l.decon_rules.clone()) }; self.more.planner = Some(g.s.player.plans.file(Sheet::new(w, None))); }
             Lib::Import => { self.show(Open::Strings); self.more.text.clear(); self.field = Some(Field::Text); }

@@ -13,7 +13,7 @@ pub struct Settings { pub recipe: Option<u16>, #[serde(default, skip_serializing
 
 /// Something planned: where it goes, or in a blueprint where it stands from the top left corner.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
-pub struct Ghost { pub p: Id, pub x: i32, pub y: i32, pub dir: u8, pub entrance: bool, pub set: Settings, /** Modules it is to hold. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub mods: Vec<Id>, #[serde(default, skip_serializing_if = "no")] pub flip: bool, /** Its red and green wires, and copper ones to power switches. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub ties: Vec<crate::circuits::Tie> }
+pub struct Ghost { pub p: Id, pub x: i32, pub y: i32, pub dir: u8, pub entrance: bool, pub set: Settings, /** Modules it is to hold. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub mods: Vec<Id>, #[serde(default, skip_serializing_if = "no")] pub flip: bool, /** Its red and green wires, and copper ones to power switches. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub ties: Vec<crate::circuits::Tie>, /** A pole whose copper wires are all among those: it strings none by itself. */ #[serde(default, skip_serializing_if = "no")] pub strung: bool }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize, Debug)]
 pub struct Print { pub name: String, pub icons: Vec<Id>, pub parts: Vec<Ghost>, pub w: i32, pub h: i32,
@@ -175,7 +175,7 @@ pub fn family(p: &Protos, a: Id, b: Id) -> bool {
     let (a, b) = (&p.ents[a as usize], &p.ents[b as usize]);
     // Belts change places with undergrounds, signals with chain signals, engines with turbines.
     let group = |k: Kind| match k { Kind::Belt | Kind::Underground => 1, Kind::Signal | Kind::ChainSignal => 2, Kind::Engine | Kind::Turbine => 3, Kind::Splitter => 4, Kind::Inserter => 5, Kind::Chest => 6, Kind::Furnace => 7, Kind::Assembler => 8, Kind::Pole => 9, _ => 0 };
-    a.item.is_some() && b.item.is_some() && group(a.kind) != 0 && group(a.kind) == group(b.kind) && a.crafts.first() == b.crafts.first() && (a.w, a.h) == (b.w, b.h)
+    a.item.is_some() && b.item.is_some() && group(a.kind) != 0 && group(a.kind) == group(b.kind) && a.crafts.first() == b.crafts.first() && (a.w, a.h) == (b.w, b.h) && (a.kind != Kind::Pole || a.w == 1)
 }
 /// The next better version of a thing, as a blank upgrade planner sees it.
 pub fn better(p: &Protos, e: Id) -> Option<Id> {
@@ -198,7 +198,7 @@ impl Game {
     /// What blows up cliffs, once that is known.
     pub fn blaster(&self) -> Option<Id> { let i = self.p.items.iter().position(|i| i.id == "cliff-explosives")?; self.p.recipes.iter().enumerate().any(|(r, q)| q.item as usize == i && self.s.research.enabled[r]).then_some(i as Id) }
     pub fn settings(&self, e: &Ent) -> Settings { Settings { recipe: if self.p.ents[e.p as usize].kind == Kind::Assembler { e.recipe } else { None }, setup: e.setup.clone() } }
-    pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e), mods: e.mods.iter().filter(|m| m.n > 0).map(|m| m.item).chain(self.lacks(e.id)).collect(), flip: e.flip, ties: self.ties(e) } }
+    pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e), mods: e.mods.iter().filter(|m| m.n > 0).map(|m| m.item).chain(self.lacks(e.id)).collect(), flip: e.flip, ties: self.ties(e), strung: self.p.ents[e.p as usize].kind == Kind::Pole } }
     /// Modules a machine still needs to be as it was planned.
     pub fn lacks(&self, id: u32) -> Vec<Id> {
         let (Some(w), Some(e)) = (self.s.player.plans.wants.get(&id), self.s.world.get(id)) else { return vec![] };
@@ -390,7 +390,8 @@ impl Game {
         let mut steps = vec![];
         let ducks = if force == 2 { self.ducks(&parts, &fits) } else { vec![] };
         for (x, y, i, f) in floors { if f != Fit::Blocked { self.plan_floor(x, y, Wish::Lay(i), &mut steps); } }
-        for (g, f) in parts.into_iter().zip(fits) {
+        let mine: std::collections::BTreeSet<(i32, i32)> = parts.iter().map(|g| (g.x, g.y)).collect();
+        for (mut g, f) in parts.into_iter().zip(fits) {
             let on = cover(&p, &g);
             match f {
                 Fit::Same => { let o = self.stands(&g).unwrap(); let (id, from) = (o.id, self.settings(o)); if g.set != Settings::default() && from != g.set { self.apply(id, &g.set); steps.push(Step::Set { x: g.x, y: g.y, from, to: g.set.clone() }); } steps.extend(self.tie_up(id, &g.ties)); if !g.mods.is_empty() { let near = self.in_reach(id); self.ask_modules(id, g.mods, near); } }
@@ -414,7 +415,9 @@ impl Game {
                         for id in under.into_iter().chain((id != 0).then_some(id)) { if self.mark(id) { let e = self.s.world.get(id).unwrap(); if !wild(p.ents[e.p as usize].kind) { steps.push(Step::Del(self.as_ghost(e))); } } }
                     }
                     for o in self.s.player.plans.clear(&p, &g) { steps.push(Step::Del(o)); }
+                    if kind == Kind::Pole { self.string_plan(&mut g, &mine); }
                     self.s.player.plans.add(&p, g.clone());
+                    if kind == Kind::Pole { self.tie_back(&g); }
                     steps.push(Step::Add(g));
                 }
             }
@@ -445,7 +448,7 @@ impl Game {
             let (Some(i), Some(o)) = (end(-1), end(1)) else { continue };
             let far = (o.0 - i.0).abs() + (o.1 - i.1).abs();
             if far > p.ents[under].range || !(0..=far).all(|k| belt(i.0 + d.0 * k, i.1 + d.1 * k) == Some((b, dir))) { continue; }
-            for (q, entrance) in [(i, true), (o, false)] { if !out.iter().any(|g| (g.x, g.y) == q) { out.push(Ghost { p: under as Id, x: q.0, y: q.1, dir, entrance, set: Settings::default(), mods: vec![], flip: false, ties: vec![] }); } }
+            for (q, entrance) in [(i, true), (o, false)] { if !out.iter().any(|g| (g.x, g.y) == q) { out.push(Ghost { p: under as Id, x: q.0, y: q.1, dir, entrance, set: Settings::default(), mods: vec![], flip: false, ties: vec![], strung: false }); } }
         } }
         out
     }

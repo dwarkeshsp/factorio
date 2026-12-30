@@ -21,7 +21,7 @@ fn fill(s: &mut Session, e: u32, item: &str, n: u32) { let i = s.g.p.item(item);
 fn port(s: &mut Session, x: i32, y: i32, robots: &[(&str, u32)]) -> u32 { let e = put(s, "roboport", x, y); s.g.s.world.get_mut(e).unwrap().energy = 100_000_000; for (i, n) in robots { fill(s, e, i, *n); } e }
 fn count(s: &Session, e: u32, item: &str) -> u32 { let i = s.g.p.item(item); s.g.s.world.get(e).unwrap().slots.iter().filter(|k| k.n > 0 && k.item == i).map(|k| k.n).sum() }
 fn name(s: &Session, x: i32, y: i32) -> String { s.g.s.world.at(C + x, C + y).map_or(String::new(), |e| s.g.p.ents[e.p as usize].id.clone()) }
-fn plan(s: &Session, id: &str, x: i32, y: i32, dir: u8) -> Ghost { Ghost { p: s.g.p.ent(id), x: C + x, y: C + y, dir, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![] } }
+fn plan(s: &Session, id: &str, x: i32, y: i32, dir: u8) -> Ghost { Ghost { p: s.g.p.ent(id), x: C + x, y: C + y, dir, entrance: true, set: Settings::default(), mods: vec![], flip: false, ties: vec![], strung: false } }
 fn ask(s: &mut Session, e: u32, list: &[(&str, u32)]) { let v = list.iter().map(|(i, n)| (s.g.p.item(i), *n)).collect(); s.g.s.world.get_mut(e).unwrap().setup.asks = v; }
 /// Run until all robots are back inside, or fail.
 fn settle(s: &mut Session, most: u32) -> u32 { for t in 0..most { s.run(1); if t > 12 && s.g.s.robots.list.is_empty() { return t; } } panic!("robots still out: {:?}", s.g.s.robots.list) }
