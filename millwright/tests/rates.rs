@@ -272,6 +272,26 @@ fn oil_runs_from_the_well_to_plastic() {
     assert!(g.s.stats.firsts.contains_key("made:plastic-bar"));
 }
 
+/// In public blueprints chemical plants with one fluid are fed at the left opening as often as at the right.
+#[test]
+fn a_chemical_plant_takes_its_only_fluid_at_either_opening() {
+    for side in [0, 2] {
+        let mut g = flat();
+        let p = g.p.clone();
+        let cell = grid(&mut g, 100, 100);
+        many(&mut g, 104, 100, 2);
+        let c = put(&mut g, "chemical-plant", 97, 116, 0);
+        set(&mut g, c, "plastic-bar");
+        let t = put(&mut g, "pipe", 97 + side, 115, 0);
+        g.s.world.get_mut(t).unwrap().fl[0] = (p.item("petroleum-gas"), 100_000);
+        fill(&mut g, c, "coal", 50);
+        put(&mut g, "substation", 95, 116, 0); put(&mut g, "substation", 105, 113, 0);
+        for id in [g.s.world.id_at(95, 116), g.s.world.id_at(105, 113)] { g.s.world.wire_up(&p, id); }
+        go(&mut g, cell, 600);
+        assert!(held(&g, c, "plastic-bar") >= 4, "fed at opening {side}");
+    }
+}
+
 #[test]
 fn advanced_oil_makes_three_fluids_and_stops_when_one_backs_up() {
     let mut g = flat();

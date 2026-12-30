@@ -17,6 +17,7 @@ Each row is something the real base game (2.0 and 2.1, no Space Age) does, the w
 | Taking down a pole ties its neighbours together where they reach; a destroyed one does not | Circuit network | same | a_mined_pole_leaves_its_neighbours_joined_and_a_destroyed_one_does_not |
 | Copies and blueprints keep wires and settings; cutting keeps wires to what stays | Circuit network | same: copper between poles stays as it was, and poles outside the print are joined as ever | settings_and_wires_travel_with_copies_and_upgrades, a_print_keeps_copper_as_it_was |
 | Blueprint strings list the wires | Blueprint | same, in the real game's numbers | a_print_keeps_copper_as_it_was |
+| Blueprint strings carry every circuit setting | API: BlueprintEntity | same, in the real game's fields | strings: circuit_settings_of_every_building_come_back, real_combinators, real_circuit_settings_of_machines_and_the_rest |
 | Dragging poles from one with red or green wires strings those too | Version history/2.0.0 | same | dragging_poles_strings_red_and_green_too, dragged_plans_of_poles_carry_the_wires_along |
 | Small and medium poles take each other's place, keep their wires and reach for poles further off | Version history/0.16.0, 0.17.0 | same | a_pole_put_in_place_of_another_keeps_its_copper |
 | Upgrading keeps wires and settings | Upgrade planner | same | settings_and_wires_travel_with_copies_and_upgrades |

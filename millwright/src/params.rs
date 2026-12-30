@@ -108,7 +108,7 @@ impl Print {
         for g in &mut d.parts { Walk { p, f: &mut f }.building(g.p, &mut g.set); }
         for c in &mut d.cars { Walk { p, f: &mut f }.car(&mut c.trim); }
         for c in &mut d.coaches { Walk { p, f: &mut f }.coach(c); }
-        for i in &mut d.icons { Walk { p, f: &mut f }.item(i, ""); }
+        for i in &mut d.icons { Walk { p, f: &mut f }.sig(i, ""); }
         d
     }
 }

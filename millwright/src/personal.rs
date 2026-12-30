@@ -50,7 +50,7 @@ impl Setup {
         let first = Section { times: 1000, name: String::new(), on: true, asks: self.asks.iter().map(|a| Ask { item: a.0, min: a.1, max: self.caps.iter().find(|c| c.0 == a.0).map(|c| c.1) }).collect() };
         [first].into_iter().chain(self.groups.iter().cloned()).collect()
     }
-    fn set_sections(&mut self, mut l: Vec<Section>) {
+    pub fn set_sections(&mut self, mut l: Vec<Section>) {
         if l.is_empty() { l.push(Section::new()); }
         let first = l.remove(0);
         self.asks = first.asks.iter().map(|a| (a.item, a.min)).collect();

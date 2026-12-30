@@ -63,6 +63,9 @@ fn follow(p: &Protos, a: &mut Asking) {
     }
 }
 
+/// One of the four pictures on a sheet.
+fn picture(r: R, l: &[crate::circuits::Sig], k: usize, act: Act) -> Elem { Elem::Circuit(crate::circuit_view::Bit::Sign { r, sig: l.get(k).copied(), n: None, act, mark: false }) }
+
 impl Ui {
     /// The shelves: sheets at the top, or in the book that is open.
     pub fn library(&self, g: &Game, v: &mut Vec<Elem>) {
@@ -79,7 +82,7 @@ impl Ui {
             button(v, x + 14, top, 60, "Back", Act::Lib(Lib::Into(s.within)));
             let on = self.field == Some(Field::Title(b));
             v.push(Elem::Field { r: R::new(x + 80, top + 1, 130, 26), text: if on { self.search.clone() } else { s.name().into() }, hint: "Name", field: Field::Title(b), on, all: self.all });
-            for k in 0..4 { v.push(Elem::Slot { r: R::new(x + 216 + k * 30, top, 28, 28), item: s.icons().get(k as usize).copied(), n: 0, act: Act::Lib(Lib::Icon(k as usize)), dim: false, mark: false }); }
+            for k in 0..4 { v.push(picture(R::new(x + 216 + k * 30, top, 28, 28), s.icons(), k as usize, Act::Lib(Lib::Icon(k as usize)))); }
             let mut bx = x + 342;
             for (w, t, act) in [(50, "Take", Lib::Take(b)), (50, "Copy", Lib::Copy(b)), (54, "String", Lib::String(b)), (64, "Upgrade", Lib::UpgradeAll(b))] { button(v, bx, top, w, t, Act::Lib(act)); bx += w + 4; }
             top += 34;
@@ -119,7 +122,7 @@ impl Ui {
         label(v, x + 14, y + 46, true, SOFT, "Name");
         v.push(Elem::Field { r: R::new(x + 64, y + 42, 236, 26), text: d.name.clone(), hint: "Click to name it", field: Field::Name, on: self.field == Some(Field::Name), all: self.all });
         label(v, x + 14, y + 86, true, SOFT, "Icons");
-        for k in 0..4 { let r = R::new(x + 64 + k * 42, y + 76, S, S); v.push(Elem::Slot { r, item: d.icons.get(k as usize).copied(), n: 0, act: Act::DraftIcon(k as usize), dim: false, mark: false }); }
+        for k in 0..4 { let r = R::new(x + 64 + k * 42, y + 76, S, S); v.push(picture(r, &d.icons, k as usize, Act::DraftIcon(k as usize))); }
         let by = y + 462;
         if self.more.params { self.params(g, d, x, y, v); }
         else {
@@ -222,7 +225,7 @@ impl Ui {
         if let Some((i, s)) = sheet {
             let on = self.field == Some(Field::Title(i));
             v.push(Elem::Field { r: R::new(x + 14, top, 200, 26), text: if on { self.search.clone() } else { s.name().into() }, hint: "Click to name it", field: Field::Title(i), on, all: self.all });
-            for k in 0..4 { v.push(Elem::Slot { r: R::new(x + 222 + k * 30, top - 1, 28, 28), item: s.icons().get(k as usize).copied(), n: 0, act: Act::Lib(Lib::Icon(k as usize)), dim: false, mark: false }); }
+            for k in 0..4 { v.push(picture(R::new(x + 222 + k * 30, top - 1, 28, 28), s.icons(), k as usize, Act::Lib(Lib::Icon(k as usize)))); }
         } else { label(v, x + 14, top + 4, false, SOFT, "The shortcut bar's planner.  Keep one of your own:"); button(v, x + 372, top - 2, 74, "Keep", Act::Lib(Lib::Keep)); }
         top += 36;
         if let Some((_, s)) = sheet { self.about_field(R::new(x + 14, y + hh - 76, 432, 26), if self.field == Some(Field::About) { &self.more.about } else { &s.notes }, v); }
@@ -324,8 +327,8 @@ impl Ui {
             Lib::NewDecon | Lib::NewUpgrade => { let i = g.s.player.plans.file(Sheet::new(if a == Lib::NewDecon { What::Decon(Decon::default()) } else { What::Upgrade(vec![]) }, self.more.folder)); self.open_sheet(g, i); }
             Lib::Keep => { let up = self.open == Open::Planner(true); let l = &g.s.player.plans; let w = if up { What::Upgrade(l.upgrade_rules.clone()) } else { What::Decon(l.decon_rules.clone()) }; self.more.planner = Some(g.s.player.plans.file(Sheet::new(w, None))); }
             Lib::Import => { self.show(Open::Strings); self.more.text.clear(); self.field = Some(Field::Text); }
-            Lib::Read => match g.import(&self.more.text.clone(), self.more.folder) { Ok(i) => { let t = g.s.player.plans.shelf[&i].title(); g.say(format!("Read in: {t}")); let f = self.more.folder; self.show(Open::Library); self.more.folder = f; } Err(e) => g.say(e) },
-            Lib::Icon(k) => if let Some(i) = self.opened() { if right { if let Some(s) = g.s.player.plans.shelf.get_mut(&i) { if k < s.icons().len() { s.icons_mut().remove(k); } } } else { self.pick = Some(Pick::SheetIcon(k)); self.search.clear(); } },
+            Lib::Read => match g.read_in(&self.more.text.clone(), self.more.folder) { Ok((i, lost)) => { let t = g.s.player.plans.shelf[&i].title(); g.say(if lost.is_empty() { format!("Read in: {t}") } else { format!("Read in: {t}. Not known here and left out: {}", crate::strings::lost_text(&lost)) }); let f = self.more.folder; self.show(Open::Library); self.more.folder = f; } Err(e) => g.say(e) },
+            Lib::Icon(k) => if let Some(i) = self.opened() { if right { if let Some(s) = g.s.player.plans.shelf.get_mut(&i) { if k < s.icons().len() { s.icons_mut().remove(k); } } } else { self.open_menu(crate::train_ui::Menu::Picture(k)); } },
             Lib::Except => { let d = g.decon_of(self.more.planner); d.except = !d.except; }
             Lib::Sort(k) => g.decon_of(self.more.planner).sorts ^= 1 << k,
             Lib::TilesExcept => { let d = g.decon_of(self.more.planner); d.tiles_except = !d.tiles_except; }
@@ -388,11 +391,11 @@ impl Ui {
     pub fn param_scroll(&mut self, g: &Game, by: i32) { self.rows[0] = self.param_row(g) as i32 + by; self.rows[0] = self.param_row(g) as i32; }
     pub fn answer_with(&mut self, g: &Game, k: usize, s: crate::circuits::Sig) { if let Some(a) = &mut self.more.asking { a.said[k] = match s { crate::circuits::Sig::Item(i) => Asked::Item(i), crate::circuits::Sig::Virt(v) => Asked::Virt(v) }; follow(&g.p, a); } }
     /// Something was chosen in the item window for one of the library's windows.
-    pub fn lib_choose(&mut self, g: &mut Game, i: Id) {
-        match self.pick {
-            Some(Pick::SheetIcon(k)) => if let Some(s) = self.opened().and_then(|s| g.s.player.plans.shelf.get_mut(&s)) { let l = s.icons_mut(); if k < l.len() { l[k] = i; } else { l.push(i); } },
-            _ => {}
-        }
+    /// A picture was chosen for the sheet that is open, or for the blueprint being made.
+    pub fn choose_picture(&mut self, g: &mut Game, k: usize, s: crate::circuits::Sig) {
+        let open = self.opened();
+        let l = match (self.draft.as_mut().filter(|_| self.open == Open::Draft), open.and_then(|s| g.s.player.plans.shelf.get_mut(&s))) { (Some(d), _) => &mut d.icons, (None, Some(s)) => s.icons_mut(), _ => return };
+        if k < l.len() { l[k] = s; } else { l.push(s); }
     }
     /// Arrow keys in the setup window move the things in their grid, or the grid in the world.
     pub fn nudge(&mut self, dx: i32, dy: i32) { if let Some(q) = self.draft.as_mut().and_then(|d| d.grid.as_mut()) { if self.ctrl { q.dx = (q.dx + dx).rem_euclid(q.w); q.dy = (q.dy + dy).rem_euclid(q.h); } else { q.ox += dx; q.oy += dy; } } }

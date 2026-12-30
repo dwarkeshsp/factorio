@@ -826,7 +826,7 @@ fn a_blueprint_holds_a_vehicle_and_robots_build_it() {
     let want = Trim::of(g.car(id).unwrap());
     let pr = g.use_tool(Tool::Copy, false, (C - 2, C - 2), (C + 2, C + 2)).unwrap();
     assert_eq!((pr.cars.len(), pr.w, pr.h), (1, 3, 3));
-    assert_eq!(pr.icons, vec![g.p.item("tank")]);
+    assert_eq!(pr.icons, vec![millwright::circuits::Sig::Item(g.p.item("tank"))]);
     assert!(g.place_print(&pr, C + 5, C - 7, 0, "Pasted"));
     powered(&mut g, port, 3000);
     assert_eq!((g.s.garage.cars.len(), g.s.garage.ghosts.len()), (2, 0));

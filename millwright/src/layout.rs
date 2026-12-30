@@ -122,7 +122,9 @@ pub fn ports(p: &Protos, e: &Ent) -> Vec<(usize, i32, i32, u8)> {
                 else if q.crafts.iter().any(|c| c == "chem") { (&[(0, 0, 0), (2, 0, 0)], &[(0, 2, 2), (2, 2, 2)]) }
                 else if rec.map_or(false, |r| r.has_fluid()) { (&[(1, 0, 0)], &[(1, 2, 2)]) } else { (&[], &[]) };
             let (fi, fo): (&[_], &[_]) = rec.map_or((&[], &[]), |r| (&r.fluid_in, &r.fluid_out));
-            let find = |v: &[(usize, Id, u32)], k: usize, base: usize| v.iter().position(|f| f.0 == k).map_or(NONE, |i| i + base);
+            // A chemical plant takes the only fluid of a recipe at either opening, and gives it at either: real blueprints use both alike.
+            let chem = q.w == 3 && q.crafts.iter().any(|c| c == "chem");
+            let find = |v: &[(usize, Id, u32)], k: usize, base: usize| if chem && v.len() == 1 { base } else { v.iter().position(|f| f.0 == k).map_or(NONE, |i| i + base) };
             let mut v: Vec<_> = ins.iter().enumerate().map(|(k, o)| at(find(fi, k, 0), o.0, o.1, o.2)).collect();
             v.extend(outs.iter().enumerate().map(|(k, o)| at(find(fo, k, fi.len()), o.0, o.1, o.2)));
             // Assembling machines show only the openings they use.
@@ -354,6 +356,14 @@ impl Layout {
             }
             if e.pair != 0 && p.ents[e.p as usize].kind == Kind::PipeGround { let (a, c) = (root(&mut parent, ix[&(e.id, 0)]), root(&mut parent, ix[&(e.pair, 0)])); parent[a.max(c)] = a.min(c); }
         }
+        // Pipes on both openings for one fluid of a machine are joined by it, unless something else is in one of them.
+        let mut two: BTreeMap<(u32, usize), usize> = BTreeMap::new();
+        for (id, b, n) in &taps { if let Some(m) = two.insert((*id, *b), *n) {
+            let (r, s) = (root(&mut parent, m), root(&mut parent, *n));
+            if r == s { continue; }
+            let f = w.get(*id).and_then(|e| meant(p, e, *b).0);
+            if (0..nodes.len()).all(|i| { let (o, k) = nodes[i]; w.get(o).and_then(|o| o.fl.get(k)).map_or(true, |x| x.1 == 0 || Some(x.0) == f) || { let q = root(&mut parent, i); q != r && q != s } }) { parent[r.max(s)] = r.min(s); }
+        } }
         let mut seg_ix: BTreeMap<usize, usize> = BTreeMap::new();
         let mut holds: Vec<BTreeMap<Id, i64>> = vec![];
         let mut set: Vec<Option<Id>> = vec![];

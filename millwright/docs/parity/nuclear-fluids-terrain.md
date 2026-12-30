@@ -24,6 +24,7 @@ Each line is a rule of the real base game (2.0) and where it stands here. "Teste
 - [x] Pumps: 1,200 a second, less when the source is under 20% or the target over 80%. Tested.
 - [x] Steam keeps its heat and mixes by amount. Tested.
 - [x] What a removed pipe or tank held goes to the rest of its run. Tested.
+- [x] A chemical plant takes the only fluid of a recipe at either opening and gives an only one at either; pipes on both are one run (public blueprints use both alike). Tested in `tests/rates.rs`.
 - [x] Barrels hold 50 and come back empty. Tested.
 - [x] Coal liquefaction. Tested.
 - [x] The window of a pipe or tank can empty it.
