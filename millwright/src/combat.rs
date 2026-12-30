@@ -605,8 +605,16 @@ impl Game {
             Kind::Nest => { self.s.combat.nests.retain(|k| *k != id); self.s.combat.evo[2] += p.combat.evolution.nest_e12; let n = p.combat.nests[p.combat.nest_of[pid].unwrap()].id.clone(); *self.s.combat.kills.entry(n).or_insert(0) += 1; }
             Kind::Worm => { self.s.combat.worms.retain(|k| *k != id); let n = p.combat.worms[p.combat.worm_of[pid].unwrap()].id.clone(); *self.s.combat.kills.entry(n).or_insert(0) += 1; }
             Kind::Tree | Kind::Rock => {}
-            _ => { *self.s.combat.lost.entry(q.id.clone()).or_insert(0) += 1; self.tell(format!("Destroyed: {}", q.name.to_lowercase())); self.first("lost:building".into()); }
+            _ => { *self.s.combat.lost.entry(q.id.clone()).or_insert(0) += 1; let at = self.from_player(x, y); self.tell(format!("Destroyed: {}{at}", q.name.to_lowercase())); self.first("lost:building".into()); }
         }
+    }
+    /// Where a spot is from the character, in tiles, for a message that is read later.
+    fn from_player(&self, x: i32, y: i32) -> String {
+        let (dx, dy) = ((x - self.s.player.x) / T, (y - self.s.player.y) / T);
+        let mut way = Vec::new();
+        if dx != 0 { way.push(format!("{} {}", dx.abs(), if dx < 0 { "west" } else { "east" })); }
+        if dy != 0 { way.push(format!("{} {}", dy.abs(), if dy < 0 { "north" } else { "south" })); }
+        if way.is_empty() { String::new() } else { format!(", {} of you", way.join(", ")) }
     }
     /// Note trouble for the alarm signs, at most one of a kind for each place.
     pub fn alarm(&mut self, x: i32, y: i32, a: Alarm) {
