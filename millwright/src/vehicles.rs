@@ -26,7 +26,7 @@ pub enum Make { Car, Tank, Spider }
 pub struct Mount { pub ammo: Stack, pub open: Stack, pub wait: i64 }
 /// Where a spidertron was sent.
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Debug)]
-pub enum Goal { To(i32, i32), Player, Car(u32), Ent(u32) }
+pub enum Goal { To(i32, i32), Player, Car(u32), Ent(u32), Coach(u32), Unit(u32) }
 /// A foot: where it stands or stood, where it steps to, and when it set out.
 #[derive(Clone, Copy, Default, Serialize, Deserialize, Debug)]
 pub struct Foot { pub from: (i32, i32), pub to: (i32, i32), pub at: u64 }
@@ -47,7 +47,7 @@ pub struct Car {
     /// Acid sticking to it: its harm a second, and until when.
     #[serde(default)] pub acid: (i64, u64),
     /// Looks for targets by itself while somebody drives, and while nobody does.
-    #[serde(default)] pub auto: [bool; 2], #[serde(default)] pub goals: Vec<Goal>, #[serde(default)] pub feet: Vec<Foot>, #[serde(default)] pub legs_off: bool, /** Slowed by a capsule until then, to so many hundredths. */ #[serde(default)] pub slowed: (u64, u8),
+    #[serde(default)] pub auto: [bool; 2], #[serde(default)] pub goals: Vec<Goal>, /** Where it walks beside what it follows. */ #[serde(default)] pub beside: (i32, i32), /** The nearest it has come to where it goes, and when. */ #[serde(default)] nearest: Option<(i32, u64)>, #[serde(default)] pub feet: Vec<Foot>, #[serde(default)] pub legs_off: bool, /** Slowed by a capsule until then, to so many hundredths. */ #[serde(default)] pub slowed: (u64, u8),
     /// What it asks robots for, and its trash slots.
     #[serde(default)] pub logi: crate::personal::Logi,
     /// It moved in the last tick, for the picture.
@@ -214,7 +214,9 @@ impl Game {
         let Some(k) = self.s.player.hand.get().and_then(|i| self.make(i)) else { return false };
         if let Some(why) = self.car_problem() { self.say(why); return true; }
         let (item, hurt, ((x, y), h, ghost)) = (self.s.player.hand.item, self.s.player.hand.hurt as i64, self.car_berth());
-        self.s.player.hand.n -= 1;
+        let pl = &mut self.s.player;
+        pl.hand.n -= 1;
+        if pl.hand.n == 0 { let n = self.p.stack(item); pl.hand = pl.draw(item, n); }
         let new = self.add_car(item, x, y, if k == Make::Spider { 0 } else { h });
         self.car_mut(new).unwrap().harm = hurt;
         if let Some(k) = ghost { self.fill_car_ghost(new, k, true); }
@@ -246,7 +248,7 @@ impl Game {
         id
     }
     /// Everything in a vehicle.
-    fn car_contents(&self, c: &Car) -> Vec<Stack> { c.trunk.iter().chain(&c.logi.trash).chain(&c.fuel).chain(c.guns.iter().map(|g| &g.ammo)).filter(|s| s.n > 0).copied().collect() }
+    fn car_contents(&self, c: &Car) -> Vec<Stack> { c.trunk.iter().chain(&c.logi.trash).chain(&c.fuel).copied().chain(c.guns.iter().flat_map(|g| g.loaded(&self.p))).filter(|s| s.n > 0).collect() }
     /// Hold the right button on a vehicle to take it up with everything in it. True if that is what the button is doing.
     pub fn mine_car(&mut self) -> bool {
         let (ax, ay) = self.s.player.aim;
@@ -311,7 +313,7 @@ impl Game {
         let at = self.car(id).unwrap().at();
         (self.s.player.x, self.s.player.y) = at;
         self.s.player.walking = false;
-        if let Some(c) = self.car_mut(id) { c.goals.clear(); }
+        if let Some(c) = self.car_mut(id) { c.goals.clear(); c.nearest = None; }
     }
     /// Step out beside the vehicle. When it is lost there is always a way out.
     fn get_out(&mut self, must: bool) {
@@ -577,6 +579,28 @@ impl Game {
     }
     /// A spidertron's top speed in 1/65536 of a tile a tick: 46 km/h, and 11 more for each exoskeleton at full power.
     fn pace(c: &Car) -> i64 { (4600 + 1100 * c.aid.legs / 30) * F / 21600 }
+    /// Where that is which a spidertron goes to or follows; None once it is gone.
+    pub fn goal_spot(&self, g: &Goal) -> Option<(i32, i32)> {
+        match *g {
+            Goal::To(x, y) => Some((x, y)), Goal::Player => Some((self.s.player.x, self.s.player.y)), Goal::Car(o) => self.car(o).map(|o| o.at()), Goal::Coach(o) => self.spot_of(o).map(|s| (s.x, s.y)),
+            Goal::Unit(u) => self.s.combat.unit(u).filter(|u| u.health > 0).map(|u| (u.x, u.y)), Goal::Ent(e) => self.s.world.get(e).map(|e| (e.cx2() * T / 2, e.cy2() * T / 2)),
+        }
+    }
+    /// What stands at a spot that a spidertron can follow.
+    fn to_follow(&self, x: i32, y: i32, not: &[u32]) -> Option<Goal> {
+        if self.s.player.down.is_none() && self.driven().is_none() && !self.riding() && self.dist_to(x, y) < T { return Some(Goal::Player); }
+        if let Some(id) = self.car_under(x, y).filter(|id| !not.contains(id)) { return Some(Goal::Car(id)); }
+        if let Some(id) = self.coach_under(x, y) { return Some(Goal::Coach(id)); }
+        if let Some(Foe::Unit(id)) = self.foe_under(x, y) { return Some(Goal::Unit(id)); }
+        self.s.world.get(self.entity_under(x, y)).filter(|e| !matches!(self.p.ents[e.p as usize].kind, Kind::Tree | Kind::Rock | Kind::Cliff)).map(|e| Goal::Ent(e.id))
+    }
+    /// A place to walk beside what is followed, away from the others that follow it.
+    fn place_beside(&self, id: u32, g: Goal) -> (i32, i32) {
+        let taken: Vec<(i32, i32)> = self.s.garage.cars.iter().filter(|c| c.id != id && c.goals.contains(&g)).map(|c| c.beside).collect();
+        let t = self.s.world.tick as i32;
+        (0..24).map(|k| { let h = hash(71, id as i32 * 31 + k, t); let w = way((h % 65536) as i32); let r = (3 * T) as i64 + (h >> 16) as i64 % (T as i64 * if taken.len() < 8 { 3 } else { 9 }); ((w.0 * r / F) as i32, (w.1 * r / F) as i32) })
+            .max_by_key(|a| (taken.iter().map(|b| ((a.0 - b.0) as i64).pow(2) + ((a.1 - b.1) as i64).pow(2)).min().unwrap_or(0), a.0, a.1)).unwrap()
+    }
     fn stride(&mut self, id: u32, k: [bool; 4]) {
         let t = self.s.world.tick;
         let c = self.car(id).unwrap();
@@ -585,13 +609,18 @@ impl Game {
         let steered = wx != 0 || wy != 0;
         let l = if wx != 0 && wy != 0 { 46341 } else { F };
         wx = wx * top * l / F; wy = wy * top * l / F;
-        let mut arrived = false;
+        let (mut arrived, mut left) = (false, 0);
         if !steered { if let Some(g) = c.goals.first() {
-            // Follow something at a little distance, or go to a spot.
-            let (to, off) = match g { Goal::To(x, y) => (Some((*x, *y)), 0), Goal::Player => (Some((self.s.player.x, self.s.player.y)), 5 * T), Goal::Car(o) => (self.car(*o).map(|o| o.at()), 6 * T), Goal::Ent(e) => (self.s.world.get(*e).map(|e| (e.cx2() * T / 2, e.cy2() * T / 2)), 3 * T) };
-            match to {
+            // Go to a spot, or walk beside something.
+            match self.goal_spot(g) {
                 None => arrived = true,
-                Some((x, y)) => { let (dx, dy) = ((x - c.x) as i64, (y - c.y) as i64); let d = isqrt(dx * dx + dy * dy); if d <= (off + 24) as i64 { arrived = off == 0; } else { let v = top.min((d - off as i64) * 256 / 14 + 600); wx = dx * v / d; wy = dy * v / d; } }
+                Some((x, y)) => {
+                    let to = matches!(g, Goal::To(..));
+                    let (x, y) = if to { (x, y) } else { (x + c.beside.0, y + c.beside.1) };
+                    let (dx, dy) = ((x - c.x) as i64, (y - c.y) as i64); let d = isqrt(dx * dx + dy * dy);
+                    if d <= 24 { arrived = to; } else { let v = top.min(d * 256 / 14 + 600); wx = dx * v / d; wy = dy * v / d; }
+                    if to { left = d as i32; }
+                }
             }
         } }
         // Feet that stand on belts are carried along, and the body with them.
@@ -599,15 +628,21 @@ impl Game {
         if !c.aid.still { for f in &c.feet { if let Some(e) = self.s.world.at(f.to.0.div_euclid(T), f.to.1.div_euclid(T)) { let q = &self.p.ents[e.p as usize]; if is_belt(q.kind) { drift.0 += DX[e.dir as usize] as i64 * q.speed as i64 * 32; drift.1 += DY[e.dir as usize] as i64 * q.speed as i64 * 32; } } } }
         if !steered && wx == 0 && wy == 0 && c.vel == (0, 0) && !arrived && drift == (0, 0) { return; }
         let mut c = c.clone();
-        if steered { c.goals.clear(); }
-        if arrived { c.goals.remove(0); }
+        if steered { c.goals.clear(); c.nearest = None; }
+        if arrived { c.goals.remove(0); c.nearest = None; }
         let ease = (top / 24).max(1);
         c.vel.0 += (wx - c.vel.0).clamp(-ease, ease); c.vel.1 += (wy - c.vel.1).clamp(-ease, ease);
         let (nx, ny) = (c.x as i64 * 256 + c.rest.0 as i64 + c.vel.0 + drift.0, c.y as i64 * 256 + c.rest.1 as i64 + c.vel.1 + drift.1);
         let to = (nx.div_euclid(256) as i32, ny.div_euclid(256) as i32);
         if self.footing(to.0, to.1) || !self.footing(c.x, c.y) { (c.x, c.y) = to; c.rest = (nx.rem_euclid(256) as i32, ny.rem_euclid(256) as i32); }
         else if self.footing(to.0, c.y) { c.x = to.0; c.vel.1 = 0; } else if self.footing(c.x, to.1) { c.y = to.1; c.vel.0 = 0; }
-        else { c.vel = (0, 0); if !steered { c.goals.clear(); self.say(format!("{} cannot get across the water", self.car_name(&c))); } }
+        else { c.vel = (0, 0); }
+        // Water in the way: it slides along the shore as long as that brings it nearer, then goes on to its next stop.
+        if left > 0 && !arrived {
+            let (best, at) = c.nearest.unwrap_or((i32::MAX, t));
+            if left < best - 32 || t < c.slowed.0 { c.nearest = Some((left.min(best), t)); }
+            else if t > at + 120 && !self.footing(c.x + (wx * T as i64 / 2 / top.max(1)) as i32, c.y + (wy * T as i64 / 2 / top.max(1)) as i32) { c.goals.remove(0); c.nearest = None; self.say(format!("{} cannot get across the water", self.car_name(&c))); }
+        }
         c.speed = isqrt(c.vel.0 * c.vel.0 + c.vel.1 * c.vel.1);
         if c.speed > 1500 { let d = turn(c.heading, heading(c.vel.0, c.vel.1)); c.heading = (c.heading + d.clamp(-700, 700)) & 65535; }
         // Every other leg steps while the rest carry.
@@ -633,9 +668,9 @@ impl Game {
         let Some(i) = have.iter().copied().find(|i| *i == last).or(have.first().copied()) else { return false };
         let most = self.p.stack(i).min(10);
         let c = self.car_mut(id).unwrap();
-        let mut n = c.draw(i, most).n;
-        if n == 0 { n = self.s.player.take(i, most); }
-        self.car_mut(id).unwrap().guns[k].ammo = Stack::new(i, n);
+        let mut got = c.draw(i, most);
+        if got.n == 0 { got = self.s.player.draw(i, most); }
+        self.car_mut(id).unwrap().guns[k].ammo = got;
         true
     }
     /// The ammunition a gun fires next.
@@ -646,7 +681,7 @@ impl Game {
         let shots = self.p.combat.ammo_of[i as usize]?.shots;
         let pause = self.pause(q, i);
         let g = &mut self.car_mut(id)?.guns[k];
-        if g.open.n == 0 { g.ammo.n -= 1; g.open = Stack::new(i, shots); }
+        if g.open.n == 0 { g.open = g.ammo.unpack(shots); }
         g.open.n -= 1;
         g.wait += pause;
         Some(i)
@@ -729,18 +764,19 @@ impl Game {
     }
     /// The spidertrons a remote in the quickbar is connected to.
     pub fn remote(&self, n: u32) -> Vec<u32> { self.s.garage.remotes.get(&n).cloned().unwrap_or_default() }
-    /// Send the connected spidertrons somewhere, or after what is there; with `then` once they are done with where they go already.
+    /// Send the connected spidertrons somewhere; with `then` once they are done with where they go already, and after what stands there if something does.
     pub fn send_spiders(&mut self, x: i32, y: i32, then: bool) {
         let list = self.s.garage.picked.clone();
         if list.is_empty() { self.say("The remote is not connected: drag over a spidertron first"); return; }
-        let me = self.dist_to(x, y) < T && self.s.garage.riding.map_or(true, |id| !list.contains(&id));
-        let what = if me { Goal::Player } else { match self.car_under(x, y) { Some(id) if !list.contains(&id) => Goal::Car(id), _ => Goal::To(x, y) } };
+        let what = Some(()).filter(|_| then).and_then(|_| self.to_follow(x, y, &list)).unwrap_or(Goal::To(x, y));
         // Several keep the places they have to one another.
         let at: Vec<(i32, i32)> = list.iter().filter_map(|i| self.car(*i)).map(|c| c.at()).collect();
         let n = at.len().max(1) as i64;
         let mid = ((at.iter().map(|a| a.0 as i64).sum::<i64>() / n) as i32, (at.iter().map(|a| a.1 as i64).sum::<i64>() / n) as i32);
-        for id in list { if let Some(c) = self.car_mut(id) { let g = match what { Goal::To(x, y) => Goal::To(x + (c.x - mid.0).clamp(-8 * T, 8 * T), y + (c.y - mid.1).clamp(-8 * T, 8 * T)), g => g }; if !then { c.goals.clear(); } if c.goals.len() < 32 { c.goals.push(g); } } }
-        if what != Goal::To(x, y) { self.say("They will follow"); }
+        for id in list { if let Some(c) = self.car_mut(id) { let g = match what { Goal::To(x, y) => Goal::To(x + (c.x - mid.0).clamp(-8 * T, 8 * T), y + (c.y - mid.1).clamp(-8 * T, 8 * T)), g => g }; if !then { c.goals.clear(); c.nearest = None; } if c.goals.len() < 32 { c.goals.push(g); } }
+            if what != Goal::To(x, y) { let b = self.place_beside(id, what); if let Some(c) = self.car_mut(id) { c.beside = b; } }
+        }
+        if what != Goal::To(x, y) { self.say(if self.s.garage.picked.len() == 1 { "It will follow" } else { "They will follow" }); }
     }
 }
 /// How long a leg takes for a step, in ticks.

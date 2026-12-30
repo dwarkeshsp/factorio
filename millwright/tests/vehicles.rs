@@ -951,3 +951,139 @@ fn a_slowdown_capsule_slows_a_spidertron() {
     let slow = go(&mut g);
     assert!(slow * 3 < free && slow > 0, "{slow} {free}");
 }
+fn spiders(g: &mut Game, n: i32) -> Vec<u32> { let i = g.p.item("spidertron"); let v: Vec<u32> = (0..n).map(|k| g.add_car(i, (C + 6 * k) * T, C * T, 0)).collect(); g.s.garage.picked = v.clone(); v }
+#[test]
+fn spidertrons_that_follow_keep_apart() {
+    let mut g = flat();
+    let v = spiders(&mut g, 4);
+    (g.s.player.x, g.s.player.y) = ((C + 40) * T, C * T);
+    let at = (g.s.player.x, g.s.player.y);
+    g.send_spiders(at.0, at.1, true);
+    let apart = |g: &Game| v.iter().flat_map(|a| v.iter().filter(move |b| *b > a).map(move |b| (*a, *b))).map(|(a, b)| { let (a, b) = (g.car(a).unwrap(), g.car(b).unwrap()); (((a.x - b.x) as i64).pow(2) + ((a.y - b.y) as i64).pow(2)).isqrt() }).min().unwrap();
+    for x in [40, 80] {
+        g.s.player.x = (C + x) * T;
+        run(&mut g, 900);
+        assert!(apart(&g) > T as i64 * 2, "{}", apart(&g));
+        for i in &v { let c = g.car(*i).unwrap(); assert!((c.x - g.s.player.x).abs() < 10 * T && (c.y - g.s.player.y).abs() < 10 * T); assert_eq!(c.goals, vec![millwright::vehicles::Goal::Player]); }
+    }
+    // Without Shift it is only a place to go to.
+    g.send_spiders((C + 80) * T, C * T, false);
+    assert!(matches!(g.car(v[0]).unwrap().goals[0], millwright::vehicles::Goal::To(..)));
+}
+#[test]
+fn spidertrons_follow_trains_creatures_and_buildings() {
+    use millwright::vehicles::Goal;
+    let mut g = flat();
+    (g.s.player.x, g.s.player.y) = ((C - 60) * T, C * T);
+    let v = spiders(&mut g, 1);
+    let chest = put(&mut g, "steel-chest", C + 20, C + 10, 0);
+    g.send_spiders((C + 20) * T + 100, (C + 10) * T + 100, true);
+    assert_eq!(g.car(v[0]).unwrap().goals, vec![Goal::Ent(chest)]);
+    run(&mut g, 600);
+    assert!((g.car(v[0]).unwrap().x - (C + 20) * T).abs() < 8 * T);
+    g.s.world.remove(chest);
+    run(&mut g, 3);
+    assert!(g.car(v[0]).unwrap().goals.is_empty(), "what is gone is not followed");
+    let k = kind(&g, "small-biter");
+    g.hatch(k, C + 50, C, 0);
+    let u = g.s.combat.units[0].id;
+    let at = (g.s.combat.units[0].x, g.s.combat.units[0].y);
+    g.send_spiders(at.0, at.1, true);
+    assert_eq!(g.car(v[0]).unwrap().goals, vec![Goal::Unit(u)]);
+    g.s.combat.units.clear();
+    // A wagon on its track.
+    let p = g.p.clone();
+    let mut j = (C + 31, C + 40, 0);
+    for _ in 0..40 { let (s, x, y, r) = millwright::rails::piece(j, 0); g.s.world.place_raw(&p, p.ent("rail"), x, y, s); j = millwright::rails::end_of(s, x, y, !r); }
+    g.refresh();
+    g.s.player.x = (C + 30) * T; g.s.player.y = (C + 4) * T;
+    g.s.player.hand = Stack::new(p.item("locomotive"), 1); g.s.player.aim = ((C + 31) * T, C * T); g.s.player.aim_world = true;
+    assert!(g.place_coach(), "{:?}", g.messages.last());
+    g.s.player.x = (C - 60) * T;
+    let car = g.s.trains.list[0].cars[0].id;
+    let s = *g.spot_of(car).unwrap();
+    g.send_spiders(s.x, s.y, false); g.send_spiders(s.x, s.y, true);
+    assert_eq!(g.car(v[0]).unwrap().goals[1], Goal::Coach(car));
+}
+#[test]
+fn a_spidertron_that_water_stops_says_so_and_goes_on_to_its_next_stop() {
+    let mut g = flat();
+    let v = spiders(&mut g, 1);
+    for y in 5..SIZE - 5 { for x in C + 20..C + 60 { g.s.world.water[World::ix(x, y).unwrap()] = true; } }
+    g.s.world.version += 1;
+    g.send_spiders((C + 80) * T, (C + 6) * T, false);
+    g.send_spiders((C - 20) * T, (C + 6) * T, true);
+    run(&mut g, 60 * 14);
+    assert!(g.messages.iter().any(|m| m.0.contains("cannot get across the water")));
+    let c = g.car(v[0]).unwrap();
+    assert!((c.x - (C - 20) * T).abs() < T && c.goals.is_empty(), "it is {} tiles from the start", c.x / T - C);
+}
+#[test]
+fn the_hand_fills_up_again_after_a_vehicle() {
+    for item in ["car", "tank", "spidertron"] {
+        let mut g = flat();
+        let i = give(&mut g, item, 2);
+        g.s.player.take(i, 1); g.s.player.hand = Stack::new(i, 1);
+        g.s.player.aim = (g.s.player.x + 6 * T, g.s.player.y); g.s.player.aim_world = true;
+        assert!(g.place_car());
+        assert_eq!((g.s.garage.cars.len(), g.s.player.hand.item, g.s.player.hand.n, g.s.player.count(i)), (1, i, 1, 0), "{item}");
+    }
+}
+#[test]
+fn a_begun_magazine_is_kept_with_the_shots_left_in_it() {
+    let all = |s: &[Stack], shots: u32| s.iter().map(|s| s.n as u64 * shots as u64 * 10_000 - s.n as u64 * s.hurt as u64).sum::<u64>().div_ceil(1000) / 10;
+    // Picked up with a car.
+    let mut g = flat();
+    let p = g.p.clone();
+    let (car, m) = (p.item("car"), p.item("firearm-magazine"));
+    assert_eq!(p.shots(m), 10);
+    let id = g.add_car(car, C * T, C * T, 0);
+    { let c = &mut g.car_mut(id).unwrap().guns[0]; c.ammo = Stack::new(m, 3); c.open = Stack::new(m, 4); }
+    g.s.player.aim = (C * T, C * T); g.s.player.aim_world = true; g.s.player.right = true;
+    run(&mut g, 200);
+    let got: Vec<Stack> = g.s.player.inv.iter().filter(|s| s.n > 0 && s.item == m).copied().collect();
+    assert_eq!((got.len(), got[0].n, got[0].fired(10), all(&got, 10)), (1, 4, 6, 34));
+    // Split, joined and opened again, it is still thirty-four shots.
+    let mut a = got[0]; let mut b = a.some(1); a.n -= 1; b.pour(a, 3);
+    let first = b.unpack(10);
+    assert_eq!((first.n, b.n, b.hurt), (4, 3, 0));
+    // Two halves are one whole.
+    let mut two = Stack::begun(m, 5, 10); two.pour(Stack::begun(m, 5, 10), 1); two.refill(10);
+    assert_eq!((two.n, two.hurt), (1, 0));
+    // Out of a turret.
+    let mut g = flat();
+    let t = put(&mut g, "gun-turret", C + 3, C, 0);
+    { let e = g.s.world.get_mut(t).unwrap(); e.slots[0] = Stack::new(m, 2); e.held = Stack::new(m, 7); }
+    let e = g.s.world.get(t).unwrap().clone();
+    let v: Vec<Stack> = g.stacks(&e).into_iter().filter(|s| s.item == m).collect();
+    assert_eq!(all(&v, 10), 27);
+    // Dying, and changing to a gun it does not fit.
+    let mut g = flat();
+    g.s.player.guns = [Stack::new(p.item("pistol"), 1), Stack::default(), Stack::default()];
+    g.s.player.ammo[0] = Stack::new(m, 5); g.s.player.open_mag[0] = Stack::new(m, 3);
+    for s in g.s.player.inv.iter_mut() { s.n = 0; }
+    let was = g.s.clone();
+    g.hurt_player(Harm::Physical, 10_000_000);
+    let v: Vec<Stack> = g.s.combat.corpses[0].items.iter().filter(|s| s.item == m).copied().collect();
+    assert_eq!(all(&v, 10), 53);
+    g.s = was;
+    g.s.player.guns[0] = Stack::new(p.item("shotgun"), 1);
+    give(&mut g, "shotgun-shell", 5);
+    g.s.player.trigger = Some(false);
+    run(&mut g, 2);
+    let v: Vec<Stack> = g.s.player.inv.iter().filter(|s| s.n > 0 && s.item == m).copied().collect();
+    assert_eq!(all(&v, 10), 53);
+}
+#[test]
+fn the_kills_page_shows_who_was_killed() {
+    use millwright::{ui::*, view::*};
+    let mut g = flat();
+    for k in ["big-biter", "small-worm", "tree"] { g.s.combat.kills.insert(k.into(), 5); }
+    run(&mut g, 700);
+    let mut ui = Ui::new(1280, 720);
+    ui.show(Open::Stats); ui.stat_tab = 4;
+    let v: Vec<_> = ui.scene(&g).into_iter().filter_map(|e| if let Elem::Prey { prey, .. } = e { prey } else { None }).collect();
+    assert_eq!(v.len(), 3, "{v:?}");
+    let mut sp = Sprites::default();
+    for q in v { assert!(sp.prey(&g.p, q, 26).is_some(), "{q:?} has a picture"); }
+}

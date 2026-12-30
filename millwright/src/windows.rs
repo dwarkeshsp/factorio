@@ -1,7 +1,7 @@
 //! The windows that are not about one machine: quickbars and shortcuts, technologies, graphs, blueprints, planners, item selection and help.
 use crate::circuits::Hue;
 use crate::gfx::*;
-use crate::combat::{BEASTS, POND, SOIL};
+use crate::{aims::Prey, combat::{BEASTS, POND, SOIL}};
 use crate::history::{Series, POINTS, SPANS};
 use crate::plans::*;
 use crate::player::Link;
@@ -343,7 +343,10 @@ impl Ui {
             let (cx, cy) = (x + (k as i32 % per) * 208, y + 204 + (k as i32 / per - from) * 34);
             let r = R::new(cx, cy, cell, 32);
             let (icon, text, count) = name(*i);
-            v.push(Elem::Slot { r: R::new(cx, cy, 32, 32), item: icon, n: count, act: Act::Only(*i), dim: !on(i), mark: self.only.contains(i) });
+            // Creatures, trees and the like are no items, but have a picture too.
+            let prey = Some(*i).filter(|_| icon.is_none() && self.open == Open::Stats && self.stat_tab > 1).and_then(|i| match i { SOIL | POND => None, i if i >= BEASTS => Some(Prey::Unit((i - BEASTS) as u8)), i => Some(Prey::find(&g.p, &g.p.ents[i as usize].id).unwrap_or(Prey::Thing(i))) });
+            if prey.is_some() { v.push(Elem::Prey { r: R::new(cx, cy, 32, 32), prey, name: text.clone(), act: Act::Only(*i) }); }
+            else { v.push(Elem::Slot { r: R::new(cx, cy, 32, 32), item: icon, n: count, act: Act::Only(*i), dim: !on(i), mark: self.only.contains(i) }); }
             v.push(Elem::Bar { r: R::new(cx + 38, cy + 23, cell - 104, 5), k: (n * 100 / most) as i32, c: if on(i) { color(k) } else { rgb(0x555f68) } });
             label(v, cx + 38, cy + 1, 11, false, TEXT, trim(&text, if per == 1 { 38 } else { 27 }));
             label(v, cx + cell - 60, cy + 16, 11, true, TEXT, show(n * scale / ticks));

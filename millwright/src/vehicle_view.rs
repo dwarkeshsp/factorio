@@ -165,6 +165,8 @@ impl Ui {
         let read = |g: &Game| -> Stack { let c = g.car(id).unwrap(); match part { Part::Trunk(i) => c.trunk[i], Part::Fuel(i) => c.fuel[i], Part::Ammo(i) => c.guns[i].ammo, _ => Stack::default() } };
 
         let write = |g: &mut Game, s: Stack| { let c = g.car_mut(id).unwrap(); match part { Part::Trunk(i) => c.trunk[i] = s, Part::Fuel(i) => c.fuel[i] = s, Part::Ammo(i) => c.guns[i].ammo = s, _ => {} } };
+        // The magazine in use goes with the rest of its stack.
+        if let Part::Ammo(k) = part { let m = &g.car(id).unwrap().guns[k]; if away || h.n == 0 || ok(g, h.item) && m.ammo.get().or(m.open.get()) != Some(h.item) { g.unchamber_car(id, k); } }
         let here = read(g);
         let some = |n: u32| if right { (n + 1) / 2 } else { n };
         if self.ctrl && matches!(part, Part::Trunk(_)) {
@@ -433,7 +435,7 @@ pub fn over(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let remote = g.s.player.tool == crate::plans::Tool::Spider;
     for c in g.s.garage.cars.iter().filter(|c| picked.contains(&c.id)) {
         if remote { let q = at(c.x, c.y); ring(cv, q.0, q.1 - 1.4 * u, 1.5 * u, 2.0, rgb(0x58f08a)); }
-        if remote || g.driven() == Some(c.id) { let mut from = at(c.x, c.y); for k in &c.goals { let Goal::To(x, y) = k else { continue }; let to = at(*x, *y); cv.line(from.0, from.1, to.0, to.1, 2.0, a(PAINT[c.color as usize % 8], 170)); ring(cv, to.0, to.1, 0.4 * u, 2.0, PAINT[c.color as usize % 8]); from = to; } }
+        if remote || g.driven() == Some(c.id) { let mut from = at(c.x, c.y); for k in &c.goals { let Some((x, y)) = g.goal_spot(k) else { continue }; let to = at(x, y); cv.line(from.0, from.1, to.0, to.1, 2.0, a(PAINT[c.color as usize % 8], 170)); ring(cv, to.0, to.1, 0.4 * u, 2.0, PAINT[c.color as usize % 8]); from = to; } }
     }
     if let Some((id, k)) = g.s.garage.mining { let (x, y) = (ui.w / 2 - 30, ui.h / 2 + z / 2 + 4); cv.rect(x - 1, y - 1, 62, 8, rgb(0x14110f)); cv.rect(x, y, (k * 60 / g.car_mining(id).max(1)).min(60) as i32, 6, rgb(0xffe27a)); }
     if !g.s.player.aim_world || g.s.player.down.is_some() { return; }
@@ -485,7 +487,7 @@ pub fn map(cv: &mut Canvas, g: &Game, ui: &Ui) {
     let at = |x: i32, y: i32| { let q = ui.to_screen(g, x, y); (q.0 as f32, q.1 as f32) };
     for c in &g.s.garage.cars {
         let mut from = at(c.x, c.y);
-        for k in &c.goals { let Goal::To(x, y) = k else { continue }; let to = at(*x, *y); cv.line(from.0, from.1, to.0, to.1, 2.0, PAINT[c.color as usize % 8]); from = to; }
+        for k in &c.goals { let Some((x, y)) = g.goal_spot(k) else { continue }; let to = at(x, y); cv.line(from.0, from.1, to.0, to.1, 2.0, PAINT[c.color as usize % 8]); from = to; }
         let q = at(c.x, c.y);
         if g.s.garage.picked.contains(&c.id) && g.s.player.tool == crate::plans::Tool::Spider { ring(cv, q.0, q.1, 9.0, 2.0, rgb(0x58f08a)); }
         cv.text_o(q.0 as i32 + 7, q.1 as i32 - 8, &g.car_name(c), 11, TEXT);
