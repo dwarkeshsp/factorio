@@ -25,7 +25,7 @@ def shade(where):
     y, x = np.mgrid[0:H, 0:W].astype(np.float32)
     if where == "foot": k = np.clip((y - 760) / 320, 0, 1) ** 1.5 * np.clip(1.25 - x / W, 0, 1) * 200
     elif where == "head": k = np.clip(1 - y / 210, 0, 1) ** 1.3 * np.clip((x - W * .5) / (W * .4), 0, 1) * 200
-    else: k = 120 + 60 * np.exp(-((y - 535) / 170) ** 2)
+    else: k = 85 + 85 * np.exp(-((y - 535) / 170) ** 2)
     z = np.zeros((H, W, 4), np.uint8); z[..., :3] = (8, 10, 12); z[..., 3] = k.astype(np.uint8); return Image.fromarray(z)
 S = {k: shade(k) for k in ("foot", "head", "all")}
 def caption(title, note):

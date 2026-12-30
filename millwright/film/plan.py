@@ -19,7 +19,7 @@ def key_path(keys, n):
     return out
 TITLE, SILO, LAUNCH, END = 4, 60, 72, 88
 def ticks():
-    a = [10 * i for i in range(1, 241)]                               # 10 times real speed
+    a = [min(10 * i, 2390) for i in range(1, 241)]                             # 10 times real speed
     b = [162 * (15 + i) for i in range(2335)]                         # 162 times
     c = [162 * (2350 + 2 * i) for i in range(1025)]                   # 324 times
     d = [712800 + 34 * i for i in range(717)]; d = [d[0]] * 0 + d     # 34 times
@@ -43,8 +43,9 @@ CAPTIONS = [
     (31.0, 0, 3.0, "A new oil field", "Six pumpjacks in the southwest. Minute 31"),
     (59.3, 0, 3.0, "Electric furnaces", "Minute 59. Needed for purple science"),
     (86.7, 0, 3.0, "Purple science", "Minute 87. Made from rails, electric furnaces and productivity modules"),
-    (98.0, 0, 3.0, "Yellow science", "Minute 98. All five science packs it needs"),
+    (98.0, 0, 3.0, "Yellow science", "Minute 98. The last of the five science packs"),
     (148.0, 0, 3.6, "Researching the rocket silo", "The last and longest research, 52 minutes"),
-    (198.77, 0, 3.4, "The silo is down", "Minute 199. Now it needs 100 rocket parts"),
+    (198.77, 0, 3.4, "Rocket silo placed", "Minute 199. Now it needs 100 rocket parts"),
+    (204.2, 0, 3.8, "“Rocket ready. Load the satellite and launch.”", "Opus 5.6, on its last turn"),
 ]
 def night(f): return 45 if f < SILO * FPS else 60
