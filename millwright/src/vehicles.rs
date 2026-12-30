@@ -500,13 +500,16 @@ impl Game {
                 Some((x, y)) => { let (dx, dy) = ((x - c.x) as i64, (y - c.y) as i64); let d = isqrt(dx * dx + dy * dy); if d <= (off + 24) as i64 { arrived = off == 0; } else { let v = top.min((d - off as i64) * 256 / 14 + 600); wx = dx * v / d; wy = dy * v / d; } }
             }
         } }
-        if !steered && wx == 0 && wy == 0 && c.vel == (0, 0) && !arrived { return; }
+        // Feet that stand on belts are carried along, and the body with them.
+        let mut drift = (0i64, 0i64);
+        if !c.aid.still { for f in &c.feet { if let Some(e) = self.s.world.at(f.to.0.div_euclid(T), f.to.1.div_euclid(T)) { let q = &self.p.ents[e.p as usize]; if is_belt(q.kind) { drift.0 += DX[e.dir as usize] as i64 * q.speed as i64 * 32; drift.1 += DY[e.dir as usize] as i64 * q.speed as i64 * 32; } } } }
+        if !steered && wx == 0 && wy == 0 && c.vel == (0, 0) && !arrived && drift == (0, 0) { return; }
         let mut c = c.clone();
         if steered { c.goals.clear(); }
         if arrived { c.goals.remove(0); }
         let ease = (top / 24).max(1);
         c.vel.0 += (wx - c.vel.0).clamp(-ease, ease); c.vel.1 += (wy - c.vel.1).clamp(-ease, ease);
-        let (nx, ny) = (c.x as i64 * 256 + c.rest.0 as i64 + c.vel.0, c.y as i64 * 256 + c.rest.1 as i64 + c.vel.1);
+        let (nx, ny) = (c.x as i64 * 256 + c.rest.0 as i64 + c.vel.0 + drift.0, c.y as i64 * 256 + c.rest.1 as i64 + c.vel.1 + drift.1);
         let to = (nx.div_euclid(256) as i32, ny.div_euclid(256) as i32);
         if self.footing(to.0, to.1) || !self.footing(c.x, c.y) { (c.x, c.y) = to; c.rest = (nx.rem_euclid(256) as i32, ny.rem_euclid(256) as i32); }
         else if self.footing(to.0, c.y) { c.x = to.0; c.vel.1 = 0; } else if self.footing(c.x, to.1) { c.y = to.1; c.vel.0 = 0; }

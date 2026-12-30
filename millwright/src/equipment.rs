@@ -97,7 +97,7 @@ impl Grid {
         let mut left = made + stored;
         let mut asked = 0;
         let wants = |g: &Gear| { let q = equip(p, g.id); if q.use_w == 0 { 0 } else { (q.store_kj * 1000 - g.energy).clamp(0, q.use_w / 60 + 1) } };
-        for tier in [&["shield"][..], &["laser", "discharge", "roboport"], &["legs", "belt", "night"]] {
+        for tier in [&["shield", "belt", "night"][..], &["laser", "discharge", "roboport", "legs"]] {
             let mine = |g: &Gear| tier.contains(&equip(p, g.id).kind.as_str());
             let want: i64 = self.gear.iter().filter(|g| mine(g)).map(wants).sum();
             asked += want;
