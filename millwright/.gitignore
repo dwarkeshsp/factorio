@@ -1,0 +1,5 @@
+target/
+web/dist/
+__pycache__/
+*.egg-info/
+.pytest_cache/
