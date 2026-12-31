@@ -140,7 +140,7 @@ def go_on(out, player, cfg, g, tick, turn):
                 try:
                     text, usd, tokens = player.write_notes()
                 except Exception as e:
-                    why, error = "failed", f"{type(e).__name__}: {e}"[:500]
+                    why, error = "refusal" if type(e).__name__ == "Refused" else "failed", f"{type(e).__name__}: {e}"[:500]
                     break
                 log.write(json.dumps({"turn": turn, "wrote_notes": text, "usd": usd, "tokens": tokens}) + "\n")
                 if text:

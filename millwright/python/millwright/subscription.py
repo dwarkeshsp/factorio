@@ -9,20 +9,36 @@ import json
 import tempfile
 from pathlib import Path
 
-from clocktower import llm, llm_claude_code
+from clocktower import llm, llm_claude_code, llm_codex
 from clocktower.llm_claude_code import ClaudeCodeConversation
-from clocktower.llm_codex import CodexConversation
 
 from .actions import ACTIONS
 from .players import Player, Reply
 from .prompts import NOTES
 
-SCHEMA = {"type": "object", "properties": {"actions": {"type": "string"}, "notes": {"type": "string"}}, "required": ["actions", "notes"], "additionalProperties": False}
-HOW = f"""
+SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}, "actions": {"type": "string"}}, "required": ["text", "actions"], "additionalProperties": False}
+# What the usual instructions say about the act tool and about plain text, in the terms of this route, so that nothing contradicts.
+SAME = {
+    "Use the act tool to play. Give it one or more actions; they are done in order, and then you are shown the screen again.":
+        "Answer every message with a JSON object of two strings. \"actions\" is what you do: a JSON list of one or more actions, such as "
+        "[{\"action\": \"click\", \"x\": 640, \"y\": 360}, {\"action\": \"wait\", \"seconds\": 1}]. They are done in order, and then you are shown "
+        "the screen again. \"text\" is for anything you want to write down, and may be empty.",
+    "so say plainly, as you go, what you will need later": "so write in \"text\", as you go, what you will need later",
+    "Write text only.": "Write them in \"text\", in ordinary readable sentences, and leave \"actions\" as \"[]\".",
+    "Use the act tool to go on playing.": "Go on playing.",
+}
+HOW = f"\n\nThese are the actions:\n\n{ACTIONS}"
+REFUSED = "flagged as potentially violating"
 
-There is no act tool here. Instead, answer every message with a JSON object with two strings. "actions" is what you would give the act tool: a JSON list such as [{{"action": "click", "x": 640, "y": 360}}, {{"action": "wait", "seconds": 1}}]. "notes" is "" except when you are asked for notes. These are the actions:
 
-{ACTIONS}"""
+class Refused(Exception):
+    """The model's maker turned the prompt down. That is an answer, not a fault of the line, so it is not sent again."""
+
+
+def here(text):
+    for usual, said in SAME.items():
+        text = text.replace(usual, said)
+    return text
 
 
 class JoinedRun(llm_claude_code.Run):
@@ -66,7 +82,13 @@ class ClaudeSeat(ClaudeCodeConversation):
         return await super().call(args, json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n")
 
 
-class CodexSeat(CodexConversation):
+class CodexSeat(llm_codex.CodexConversation):
+    async def call(self, args, prompt):
+        r = await super().call(args, prompt)
+        if not r.ok() and REFUSED in r.message():
+            raise Refused(r.message())
+        return r
+
     def args(self, thread=None):
         args = super().args(thread)
         if not self.jpg:
@@ -92,7 +114,7 @@ class CodexSeat(CodexConversation):
 
 class Subscription(Player):
     def __init__(self, model, system, **k):
-        super().__init__(model.partition(":")[2], system + HOW, **k)
+        super().__init__(model.partition(":")[2], here(system) + HOW, **k)
         self.name, self.calls, self.ledger = model, [], llm.Ledger(Path(tempfile.mkdtemp()) / "ledger.jsonl")
         self.fresh()
 
@@ -102,7 +124,7 @@ class Subscription(Player):
                          effort=self.effort, max_tokens=32000, on_call=self.calls.append)
 
     def show(self, text, jpg):
-        self.text, self.jpg = text, jpg
+        self.text, self.jpg = here(text), jpg
 
     def results(self, calls, notes, jpg):
         self.show("\n".join(notes), jpg)
@@ -126,14 +148,17 @@ class Subscription(Player):
         return r, self.calls[-1]["latency"], usd, tokens
 
     def step(self):
-        r, seconds, usd, tokens = self._say(self.text, self.jpg)
+        try:
+            r, seconds, usd, tokens = self._say(self.text, self.jpg)
+        except Refused as e:
+            return Reply([], str(e), stop="refusal")
         self.screens += 1
         try:
             actions = json.loads(r.action["actions"])
         except (KeyError, ValueError):
             actions = None
-        return Reply([("act", actions)] if r.action else [], "", r.thinking, "act" if r.action else "silent", seconds, usd, tokens)
+        return Reply([("act", actions)] if r.action else [], (r.action or {}).get("text", ""), r.thinking, "act" if r.action else "silent", seconds, usd, tokens)
 
     def write_notes(self, ask=NOTES):
-        r, _, usd, tokens = self._say(ask, None)
-        return r.action.get("notes", "").strip(), usd, tokens
+        r, _, usd, tokens = self._say(here(ask), None)
+        return r.action.get("text", "").strip(), usd, tokens
