@@ -75,7 +75,7 @@ Each row is something the real base game (2.0 and 2.1, no Space Age) does, the w
 | Artillery turret: enable, ammunition | Artillery turret | same | pumps_boilers_guns_and_silos_tell_and_heed |
 | Land mine: goes off when told, and then not when stepped on | Land mine | same. The table on the page Circuit network leaves the logistic condition out; the page Land mine says it has one, and so it is here | a_mine_goes_off_when_told |
 | Rocket silo: contents | Rocket silo | same | pumps_boilers_guns_and_silos_tell_and_heed |
-| Train stops and signals | Train stop, Rail signal | left to the trains: the settings and their window are here, what they do is not | |
+| Train stops: enable, send to train, read contents, train, number of trains, limit, priority; rail signals | Train stop, Rail signal | same | trains: a_wired_stop_reads_its_train_and_is_ruled_by_signals, a_signal_the_wires_hold_shut_says_nothing |
 
 ## Power switch, lamp, speaker, display panel
 
