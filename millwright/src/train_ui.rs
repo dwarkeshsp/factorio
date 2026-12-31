@@ -717,7 +717,7 @@ impl Game {
                 if !self.net.stop_at.contains_key(&e.id) { l.push((None, "Not beside a track that runs past it on its left".into(), BAD)); }
                 if self.off(e.id) { l.push((None, "Switched off by the circuit network".into(), BAD)); }
                 let n = self.bound_for(e.id);
-                if let Some(k) = self.stop_limit(e.id) { l.push((None, format!("{n} of at most {k} trains"), SOFT)); } else if n > 0 { l.push((None, format!("{n} trains here or on their way"), SOFT)); }
+                if let Some(k) = self.stop_limit(e.id) { l.push((None, format!("{n} of at most {k} trains"), SOFT)); } else if n > 0 { l.push((None, if n == 1 { "1 train here or on its way".into() } else { format!("{n} trains here or on their way") }, SOFT)); }
             },
             Kind::Signal | Kind::ChainSignal => l.push(match self.light(e.id) { Light::Green => (None, "Green: the block ahead is free".into(), GOOD), Light::Yellow => (None, "Yellow: a train is about to pass".into(), rgb(0xffd75a)), Light::Red => (None, if self.told_to(e.id) { "Red: closed by the circuit network" } else { "Red: the block ahead is taken" }.into(), BAD), Light::Blue => (None, "Blue: some of the ways ahead are free".into(), rgb(0x7cc4ff)), Light::Broken => (None, if self.net.signs.contains_key(&e.id) { "Divides nothing: the track before and after it is one block" } else { "Not beside a track" }.into(), BAD) }),
             _ => {}

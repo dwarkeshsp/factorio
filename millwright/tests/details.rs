@@ -548,3 +548,39 @@ fn a_drill_tells_what_it_really_gives() {
     ore(&mut g, "uranium-ore"); assert_eq!(says(&g), "Mines 0.25 a second");
     g.s.research.drill_productivity_pct = 20; assert_eq!(says(&g), "Mines 0.30 a second");
 }
+
+#[test]
+fn robots_are_hurt_by_fire_and_acid_and_walls_mend_twice_as_fast() {
+    let mut g = flat();
+    let item = g.p.item("construction-robot");
+    let robot = |id: u32| serde_json::from_value::<millwright::robots::Robot>(serde_json::json!({"id": id, "item": item, "x": 100 * T as i64 * 256, "y": 100 * T as i64 * 256, "energy": 1_000_000, "load": [], "job": "Rest", "home": 0, "charge": null, "used": 0, "more": [], "hurt": 0})).unwrap();
+    g.s.robots.list = vec![robot(1), robot(2)];
+    g.s.player.x = 0; g.s.player.y = 0;
+    let (x, y) = (100 * T, 100 * T);
+    // Of 100 health, a hundred points of fire take fifteen; an explosion passes below.
+    g.hurt_there(x, y, T, millwright::combat::Harm::Fire, 100_000); assert_eq!(g.s.robots.list[0].hurt, 15_000);
+    g.hurt_there(x, y, T, millwright::combat::Harm::Explosion, 500_000); assert_eq!(g.s.robots.list[0].hurt, 15_000);
+    g.hurt_there(x, y, T, millwright::combat::Harm::Acid, 50_000); assert_eq!(g.s.robots.list[1].hurt, 65_000);
+    g.hurt_there(x, y, T, millwright::combat::Harm::Acid, 50_000); assert!(g.s.robots.list.is_empty());
+    let (w, t) = (put(&mut g, "stone-wall", 110, 110, 0), put(&mut g, "gun-turret", 112, 110, 0));
+    for i in [w, t] { g.s.world.hurt.insert(i, 100_000); }
+    let by = g.p.combat.repair.per_tick;
+    assert_eq!((g.mend(w, by), g.mend(t, by)), (2 * by, by));
+}
+
+#[test]
+fn a_heat_exchanger_gives_its_whole_ten_megawatts() {
+    let mut g = flat();
+    let e = put(&mut g, "heat-exchanger", 100, 100, 0);
+    run(&mut g, 1);
+    let (a, b) = (g.layout.seg_of.get(&(e, 0)).unwrap(), g.layout.seg_of.get(&(e, 1)).unwrap());
+    let mut made = 0;
+    for _ in 0..600 {
+        g.s.world.get_mut(e).unwrap().heat = 900 * 1000 * 1000;
+        let had = g.layout.segs[b].amount;
+        let w = g.p.water; g.layout.segs[a].amount = 0; g.layout.segs[a].put(w, 50_000, 0);
+        g.exchanger(e); made += g.layout.segs[b].amount - had;
+        g.layout.segs[b].amount = 0;
+    }
+    assert!((made * millwright::heat::HOT_J - 100_000_000).abs() < 600, "{made}");
+}

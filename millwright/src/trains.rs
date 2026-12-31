@@ -385,7 +385,7 @@ impl Game {
         self.tell(format!("Destroyed: {name}"));
     }
 
-    /// Whoever stands in the way of a moving train, or is touched by its side.
+    /// Whoever stands in the way of a moving train. Its sides only push.
     fn run_over(&mut self) {
         let fast: Vec<(u32, i64, i64)> = self.s.trains.list.iter().filter(|t| t.speed > 0).map(|t| (t.id, t.speed, t.cars.iter().map(|c| self.p.items[c.item as usize].vehicle.as_ref().unwrap().weight).sum())).collect();
         for (id, v, w) in fast {

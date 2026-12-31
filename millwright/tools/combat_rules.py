@@ -48,6 +48,7 @@ SPITTERS = {
 }
 _nest = {"physical": [2, 15], "explosion": [5, 0], "fire": [3, 60]}
 HEALTH = {
+    "construction-robot": 100, "logistic-robot": 100,
     "wooden-chest": 100, "iron-chest": 200, "steel-chest": 350,
     "transport-belt": 150, "fast-transport-belt": 160, "express-transport-belt": 170,
     "underground-belt": 150, "fast-underground-belt": 160, "express-underground-belt": 170,
@@ -66,6 +67,7 @@ HEALTH = {
 }
 _fire = lambda p: {"fire": [0, p]}
 RESIST = {
+    "construction-robot": {"electric": [0, 50], "fire": [0, 85]}, "logistic-robot": _fire(85),
     "stone-wall": {"physical": [3, 20], "explosion": [10, 30], "fire": [0, 100], "acid": [0, 80], "laser": [0, 70]},
     "radar": _fire(70), "roboport": _fire(60), **{k + "-chest": _fire(90) for k in ("passive-provider", "active-provider", "storage", "buffer", "requester")}, "transport-belt": _fire(90), "fast-transport-belt": _fire(50), "express-transport-belt": _fire(50), "underground-belt": _fire(60), "fast-underground-belt": _fire(60), "express-underground-belt": _fire(60),
     "splitter": _fire(60), "fast-splitter": _fire(60), "express-splitter": _fire(60), "burner-inserter": _fire(90), "inserter": _fire(90), "long-handed-inserter": _fire(90), "fast-inserter": _fire(90), "bulk-inserter": _fire(90),
@@ -155,7 +157,7 @@ def combat():
         # Fire in units a second; a patch of burning ground grows up to six times as hot and lasts two to thirty seconds.
         "flame": {"range": 30, "near": 6, "use": 3, "touch": 3, "burn": 100, "burn_ticks": 1800, "ground": 13, "ground_ticks": [120, 1800], "hotter": 6, "fuels": {"crude-oil": 100, "heavy-oil": 105, "light-oil": 110}},
         "grenade": {"range": 15, "radius_x100": 650, "damage": 35},
-        "repair": {"per_pack": 600, "per_tick": 2},
+        "repair": {"per_pack": 600, "per_tick": 2, "quick": {"stone-wall": 2}},
         "player": {"health": 250, "regen": 9, "regen_after": 600, "respawn": 600, "kit": {"pistol": 1, "firearm-magazine": 10}},
         "groups": {"gather": [3600, 36000], "late": 7200, "most": 200, "groups": 30, "vision": 30},
         "expansion": {"wait": [14400, 216000], "size": [5, 20], "chunks": [3, 5]},

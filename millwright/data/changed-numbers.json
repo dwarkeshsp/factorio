@@ -59,6 +59,8 @@
  "combat": {
   "enemies": true,
   "health": {
+   "construction-robot": 100,
+   "logistic-robot": 100,
    "wooden-chest": 100,
    "iron-chest": 200,
    "steel-chest": 350,
@@ -144,6 +146,22 @@
    "artillery-turret": 2000
   },
   "resist": {
+   "construction-robot": {
+    "electric": [
+     0,
+     50
+    ],
+    "fire": [
+     0,
+     85
+    ]
+   },
+   "logistic-robot": {
+    "fire": [
+     0,
+     85
+    ]
+   },
    "stone-wall": {
     "physical": [
      3,
@@ -1508,7 +1526,10 @@
   },
   "repair": {
    "per_pack": 600,
-   "per_tick": 2
+   "per_tick": 2,
+   "quick": {
+    "stone-wall": 2
+   }
   },
   "player": {
    "health": 250,

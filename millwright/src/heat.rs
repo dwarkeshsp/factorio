@@ -111,7 +111,9 @@ impl Game {
     pub fn exchanger(&mut self, id: u32) {
         let (Some(a), Some(b)) = (self.layout.seg_of.get(&(id, 0)), self.layout.seg_of.get(&(id, 1))) else { return };
         let e = self.s.world.get(id).unwrap();
-        let steam = self.p.ents[e.p as usize].power / HOT_J;
+        // What doesn't make up a whole unit of steam waits for the next tick.
+        let want = self.p.ents[e.p as usize].power + e.prog;
+        let steam = want / HOT_J;
         let need = steam * HOT_J;
         let (sa, sb) = (&self.layout.segs[a], &self.layout.segs[b]);
         let status = if (sa.amount > 0 && sa.fluid != Some(self.p.water)) || (sb.amount > 0 && sb.fluid != Some(self.p.steam)) { Status::WrongFluid }
@@ -121,5 +123,6 @@ impl Game {
             else { self.layout.segs[a].take(steam / 10); self.layout.segs[b].put(self.p.steam, steam, need); let (w, v) = (self.p.water, self.p.steam); self.ran(w, steam / 10, false); self.ran(v, steam, true); self.s.world.get_mut(id).unwrap().heat -= need; Status::Working };
         let e = self.s.world.get_mut(id).unwrap();
         e.status = status; e.active = status == Status::Working;
+        if e.active { e.prog = want - need; }
     }
 }

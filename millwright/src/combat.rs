@@ -113,8 +113,10 @@ pub struct FlameP { pub range: i32, pub near: i32, #[serde(rename = "use", deser
 pub struct TurretP { pub range: i32, pub per_second: i64, pub magazines: u32 }
 #[derive(Deserialize, Clone, Copy, Default)]
 pub struct GrenadeP { pub range: i32, pub radius_x100: i32, #[serde(deserialize_with = "milli")] pub damage: i64 }
-#[derive(Deserialize, Clone, Copy, Default)]
-pub struct RepairP { #[serde(deserialize_with = "milli")] pub per_pack: i64, #[serde(deserialize_with = "milli")] pub per_tick: i64 }
+#[derive(Deserialize, Clone, Default)]
+pub struct RepairP { #[serde(deserialize_with = "milli")] pub per_pack: i64, #[serde(deserialize_with = "milli")] pub per_tick: i64,
+    /// Buildings that mend this many times as fast.
+    #[serde(default)] pub quick: BTreeMap<String, i64> }
 #[derive(Deserialize, Clone, Default)]
 pub struct PlayerP { #[serde(deserialize_with = "milli")] pub health: i64, #[serde(deserialize_with = "milli")] pub regen: i64, pub regen_after: u64, pub respawn: u64, pub kit: BTreeMap<String, u32> }
 #[derive(Deserialize, Clone, Default)]
@@ -477,6 +479,7 @@ impl Game {
     }
     /// Give an entity some of its health back. Returns how much it could use.
     pub fn mend(&mut self, id: u32, by: i64) -> i64 {
+        let by = by * self.s.world.get(id).and_then(|e| self.p.combat.repair.quick.get(&self.p.ents[e.p as usize].id)).copied().unwrap_or(1);
         let Some(h) = self.s.world.hurt.get_mut(&id) else { return 0 };
         let k = by.min(*h); *h -= k;
         if *h <= 0 { self.s.world.hurt.remove(&id); }

@@ -226,3 +226,10 @@ Shared checks: item stack sizes, health, sizes and resistances are compared with
 | Weapon shooting speed, laser shooting speed | same | test_military_research_adds_what_it_should |
 | Followers: 5 with the defender capsule, then 10, 20, 30, 50, and 25 more each level | same | defenders_follow_and_fight_up_to_the_limit_for_their_time (the limit) |
 | Artillery shell range 30%, shooting speed 100% each | same | test_military_research_adds_what_it_should |
+
+## Robots, repair and trains, checked in the last round of play
+
+- Construction and logistic robots have 100 health and the wiki's resistances, and fire and acid hurt them as bites do. That acid hurts them is from memory. Explosions don't reach them, which is a guess.
+- Walls mend twice as fast as other things.
+- A damaged robot comes out of a roboport whole. Whether it does so in the real game was not checked.
+- The sides of a moving train only push the player. The wiki says that they can still do damage, but not how much.

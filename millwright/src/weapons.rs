@@ -447,6 +447,12 @@ impl Game {
     pub fn hurt_there(&mut self, x: i32, y: i32, r: i32, harm: Harm, d: i64) {
         if !self.seated() && self.dist_to(x, y) <= r { self.hurt_player(harm, d); }
         self.hurt_cars(x, y, r, harm, d);
+        // Robots fly over explosions, but not over fire and acid.
+        if matches!(harm, Harm::Fire | Harm::Acid) {
+            let near = |q: &&crate::robots::Robot| ((q.x / 256) as i32 - x).abs().max(((q.y / 256) as i32 - y).abs()) <= r;
+            let hit: Vec<u32> = self.s.robots.list.iter().chain(&self.s.garage.squad).filter(near).map(|q| q.id).collect();
+            for id in hit { self.hurt_robot(id, harm, d); }
+        }
     }
     pub fn hurt_player(&mut self, harm: Harm, d: i64) {
         if let Some(id) = self.s.garage.riding { return self.hurt_car(id, harm, d); }
