@@ -10,11 +10,19 @@ One deterministic program holds the world, the interface and the drawing. So a g
 
 ## What is in it
 
-The path from an empty hand to a rocket launch: mining and hand-crafting; three tiers of belts, undergrounds and splitters; five inserters; drills, furnaces, assemblers and labs; steam, solar and accumulator power; oil, refineries and chemistry with pipes, tanks and pumps; modules and beacons; seven science packs, about 80 technologies and the rocket silo. Belts, inserters, machines, power, yields and working stocks are checked against the published numbers in `tests/rates.rs`.
+All of the base game of Factorio 2.0 that one player meets, from an empty hand to the rocket and past it. Every item, recipe and technology is in the rules and is tested against the wiki.
 
-Construction robots build ghosts, take away what is marked, upgrade and repair, from roboports that charge them; logistic robots carry between five kinds of logistic chest, with requests and filters. With robots known, destroyed buildings leave plans to rebuild them.
+- **Production**: mining and hand-crafting; three tiers of belts, undergrounds and splitters; every inserter; drills, furnaces, assemblers and labs; oil, refineries and chemistry with pipes, tanks and pumps; modules and beacons; uranium.
+- **Power**: steam, solar, accumulators, nuclear reactors with heat pipes, turbines, networks and switches.
+- **Trains**: rails, signals and stops, schedules with conditions and interrupts, cargo, fluid and artillery wagons.
+- **Circuits**: red and green wires, combinators, conditions and readings on machines, speakers and displays.
+- **Robots and planning**: construction and logistic robots, copy and paste, blueprints, books and parameters, planners, undo. Blueprint strings are in the real game's format, both ways.
+- **Vehicles and equipment**: car, tank, spidertron, and power armor with its grid.
+- **War**: every base game weapon, turret, wall, mine and capsule, artillery and the atomic bomb.
 
-Factories pollute. Smog drifts, trees soak some of it up, and nests that breathe it send attacks that grow with time, smoke and nests destroyed. Against them: gun turrets, laser turrets (electricity only), flamethrower turrets (oil by pipe), walls, guns, a shotgun, grenades (thrown with the right mouse button), two kinds of armor and repair packs. A character who dies comes back after ten seconds; what they carried stays in the body until it is fetched. Modules count: a machine's smoke follows its energy use, and productivity modules add to it. `tests/combat.rs` checks this; `cargo run --release --example siege -- 1 6 80 5` shows how attacks grow over six hours, `--example fresh -- 1 150 120` what an undefended new base meets, `--example speed -- data/plans/blue-1.json 2` what enemies cost in time, and `--example battle -- DIR` draws staged fights. Set `combat.enemies` to false in a rules file for a world without them.
+What was compared, and what still differs, is listed part by part in `docs/parity/`. Belts, inserters, machines, power, yields and working stocks are checked against the published numbers in `tests/`.
+
+Factories pollute. Smog drifts, trees soak some of it up, and nests that breathe it send attacks that grow with time, smoke and nests destroyed. Turrets, walls, guns and armor hold them off. A character who dies comes back after ten seconds; what they carried stays in the body until it is fetched. Modules count: a machine's smoke follows its energy use, and productivity modules add to it. `tests/combat.rs` checks this; `cargo run --release --example siege -- 1 6 80 5` shows how attacks grow over six hours, `--example fresh -- 1 150 120` what an undefended new base meets, `--example speed -- data/plans/blue-1.json 2` what enemies cost in time, and `--example battle -- DIR` draws staged fights. Set `combat.enemies` to false in a rules file for a world without them.
 
 Left out on purpose: the Space Age expansion, and playing with others.
 

@@ -227,7 +227,9 @@ impl Ui {
         // Left: the queue, then the chosen technology.
         let lx = x + 14;
         label(v, lx, y + 40, 12, true, SOFT, format!("Research queue ({} of 7)", l.queue.len()));
-        for k in 0..7 { let r = R::new(lx + k as i32 * 42, y + 60, S, S); match l.queue.get(k) { Some(t) => v.push(Elem::Slot { r, item: art_of(p, *t), n: (g.s.research.progress[*t] * 100 / (p.techs[*t].count as i64 * p.techs[*t].unit_ticks * 1000).max(1)) as u32, act: Act::Unqueue(*t), dim: false, mark: k == 0 }), None => v.push(Elem::Slot { r, item: None, n: 0, act: Act::Panel, dim: true, mark: false }) } }
+        for k in 0..7 { let r = R::new(lx + k as i32 * 42, y + 60, S, S); match l.queue.get(k) { Some(t) => v.push(Elem::Slot { r, item: art_of(p, *t), n: if l.queue[..k].contains(t) { 0 } else { (g.s.research.progress[*t] * 100 / (g.cost(*t) * p.techs[*t].unit_ticks * 1000).max(1)) as u32 }, act: Act::Unqueue(*t), dim: false, mark: k == 0 }), None => v.push(Elem::Slot { r, item: None, n: 0, act: Act::Panel, dim: true, mark: false }) }
+            // An endless technology shows which of its levels waits here.
+            if let Some(t) = l.queue.get(k).filter(|t| p.techs[**t].grow.is_some()) { label(v, r.x + 3, r.y + 2, 11, true, TEXT, (g.level(*t) as usize + l.queue[..k].iter().filter(|q| *q == t).count()).to_string()); } }
         v.push(Elem::Line { x0: x + 1, y0: y + 110, x1: x + 316, y1: y + 110, c: DIVIDE });
         let t = &p.techs[self.tech];
         let mut ly = y + 118;

@@ -49,3 +49,9 @@ Each line is a rule of the real base game (2.0) and where it stands here. "Teste
 
 - One item lies on a tile; the real game lets several lie closer together.
 - The wreck at the start is one ship and four pieces, always in the same places, unless something is in the way there.
+
+## Belts, inserters and drills
+
+- [x] A splitter given two full belts of different things puts an equal share of both on each way out. Tested.
+- [x] Inserters set things down at one spot of the belt, so the rates from chest to belt come within 5% of the wiki's table. Tested.
+- [x] Uranium takes twice as long to mine as other ores, and the drill's panel says so. Tested.
