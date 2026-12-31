@@ -1396,5 +1396,11 @@ fn a_wired_stop_reads_its_train_and_is_ruled_by_signals() {
     assert_ne!(g.train(id).unwrap().stop, Some(b));
     tell(&mut g, ks[1], &[(v("L"), 2), (v("G"), 1)]); for _ in 0..200 { g.tick(); }
     assert_eq!(g.train(id).unwrap().stop, Some(b)); assert_eq!(g.signals(ks[0]).get(Sig::Item(iron)), 0, "gone");
+    // A train that waits for a signal of its stop: only while the stop sends signals on.
+    g.edit_plan(id, |p| p.orders[1] = with("B", What::Circuit(Cond::new(v("S"), Cmp::More, Value::Num(0)))));
+    for _ in 0..1500 { g.tick(); }
+    let waits = |g: &Game| g.train(id).unwrap().at == 1; assert!(waits(&g));
+    set(&mut g, b, &|c| c.set(Op::SendTrain, false, None)); tell(&mut g, ks[1], &[(v("L"), 2), (v("G"), 1), (v("S"), 1)]); for _ in 0..60 { g.tick(); } assert!(waits(&g), "not sent on");
+    set(&mut g, b, &|c| c.set(Op::SendTrain, true, None)); for _ in 0..60 { g.tick(); } assert!(!waits(&g));
 }
 fn id_of(t: &millwright::trains::Train) -> i32 { t.id as i32 }
