@@ -110,13 +110,14 @@ fn splitter(w: &mut World, l: &mut Layout, id: u32) {
     let side = |p: i8| (p > 0) as usize;
     for lane in 0..2 {
         for t in 0..2 { let i = l.link_ix.get(&(id, t)).unwrap(); let k = open_to(l, i); if advance(w, &k, lane, &mut tr[t].lanes[lane], MID).1 { wake_next(l, &k); if l.web.any { enters(w, l, &k); } } l.wake(i); }
-        let lead = if set.prio[0] != 0 { side(set.prio[0]) } else { (toggle[lane] >> 1) as usize };
+        // Bit 1 says which side goes first; bits 0 and 2 say where the next item from each side goes, so that two full belts are mixed.
+        let lead = if set.prio[0] != 0 { side(set.prio[0]) } else { (toggle[lane] >> 1 & 1) as usize };
         for t in [lead, 1 - lead] {
             let Some(mut j) = tr[t].lanes[lane].iter().position(|x| x.1 < MID) else { continue };
             let mut limit = MID - 1;
             let (item, pos) = tr[t].lanes[lane][j];
             if pos + speed >= MID {
-                let first = if set.prio[1] != 0 { side(set.prio[1]) } else { (toggle[lane] & 1) as usize };
+                let first = if set.prio[1] != 0 { side(set.prio[1]) } else { (toggle[lane] >> (2 * t) & 1) as usize };
                 // A filtered item goes only to the preferred side, and nothing else goes there.
                 let ways = match set.filters.first() { Some(f) if *f == item => [side(set.prio[1]); 2], Some(_) => [1 - side(set.prio[1]); 2], None => [first, 1 - first] };
                 for o in ways {
@@ -125,7 +126,7 @@ fn splitter(w: &mut World, l: &mut Layout, id: u32) {
                     if last.map_or(true, |q| tr[o].lanes[lane][q].1 - np >= GAP) {
                         tr[t].lanes[lane].remove(j);
                         tr[o].lanes[lane].insert(last.map_or(0, |q| q + 1), (item, np));
-                        toggle[lane] = (1 - o as u8) | (1 - t as u8) << 1;
+                        toggle[lane] = toggle[lane] & !(1 << (2 * t) | 2) | (1 - o as u8) << (2 * t) | (1 - t as u8) << 1;
                         limit = limit.min(np - GAP);
                         if o == t { j += 1; }
                         break;

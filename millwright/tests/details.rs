@@ -505,3 +505,46 @@ fn a_new_floor_leaves_the_old_one_when_the_bag_is_full() {
     run(&mut g, 2);
     assert_eq!((g.s.world.floor.get(&(100, 100)).copied(), lying(&g, "stone-brick")), (Some(g.p.item("concrete")), 1));
 }
+
+#[test]
+fn a_splitter_mixes_two_full_belts() {
+    let mut g = flat();
+    let (iron, copper) = (g.p.item("iron-plate"), g.p.item("copper-plate"));
+    for x in 90..100 { for y in 100..102 { put(&mut g, "transport-belt", x, y, 1); } }
+    put(&mut g, "splitter", 100, 100, 1);
+    for y in 100..102 { for x in 101..105 { put(&mut g, "transport-belt", x, y, 1); } }
+    // Two belts kept full, one of iron and one of copper; what leaves is counted and taken off the last belts.
+    let mut out = [[0; 2]; 2];
+    for _ in 0..3000 {
+        for (y, item) in [(100, iron), (101, copper)] { for side in 0..2 { let id = g.s.world.at(90, y).unwrap().id; let l = &mut g.s.world.get_mut(id).unwrap().tracks[0].lanes[side]; if l.last().map_or(true, |q| q.1 >= belts::GAP) { l.push((item, 0)); } } }
+        g.tick();
+        for y in 0..2 { let id = g.s.world.at(104, 100 + y as i32).unwrap().id; for side in 0..2 { for (i, _) in g.s.world.get_mut(id).unwrap().tracks[0].lanes[side].drain(..) { out[y][(i == copper) as usize] += 1; } } }
+    }
+    for o in out { assert!(o[0] > 100 && (o[0] as i32 - o[1] as i32).abs() <= 6, "{out:?}"); }
+}
+
+#[test]
+fn the_first_look_at_an_older_save_counts_nothing_as_new() {
+    let mut g = flat();
+    run(&mut g, 100);
+    g.s.combat.kills.insert("small-biter".into(), 9000);
+    let mut v = serde_json::to_value(&g.s.player.history).unwrap();
+    for k in ["begun", "before"] { v.as_object_mut().unwrap().remove(k); }
+    g.s.player.history = serde_json::from_value(v).unwrap();
+    run(&mut g, 200);
+    assert!(g.s.player.history.killed.totals(1).is_empty());
+    *g.s.combat.kills.get_mut("small-biter").unwrap() += 2;
+    run(&mut g, 100);
+    assert_eq!(g.s.player.history.killed.totals(1)[0].1, 2);
+}
+
+#[test]
+fn a_drill_tells_what_it_really_gives() {
+    let mut g = flat();
+    let d = put(&mut g, "electric-mining-drill", 100, 100, 1);
+    let says = |g: &Game| millwright::ui::Ui::new(1280, 720).facts(g, g.s.world.get(d).unwrap(), true).into_iter().find(|l| l.starts_with("Mines")).unwrap();
+    let ore = |g: &mut Game, o: &str| { let i = g.p.item(o); for y in 98..106 { for x in 98..106 { g.s.world.ore[World::ix(x, y).unwrap()] = Ore { item: i, n: 500 }; } } };
+    ore(&mut g, "iron-ore"); assert_eq!(says(&g), "Mines 0.50 a second");
+    ore(&mut g, "uranium-ore"); assert_eq!(says(&g), "Mines 0.25 a second");
+    g.s.research.drill_productivity_pct = 20; assert_eq!(says(&g), "Mines 0.30 a second");
+}
