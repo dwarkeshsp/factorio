@@ -53,6 +53,8 @@ pub struct History {
     /// Pollution made and taken up, in thousandths, and creatures killed and buildings lost, by kind: see `SOIL` and `BEASTS`.
     #[serde(default)] pub smoked: Series, #[serde(default)] pub soaked: Series, #[serde(default)] pub killed: Series, #[serde(default)] pub lost: Series,
     #[serde(default)] before: [BTreeMap<Id, i64>; 4],
+    /// Whether `before` has been filled: an older save knows only the totals, which didn't happen just now.
+    #[serde(default)] begun: bool,
     /// Joules drawn and supplied by kind of machine, for each network, named by its lowest-numbered pole.
     pub power: BTreeMap<u32, (Series, Series)>,
     /// Joules held by accumulators, added up over the looks.
@@ -86,8 +88,10 @@ impl Game {
         let by = |m: &BTreeMap<String, u64>| m.iter().filter_map(|(k, n)| kind(k).map(|i| (i, *n as i64))).collect::<Vec<_>>();
         let milli = |m: &BTreeMap<Id, i64>| m.iter().map(|(i, n)| (*i, n / (UNIT / 1000))).collect::<Vec<_>>();
         let mut dead = by(&c.kills); dead.extend(by(&c.felled));
+        let begun = std::mem::replace(&mut h.begun, true) || tick <= STEP;
         for (k, (s, now)) in [(&mut h.smoked, milli(&c.smoked)), (&mut h.soaked, milli(&c.soaked)), (&mut h.killed, dead), (&mut h.lost, by(&c.lost))].into_iter().enumerate() {
             let old = &mut h.before[k];
+            if !begun && old.is_empty() { *old = now.iter().copied().collect(); }
             let d: Vec<(Id, i64)> = now.iter().map(|(i, n)| { let o = old.get(i).copied().unwrap_or(0); (*i, if *n < o { *n } else { n - o }) }).filter(|x| x.1 != 0).collect();
             *old = now.into_iter().collect();
             s.look(tick, &d);
