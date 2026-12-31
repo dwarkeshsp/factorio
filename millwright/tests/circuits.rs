@@ -1130,3 +1130,19 @@ fn a_switch_that_opens_leaves_no_trace_of_the_network_it_joined() {
         assert_eq!((g.layout.nets, g.layout.nets_of(l).len()), if on { (1, 1) } else { (2, 2) });
     }
 }
+
+#[test]
+fn what_a_wire_has_switched_off_says_so_and_what_does_not_fit_is_not_pasted() {
+    let mut g = powered();
+    let (b, m, l, k) = (put(&mut g, "transport-belt", 98, 98, 1), put(&mut g, "pump", 101, 96, 1), put(&mut g, "small-lamp", 104, 98, 0), constant(&mut g, 99, 95, &[]));
+    red(&mut g, b, k); red(&mut g, m, k);
+    for id in [b, m] { change(&mut g, id, |c| { c.enable = true; c.cond = cond(v("A"), Cmp::More, 0); }); }
+    run(&mut g, 2); for id in [b, m] { assert_eq!(g.status_text(g.s.world.get(id).unwrap()), Status::Disabled.text()); }
+    let s = g.settings(g.s.world.get(m).unwrap()); let pump = g.p.ent("pump");
+    assert!(g.paste_settings(l, pump, &s) && !g.paste_settings(b, pump, &s), "lamps share conditions with pumps, belts do not");
+    assert!(g.s.world.get(l).unwrap().setup.circuit.as_ref().unwrap().enable);
+    // Marked for removal, a combinator falls silent.
+    let a = put(&mut g, "arithmetic-combinator", 98, 101, 0); part(&mut g, a, arith(Value::Num(2), Sum::Times, Value::Num(3), v("B")));
+    let q = probe(&mut g, 97, 103); wire(&mut g, Hue::Red, (a, 1), (q, 0)); run(&mut g, 3); assert_eq!(g.signals(q).get(v("B")), 6);
+    g.mark_one(a); run(&mut g, 3); assert_eq!(g.signals(q).get(v("B")), 0);
+}

@@ -62,6 +62,8 @@ Each row is something the real base game (2.0, no Space Age) does, the wiki page
 | Descriptions of blueprints, books and planners | Blueprint | same | afar: blueprints_books_and_planners_have_descriptions |
 | Books, books in books, Shift+wheel leafs through, on through books in books | Blueprint book | same | plans: books_hold_prints_that_the_wheel_leafs_through; pasting: the_wheel_goes_on_through_books_in_books |
 | How many requests | Logistic network | simplified: 39 to a group and 20 groups, with a message when they are full | |
+| What is marked for removal stops at once, but for gun and laser turrets | Deconstruction planner | same; that flamethrowers, artillery and combinators stop too is my reading of "anything" there | combat: turrets_marked_for_removal_go_on_but_flamethrowers_stop |
+| Two parameters answered alike leave one request and one filter, not added up | Version history/2.0.0 (2.0.58) | same; that the larger number stays is my reading, the page only says the sum was wrong | pasting: two_parameters_answered_alike_leave_one_request |
 | Things marked for removal don't block a blueprint | Blueprint | same | pasting: what_is_marked_for_removal_does_not_block_a_blueprint, robots_build_where_the_marked_thing_was |
 | Other plans block a blueprint; Shift goes round them, Ctrl+Shift replaces them | Blueprint | same | pasting: only_super_force_replaces_other_plans |
 | An ingredient a recipe hasn't got takes the setting away; links outlive reordering | Blueprint | same; which ingredient is chosen by number | pasting: an_ingredient_that_is_not_there_takes_the_setting_away, links_between_parameters_outlive_changes_to_the_list |
