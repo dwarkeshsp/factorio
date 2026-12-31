@@ -204,6 +204,7 @@ Shared checks: item stack sizes, health, sizes and resistances are compared with
 | 250 health, heals 10 seconds after the last hit | same | none, tools/combat_rules.py |
 | Comes back at the start after 10 seconds with a pistol | same | dying_leaves_a_body_and_brings_back_a_pistol |
 | The body keeps everything, armor included | same | armor_takes_its_share_and_stays_with_the_body |
+| What is fetched from the body goes back into free gun, ammunition and armor slots | same | both_guns_come_back_from_a_body (tests/vehicles.rs) |
 | The body can be opened and things picked out, and stays until then | same | the_body_stays_for_good, a_body_can_be_picked_through, a_grenade_goes_with_the_right_button_and_a_body_opens_with_the_left |
 | Ruins stay where things were destroyed until something is built there | same (at most 20,000) | ruins_stay_until_something_is_built_on_them_and_dead_enemies_lie_a_quarter_of_an_hour |
 | Dead enemies lie about 15 minutes | same (at most 4,000) | ruins_stay_until_something_is_built_on_them_and_dead_enemies_lie_a_quarter_of_an_hour |

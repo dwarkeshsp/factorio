@@ -254,7 +254,6 @@ impl Game {
         if c.slow_pct > 0 {
             self.s.combat.show(x, y, t, Show::Slime { r });
             for u in self.s.combat.units.iter_mut() { if dist((u.x, u.y), (x, y)) <= r as i64 { u.slowed = (t + c.ticks, c.slow_pct as u8); } }
-            for k in self.s.garage.cars.iter_mut().filter(|k| k.feet.len() > 0) { if dist((k.x, k.y), (x, y)) <= r as i64 { k.slowed = (t + c.ticks, c.slow_pct as u8); } }
         }
         if let Some(k) = p.combat.helper(&c.helper) { for _ in 0..c.helpers { let at = self.around(x, y, if c.helpers > 1 { T * 2 } else { 1 }); self.let_loose(k, at.0, at.1); } }
         if c.cliffs {

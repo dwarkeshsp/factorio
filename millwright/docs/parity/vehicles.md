@@ -12,6 +12,9 @@ Base game 2.0, one player. "Same" follows the wiki page named; "simplified" and 
 | Braking: the key must be let go before it reverses | same | `no_fuel_no_go_and_brakes_stop_it` |
 | A tank turns on the spot | same | `steering_turns_it` |
 | Collisions hurt both, by speed; trees break; a tank rams trees unharmed | same in kind; the damage formula is a guess | `a_crash_breaks_trees_and_hurts`, `a_car_runs_over_biters` |
+| Pushing against something from a standstill harms neither side | same; up to twice the speed one tick of the engine gives, which is a guess | `leaning_on_something_does_no_harm` |
+| Slowdown capsules leave vehicles alone | same | `a_slowdown_capsule_leaves_vehicles_alone` |
+| A spidertron's launchers fire in turn; "no ammunition" only when all four are empty | same | `a_launcher_that_cools_down_is_not_out_of_ammunition` |
 | Water and cliffs stop cars and tanks | same | `water_stops_a_car` (water only) |
 | Belts carry them | same for car and tank | `a_belt_carries_a_car` |
 | Belts carry a spidertron by its legs, not with belt immunity | same in kind | `belts_carry_a_spidertron_unless_it_is_immune` |
