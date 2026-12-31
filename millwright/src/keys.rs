@@ -71,6 +71,7 @@ impl Ui {
             "l" => { let o = if self.open == Open::Nets { Open::None } else { Open::Nets }; self.show(o); }
             // E says yes to a window that asks something.
             "e" if self.open == Open::Draft && self.pick.is_none() => self.press(g, Act::SaveDraft, Mouse::Left),
+            "e" if self.open == Open::Files(true) => self.save_named(g),
             "e" if self.open == Open::Answers && self.pick.is_none() => self.press(g, Act::Lib(crate::library::Lib::Build), Mouse::Left),
             _ => return false,
         }
@@ -85,6 +86,7 @@ impl Ui {
             };
             let Some(t) = topic else { return false };
             self.show(Open::Pedia(t));
+            if let Topic::Item(i) = t { self.shelf_of(g, i); }
             return true;
         }
         if b != Mouse::Right || act.map_or(false, |a| a != Act::MapArea) { return false; }
@@ -145,6 +147,8 @@ impl Ui {
         n.next += 1; let i = n.next;
         n.tags.insert(i, Tag { x, y, ..Default::default() });
         self.open_tag(g, i); self.more.new_tag = Some(i);
+        // It would not be seen with its layer off.
+        if !self.layer(crate::standin::TAGS) { self.more.layers_off ^= 1 << crate::standin::TAGS; }
         true
     }
     fn open_tag(&mut self, g: &Game, i: u32) { self.show(Open::Tag(i)); self.more.text = g.s.player.notes.tags.get(&i).map_or(String::new(), |t| t.text.clone()); self.field = Some(Field::Text); }

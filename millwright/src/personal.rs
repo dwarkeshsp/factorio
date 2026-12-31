@@ -294,6 +294,22 @@ impl Ui {
             Own::Known(i) => if let (Some(w), Some(k), Some((name, asks))) = (who, self.more.names.take(), g.groups().into_iter().nth(i)) { g.edit_sections(w, |l| if let Some(s) = l.get_mut(k) { s.name = name; s.asks = asks; }); self.asking = None; },
         }
     }
+    /// Shift or Ctrl on a stack of the inventory while the page with the trash slots is open: it goes there. False if this is about something else.
+    pub fn trash_in(&mut self, g: &mut Game, i: usize, right: bool) -> bool {
+        let Some(who) = self.asker().filter(|w| *w == ME || *w & CAR != 0) else { return false };
+        let s = g.s.player.inv.get(i).copied().unwrap_or_default();
+        if !(self.shift || self.ctrl) || s.n == 0 || g.p.paper(s.item).is_some() || g.logi(who).map_or(true, |l| l.trash.is_empty()) { return false; }
+        if who != ME && !g.car_in_reach(who ^ CAR) { g.say("Too far away to reach"); return true; }
+        let n = if self.ctrl { g.s.player.count(s.item) } else { s.n };
+        let mut had = g.s.player.draw(s.item, if right { (n + 1) / 2 } else { n });
+        let (p, all) = (g.p.clone(), had.n);
+        let cap = p.stack(s.item);
+        let l = &mut g.logi_mut(who).unwrap().trash;
+        for empty in [false, true] { for t in l.iter_mut().filter(|t| if empty { t.n == 0 } else { t.n > 0 && t.item == s.item && t.n < cap }) { let k = had.n.min(cap - t.n); if k > 0 { t.pour(had, k); had.n -= k; } } }
+        if had.n > 0 { g.s.player.stow(&p, had); }
+        if had.n == all { g.say("The trash slots are full"); }
+        true
+    }
     fn trash_click(&mut self, g: &mut Game, who: u32, i: usize, right: bool) {
         let p = g.p.clone();
         if who != ME && !g.car_in_reach(who ^ CAR) { g.say("Too far away to reach"); return; }

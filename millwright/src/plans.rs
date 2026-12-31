@@ -50,6 +50,8 @@ pub enum Wish { #[default] None, Lay(Id), Lift }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub enum Step { Add(Ghost), Del(Ghost), Upgrade { x: i32, y: i32, to: Id, /** What stood there before. */ #[serde(default)] from: Option<Id> }, Cancel { x: i32, y: i32, to: Id }, Set { x: i32, y: i32, from: Settings, to: Settings },
+    /// Other modules for a machine.
+    Mods { x: i32, y: i32, from: Vec<Id>, to: Vec<Id> },
     /// A floor tile laid, swapped or taken up; and water filled in, which stays.
     Floor { x: i32, y: i32, from: Option<Id>, to: Option<Id> }, Fill,
     /// A building turned: direction, flipped, and whether it is the way in.
@@ -238,6 +240,34 @@ impl Game {
     pub fn blaster(&self) -> Option<Id> { let i = self.p.items.iter().position(|i| i.id == "cliff-explosives")?; self.p.recipes.iter().enumerate().any(|(r, q)| q.item as usize == i && self.s.research.enabled[r]).then_some(i as Id) }
     pub fn settings(&self, e: &Ent) -> Settings { Settings { recipe: if self.p.ents[e.p as usize].kind == Kind::Assembler { e.recipe } else { None }, setup: e.setup.by_hand() } }
     pub fn as_ghost(&self, e: &Ent) -> Ghost { Ghost { p: e.p, x: e.x, y: e.y, dir: e.dir, entrance: e.entrance, set: self.settings(e), mods: e.mods.iter().filter(|m| m.n > 0).map(|m| m.item).chain(self.lacks(e.id)).collect(), flip: e.flip, ties: self.ties(e), strung: self.p.ents[e.p as usize].kind == Kind::Pole } }
+    /// The modules a machine is to have in the end.
+    pub fn modules_of(&self, e: &Ent) -> Vec<Id> {
+        let w = self.s.player.plans.wants.get(&e.id).filter(|w| (w.0, w.1, w.2) == (e.p, e.x, e.y) && self.s.player.plans.swaps.contains(&e.id));
+        w.map_or_else(|| e.mods.iter().filter(|m| m.n > 0).map(|m| m.item).chain(self.lacks(e.id)).collect(), |w| w.3.clone())
+    }
+    /// The same as it is ordered to become: copies and blueprints follow what was marked for upgrade.
+    pub fn as_wanted(&self, e: &Ent) -> Ghost {
+        let mut g = self.as_ghost(e);
+        if let Some(u) = self.s.player.plans.upgrade.get(&e.id).filter(|u| (u.0, u.1, u.2) == (e.p, e.x, e.y)) { g.p = u.3; }
+        g.mods = self.modules_of(e);
+        g
+    }
+    /// Have a machine hold just these modules: at once if it is in reach, else by the robots.
+    fn set_modules(&mut self, id: u32, list: Vec<Id>) {
+        let near = self.in_reach(id);
+        self.s.player.plans.swaps.insert(id);
+        self.ask_modules(id, list.clone(), near);
+        // With fewer than there are now, the others come out.
+        let mut need = list;
+        let Some(e) = self.s.world.get(id) else { return };
+        let mut over: Vec<usize> = (0..e.mods.len()).filter(|k| { let m = e.mods[*k]; m.n > 0 && match need.iter().position(|i| *i == m.item) { Some(k) => { need.remove(k); false } None => true } }).collect();
+        let keep = self.lacks(id).len().min(over.len());
+        for k in over.split_off(keep) {
+            let m = self.s.world.get(id).unwrap().mods[k];
+            if near { let p = self.p.clone(); if self.s.player.add(&p, m.item, 1) == 1 { self.s.world.get_mut(id).unwrap().mods[k] = Stack::default(); } } else { self.fetch(id, m.item); }
+        }
+        self.s.world.version += 1;
+    }
     /// Modules a machine still needs to be as it was planned.
     pub fn lacks(&self, id: u32) -> Vec<Id> {
         let (Some(w), Some(e)) = (self.s.player.plans.wants.get(&id), self.s.world.get(id)) else { return vec![] };
@@ -537,7 +567,7 @@ impl Game {
             Tool::Upgrade | Tool::Downgrade if other => (ids.into_iter().filter(|i| l.upgrade.contains_key(i)).collect(), vec![]),
             Tool::Upgrade | Tool::Downgrade => {
                 let up = |e: Id| if t == Tool::Upgrade { self.upgrade_for(e) } else { self.downgrade_for(e) };
-                (ids.into_iter().filter(|i| (up(kind(i).0).is_some() || t == Tool::Upgrade && self.better_modules(*i).is_some()) && !l.decon.contains_key(i)).collect(), gs.into_iter().filter(|i| up(l.ghosts[i].p).is_some() || t == Tool::Upgrade && l.ghosts[i].mods.iter().any(|m| self.module_upgrade(*m).is_some())).collect())
+                (ids.into_iter().filter(|i| (up(kind(i).0).is_some() || t == Tool::Upgrade && self.better_modules(*i).is_some()) && !l.decon.contains_key(i)).collect(), gs.into_iter().filter(|i| up(l.ghosts[i].p).is_some() || t == Tool::Upgrade && self.fitted(&l.ghosts[i]) != l.ghosts[i].mods).collect())
             }
             _ => (ids.into_iter().filter(|i| !wild(kind(i).1) && !l.decon.contains_key(i)).collect(), gs),
         }
@@ -553,23 +583,35 @@ impl Game {
     /// What the upgrade planner turns a thing into: its own rules if it has any, else the next better version that is unlocked.
     pub fn upgrade_for(&self, e: Id) -> Option<Id> {
         let rules = self.upgrade_rules();
-        if rules.iter().any(|r| r.1.is_some()) { let i = self.p.ents[e as usize].item?; return rules.iter().find(|r| r.0 == i).and_then(|r| r.1).and_then(|t| self.p.items[t as usize].place).filter(|t| *t != e && family(&self.p, e, *t)); }
+        if rules.iter().any(|r| r.to.is_some()) { let i = self.p.ents[e as usize].item?; return rules.iter().find(|r| r.from == Some(i)).and_then(|r| r.to).and_then(|t| self.p.items[t as usize].place).filter(|t| *t != e && family(&self.p, e, *t)); }
         better(&self.p, e)
     }
     /// The way back: what turns into this, by the same rules.
     pub fn downgrade_for(&self, e: Id) -> Option<Id> {
         let rules = self.upgrade_rules();
-        if rules.iter().any(|r| r.1.is_some()) { let i = self.p.ents[e as usize].item?; return rules.iter().find(|r| r.1 == Some(i)).and_then(|r| self.p.items[r.0 as usize].place).filter(|t| *t != e && family(&self.p, e, *t)); }
+        if rules.iter().any(|r| r.to.is_some()) { let i = self.p.ents[e as usize].item?; return rules.iter().find(|r| r.to == Some(i)).and_then(|r| self.p.items[r.from? as usize].place).filter(|t| *t != e && family(&self.p, e, *t)); }
         (0..self.p.ents.len() as Id).find(|o| better(&self.p, *o) == Some(e))
     }
-    /// What the upgrade planner turns a module into. Without rules, modules stay as they are.
-    pub fn module_upgrade(&self, i: Id) -> Option<Id> { self.p.items[i as usize].module?; self.upgrade_rules().iter().find(|r| r.0 == i).and_then(|r| r.1).filter(|t| *t != i && self.p.items[*t as usize].module.is_some()) }
+    /// The modules of a planned machine as the upgrade planner would have them.
+    pub fn fitted(&self, g: &Ghost) -> Vec<Id> {
+        let q = &self.p.ents[g.p as usize];
+        self.by_rules(g.p, &g.mods, q.modules as usize, &|m| self.p.items[m as usize].module.map_or(false, |m| m.productivity == 0 || q.kind != Kind::Beacon && (q.kind != Kind::Assembler || g.set.recipe.map_or(true, |r| self.p.recipes[r as usize].productivity))))
+    }
+    /// What the upgrade planner makes of the modules in a machine with so many slots. Without rules, they stay as they are.
+    fn by_rules(&self, e: Id, now: &[Id], slots: usize, fits: &dyn Fn(Id) -> bool) -> Vec<Id> {
+        let mut out = now.to_vec();
+        let rules: Vec<(Option<Id>, Id, usize)> = self.upgrade_rules().iter().filter(|r| r.modules(&self.p) && r.only.map_or(true, |o| o == e)).filter_map(|r| r.to.map(|t| (r.from, t, if r.most == 0 { usize::MAX } else { r.most as usize }))).filter(|r| self.p.items[r.1 as usize].module.is_some() && fits(r.1)).collect();
+        let many = |l: &[Id], i: Id| l.iter().filter(|k| **k == i).count();
+        for k in 0..out.len() { if let Some(r) = rules.iter().find(|r| r.0 == Some(out[k])) { if r.1 != out[k] && many(&out, r.1) < r.2 { out[k] = r.1; } } }
+        for r in rules.iter().filter(|r| r.0.is_none()) { while out.len() < slots && many(&out, r.1) < r.2 { out.push(r.1); } }
+        out
+    }
     /// The modules a machine would have after an upgrade, if any of them changes.
     fn better_modules(&self, id: u32) -> Option<Vec<Id>> {
         let e = self.s.world.get(id)?;
         if e.mods.is_empty() { return None; }
         let now: Vec<Id> = self.s.player.plans.wants.get(&id).map_or_else(|| e.mods.iter().filter(|m| m.n > 0).map(|m| m.item).collect(), |w| w.3.clone());
-        let to: Vec<Id> = now.iter().map(|i| self.module_upgrade(*i).unwrap_or(*i)).collect();
+        let to = self.by_rules(e.p, &now, e.mods.len(), &|m| self.module_fits(id, m));
         (to != now).then_some(to)
     }
     /// The tiles a planning tool would act on: floors and planned floors, and with the deconstruction planner things on the ground.
@@ -625,8 +667,8 @@ impl Game {
             Tool::Upgrade | Tool::Downgrade => {
                 let up = |g: &Game, e: Id| if t == Tool::Upgrade { g.upgrade_for(e) } else { g.downgrade_for(e) };
                 if t == Tool::Upgrade {
-                    for i in &ids { if let Some(m) = self.better_modules(*i) { self.s.player.plans.swaps.insert(*i); let near = self.in_reach(*i); self.ask_modules(*i, m, near); } }
-                    for i in &gs { let l: Vec<Id> = self.s.player.plans.ghosts[i].mods.iter().map(|m| self.module_upgrade(*m).unwrap_or(*m)).collect(); self.s.player.plans.ghosts.get_mut(i).unwrap().mods = l; }
+                    for i in &ids { if let Some(to) = self.better_modules(*i) { let e = self.s.world.get(*i).unwrap(); let (x, y, from) = (e.x, e.y, self.modules_of(e)); self.set_modules(*i, to.clone()); steps.push(Step::Mods { x, y, from, to }); } }
+                    for i in &gs { let old = self.s.player.plans.ghosts[i].clone(); let mods = self.fitted(&old); if mods != old.mods { let new = Ghost { mods, ..old.clone() }; self.s.player.plans.ghosts.insert(*i, new.clone()); steps.push(Step::Del(old)); steps.push(Step::Add(new)); } }
                 }
                 for i in ids { let e = self.s.world.get(i).unwrap(); let (x, y, ep) = (e.x, e.y, e.p); if let Some(to) = up(self, ep) { if self.plan_upgrade(i, to) { steps.push(Step::Upgrade { x, y, to, from: Some(ep) }); } } }
                 for i in gs { let to = up(self, self.s.player.plans.ghosts[&i].p); if let (Some(to), Some(g)) = (to, self.s.player.plans.ghosts.get_mut(&i)) { let old = g.clone(); g.p = to; let new = g.clone(); steps.push(Step::Del(old)); steps.push(Step::Add(new)); } }
@@ -640,7 +682,7 @@ impl Game {
         out
     }
     fn make_print(&self, ids: &[u32], gs: &[u32], floors: &[(i32, i32)], moving: bool, cars: Vec<CarPlan>, coaches: Vec<crate::train_plans::CoachPlan>) -> Print {
-        let mut parts: Vec<Ghost> = ids.iter().map(|i| self.as_ghost(self.s.world.get(*i).unwrap())).chain(gs.iter().map(|i| self.s.player.plans.ghosts[i].clone())).collect();
+        let mut parts: Vec<Ghost> = ids.iter().map(|i| self.as_wanted(self.s.world.get(*i).unwrap())).chain(gs.iter().map(|i| self.s.player.plans.ghosts[i].clone())).collect();
         self.trim_ties(&mut parts, moving);
         let tiles = floors.iter().filter_map(|(x, y)| Some((*x, *y, match self.s.player.plans.wish(*x, *y) { Wish::Lay(i) => i, _ => *self.s.world.floor.get(&(*x, *y))? }))).collect();
         let mut pr = Print { tiles, cars, coaches, ..Default::default() };
@@ -705,6 +747,7 @@ impl Game {
             Step::Floor { x, y, from, to } => { let now = if forward { *to } else { *from }; self.plan_floor(*x, *y, now.map_or(Wish::Lift, Wish::Lay), &mut vec![]); }
             Step::Wish { x, y, from, to } => { let now = if forward { *to } else { *from }; self.plan_floor(*x, *y, now, &mut vec![]); }
             Step::Fill => {}
+            Step::Mods { x, y, from, to } => { let id = self.s.world.id_at(*x, *y); if self.s.world.get(id).map_or(false, |e| !e.mods.is_empty()) { self.set_modules(id, if forward { to } else { from }.clone()); } }
             Step::Coach { id, plan, add } => self.step_coach(*id, plan, *add == forward),
             Step::Car(s) => self.car_step(s, forward),
             Step::Wire { a, b, hue, on } => self.set_wire(*a, *b, *hue, *on == forward),

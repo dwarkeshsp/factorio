@@ -175,7 +175,7 @@ impl Ui {
             Tool::Zap => "Discharge defense remote: right-click to set it off.  Q: stop",
             Tool::Ghost(_) => "You have none, so this places a ghost to fill in later.  R: turn.  Q: stop",
         };
-        if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, above - 34, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, above - 31, 12, false, TEXT, hint); }
+        if !hint.is_empty() { v.push(Elem::Box { r: R::new(qx - 28, above - 34, 676, 24), c: [20, 24, 28, 215] }); label(v, qx - 20, above - 31, 12, false, TEXT, self.more.bound.hint(hint)); }
         if let Some(b) = self.bar_menu {
             let r = R::new(qx - 28, qt - 10 * 30 - 20, 10 * 28 + 44, 10 * 30 + 12);
             v.push(Elem::Area { r, act: Act::Panel });
@@ -212,7 +212,7 @@ impl Ui {
                 let mut name = g.tech_name(t); if name.len() > 24 { name.truncate(22); name += "..."; }
                 label(v, b.x + 8, b.y + 5, 12, true, TEXT, name); label(v, b.x + 172, b.y + 22, 12, false, TEXT, format!("{k}%")); v.push(Elem::Bar { r: R::new(b.x + 8, b.y + 28, 156, 9), k: k as i32, c: ACCENT });
             }
-            None => { label(v, b.x + 8, b.y + 5, 12, true, SOFT, "No research selected"); label(v, b.x + 8, b.y + 24, 11, false, SOFT, "Press T for technologies"); }
+            None => { label(v, b.x + 8, b.y + 5, 12, true, SOFT, "No research selected"); label(v, b.x + 8, b.y + 24, 11, false, SOFT, self.more.bound.hint("Press T for technologies")); }
         }
         self.pins(g, v); self.layer_switches(v);
         // For someone who has read nothing.
@@ -351,7 +351,9 @@ impl Ui {
             else { v.push(Elem::Slot { r: R::new(cx, cy, 32, 32), item: icon, n: count, act: Act::Only(*i), dim: !on(i), mark: self.only.contains(i) }); }
             v.push(Elem::Bar { r: R::new(cx + 38, cy + 23, cell - 104, 5), k: (n * 100 / most) as i32, c: if on(i) { color(k) } else { rgb(0x555f68) } });
             label(v, cx + 38, cy + 1, 11, false, TEXT, trim(&text, if per == 1 { 38 } else { 27 }));
-            label(v, cx + cell - 60, cy + 16, 11, true, TEXT, show(n * scale / ticks));
+            // Over all time the rows give how many there were, not how many a minute.
+            let sum = self.open == Open::Stats && SPANS[self.span].0 == 0;
+            label(v, cx + cell - 60, cy + 16, 11, true, TEXT, if sum { crate::hud::short((if self.stat_tab == 3 { n / 1000 } else { *n }) as u64) } else { show(n * scale / ticks) });
             v.push(Elem::Area { r, act: Act::Only(*i) });
         }
         if all.is_empty() { label(v, x, y + 206, 12, false, SOFT, "Nothing in this time"); }
@@ -418,18 +420,28 @@ impl Ui {
         self.side(g, v, x + 14, y + 84, "Consumption", s.map(|s| &s.0), &name, &watts, 60); self.side(g, v, x + 14 + c.1, y + 84, "Production", s.map(|s| &s.1), &name, &watts, 60);
     }
 
-    /// The first half of a pair of the upgrade planner that is open.
-    fn pair(&self, g: &Game, k: usize) -> Option<Id> { let l = &g.s.player.plans; match self.more.planner.and_then(|i| l.shelf.get(&i)).map(|s| &s.what) { Some(crate::sheets::What::Upgrade(d)) => d, _ => &l.upgrade_rules }.get(k).map(|r| r.0) }
+    /// A pair of the upgrade planner that is open.
+    pub fn pair(&self, g: &Game, k: usize) -> Option<crate::sheets::Rule> { let l = &g.s.player.plans; match self.more.planner.and_then(|i| l.shelf.get(&i)).map(|s| &s.what) { Some(crate::sheets::What::Upgrade(d)) => d, _ => &l.upgrade_rules }.get(k).copied() }
     /// The item selection window, over whatever is open.
     pub fn picker(&self, g: &Game, v: &mut Vec<Elem>) {
         let p = &g.p;
         let (x, y) = ((self.w - 432) / 2, 130);
-        let title = match self.pick { Some(Pick::To(_)) => "What it becomes", Some(Pick::From(_)) => "What to change", Some(Pick::Only(_)) => "What to mark", Some(Pick::Set(_)) => "What to filter", Some(Pick::Ask) => "What to ask for", Some(Pick::Trunk(_)) => "What to keep the slot for", _ => "Choose an item" };
+        let title = match self.pick { Some(Pick::To(_)) => "What it becomes", Some(Pick::From(_)) => "What to change", Some(Pick::Only(_)) => "What to mark", Some(Pick::Host(_)) => "In which machine", Some(Pick::Set(_)) => "What to filter", Some(Pick::Ask) => "What to ask for", Some(Pick::Trunk(_)) => "What to keep the slot for", _ => "Choose an item" };
         v.push(Elem::Area { r: R::new(0, 0, self.w, self.h), act: Act::Panel });
-        v.push(Elem::Panel { r: R::new(x, y, 432, 440), title: title.into() });
+        // A pair about modules can be for one kind of machine only, and for so many in each.
+        let more = match self.pick { Some(Pick::From(k) | Pick::To(k)) => self.pair(g, k).filter(|r| r.modules(p)).map(|r| (k, r)), _ => None };
+        v.push(Elem::Panel { r: R::new(x, y, 432, if more.is_some() { 490 } else { 440 }), title: title.into() });
+        if let Some((k, r)) = more {
+            label(v, x + 14, y + 452, 12, false, SOFT, "Only in");
+            v.push(Elem::Slot { r: R::new(x + 64, y + 442, S, S), item: r.only.and_then(|e| p.ents[e as usize].item), n: 0, act: Act::Host(k), dim: false, mark: false });
+            label(v, x + 160, y + 452, 12, false, SOFT, "At most in each machine");
+            v.push(Elem::Button { r: R::new(x + 316, y + 447, 28, 28), text: "-".into(), act: Act::Most(k, -1), on: r.most > 0 });
+            label(v, x + 352, y + 452, 13, true, TEXT, if r.most == 0 { "all".into() } else { r.most.to_string() });
+            v.push(Elem::Button { r: R::new(x + 384, y + 447, 28, 28), text: "+".into(), act: Act::Most(k, 1), on: r.most < 4 });
+        }
         let list: Vec<(Id, usize)> = (0..p.items.len() as Id).filter(|i| { let e = p.items[*i as usize].place; p.items[*i as usize].like.is_none() && match self.pick {
             Some(Pick::Only(k)) if k >= 100 => p.items[*i as usize].floor > 0 || p.items[*i as usize].fills, Some(Pick::Only(_)) => e.is_some() || p.items[*i as usize].vehicle.is_some() || crate::trains::car_kind(p, *i).is_some(), Some(Pick::From(_)) => e.is_some() || p.items[*i as usize].module.is_some(),
-            Some(Pick::To(k)) => match self.pair(g, k) { Some(r) => *i != r && match (e, p.items[r as usize].place) { (Some(e), Some(r)) => family(p, r, e), _ => p.items[r as usize].module.is_some() && p.items[*i as usize].module.is_some() }, None => false }, Some(Pick::Set(_) | Pick::Ask | Pick::Quick(_) | Pick::Slot(_) | Pick::Trunk(_)) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
+            Some(Pick::To(k)) => match self.pair(g, k).and_then(|r| r.from) { Some(r) => *i != r && match (e, p.items[r as usize].place) { (Some(e), Some(r)) => family(p, r, e), _ => p.items[r as usize].module.is_some() && p.items[*i as usize].module.is_some() }, None => p.items[*i as usize].module.is_some() }, Some(Pick::Host(_)) => e.map_or(false, |e| p.ents[e as usize].modules > 0), Some(Pick::Set(_) | Pick::Ask | Pick::Quick(_) | Pick::Slot(_) | Pick::Trunk(_)) => !p.fluid(*i), _ => true } }).map(|i| (i, i as usize)).collect();
         self.shelves(g, x + 11, y + 40, 330, v, list, &|i| p.items[i].name.clone(), &mut |i, _, r, v| v.push(Elem::Slot { r, item: Some(i), n: 0, act: Act::Choose(i), dim: false, mark: false }));
         v.push(close(x + 428, y));
     }

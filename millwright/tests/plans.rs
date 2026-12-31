@@ -180,7 +180,7 @@ fn modules_are_exchanged_by_the_upgrade_planner() {
     let c = put(&mut s, "storage-chest", 11, 6, 0);
     let (one, two) = (s.g.p.item("speed-module"), s.g.p.item("speed-module-2")); s.g.insert(c, two, 2, true);
     let e = put(&mut s, "assembling-machine-2", -6, 3, 0); for m in &mut s.g.s.world.get_mut(e).unwrap().mods { *m = Stack::new(one, 1); }
-    let id = s.g.s.player.plans.file(Sheet::new(What::Upgrade(vec![(one, Some(two))]), None));
+    let id = s.g.s.player.plans.file(Sheet::new(What::Upgrade(vec![(one, Some(two)).into()]), None));
     key(&mut s, "b"); press(&mut s, |k| k == Act::Take(id), true); show(&mut s, "upgrade"); lib(&mut s, Lib::Take(id));
     drag(&mut s, &[], "left", &[(-7, 2), (-3, 6)]);
     for _ in 0..4000 { s.run(1); if s.g.s.robots.list.is_empty() && s.g.s.player.plans.swaps.is_empty() { break; } }

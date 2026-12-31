@@ -220,7 +220,7 @@ impl Ui {
         };
         let Some(at) = g.layout.web.at.get(&id) else {
             b.label(lx, ly, BAD, "Not connected"); ly += 22;
-            for t in ["Tie a red or a green wire to it: Alt+R or Alt+G takes one in", "hand, then click this and what it should be joined to."] { b.label(lx, ly, SOFT, t); ly += 18; }
+            for t in ["Tie a red or a green wire to it: Alt+R or Alt+G takes one in", "hand, then click this and what it should be joined to."] { b.label(lx, ly, SOFT, self.more.bound.hint(t)); ly += 18; }
             if robots { stock(&mut b, ly + 10); }
             b.finish(); return;
         };
@@ -275,7 +275,7 @@ impl Ui {
             Part::Switch { on } => {
                 let told = wired && c.enable || c.robots;
                 if told { b.label(lx, ly, SOFT, "A condition decides"); } else { b.tab(lx, ly, 100, "Off", Do::Power, !on); b.tab(lx + 104, ly, 100, "On", Do::Power, *on); }
-                ly += 40; for t in ["Joins the electric networks tied to its two sides.", "Tie copper wires to its left and right half: Alt+C."] { b.label(lx, ly, SOFT, t); ly += 18; }
+                ly += 40; for t in ["Joins the electric networks tied to its two sides.", "Tie copper wires to its left and right half: Alt+C."] { b.label(lx, ly, SOFT, self.more.bound.hint(t)); ly += 18; }
             }
             Part::Lamp(l) => {
                 b.check(lx, ly, 200, "Always on", Do::Always, l.always); ly += 34;

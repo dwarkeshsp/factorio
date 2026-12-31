@@ -76,6 +76,8 @@ Each row is something the real base game (2.0, no Space Age) does, the wiki page
 | Deconstruction planner: marks, Shift takes the mark off, 30 filters, floors, trees and rocks only, right button turned round, Ctrl+Shift floors too | Deconstruction planner | same | planners: the_right_button_turns_the_filters_round_and_control_shift_takes_floors_too, the_deconstruction_planner_has_thirty_slots_for_floors |
 | Marked belts and machines stand still | Deconstruction planner | same | standin: belts_marked_for_removal_stand_still_until_the_mark_is_taken_off |
 | Upgrade planner: rules of its own, right button backwards, modules, poles, signals, engines | Upgrade planner | same | plans: planners_have_their_own_rules_and_work_backwards, modules_are_exchanged_by_the_upgrade_planner; planners: upgrades_reach_poles_signals_engines_and_undergrounds |
+| Modules put in free slots, only in one kind of machine, at most so many in each; undone and redone | Upgrade planner | same; the machine and the number are set in the window that chooses the module | lastround: the_upgrade_planner_puts_modules_in_free_slots, robots_put_in_and_take_out_what_the_planner_says, module_rules_go_through_strings_and_old_saves |
+| Copies and blueprints of things marked for upgrade have the new kind | Upgrade planner | same | lastround: copies_follow_an_upgrade_order |
 | Plans can be opened and set like the building | Ghost | same | standin: a_plan_opens_like_the_machine_it_stands_for |
 | Destroyed buildings leave a plan once construction robots are known | Ghost | simplified: such plans stay for good, in the real game for a week of game time | robots: damage_is_mended_with_packs_and_what_is_destroyed_is_built_again |
 | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z: building, removing, plans, settings, wires, turning | Undo and redo | same | interface: undoing_a_removal_leaves_a_ghost_that_the_item_fills; standin: turning_can_be_undone |
@@ -94,6 +96,7 @@ Each row is something the real base game (2.0, no Space Age) does, the wiki page
 | Tags, moved by dragging; pins; zoom of the small map | Map, Controls | same | keys: tags_name_places_on_the_map; afar: a_tag_is_done_with_one_enter_and_given_up_with_escape; keys: a_pin_keeps_a_building_in_sight, shift_alt_wheel_zooms_the_small_map |
 | Alerts beside the quickbar for 5 to 30 seconds; a click goes there; kinds are switched off | Alerts | same, but without sound there is nothing to mute | alerts: plans_without_robots_or_material_raise_alerts_that_lead_there, a_speakers_words_show_as_an_alert_for_ten_seconds |
 | Production, fluids, buildings, pollution, kills; nine spans of time; click to choose lines | Production statistics | same | alerts: statistics_have_pages_for_fluids_pollution_and_kills, the_graph_over_the_whole_game_keeps_every_count |
+| The rows give totals for all time, else how many a minute | Production statistics | same | lastround: all_time_statistics_are_totals |
 | Technologies: queue, double click, order, goals several steps away | Research | same | interface: the_research_queue_runs_in_order, control_and_shift_put_a_technology_first; standin: two_clicks_on_a_technology_queue_it |
 | Progress is kept when the research is changed | Research | same | details: opened_science_packs_last_through_a_change_of_research |
 
@@ -108,6 +111,8 @@ Each row is something the real base game (2.0, no Space Age) does, the wiki page
 | Robots build, remove, upgrade, repair, exchange modules, lay floors and landfill, blow up cliffs, catch fish, pick up from the ground | Construction robot | same | robots: all; plans: robots_blow_up_cliffs_catch_fish_and_dig_out_landfill, things_on_the_ground_are_picked_up_by_robots |
 | Without storage, marked things stay and an alert says so | Alerts | same | robots: without_a_storage_chest_marked_things_stay_and_the_player_is_told |
 | Requests and trash of the player and of vehicles | Logistic network | same | personal: robots_bring_what_the_player_asks_for_and_take_the_trash, robots_supply_a_tank_and_take_its_trash |
+| Shift or Ctrl+click in the inventory fills the trash slots while they are open | Player | same | lastround: quick_transfers_go_to_the_trash_slots_while_they_are_open |
+| Shift+drag moves every stack passed over; the inventory is put in order afterwards | Controls | same | lastround: a_sweep_with_shift_moves_every_stack_it_passes |
 | A roboport asks for a number of idle robots, by itself or in a named group | Roboport | same | standin: the_roboport_window_sets_how_many_robots_it_keeps, roboports_of_one_name_keep_the_same_number_of_robots |
 | Robots are caught in the air with the right button and let go from the hand | Logistic robot | same for those of roboports; the player's own can't be caught | standin: a_robot_is_caught_in_the_air_and_let_go_again |
 | L lists the networks, what they hold and what is missing | Logistic network | same | keys: l_shows_what_the_networks_have_and_still_need |
@@ -119,6 +124,8 @@ Each row is something the real base game (2.0, no Space Age) does, the wiki page
 | Nine presets, resources, water, cliffs, trees, starting area, enemies, evolution, expansion, pollution, difficulty | Map generator, World generator | same choices; the land is drawn by our own rules, so a seed gives another map than in the real game | menu: every_preset_stands_and_wrong_settings_are_refused, settings_change_the_world_the_way_they_say |
 | A map as a line of text | Map exchange string format | simplified: works between our games only, not with strings of the real game | kept: a_map_is_told_by_its_string_and_made_again_from_it |
 | Save, load, three saves made by itself | | same; 100 places, and only where the host allows saving | menu: a_game_is_saved_and_loaded_from_the_menu, saves_are_made_by_themselves_and_only_three_are_kept |
+| Hints, tooltips and the list of controls name the keys in use | Controls | same | lastround: hints_name_the_keys_in_use |
+| Messages while a window is open | | beside the window where there is room; the real game hides them behind it | by hand |
 | A loaded game goes on as the saved one | | same | menu: a_loaded_game_goes_on_exactly_as_the_saved_one |
 | Esc stops the game and opens the menu | | the menu, yes; whether time stops is up to the host | menu: escape_opens_the_menu_and_a_plain_game_offers_no_saves |
 | Several players, controllers, map editor, mods | | missing on purpose | |

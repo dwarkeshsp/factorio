@@ -106,14 +106,14 @@ impl Ui {
         let mut top = y + 46;
         if saving {
             v.push(Elem::Field { r: R::new(x + 16, top, 430, 32), text: if self.field == Some(Field::File) { self.search.clone() } else { self.more.file.clone() }, hint: "Name of the save", field: Field::File, on: self.field == Some(Field::File), all: self.all && self.field == Some(Field::File) });
-            v.push(Elem::Button { r: R::new(x + 456, top, 148, 32), text: "Save".into(), act: Act::Menu(Menu::Save), on: self.more.files.len() < SLOTS || self.more.files.iter().any(|f| f.0 == self.file_name()) });
+            v.push(Elem::Button { r: R::new(x + 456, top, 148, 32), text: "Save".into(), act: Act::Menu(Menu::Save), on: self.can_save() });
             top += 44;
         }
         if self.more.files.is_empty() { label(v, x + 16, top + 6, 13, false, SOFT, "Nothing is saved yet."); }
         let from = self.more.file_row.min(self.more.files.len().saturating_sub(SEEN));
         for (k, (name, t)) in self.more.files.iter().enumerate().skip(from).take(SEEN) {
             let yy = top + (k - from) as i32 * 34; let m = t / 3600;
-            label(v, x + 16, yy + 6, 13, true, TEXT, name.clone()); label(v, x + 330, yy + 6, 12, false, SOFT, format!("{} h {:02} min", m / 60, m % 60));
+            v.push(Elem::Clip(Some(R::new(x + 16, yy, 306, 30)))); label(v, x + 16, yy + 6, 13, true, TEXT, if name.chars().count() > 38 { name.chars().take(36).collect::<String>() + "..." } else { name.clone() }); v.push(Elem::Clip(None)); label(v, x + 330, yy + 6, 12, false, SOFT, format!("{} h {:02} min", m / 60, m % 60));
             if !saving { v.push(Elem::Button { r: R::new(x + 604, yy, 80, 28), text: "Map text".into(), act: Act::Menu(Menu::Tell(k)), on: true }); }
             v.push(Elem::Button { r: R::new(x + 426, yy, 86, 28), text: if saving { "Overwrite" } else { "Load" }.into(), act: Act::Menu(Menu::File(k)), on: true });
             v.push(Elem::Button { r: R::new(x + 518, yy, 86, 28), text: if self.more.sure == Some(k) { "Really?" } else { "Delete" }.into(), act: Act::Menu(Menu::Drop(k)), on: true });
@@ -126,6 +126,9 @@ impl Ui {
             v.push(Elem::Field { r: R::new(x + 152, y + h - 42, 340, 30), text: self.more.map_text.clone(), hint: "", field: Field::Exchange, on, all: self.all && on });
         }
     }
+    /// What the button of the window that saves does, if it can be pressed.
+    pub fn save_named(&mut self, g: &mut Game) { if self.can_save() { self.more.order = Some(Order::Save(self.file_name())); } else { g.say(format!("{SLOTS} games are saved already: overwrite or delete one")); } }
+    fn can_save(&self) -> bool { self.more.files.len() < SLOTS || self.more.files.iter().any(|f| f.0 == self.file_name()) }
     fn file_name(&self) -> String { let t = self.more.file.trim(); if t.is_empty() { "My game".into() } else { t.into() } }
     pub fn settings(&self, v: &mut Vec<Elem>) {
         let (w, h) = (580, 300);
