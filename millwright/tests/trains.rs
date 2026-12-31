@@ -1368,3 +1368,39 @@ fn a_slow_train_pushes_against_tough_enemies_and_never_drives_through_them() {
     let first = blow(2000, FX / 5);
     assert!(struck > first * 3 / 2, "pushing on goes on hurting them: {struck}, the first blow did {first}");
 }
+
+/// What a wired stop reads of its train, and what it is told: a limit, a priority, and whether it is open.
+#[test]
+fn a_wired_stop_reads_its_train_and_is_ruled_by_signals() {
+    use millwright::circuits::*;
+    let mut g = flat();
+    let (a, b, id) = two_stops(&mut g);
+    let wagon = g.train(id).unwrap().cars[1].id; let iron = g.p.item("iron-plate"); g.load_coach(wagon, iron, 30, true);
+    let pc = g.p.ent("constant-combinator"); let p = g.p.clone(); let at = |g: &Game, id: u32| { let e = g.s.world.get(id).unwrap(); (e.x, e.y) };
+    let tell = |g: &mut Game, k: u32, l: &[(Sig, i32)]| { let part = Part::Constant { on: true, groups: vec![Group { rows: l.iter().map(|x| Some(*x)).collect(), ..Default::default() }] }; let mut c = g.circuit(g.s.world.get(k).unwrap()); c.part = part; g.s.world.get_mut(k).unwrap().setup.circuit = Some(Box::new(c)); g.circuits_changed(k); };
+    let mut ks = vec![];
+    for s in [a, b] { let (x, y) = at(&g, s); let k = g.s.world.place_raw(&p, pc, x + 4, y, 0); g.set_wire((x, y, 0), (x + 4, y, 0), Hue::Red, true); ks.push(k); }
+    let v = Sig::virt;
+    let set = |g: &mut Game, id: u32, f: &dyn Fn(&mut Circuit)| { let mut c = g.circuit(g.s.world.get(id).unwrap()); f(&mut c); g.s.world.get_mut(id).unwrap().setup.circuit = Some(Box::new(c)); g.circuits_changed(id); };
+    set(&mut g, a, &|c| { c.set(Op::TrainLoad, true, None); c.set(Op::TrainId, true, Some(v("T"))); c.set(Op::TrainCount, true, Some(v("C"))); });
+    set(&mut g, b, &|c| { c.set(Op::SetLimit, true, Some(v("L"))); c.set(Op::SetPriority, true, Some(v("P"))); });
+    tell(&mut g, ks[1], &[(v("L"), 0), (v("P"), 80)]);
+    g.edit_plan(id, |p| p.orders = vec![with("A", What::Time(1)), with("B", What::Time(1))]); g.set_auto(id, true);
+    for _ in 0..1500 { g.tick(); }
+    let s = g.signals(ks[0]); let t = g.train(id).unwrap();
+    assert_eq!((s.get(Sig::Item(iron)), s.get(v("T")), s.get(v("C"))), (30, id_of(t), 1));
+    assert_eq!((t.doing, g.stop_limit(b), g.stop_priority(b)), (Doing::Full, Some(0), 80), "no room at B while L is 0");
+    // Room, but shut by its condition; then open.
+    set(&mut g, b, &|c| { c.enable = true; c.cond = Cond::new(v("G"), Cmp::More, Value::Num(0)); });
+    tell(&mut g, ks[1], &[(v("L"), 2)]); for _ in 0..200 { g.tick(); }
+    assert_ne!(g.train(id).unwrap().stop, Some(b));
+    tell(&mut g, ks[1], &[(v("L"), 2), (v("G"), 1)]); for _ in 0..200 { g.tick(); }
+    assert_eq!(g.train(id).unwrap().stop, Some(b)); assert_eq!(g.signals(ks[0]).get(Sig::Item(iron)), 0, "gone");
+    // A train that waits for a signal of its stop: only while the stop sends signals on.
+    g.edit_plan(id, |p| p.orders[1] = with("B", What::Circuit(Cond::new(v("S"), Cmp::More, Value::Num(0)))));
+    for _ in 0..1500 { g.tick(); }
+    let waits = |g: &Game| g.train(id).unwrap().at == 1; assert!(waits(&g));
+    set(&mut g, b, &|c| c.set(Op::SendTrain, false, None)); tell(&mut g, ks[1], &[(v("L"), 2), (v("G"), 1), (v("S"), 1)]); for _ in 0..60 { g.tick(); } assert!(waits(&g), "not sent on");
+    set(&mut g, b, &|c| c.set(Op::SendTrain, true, None)); for _ in 0..60 { g.tick(); } assert!(!waits(&g));
+}
+fn id_of(t: &millwright::trains::Train) -> i32 { t.id as i32 }
