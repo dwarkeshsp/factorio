@@ -84,7 +84,8 @@ Each row is something the real base game (2.0 and 2.1, no Space Age) does, the w
 | Power switch: copper to each side, by hand or by condition; off when built | Power switch | same. That it starts off is not on the wiki; it is my reading of an old bug report | a_power_switch_joins_two_networks_when_told |
 | Lamp: color, always on, condition, colors by mapping, by parts, packed | Lamp | same | lamps_shine_when_told_and_in_the_color_told |
 | Speaker: condition, volume by hand or signal, instruments and notes, pitch by signal, polyphony | Programmable speaker | simplified: the game has no sound, so the note is shown over the speaker by name, and volume, reach and instrument change nothing | speakers_play_and_raise_alerts |
-| Speaker alerts with icon and text, on screen and on the map | Programmable speaker | same | a_speaker_a_panel_and_a_switch_are_set_in_their_windows |
+| Speaker alerts with icon and text, beside the quickbar and on the map; a click goes there, and they can be switched off | Programmable speaker, Alerts | same; the text shows when the pointer is on the sign | a_speaker_a_panel_and_a_switch_are_set_in_their_windows; alerts: a_speakers_alert_leads_to_it_and_can_be_switched_off |
+| Conditions copied between inserters, lamps, pumps and offshore pumps | Copy and paste | same; between other kinds a message says that they do not fit | what_a_wire_has_switched_off_says_so_and_what_does_not_fit_is_not_pasted |
 | Panel: icon and text, always shown, on the map, first of 100 messages that fits, Anything as icon | Display panel | same; needs no power | a_display_panel_shows_the_first_message_that_fits |
 | Panel texts have pictures such as [item=iron-plate] and several lines; the first stands above the panel, all of them while the pointer is on it | Display panel, Rich text | same; tags for color and font are not read | a_panel_has_pictures_and_several_lines |
 

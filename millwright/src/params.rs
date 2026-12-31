@@ -31,7 +31,7 @@ impl Walk<'_> {
         t.only.retain(|_, i| self.item(i, "a filter"));
         for s in &mut t.asks { self.requests(&mut s.asks); }
     }
-    fn requests(&mut self, l: &mut Vec<crate::personal::Ask>) { l.retain_mut(|a| { let left = self.item(&mut a.item, "a request"); self.count(&mut a.min, "a request"); if let Some(m) = &mut a.max { self.count(m, "the most of a request"); } left }); }
+    fn requests(&mut self, l: &mut Vec<crate::personal::Ask>) { l.retain_mut(|a| { let left = self.item(&mut a.item, "a request"); self.count(&mut a.min, "a request"); if let Some(m) = &mut a.max { self.count(m, "the most of a request"); } left }); once(l, |a| a.item, |a, b| { a.min = a.min.max(b.min); a.max = a.max.zip(b.max).map(|m| m.0.max(m.1)); }); }
     /// The filters of a wagon, the fuel of a locomotive and the stations and conditions of its schedule.
     fn coach(&mut self, c: &mut crate::train_plans::CoachPlan) {
         use crate::dispatch::{Place, What};
@@ -56,6 +56,9 @@ impl Walk<'_> {
         s.filters.retain_mut(|i| self.item(i, "a filter"));
         s.asks.retain_mut(|a| { let left = self.item(&mut a.0, "a request"); self.count(&mut a.1, "a request"); left });
         s.caps.retain_mut(|c| { let left = self.item(&mut c.0, "a request"); self.count(&mut c.1, "the most of a request"); left });
+        // A request without a most has none after joining either.
+        let free: Vec<Id> = s.asks.iter().map(|a| a.0).filter(|i| s.asks.iter().filter(|a| a.0 == *i).count() > s.caps.iter().filter(|c| c.0 == *i).count()).collect(); s.caps.retain(|c| !free.contains(&c.0));
+        once(&mut s.filters, |i| *i, |_, _| {}); once(&mut s.asks, |a| a.0, |a, b| a.1 = a.1.max(b.1)); once(&mut s.caps, |c| c.0, |a, b| a.1 = a.1.max(b.1));
         for l in &mut s.groups { self.requests(&mut l.asks); }
         if s.hand > 0 { s.hand = self.num(s.hand as i64, i32::MAX as i64, "the hand of an inserter").clamp(1, 255) as u8; }
         if let Some(l) = &mut s.limit { *l = self.num(*l as i64, u32::MAX as i64, "the limit of a chest").min(u16::MAX as i64) as u16; }
@@ -90,6 +93,11 @@ impl Walk<'_> {
             }
         }
     }
+}
+/// Two parameters answered alike leave one row, with the larger number: they are not added up.
+fn once<A: Clone>(l: &mut Vec<A>, of: impl Fn(&A) -> Id, join: impl Fn(&mut A, &A)) {
+    let mut k = 0;
+    while k < l.len() { match (0..k).find(|j| of(&l[*j]) == of(&l[k])) { Some(j) => { let b = l.remove(k); join(&mut l[j], &b); } None => k += 1 } }
 }
 impl Print {
     /// The items, signals and numbers this print is set to, each once, with where it was found first and how often it stands anywhere.

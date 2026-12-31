@@ -111,7 +111,10 @@ impl Game {
         for id in self.guns.1.clone() {
             let Some(e) = self.s.world.get(id) else { continue };
             if self.off(id) { self.s.world.get_mut(id).unwrap().status = Status::Disabled; continue; }
-            match p.ents[e.p as usize].kind { Kind::Turret => self.gun_turret(id), Kind::Laser => self.laser_turret(id), Kind::Flame => self.flame_turret(id), _ => {} }
+            let k = p.ents[e.p as usize].kind;
+            // Of what is marked for removal only gun and laser turrets go on.
+            if k == Kind::Flame && self.s.player.plans.decon.contains_key(&id) { self.s.world.get_mut(id).unwrap().status = Status::Marked; continue; }
+            match k { Kind::Turret => self.gun_turret(id), Kind::Laser => self.laser_turret(id), Kind::Flame => self.flame_turret(id), _ => {} }
         }
     }
 

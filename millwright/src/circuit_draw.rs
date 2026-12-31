@@ -304,25 +304,13 @@ fn bubble(cv: &mut Canvas, sp: &mut Sprites, p: &Protos, t: &str, x: i32, y: i32
 
 /// What a speaker plays just now, in words: an ear for those who have none.
 fn note(e: &Ent, n: i32) -> String { match e.setup.circuit.as_deref().map(|c| &c.part) { Some(Part::Speaker(k)) => { let i = k.instrument as usize % INSTRUMENTS.len(); crate::circuit_view::note_name(i, (n - 1).max(0) as usize) } _ => String::new() } }
-/// What speakers raise an alert about, above the quickbar.
-pub fn alerts(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
-    let mut seen: Vec<(Option<Sig>, String, u32)> = vec![];
-    for (_, i, t, _) in g.speaker_alerts() { match seen.iter_mut().find(|s| s.0 == i && s.1 == t) { Some(s) => s.2 += 1, None => seen.push((i, t, 1)) } }
-    let y0 = ui.h - 2 * (S + 2) - 6 - if g.s.player.tool == Tool::None { 0 } else { 78 };
-    for (k, (i, t, n)) in seen.iter().take(5).enumerate() {
-        let t = if *n > 1 { format!("{t}  ({n} speakers)") } else { t.clone() }; let t = if t.is_empty() { "Speaker alert".to_string() } else { t };
-        let tw = cv.text_width(&t, 13, true) + 38; let (x, y) = (ui.w / 2 - tw / 2, y0 - 34 - k as i32 * 30);
-        cv.rect(x - 2, y - 2, tw + 4, 28, if g.s.world.tick / 30 % 2 == 0 { rgb(0xffb52e) } else { rgb(0x8a5a10) }); cv.rect(x, y, tw, 24, rgb(0x2a2418));
-        sign(cv, sp, &g.p, i.unwrap_or(Sig::virt("alert")), x + 4, y + 2, 20); cv.text(x + 30, y + 3, &t, 13, true, rgb(0xffe9b0));
-    }
-}
 /// Panels and alerts that are shown on the map; `at` says where a tile is on the screen.
 pub fn map(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     if !g.layout.web.any { return; }
     let at = |e: &Ent| ui.to_screen(g, e.cx2() * T / 2, e.cy2() * T / 2);
     let mut put = |cv: &mut Canvas, e: &Ent, i: Option<Sig>, t: &str, c: C| { let (x, y) = at(e); if x < 0 || y < 0 || x > ui.w || y > ui.h { return; } cv.rect(x - 11, y - 11, 22, 22, c); cv.rect(x - 10, y - 10, 20, 20, rgb(0x1b2025)); sign(cv, sp, &g.p, i.unwrap_or(Sig::virt("info")), x - 8, y - 8, 16); if !t.is_empty() { let l = lines_of(cv, &g.p, t.lines().next().unwrap_or(""), 400); if let Some(l) = l.first() { write(cv, sp, &g.p, l, x + 14, y - 9); } } };
     for id in &g.layout.web.users { let Some(e) = g.s.world.get(*id) else { continue }; if let Some(Part::Panel(l)) = e.setup.circuit.as_deref().map(|c| &c.part) { if l.on_map { if let Some((i, t)) = g.shown(e) { put(cv, e, i, &t, ACCENT); } } } }
-    for (id, i, t, on) in g.speaker_alerts() { if on { if let Some(e) = g.s.world.get(id) { put(cv, e, i.or(Some(Sig::virt("alert"))), &t, rgb(0xffb52e)); } } }
+    if g.s.alerts.shows(crate::alerts::Alarm::Custom) { for (id, i, t, on) in g.speaker_alerts() { if on { if let Some(e) = g.s.world.get(id) { put(cv, e, i.or(Some(Sig::virt("alert"))), &t, rgb(0xffb52e)); } } } }
 }
 
 /// What the panel at the right says of the wires of what the pointer is over.

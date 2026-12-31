@@ -387,7 +387,8 @@ impl Game {
         for id in ids {
             let e = self.s.world.get(id).unwrap();
             let q = e.p as usize;
-            if self.s.player.plans.decon.contains_key(&id) { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::Marked; e.active = false; continue; }
+            // What is marked for removal stops at once, but for the turrets.
+            if self.s.player.plans.decon.contains_key(&id) && self.p.ents[q].kind != Kind::Laser { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::Marked; e.active = false; continue; }
             if self.off(id) { let e = self.s.world.get_mut(id).unwrap(); e.status = Status::Disabled; continue; }
             // Share of full speed this machine's power allows, in thousandths.
             let s = if self.p.ents[q].wired() { self.supplied(id, &sat) } else { 1000 };
@@ -793,6 +794,7 @@ impl Game {
     pub fn status_text(&self, e: &Ent) -> String {
         let p = &self.p;
         if p.ents[e.p as usize].kind == Kind::TrainStop { return self.stop_status(e.id); }
+        if self.off(e.id) { return Status::Disabled.text().into(); }
         let net = self.layout.net.get(e.id as usize).copied().unwrap_or(-1);
         if e.status == Status::LowPower && net >= 0 {
             if let Some((need, can)) = self.s.power.get(net as usize) {

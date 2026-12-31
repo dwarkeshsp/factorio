@@ -557,7 +557,7 @@ impl Ui {
         let kind = g.p.ents[g.s.world.get(id).unwrap().p as usize].kind;
         match w {
             Sweep::Give { half, item, .. } => if openable(kind) && kind != Kind::Splitter && (item.is_none() || g.s.player.hand.get() == item) { self.quick_transfer(g, id, half); },
-            _ => if let Some(c) = g.s.player.copied.clone() { g.paste_settings(id, c.0, &c.1); },
+            _ => if let Some(c) = g.s.player.copied.clone() { let _ = g.paste_settings(id, c.0, &c.1); },
         }
     }
 
@@ -664,7 +664,7 @@ impl Ui {
         if id != 0 && self.shift {
             if right { let e = g.s.world.get(id).unwrap(); if kind == Some(Kind::Assembler) || kind.map_or(false, can_set) { g.s.player.copied = Some((e.p, g.settings(e))); g.say("Settings copied"); } }
             else if kind == Some(Kind::Pole) { if reach { g.strip(id); } }
-            else if let Some(c) = g.s.player.copied.clone() { self.sweep = Some(Sweep::Paste { last: id }); if reach { g.paste_settings(id, c.0, &c.1); g.say("Settings pasted"); } else { g.say("Too far away to reach"); } }
+            else if let Some(c) = g.s.player.copied.clone() { self.sweep = Some(Sweep::Paste { last: id }); if reach { let done = g.paste_settings(id, c.0, &c.1); g.say(if done { "Settings pasted" } else { "The copied settings do not fit this building" }); } else { g.say("Too far away to reach"); } }
             return;
         }
         if g.hand_uses() == Some(right) { g.use_hand(); g.s.player.throwing = g.s.player.hand.get().filter(|_| right); return; }

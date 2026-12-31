@@ -295,18 +295,20 @@ impl Game {
         if from != to { self.did("Changed settings", vec![Step::Set { x, y, from, to }]); }
     }
     /// Copy one entity's settings onto another by hand.
-    pub fn paste_settings(&mut self, id: u32, of: Id, s: &Settings) {
-        let Some(e) = self.s.world.get(id) else { return };
+    /// False if the one has nothing that the other can take.
+    pub fn paste_settings(&mut self, id: u32, of: Id, s: &Settings) -> bool {
+        let Some(e) = self.s.world.get(id) else { return false };
         let (q, o) = (&self.p.ents[e.p as usize], &self.p.ents[of as usize]);
         // A machine's settings on a chest that asks: what the machine uses in half a minute.
         let asks = if let (Some(r), true) = (s.recipe, o.kind == Kind::Assembler && q.role.map_or(false, |r| r.asks())) { Some(self.half_minute(of, r as usize)) } else { None };
         // What to aim at goes from any turret to any other.
-        if q.kind != o.kind && crate::aims::chooses(q.kind) && crate::aims::chooses(o.kind) { let (v, only) = (s.setup.targets.clone(), s.setup.only_targets); self.adjust(id, |s| { s.targets = v; s.only_targets = only; }); return; }
-        if q.kind != o.kind && asks.is_none() { self.paste_condition(id, o.kind, s); return; }
+        if q.kind != o.kind && crate::aims::chooses(q.kind) && crate::aims::chooses(o.kind) { let (v, only) = (s.setup.targets.clone(), s.setup.only_targets); self.adjust(id, |s| { s.targets = v; s.only_targets = only; }); return true; }
+        if q.kind != o.kind && asks.is_none() { return self.paste_condition(id, o.kind, s); }
         let (x, y, from) = (e.x, e.y, self.settings(e));
         if let Some(v) = asks { let s = &mut self.s.world.get_mut(id).unwrap().setup; s.asks = v; s.caps.clear(); } else { self.apply(id, s); }
         let to = self.settings(self.s.world.get(id).unwrap());
         if from != to { self.did("Pasted settings", vec![Step::Set { x, y, from, to }]); }
+        true
     }
 
     /// Drop marks whose entity is gone or has changed. Cheap: only looks when something was built or removed.

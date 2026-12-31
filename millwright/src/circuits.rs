@@ -625,6 +625,8 @@ impl Game {
         for id in self.layout.web.users.clone() {
             let Some(e) = self.s.world.get(id) else { continue };
             let k = self.p.ents[e.p as usize].kind;
+            // What is marked for removal has stopped.
+            if matches!(k, Kind::Speaker | Kind::Combinator) && self.p.ents[e.p as usize].power > 0 && self.s.player.plans.decon.contains_key(&id) { self.s.circuits.sounding.remove(&id); continue; }
             if k == Kind::Speaker { self.sound(id, sat); continue; }
             if k != Kind::Combinator { continue; }
             let q = &self.p.ents[e.p as usize];
@@ -751,16 +753,17 @@ impl Game {
     pub fn took(&mut self, id: u32, i: Id, n: u32) { if self.layout.web.any && self.s.world.get(id).and_then(|e| e.setup.circuit.as_ref()).map_or(false, |c| c.mode == 0) { self.pulse(id, Op::Contents, Some(Sig::Item(i)), n as i32); } }
     /// Someone has changed the circuit settings of a building.
     pub fn circuits_changed(&mut self, id: u32) { if self.s.world.get(id).map_or(false, |e| e.setup.circuit.is_some()) || self.layout.web.users.binary_search(&id).is_ok() { self.s.world.version += 1; } }
-    /// Copy only the conditions, between buildings that have little else in common.
-    pub fn paste_condition(&mut self, id: u32, of: Kind, s: &crate::plans::Settings) {
+    /// Copy only the conditions, between buildings that have little else in common. False if these two share none.
+    pub fn paste_condition(&mut self, id: u32, of: Kind, s: &crate::plans::Settings) -> bool {
         const SHARE: [Kind; 4] = [Kind::Inserter, Kind::Lamp, Kind::Mover, Kind::Pump];
-        let Some(e) = self.s.world.get(id) else { return };
-        let Some(c) = s.setup.circuit.clone().filter(|_| SHARE.contains(&of) && SHARE.contains(&self.p.ents[e.p as usize].kind)) else { return };
+        let Some(e) = self.s.world.get(id) else { return false };
+        let Some(c) = s.setup.circuit.clone().filter(|_| SHARE.contains(&of) && SHARE.contains(&self.p.ents[e.p as usize].kind)) else { return false };
         self.adjust(id, |_| {});
         let mut to = self.circuit(self.s.world.get(id).unwrap());
         (to.enable, to.cond, to.robots, to.stock) = (c.enable, c.cond, c.robots, c.stock);
         self.adjust(id, |s| s.circuit = Some(Box::new(to)));
         self.circuits_changed(id);
+        true
     }
 
     // ---- lamps and speakers ----

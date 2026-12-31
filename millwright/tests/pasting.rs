@@ -165,3 +165,17 @@ fn better_modules_take_the_place_of_lesser_ones() {
     let k = s.g.s.player.inv.iter().position(|k| k.n > 0 && k.item == three).unwrap(); press_with(&mut s, &["shift"], "left", |a| a == Act::Inv(k));
     assert_eq!(mods(&s), [three, three]); assert_eq!([one, two, three].map(|i| s.g.s.player.count(i)), [2, 1, 3]);
 }
+
+#[test]
+fn two_parameters_answered_alike_leave_one_request() {
+    let p = millwright::proto::Protos::base(); let i = |n: &str| p.item(n);
+    let (iron, copper, coal) = (i("iron-plate"), i("copper-plate"), i("coal"));
+    let mut c = part("requester-chest", 0, 0); c.set.setup.asks = vec![(iron, 100), (copper, 50), (coal, 5)]; c.set.setup.caps = vec![(iron, 200)];
+    let mut a = part("fast-inserter", 2, 0); a.set.setup.filters = vec![iron, copper];
+    let d = Print { parts: vec![c, a], params: vec![ask(Asked::Item(iron), None), ask(Asked::Item(copper), None)], ..Default::default() };
+    let d = d.answered(&p, &[Asked::Item(copper), Asked::Item(copper)]);
+    let s = &d.parts[0].set.setup;
+    // The larger number stands, not the sum; and one of the two had no most.
+    assert_eq!((s.asks.clone(), s.caps.clone()), (vec![(copper, 100), (coal, 5)], vec![]));
+    assert_eq!(d.parts[1].set.setup.filters, vec![copper]);
+}

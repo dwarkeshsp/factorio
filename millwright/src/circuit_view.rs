@@ -214,7 +214,7 @@ impl Ui {
         let mut ly = y + 44;
         let stock = |b: &mut Sheet, y: i32| {
             b.rule(lx, y, 404); b.head(lx, y + 6, "Logistic network");
-            match g.stock_at(e) { Some(s) => b.label(lx + 150, y + 7, SOFT, format!("robots hold {} kinds of things", s.0.len())), None => b.label(lx + 150, y + 7, BAD, "not in reach of one") }
+            match g.stock_at(e) { Some(s) => b.label(lx + 150, y + 7, SOFT, if s.0.len() == 1 { "robots hold one kind of thing".into() } else { format!("robots hold {} kinds of things", s.0.len()) }), None => b.label(lx + 150, y + 7, BAD, "not in reach of one") }
             b.check(lx, y + 27, 200, heeds(k).unwrap_or("Enable if"), Do::Robots, c.robots);
             if c.robots { b.cond(&c, lx + 28, y + 53, At::Stock); }
         };

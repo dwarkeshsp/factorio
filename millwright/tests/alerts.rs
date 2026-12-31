@@ -33,9 +33,34 @@ fn a_speakers_words_show_as_an_alert_for_ten_seconds() {
     let mut s = field();
     let (x, y) = (s.g.s.player.x + 40 * T, s.g.s.player.y);
     let coal = s.g.p.item("coal");
-    s.g.notice(x, y, Some(coal), "Coal is running out");
+    s.g.notice(x, y, Some(millwright::circuits::Sig::Item(coal)), "Coal is running out");
     s.run(60); show(&mut s, "speaker"); assert_eq!(s.g.s.alerts.count(Alarm::Custom), 1);
     s.run(600); assert_eq!(s.g.s.alerts.count(Alarm::Custom), 0);
+}
+
+#[test]
+fn a_speakers_alert_leads_to_it_and_can_be_switched_off() {
+    use millwright::circuits::*;
+    let mut s = field();
+    let (a, b, c) = (put(&mut s, "programmable-speaker", 30, 4, 0), put(&mut s, "programmable-speaker", 40, 4, 0), put(&mut s, "constant-combinator", 34, 4, 0));
+    let pole = put(&mut s, "substation", 36, 6, 0); let near = put(&mut s, "solar-panel", 30, 8, 0); let _ = near;
+    for x in 0..3 { put(&mut s, "solar-panel", 33 + x * 3, 9, 0); } let p = s.g.p.clone(); s.g.s.world.wire_up(&p, pole);
+    let end = |s: &Session, id: u32| { let e = s.g.s.world.get(id).unwrap(); (e.x, e.y, 0u8) };
+    let (ea, eb, ec) = (end(&s, a), end(&s, b), end(&s, c)); s.g.set_wire(ea, ec, Hue::Red, true); s.g.set_wire(eb, ec, Hue::Red, true);
+    let mut set = |id: u32, f: &dyn Fn(&mut Circuit)| { let mut q = s.g.circuit(s.g.s.world.get(id).unwrap()); f(&mut q); s.g.s.world.get_mut(id).unwrap().setup.circuit = Some(Box::new(q)); s.g.circuits_changed(id); };
+    let sig = Sig::virt("A"); let coal = Sig::Item(p.item("coal"));
+    set(c, &|q| q.part = Part::Constant { on: true, groups: vec![Group { rows: vec![Some((sig, 1))], ..Default::default() }] });
+    for id in [a, b] { set(id, &|q| { q.cond = Cond::new(sig, Cmp::More, Value::Num(0)); if let Part::Speaker(k) = &mut q.part { k.alert = true; k.icon = Some(coal); k.text = "Out of coal".into(); } }); }
+    s.run(40); assert_eq!(s.g.speaker_alerts().len(), 2);
+    let signs = |s: &Session| s.ui.scene(&s.g).iter().filter(|e| matches!(e.target(), Some((_, Act::Alert(Alarm::Custom, _))))).count();
+    assert_eq!(signs(&s), 1, "the same words stand for both");
+    let r = s.ui.scene(&s.g).iter().filter_map(|e| e.target()).find(|t| matches!(t.1, Act::Alert(..))).unwrap().0;
+    s.event(&Event::Move { x: r.x + 20, y: r.y + 20, ticks: 1 }); show(&mut s, "speaker-alert");
+    let at = |s: &Session| s.ui.centre(&s.g).0 / T;
+    sign(&mut s, Alarm::Custom, false); assert!(s.ui.afar()); let x = at(&s); sign(&mut s, Alarm::Custom, false); assert_eq!((at(&s) - x).abs(), 10, "each click goes to the next");
+    key(&mut s, "m"); if s.ui.afar() { key(&mut s, "escape"); }
+    press(&mut s, |a| a == Act::Do(Glyph::Alerts), false); press(&mut s, |a| a == Act::AlertOn(Alarm::Custom), false); s.run(60);
+    assert_eq!(signs(&s), 0);
 }
 
 #[test]

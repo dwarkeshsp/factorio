@@ -2,10 +2,10 @@
 //!
 //! Anything can raise one with `Game::alarm(x, y, kind)`, in world units, as often as it likes: the same spot counts once.
 //! Speakers raise their own with `Game::notice`.
+use crate::circuits::Sig;
 use crate::gfx::*;
 use crate::hud::*;
 use crate::plans::{tile, untile};
-use crate::proto::*;
 use crate::sim::Game;
 use crate::view::Sprites;
 use crate::ui::*;
@@ -40,7 +40,7 @@ pub struct Alerts {
     /// For each kind the tiles it was seen at, and when last.
     at: BTreeMap<u8, BTreeMap<u32, u64>>,
     /// What speakers say, by their tile, with the picture they show.
-    said: BTreeMap<u32, (Option<Id>, String)>,
+    said: BTreeMap<u32, (Option<Sig>, String)>,
     /// Kinds that do not show, a bit each.
     pub off: u32,
 }
@@ -50,6 +50,12 @@ impl Alerts {
     pub fn count(&self, a: Alarm) -> usize { self.at.get(&(a as u8)).map_or(0, |m| m.len()) }
     /// The places of a kind, in tiles, the latest first.
     pub fn places(&self, a: Alarm) -> Vec<(i32, i32)> { let mut v: Vec<(u64, u32)> = self.at.get(&(a as u8)).into_iter().flatten().map(|(k, t)| (*t, *k)).collect(); v.sort_by_key(|q| (std::cmp::Reverse(q.0), q.1)); v.into_iter().map(|q| untile(q.1)).collect() }
+    /// What speakers say, each message once with all the places it comes from.
+    pub fn spoken(&self) -> Vec<((Option<Sig>, String), Vec<(i32, i32)>)> {
+        let mut v: Vec<((Option<Sig>, String), Vec<(i32, i32)>)> = vec![];
+        for (k, q) in &self.said { match v.iter_mut().find(|x| x.0 == *q) { Some(x) => x.1.push(untile(*k)), None => v.push((q.clone(), vec![untile(*k)])) } }
+        v
+    }
     pub fn shows(&self, a: Alarm) -> bool { self.off >> a as u8 & 1 == 0 }
 }
 
@@ -63,10 +69,11 @@ impl Game {
         if m.len() < MOST || m.contains_key(&tile(x, y)) { m.insert(tile(x, y), t); }
     }
     /// What a speaker says, with a picture beside it.
-    pub fn notice(&mut self, x: i32, y: i32, icon: Option<Id>, text: &str) { self.alarm(x, y, Alarm::Custom); let k = (x.div_euclid(T), y.div_euclid(T)); if World::ix(k.0, k.1).is_some() { self.s.alerts.said.insert(tile(k.0, k.1), (icon, text.chars().take(120).collect())); } }
+    pub fn notice(&mut self, x: i32, y: i32, icon: Option<Sig>, text: &str) { self.alarm(x, y, Alarm::Custom); let k = (x.div_euclid(T), y.div_euclid(T)); if World::ix(k.0, k.1).is_some() { self.s.alerts.said.insert(tile(k.0, k.1), (icon, text.chars().take(120).collect())); } }
     pub fn alerts_tick(&mut self) {
         let t = self.s.world.tick;
         if t % 30 != 0 { return; }
+        for (id, icon, text, _) in self.speaker_alerts() { if let Some((x, y)) = self.s.world.get(id).map(|e| e.mid()) { self.notice(x, y, icon, &text); } }
         let l = &mut self.s.alerts;
         for (a, _, _, _, s) in KINDS { if let Some(m) = l.at.get_mut(&(a as u8)) { m.retain(|_, q| t < *q + s * 60); } }
         l.at.retain(|_, m| !m.is_empty());
@@ -80,7 +87,7 @@ impl Game {
 const S: i32 = 40;
 impl Ui {
     /// The signs that are up now: a speaker's stand for themselves.
-    fn signs(&self, g: &Game) -> Vec<(Alarm, usize)> { let l = &g.s.alerts; KINDS.iter().filter(|k| l.shows(k.0)).flat_map(|k| { let n = l.count(k.0); (0..if k.0 == Alarm::Custom { n.min(4) } else { (n > 0) as usize }).map(move |i| (k.0, i)) }).collect() }
+    fn signs(&self, g: &Game) -> Vec<(Alarm, usize)> { let l = &g.s.alerts; KINDS.iter().filter(|k| l.shows(k.0)).flat_map(|k| { let n = if k.0 == Alarm::Custom { l.spoken().len().min(7) } else { (l.count(k.0) > 0) as usize }; (0..n).map(move |i| (k.0, i)) }).collect() }
     /// The row of signs above the gun rack, and the window to choose which show.
     pub fn alert_row(&self, g: &Game, v: &mut Vec<Elem>) {
         let list = self.signs(g);
@@ -96,14 +103,17 @@ impl Ui {
     /// A click on a sign goes to look at its place, and with each further click at the next. The right button hides that kind.
     pub fn alert_click(&mut self, g: &mut Game, a: Alarm, i: usize, right: bool) {
         if right { g.s.alerts.off |= 1 << a as u8; g.say(format!("No longer shown: {}. The bell under the small map brings it back", KINDS[a as usize].1.to_lowercase())); return; }
-        let l = g.s.alerts.places(a);
+        let l = places(g, a, i);
         if l.is_empty() { return; }
-        let k = if a == Alarm::Custom { i } else { let k = self.more.next_alert; self.more.next_alert += 1; k } % l.len();
+        let k = self.more.next_alert % l.len(); self.more.next_alert += 1;
         self.look_at(g, l[k].0 * T + T / 2, l[k].1 * T + T / 2);
     }
     /// The sign the pointer is on.
     fn pointed(&self, g: &Game) -> Option<(Alarm, usize)> { let mut v = vec![]; self.alert_row(g, &mut v); v.iter().find_map(|e| match e { Elem::Area { r, act: Act::Alert(a, i) } if r.has(self.mouse) => Some((*a, *i)), _ => None }) }
 }
+
+/// Where the trouble is that a sign stands for.
+fn places(g: &Game, a: Alarm, i: usize) -> Vec<(i32, i32)> { if a == Alarm::Custom { g.s.alerts.spoken().into_iter().nth(i).map_or(vec![], |q| q.1) } else { g.s.alerts.places(a) } }
 
 /// One sign, `s` pixels wide.
 pub fn sign(cv: &mut Canvas, sp: &mut Sprites, g: &Game, a: Alarm, i: usize, x: i32, y: i32, s: i32) {
@@ -128,7 +138,7 @@ pub fn sign(cv: &mut Canvas, sp: &mut Sprites, g: &Game, a: Alarm, i: usize, x: 
         Alarm::NoFuel => l(&[(0.5, 0.44), (0.4, 0.62), (0.42, 0.78), (0.58, 0.78), (0.6, 0.62), (0.5, 0.44)], rgb(0xffb040)),
         Alarm::NoPath => { l(&[(0.4, 0.5), (0.34, 0.8)], w); l(&[(0.6, 0.5), (0.66, 0.8)], w); l(&[(0.38, 0.64), (0.62, 0.64)], rgb(0xf0786a)); }
         Alarm::Overlong => { l(&[(0.28, 0.68), (0.72, 0.68)], rgb(0x7cc4ff)); l(&[(0.5, 0.56), (0.5, 0.8)], rgb(0xf0786a)); }
-        Alarm::Custom => { let q = g.s.alerts.places(a).get(i).and_then(|q| g.s.alerts.said.get(&tile(q.0, q.1))).and_then(|q| q.0); if let Some(q) = q { let k = s * 4 / 10; let p = sp.icon(&g.p, q, k); cv.blit(&p, x + (s - k) / 2, y + s * 45 / 100); } else { l(&[(0.4, 0.6), (0.5, 0.6), (0.6, 0.5), (0.6, 0.8), (0.5, 0.7), (0.4, 0.7), (0.4, 0.6)], w); } }
+        Alarm::Custom => if let Some(q) = g.s.alerts.spoken().into_iter().nth(i).and_then(|q| q.0 .0) { let k = s * 4 / 10; crate::circuit_draw::sign(cv, sp, &g.p, q, x + (s - k) / 2, y + s * 45 / 100, k); } else { l(&[(0.4, 0.6), (0.5, 0.6), (0.6, 0.5), (0.6, 0.8), (0.5, 0.7), (0.4, 0.7), (0.4, 0.6)], w); },
     }
 }
 
@@ -136,19 +146,18 @@ pub fn sign(cv: &mut Canvas, sp: &mut Sprites, g: &Game, a: Alarm, i: usize, x: 
 pub fn back(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, r: &R, a: Alarm, i: usize) {
     cv.rect(r.x, r.y, r.w, r.h, if r.has(ui.mouse) { rgb(0x3b464f) } else { [30, 36, 42, 235] }); cv.frame(r.x, r.y, r.w, r.h, 1, EDGE);
     if a != Alarm::Destroyed || g.s.world.tick / 20 % 3 > 0 { sign(cv, sp, g, a, i, r.x + 2, r.y, r.w - 4); }
-    let n = g.s.alerts.count(a);
-    if a != Alarm::Custom && n > 1 { let t = n.to_string(); let w = cv.text_width(&t, 12, true); cv.text_o(r.x + r.w - w - 3, r.y + r.h - 17, &t, 12, TEXT); }
+    let n = places(g, a, i).len();
+    if n > 1 { let t = n.to_string(); let w = cv.text_width(&t, 12, true); cv.text_o(r.x + r.w - w - 3, r.y + r.h - 17, &t, 12, TEXT); }
 }
 
 /// Over everything: the words of the sign under the pointer, and arrows at the edges of the screen towards its places.
 pub fn point(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
     let Some((a, i)) = ui.pointed(g) else { return };
-    let l = g.s.alerts.places(a);
+    let l = places(g, a, i);
     let k = &KINDS[a as usize];
-    let mut t = if a == Alarm::Custom { l.get(i).and_then(|q| g.s.alerts.said.get(&tile(q.0, q.1))).map_or(String::new(), |q| q.1.clone()) } else if l.len() == 1 { k.2.to_string() } else { k.3.replace("{}", &l.len().to_string()) };
+    let mut t = if a == Alarm::Custom { g.s.alerts.spoken().into_iter().nth(i).map(|q| q.0 .1).filter(|t| !t.is_empty()).unwrap_or("A speaker raises an alert".into()) } else if l.len() == 1 { k.2.to_string() } else { k.3.replace("{}", &l.len().to_string()) };
     t += ".  Click: go and look.  Right-click: stop showing these";
-    let some: Vec<(i32, i32)> = if a == Alarm::Custom { l.get(i).copied().into_iter().collect() } else { l };
-    for q in some.iter().take(40) {
+    for q in l.iter().take(40) {
         let (x, y) = ui.to_screen(g, q.0 * T + T / 2, q.1 * T + T / 2);
         if (0..ui.w).contains(&x) && (0..ui.h).contains(&y) { cv.frame(x - 16, y - 16, 32, 32, 2, rgb(0xffd75a)); continue; }
         // Where the line from the middle to the place leaves the screen.
@@ -167,5 +176,5 @@ pub fn point(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
 pub fn dots(g: &Game, ui: Option<&Ui>) -> Vec<((i32, i32), C, i32)> {
     let big = ui.and_then(|u| u.pointed(g)).map(|q| q.0);
     if big.is_none() && g.s.world.tick / 20 % 2 == 1 { return vec![]; }
-    KINDS.iter().filter(|k| g.s.alerts.shows(k.0)).flat_map(|k| g.s.alerts.places(k.0).into_iter().map(|q| (q, if matches!(k.0, Alarm::Destroyed | Alarm::Attacked | Alarm::Firing) { rgb(0xff3020) } else { rgb(0xffc832) }, if big == Some(k.0) { 13 } else { 7 })).collect::<Vec<_>>()).collect()
+    KINDS.iter().filter(|k| g.s.alerts.shows(k.0) && (k.0 != Alarm::Custom || big == Some(k.0))).flat_map(|k| g.s.alerts.places(k.0).into_iter().map(|q| (q, if matches!(k.0, Alarm::Destroyed | Alarm::Attacked | Alarm::Firing) { rgb(0xff3020) } else { rgb(0xffc832) }, if big == Some(k.0) { 13 } else { 7 })).collect::<Vec<_>>()).collect()
 }

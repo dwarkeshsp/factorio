@@ -59,6 +59,7 @@ impl Game {
         // A turret keeps its barrel in `phase`, `prog` and `cursor`; `setup.auto` stops it from finding targets
         // by itself.
         for id in self.arms.big.clone() {
+            if self.s.player.plans.decon.contains_key(&id) { self.s.world.get_mut(id).unwrap().status = Status::Marked; continue; }
             if self.off(id) { self.s.world.get_mut(id).unwrap().status = Status::Disabled; continue; }
             let Some(e) = self.s.world.get(id) else { continue };
             let from = (e.cx2() * T / 2, e.cy2() * T / 2);

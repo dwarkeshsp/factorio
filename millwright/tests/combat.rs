@@ -260,6 +260,17 @@ fn a_laser_turret_kills_on_electricity_alone() {
     assert!((6400..=8100).contains(&used), "{used} kJ");
 }
 #[test]
+fn turrets_marked_for_removal_go_on_but_flamethrowers_stop() {
+    let mut g = flat();
+    let t = laser(&mut g, 4);
+    g.mark_one(t); run(&mut g, 120);
+    assert_eq!(g.s.world.get(t).unwrap().energy, 801_000, "it charges");
+    raid(&mut g, "small-biter", 2, C + 75, C, t); run(&mut g, 900);
+    assert_eq!(g.s.combat.kills["small-biter"], 2);
+    let f = flamer(&mut g, "crude-oil"); g.mark_one(f); run(&mut g, 2);
+    assert_eq!(g.s.world.get(f).unwrap().status, Status::Marked);
+}
+#[test]
 fn a_laser_turret_without_power_does_nothing() {
     let mut g = flat();
     let t = laser(&mut g, 0);
