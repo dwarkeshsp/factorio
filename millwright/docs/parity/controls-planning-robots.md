@@ -125,4 +125,4 @@ Each row is something the real base game (2.0, no Space Age) does, the wiki page
 
 Left out because they belong to Space Age: surfaces, quality and its keys, elevated rails, platforms.
 - The text of a blueprint exported before it is saved to the inventory or library leaves out its description.
-- Statistics count the fuel burned by machines.
+- Statistics count the fuel burned by machines, not by vehicles and trains. Whether the real game counts those was not checked.
