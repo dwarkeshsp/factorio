@@ -507,7 +507,7 @@ impl Game {
     /// Move carried guns, then ammunition, into empty slots: at the start and after coming back.
     pub fn load_up(&mut self) {
         let p = self.p.clone();
-        for i in 0..p.items.len() { if p.combat.gun_of[i].is_some() && self.s.player.count(i as Id) > 0 && self.s.player.guns.iter().all(|g| g.n == 0) { let k = self.equip(i as Id, 1); self.s.player.take(i as Id, k); } }
+        for i in 0..p.items.len() { if p.combat.gun_of[i].is_some() && self.s.player.count(i as Id) > 0 && self.s.player.guns.iter().all(|g| g.n == 0 || g.item != i as Id) { let k = self.equip(i as Id, 1); self.s.player.take(i as Id, k); } }
         for i in 0..p.items.len() { if p.combat.armor_of[i].is_some() && self.s.player.armor.n == 0 && self.s.player.count(i as Id) > 0 { let k = self.equip(i as Id, 1); self.s.player.take(i as Id, k); } }
         for i in 0..p.items.len() { if p.combat.ammo_of[i].is_some() { let n = self.s.player.count(i as Id); if n > 0 { self.arm(i as Id, n); } } }
     }

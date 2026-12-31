@@ -47,7 +47,7 @@ pub struct Car {
     /// Acid sticking to it: its harm a second, and until when.
     #[serde(default)] pub acid: (i64, u64),
     /// Looks for targets by itself while somebody drives, and while nobody does.
-    #[serde(default)] pub auto: [bool; 2], #[serde(default)] pub goals: Vec<Goal>, /** Where it walks beside what it follows. */ #[serde(default)] pub beside: (i32, i32), /** The nearest it has come to where it goes, and when. */ #[serde(default)] nearest: Option<(i32, u64)>, #[serde(default)] pub feet: Vec<Foot>, #[serde(default)] pub legs_off: bool, /** Slowed by a capsule until then, to so many hundredths. */ #[serde(default)] pub slowed: (u64, u8),
+    #[serde(default)] pub auto: [bool; 2], #[serde(default)] pub goals: Vec<Goal>, /** Where it walks beside what it follows. */ #[serde(default)] pub beside: (i32, i32), /** The nearest it has come to where it goes, and when. */ #[serde(default)] nearest: Option<(i32, u64)>, #[serde(default)] pub feet: Vec<Foot>, #[serde(default)] pub legs_off: bool,
     /// What it asks robots for, and its trash slots.
     #[serde(default)] pub logi: crate::personal::Logi,
     /// It moved in the last tick, for the picture.
@@ -541,7 +541,11 @@ impl Game {
         let stuck = !hits.is_empty() && self.hits(c.x, c.y, c.heading, make, id).iter().any(|h| !matches!(h, Hit::Unit(_)));
         let mut cost = 0;
         let mut go = hits.is_empty() || stuck;
-        if !go { (go, cost) = self.ram(&mut c, &q, make, hits); }
+        if !go { 
+            // Up to the speed that a few ticks of the engine give, it only leans on what is there.
+            let lean = c.speed as i128 * c.speed as i128 <= 4 * push(j * gain / 100 * c.quick.max(100) / 100) as i128;
+            (go, cost) = self.ram(&mut c, &q, make, hits, lean);
+        }
         if go { (c.x, c.y) = to; c.rest = (nx.rem_euclid(256) as i32, ny.rem_euclid(256) as i32); }
         c.vel = if go { (dx, dy) } else { (0, 0) };
         if !go && gas > 0 && veer.map_or(false, |d| d.abs() > 2048) { c.back = 40; }
@@ -551,13 +555,16 @@ impl Game {
         if cost > 0 { self.hurt_car(id, Harm::Impact, cost); }
     }
     /// Run into things. Both sides are hurt by the force of it; what breaks is out of the way and costs only the speed it took.
+    /// One that only leans on it takes no harm and does none to what the player built. Trees and enemies give way in time.
     /// Returns whether the way is clear now, and the harm to the vehicle.
-    fn ram(&mut self, c: &mut Car, q: &VehicleP, make: Make, hits: Vec<Hit>) -> (bool, i64) {
+    fn ram(&mut self, c: &mut Car, q: &VehicleP, make: Make, hits: Vec<Hit>, lean: bool) -> (bool, i64) {
         let force = (1500 * q.weight as i128 * (c.speed as i128 * c.speed as i128) / (F * F) as i128) as i64;
         let (mut clear, mut took) = (true, 0);
         for h in hits {
             let left = match h {
                 Hit::Wall => true,
+                Hit::Car(_) if lean => true,
+                Hit::Ent(id) if lean && self.s.world.get(id).map_or(false, |e| self.is_ours(e)) => true,
                 Hit::Ent(id) => { let had = self.s.world.get(id).map_or(0, |e| self.health(e)); if force > 0 { self.hurt_entity(id, Harm::Impact, force); } if self.s.world.get(id).is_none() { took += had.min(force); false } else { true } }
                 Hit::Unit(id) => { let had = self.s.combat.unit(id).map_or(0, |u| u.health); if force > 0 { self.hurt_foe(Foe::Unit(id), Harm::Impact, force); } if self.s.combat.unit(id).map_or(true, |u| u.health <= 0) { took += had.min(force); false } else { true } }
                 Hit::Car(id) => { self.hurt_car(id, Harm::Impact, force); true }
@@ -567,7 +574,7 @@ impl Game {
         let took = took.min(force);
         // A car bounces off what holds; a tank leans on it.
         c.speed = if clear { c.speed.signum() * isqrt((c.speed * c.speed - (took as i128 * (F * F) as i128 / (1500 * q.weight) as i128) as i64).max(0)) } else if make == Make::Car { -c.speed / 4 } else { 0 };
-        (clear, took)
+        (clear, if lean { 0 } else { took })
     }
 
     // ---- spidertrons ----
@@ -606,7 +613,7 @@ impl Game {
     fn stride(&mut self, id: u32, k: [bool; 4]) {
         let t = self.s.world.tick;
         let c = self.car(id).unwrap();
-        let top = if t < c.slowed.0 { Self::pace(c) * c.slowed.1 as i64 / 100 } else { Self::pace(c) };
+        let top = Self::pace(c);
         let (mut wx, mut wy) = (k[1] as i64 - k[3] as i64, k[2] as i64 - k[0] as i64);
         let steered = wx != 0 || wy != 0;
         let l = if wx != 0 && wy != 0 { 46341 } else { F };
@@ -642,7 +649,7 @@ impl Game {
         // Water in the way: it slides along the shore as long as that brings it nearer, then goes on to its next stop.
         if left > 0 && !arrived {
             let (best, at) = c.nearest.unwrap_or((i32::MAX, t));
-            if left < best - 32 || t < c.slowed.0 { c.nearest = Some((left.min(best), t)); }
+            if left < best - 32 { c.nearest = Some((left.min(best), t)); }
             else if t > at + 120 && !self.footing(c.x + (wx * T as i64 / 2 / top.max(1)) as i32, c.y + (wy * T as i64 / 2 / top.max(1)) as i32) { c.goals.remove(0); c.nearest = None; self.say(format!("{} cannot get across the water", self.car_name(&c))); }
         }
         c.speed = isqrt(c.vel.0 * c.vel.0 + c.vel.1 * c.vel.1);
@@ -701,6 +708,8 @@ impl Game {
         let Some(exact) = self.s.player.trigger else { return };
         // The four launchers of a spidertron take turns.
         let k = if make == Make::Spider { if self.car(id).unwrap().hurried(self.s.world.tick) { return; } (0..4).map(|n| (at + n) % 4).find(|k| self.car(id).unwrap().guns[*k].wait <= 0 && self.reload(id, make, *k)).unwrap_or(at) } else { at };
+        // None is ready, but one is loaded: it only has to cool down.
+        if make == Make::Spider && self.car(id).unwrap().guns.iter().any(|g| g.wait > 0 && (g.open.n > 0 || g.ammo.n > 0)) && !self.reload(id, make, k) { return; }
         if self.car(id).unwrap().guns[k].wait > 0 { return; }
         let Some((name, q)) = self.car_gun(make, k) else { return };
         if !self.reload(id, make, k) { let n = gun_name(name); self.say(format!("No ammunition for the {n}")); return; }

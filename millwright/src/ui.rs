@@ -444,8 +444,11 @@ impl Ui {
         match q.kind {
             Kind::Drill => {
                 let sum = g.ore_under(e.p, e.x, e.y);
+                let slow = !sum.is_empty() && sum.iter().all(|x| x.0 == g.p.uranium);
                 for (i, n) in sum { f.push(format!("{}: {} left", g.p.items[i as usize].name, n)); }
-                let v = q.speed_pm * (100 + g.fx(e.id).speed) / 100;
+                let fx = g.fx(e.id);
+                // Uranium takes twice as long as the other ores.
+                let v = q.speed_pm * (100 + fx.speed) * (100 + fx.productivity + g.s.research.drill_productivity_pct) / if slow { 20_000 } else { 10_000 };
                 f.push(format!("Mines {}.{:02} a second", v / 1000, v % 1000 / 10));
             }
             Kind::Engine | Kind::Turbine => { f.push(format!("Performance {}", kw(e.prog))); f.push(format!("Available performance {}", kw(g.could_make(e)))); if g.could_make(e) < q.power * 60 { f.push(format!("At most {}", kw(q.power * 60))); } }

@@ -936,20 +936,87 @@ fn personal_robots_build_and_take_away_vehicles() {
     assert_eq!((g.s.garage.cars.len(), g.s.player.count(car)), (0, 1));
 }
 #[test]
-fn a_slowdown_capsule_slows_a_spidertron() {
+fn a_slowdown_capsule_leaves_vehicles_alone() {
+    let go = |thrown: bool| {
+        let mut g = flat();
+        let i = g.p.item("spidertron");
+        let id = g.add_car(i, C * T, C * T, 0);
+        g.enter();
+        let c = g.p.combat.capsule_of[g.p.item("slowdown-capsule") as usize].clone().unwrap();
+        if thrown { g.open(&c, C * T, C * T); }
+        g.s.player.keys[1] = true;
+        run(&mut g, 300);
+        g.car(id).unwrap().x
+    };
+    assert_eq!(go(true), go(false));
+}
+#[test]
+fn leaning_on_something_does_no_harm() {
+    for (item, fuel) in [("tank", "coal"), ("car", "coal"), ("tank", "nuclear-fuel"), ("car", "nuclear-fuel")] {
+        for wall in [false, true] {
+            // This one breaks through a wall from half a tile away.
+            if wall && (item, fuel) == ("tank", "nuclear-fuel") { continue; }
+            let mut g = flat();
+            let id = drive(&mut g, item, fuel);
+            for y in C - 5..C + 5 { if wall { put(&mut g, "stone-wall", C + 2, y, 0); } else { g.s.world.water[World::ix(C + 2, y).unwrap()] = true; } }
+            // It rolls up to it, and may knock against it once; then the key stays down.
+            g.s.player.keys[0] = true;
+            run(&mut g, 200);
+            let walls = |g: &Game| (C - 5..C + 5).map(|y| g.s.world.at(C + 2, y).map_or(0, |e| g.health(e))).sum::<i64>();
+            let (had, stood) = (g.car(id).unwrap().harm, walls(&g));
+            assert!(had < 250_000, "{item} {had}");
+            run(&mut g, 600);
+            assert_eq!((g.car(id).unwrap().harm, walls(&g)), (had, stood), "{item} {fuel} {wall}");
+            assert!(g.car(id).unwrap().x < (C + 2) * T, "{item} {fuel} {wall} {}", (g.car(id).unwrap().x - C * T) as f32 / 256.0);
+        }
+    }
+    // Run into at speed, it hurts both.
     let mut g = flat();
-    let i = g.p.item("spidertron");
+    let id = drive(&mut g, "car", "coal");
+    let w = put(&mut g, "stone-wall", C + 30, C, 0);
+    g.s.player.keys[0] = true;
+    for _ in 0..600 { g.tick(); if g.car(id).map_or(true, |c| c.harm > 0) { break; } }
+    assert!(g.car(id).map_or(true, |c| c.harm > 20_000));
+    assert!(g.s.world.get(w).map_or(true, |e| g.health(e) < 350_000));
+    // A tank still pushes a tree over from where it stands.
+    let mut g = flat();
+    drive(&mut g, "tank", "coal");
+    let t = put(&mut g, "tree", C + 2, C, 0);
+    g.s.player.keys[0] = true;
+    run(&mut g, 120);
+    assert!(g.s.world.get(t).is_none());
+}
+#[test]
+fn a_launcher_that_cools_down_is_not_out_of_ammunition() {
+    let mut g = flat();
+    let (i, r) = (g.p.item("spidertron"), g.p.item("rocket"));
     let id = g.add_car(i, C * T, C * T, 0);
     g.enter();
-    g.s.player.keys[1] = true;
+    g.car_mut(id).unwrap().guns[2].ammo = Stack::new(r, 3);
+    let k = kind(&g, "behemoth-biter");
+    g.hatch(k, C + 15, C, 0);
+    g.s.combat.units[0].stunned = 1 << 40;
+    g.s.player.aim = (g.s.combat.units[0].x, g.s.combat.units[0].y); g.s.player.aim_world = true;
+    g.s.player.trigger = Some(false);
+    let said = |g: &Game| g.messages.iter().any(|m| m.0.contains("No ammunition"));
+    for _ in 0..600 { let m = &g.car(id).unwrap().guns[2]; if m.ammo.n + m.open.n == 0 { break; } assert!(!said(&g)); g.tick(); }
     run(&mut g, 200);
-    let until = g.s.world.tick + 1000;
-    let mut go = |g: &mut Game| { let x = g.car(id).unwrap().x; run(g, 300); g.car(id).unwrap().x - x };
-    let free = go(&mut g);
-    g.s.garage.cars[0].slowed = (until, 25);
-    run(&mut g, 100);
-    let slow = go(&mut g);
-    assert!(slow * 3 < free && slow > 0, "{slow} {free}");
+    assert!(said(&g), "once it is empty it says so");
+}
+#[test]
+fn both_guns_come_back_from_a_body() {
+    let mut g = flat();
+    let p = g.p.clone();
+    g.s.player.guns = [Stack::new(p.item("submachine-gun"), 1), Stack::new(p.item("shotgun"), 1), Stack::default()];
+    g.s.player.ammo = [Stack::new(p.item("piercing-rounds-magazine"), 20), Stack::new(p.item("shotgun-shell"), 9), Stack::default()];
+    g.hurt_player(Harm::Physical, 10_000_000);
+    for _ in 0..3000 { g.tick(); if g.s.player.down.is_none() { break; } }
+    let c = &g.s.combat.corpses[0]; g.s.player.aim = (c.x, c.y); (g.s.player.x, g.s.player.y) = (c.x, c.y + 2 * T);
+    g.s.player.aim_world = true;
+    assert!(g.loot());
+    let mut v: Vec<String> = g.s.player.guns.iter().filter(|s| s.n > 0).map(|s| p.items[s.item as usize].id.clone()).collect(); v.sort();
+    assert_eq!(v, ["pistol", "shotgun", "submachine-gun"]);
+    assert_eq!(g.s.player.guns.iter().position(|s| s.item == p.item("shotgun")).map(|k| g.s.player.ammo[k].n), Some(9));
 }
 fn spiders(g: &mut Game, n: i32) -> Vec<u32> { let i = g.p.item("spidertron"); let v: Vec<u32> = (0..n).map(|k| g.add_car(i, (C + 6 * k) * T, C * T, 0)).collect(); g.s.garage.picked = v.clone(); v }
 #[test]

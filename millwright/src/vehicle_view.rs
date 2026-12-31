@@ -114,7 +114,7 @@ impl Ui {
         }
         if k.gear.is_empty() { label(v, x + 14, below, SOFT, "Take equipment from your inventory and click where it goes"); }
         else {
-            label(v, x + 14, below, TEXT, format!("Power made {}, asked for {}", watts(k.flow.0), watts(k.flow.1)));
+            label(v, x + 14, below, TEXT, format!("Power made {}, asked for {}", watts((k.flow.0 + 500) / 1000 * 1000), watts((k.flow.1 + 500) / 1000 * 1000)));
             let (e, m) = k.charge(p); let (s, sm) = k.shield(p);
             label(v, x + 14, below + 20, SOFT, if m > 0 { format!("Batteries {} of {}", joules(e), joules(m)) } else { "No batteries".into() });
             if sm > 0 { label(v, x + 220, below + 20, SOFT, format!("Shields {} of {}", s / 1000, sm / 1000)); }
