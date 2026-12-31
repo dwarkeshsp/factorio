@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Lib {
     /// Look into a book, or at the top shelf; put what is in the hand down here; the book itself: take, copy, throw away, upgrade, string.
-    Into(Option<usize>), Here, Take(usize), Copy(usize), Throw(usize), UpgradeAll(usize), String(usize),
+    Into(Option<usize>), Here, Take(usize), /** The planner of the shortcut bar; true: the one that upgrades. */ TakeOwn(bool), Copy(usize), Throw(usize), UpgradeAll(usize), String(usize),
     /** The player's own sheets, or those of this game. */ Shelf(bool), NewBook, NewDecon, NewUpgrade, Import, Read,
     /// The blueprint being set up.
     DraftString, DraftCopy, Tiles, Cars, Modules, Part(usize), Snap, Fixed, Cell(u8, i32), Params, Setup, Param(usize), Of(usize), Order(usize),
@@ -170,7 +170,7 @@ impl Ui {
         label(v, x + 14, y + 126, true, SOFT, "Asked for when placed");
         let found = d.asks(&g.p);
         let all: Vec<Asked> = found.keys().copied().collect();
-        if all.is_empty() { label(v, x + 14, y + 150, false, SOFT, "It has no recipes, filters, signals or numbers to ask for"); }
+        if all.is_empty() { label(v, x + 14, y + 150, false, SOFT, "Nothing: it has no recipes, filters,"); label(v, x + 14, y + 167, false, SOFT, "signals or numbers that could be asked"); }
         // Those asked for first, in their order, then the others.
         let from = self.param_row(g);
         if all.len() > PARAMS { label(v, x + 214, y + 126, false, SOFT, format!("{} to {} of {}", from + 1, (from + PARAMS).min(all.len()), all.len())); }
@@ -222,7 +222,7 @@ impl Ui {
     pub fn planner(&self, g: &Game, up: bool, v: &mut Vec<Elem>) {
         let l = &g.s.player.plans;
         let sheet = self.more.planner.and_then(|i| l.shelf.get(&i).map(|s| (i, s))).filter(|s| s.1.kind() == if up { 2 } else { 1 });
-        let hh = if up { 480 } else { 566 } + if sheet.is_some() { 32 } else { 0 };
+        let hh = if up { 497 } else { 566 } + if sheet.is_some() { 32 } else { 0 };
         let (x, y) = self.place(460, hh);
         panel(v, R::new(x, y, 460, hh), if up { "Upgrade planner" } else { "Deconstruction planner" });
         v.push(close(x + 456, y));
@@ -237,12 +237,14 @@ impl Ui {
         let slot = |v: &mut Vec<Elem>, r: R, i: Option<Id>, act: Act| v.push(Elem::Slot { r, item: i, n: 0, act, dim: false, mark: false });
         if up {
             let rules = sheet.map_or(&l.upgrade_rules, |s| if let What::Upgrade(d) = &s.1.what { d } else { &l.upgrade_rules });
-            for (k, t) in ["Left: what to change, buildings or modules. Right: what it becomes.", "Right-click clears. With nothing set, everything goes up one step."].iter().enumerate() { label(v, x + 14, top + k as i32 * 17, false, SOFT, *t); }
+            for (k, t) in ["Left: what to change, buildings or modules. Right: what it becomes.", "Right-click clears. With nothing set, everything goes up one step.", "A module at the right alone fills free slots. Click it to limit it."].iter().enumerate() { label(v, x + 14, top + k as i32 * 17, false, SOFT, *t); }
             for k in 0..24 {
-                let (cx, cy) = (x + 14 + k as i32 % 4 * 110, top + 40 + k as i32 / 4 * 46); let q = rules.get(k);
-                slot(v, R::new(cx, cy, S, S), q.map(|q| q.0), Act::Rule(k, false));
+                let (cx, cy) = (x + 14 + k as i32 % 4 * 110, top + 57 + k as i32 / 4 * 46); let q = rules.get(k);
+                slot(v, R::new(cx, cy, S, S), q.and_then(|q| q.from), Act::Rule(k, false));
                 for (a, b, c, d) in [(43, 20, 53, 20), (49, 16, 53, 20), (49, 24, 53, 20)] { v.push(Elem::Line { x0: cx + a, y0: cy + b, x1: cx + c, y1: cy + d, c: SOFT }); }
-                slot(v, R::new(cx + 57, cy, S, S), q.and_then(|q| q.1), Act::Rule(k, true));
+                v.push(Elem::Slot { r: R::new(cx + 57, cy, S, S), item: q.and_then(|q| q.to), n: q.map_or(0, |q| q.most as u32), act: Act::Rule(k, true), dim: false, mark: false });
+                // The machine that a pair of modules is for.
+                if let Some(i) = q.and_then(|q| q.only).and_then(|e| g.p.ents[e as usize].item) { v.push(Elem::Icon { r: R::new(cx + 38, cy + 22, 22, 22), item: i }); }
             }
         } else {
             let d = sheet.map_or(&l.decon_rules, |s| if let What::Decon(d) = &s.1.what { d } else { &l.decon_rules });
@@ -260,7 +262,7 @@ impl Ui {
             label(v, x + 14, top + 164, false, SOFT, "With nothing set, everything is taken. Right-click clears a slot.");
         }
         if let Some((i, _)) = sheet { button(v, x + 14, y + hh - 40, 90, if self.more.sure == Some(i) { "Really?" } else { "Delete" }, Act::Lib(Lib::Throw(i))); button(v, x + 110, y + hh - 40, 70, "Copy", Act::Lib(Lib::Copy(i))); button(v, x + 186, y + hh - 40, 80, "String", Act::Lib(Lib::String(i))); }
-        button(v, x + 300, y + hh - 40, 146, "Take in hand", match sheet { Some((i, _)) => Act::Lib(Lib::Take(i)), None => Act::Do(if up { Glyph::Upgrade } else { Glyph::Decon }) });
+        button(v, x + 300, y + hh - 40, 146, "Take in hand", match sheet { Some((i, _)) => Act::Lib(Lib::Take(i)), None => Act::Lib(Lib::TakeOwn(up)) });
     }
 
     /// A string to copy, or a place to put one in.
@@ -322,6 +324,7 @@ impl Ui {
             Lib::Shelf(game) => { g.s.player.plans.game_tab = game; self.more.folder = None; self.rows = [0; 3]; }
             Lib::Into(b) => { self.more.folder = b; self.rows = [0; 3]; }
             Lib::Here => if let Tool::Print(h) = g.s.player.tool { if let Some(n) = g.s.player.plans.move_to(h, self.more.folder) { g.moved_sheet(h, n); g.burn_papers(); g.s.player.tool = Tool::None; } },
+            Lib::TakeOwn(up) => { self.show(Open::None); self.hold(g, if up { Tool::Upgrade } else { Tool::Decon }); }
             Lib::Take(i) => { self.take(g, Link::Tool(Tool::Print(i)), false); self.show(Open::None); }
             Lib::Copy(i) => { let to = g.s.player.plans.shelf.get(&i).and_then(|s| s.within); if g.s.player.plans.copy(i, to).is_some() { g.say("Copied: the copy lies beside it in the library"); } }
             Lib::Throw(i) => if sure == Some(i) { let up = g.s.player.plans.shelf.get(&i).and_then(|s| s.within); let gone = g.s.player.plans.throw(i); self.unpin(g, &gone); g.burn_papers(); self.show(Open::Library); self.more.folder = up; } else { self.more.sure = Some(i); },

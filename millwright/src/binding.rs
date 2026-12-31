@@ -28,6 +28,21 @@ const SHIFT: u8 = 1; const CTRL: u8 = 2; const ALT: u8 = 4;
 pub struct Bound { pub own: Vec<(u8, String)>, /** Keys now down that stand for others. */ #[serde(skip)] pub down: Vec<(String, String)>, /** The control that waits for its key. */ #[serde(skip)] pub asks: Option<usize> }
 impl Bound {
     pub fn key(&self, i: usize) -> &str { self.own.iter().find(|o| o.0 as usize == i).map_or(CONTROLS[i].1, |o| &o.1) }
+    /// A line that names keys as they usually are, with the player's own in their place.
+    pub fn hint(&self, t: &str) -> String { self.reword(t, false) }
+    /// The same for a line of nothing but keys.
+    pub fn named(&self, t: &str) -> String { self.reword(t, true) }
+    fn reword(&self, t: &str, keys: bool) -> String {
+        if self.own.is_empty() { return t.into(); }
+        let words: Vec<&str> = t.split(' ').collect();
+        let bare = |k: usize| words.get(k).map_or("", |w| w.trim_matches(|c| matches!(c, '(' | ')' | ':' | ',' | '.')));
+        words.iter().enumerate().map(|(k, w)| {
+            let (b, next) = (bare(k), bare(k + 1));
+            // "A" and the like are words too, unless they stand among other keys.
+            let is = match b { "" | "I" => false, "A" => keys || matches!(next, "S" | "and"), "Enter" => keys || next.starts_with("get"), "Space" => keys || next == "shoots", "-" | "=" => keys, "0" | "1" => t == "1 to 0", _ => b.contains('+') || b.len() == 1 && b.as_bytes()[0].is_ascii_uppercase() || matches!(b, "F1" | "F2" | "F3") };
+            match CONTROLS.iter().position(|c| is && (written(c.1).eq_ignore_ascii_case(b) || c.1 == b)) { Some(i) if self.key(i) != CONTROLS[i].1 => { let to = self.key(i); w.replacen(b, &if to.is_empty() { "(no key)".into() } else { written(to) }, 1) } _ => w.to_string() }
+        }).collect::<Vec<_>>().join(" ")
+    }
     fn set(&mut self, i: usize, k: String) { self.own.retain(|o| o.0 as usize != i); if k != CONTROLS[i].1 { self.own.push((i as u8, k)); } }
     /// What a key stands for with Shift, Ctrl and Alt as they are: the usual one and what goes with it, or nothing.
     fn meant(&self, k: &str, mods: u8) -> Option<(String, u8)> {

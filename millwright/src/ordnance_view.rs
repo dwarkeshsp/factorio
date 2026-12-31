@@ -51,7 +51,7 @@ pub fn about(g: &Game, item: Id) -> Vec<String> {
 /// Lines for the hover panel and window of gates, mines and artillery.
 pub fn facts(g: &Game, e: &Ent, f: &mut Vec<String>) {
     match g.p.ents[e.p as usize].kind {
-        Kind::Mine => { let r = &g.p.combat.mine; f.push(if g.armed(e) { "Armed and buried".into() } else { format!("Armed in {} s", (r.arms - e.prog + 59) / 60) }); f.push(format!("{} damage within {} tiles, none to your own things", harms(&r.area, 100 + g.bonus_of("mine_damage_pct")), r100(r.radius_x100))); }
+        Kind::Mine => { let r = &g.p.combat.mine; f.push(if g.armed(e) { "Armed and buried".into() } else { format!("Armed in {} s", (r.arms - e.prog + 59) / 60) }); f.push(format!("{} damage", harms(&r.area, 100 + g.bonus_of("mine_damage_pct")))); f.push(format!("within {} tiles, none to your own", r100(r.radius_x100))); }
         Kind::Gate => f.push(if e.phase >= crate::gates::OPEN { "Open".into() } else { "Opens for you and your vehicles".into() }),
         Kind::Artillery => { let (a, b) = g.artillery_range(); f.push(format!("Finds nests {} to {} tiles away", g.p.combat.artillery.near, a)); f.push(format!("By remote up to {b} tiles away")); f.push(format!("{} shells of {} at hand", e.slots[0].n, g.p.combat.artillery.holds)); }
         _ => {}

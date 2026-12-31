@@ -71,8 +71,10 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 cv.rect(r.x, r.y, r.w, r.h, EDGE); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, rgb(0x4b4437));
                 let Some(e) = g.s.world.get(*id) else { continue };
                 let on = matches!(e.status, Status::Working | Status::LowPower);
-                let z = ((r.w - 16) / e.w).min((r.h - 24) / e.h).min(56);
-                let (sx, sy) = (r.x + (r.w - e.w * z) / 2, r.y + 6 + (r.h - e.h * z) / 2);
+                let mut z = ((r.w - 16) / e.w).min((r.h - 24) / e.h).min(56);
+                // What stands taller than its ground is drawn smaller, so that its top is seen too.
+                let up = loop { let s = sp.entity(p, e.p, if p.ents[e.p as usize].kind == Kind::Pipe { 0 } else { e.dir }, 0, on, z); let (top, low) = (s.0.oy.min(0), (s.0.oy + s.0.h).max(e.h * z)); if low - top <= r.h - 8 || z <= 10 { break (low + top - e.h * z) / 2; } z -= 1; };
+                let (sx, sy) = (r.x + (r.w - e.w * z) / 2, (r.y + (r.h - e.h * z) / 2 - up).max(r.y));
                 cv.clip = (r.x + 1, r.y + 1, r.x + r.w - 1, r.y + r.h - 1);
                 let q = &p.ents[e.p as usize];
                 if on && !matches!(q.kind, Kind::Splitter | Kind::Inserter) { let s = sp.entity(p, e.p, e.dir, (g.s.world.tick / 2 % 16) as u8, true, z); cv.blit(&s.0, sx, sy); }
@@ -89,7 +91,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
                 while text.len() > 1 && cv.text_width(text, 12, false) > r.w - 14 { let k = text.chars().count() * (r.w - 14) as usize / cv.text_width(text, 12, false).max(1) as usize; let n = text.chars().count(); let k = k.clamp(1, n - 1); text = if *on && !*all { let (i, _) = text.char_indices().nth(n - k).unwrap(); &text[i..] } else { let (i, _) = text.char_indices().nth(k).unwrap(); &text[..i] }; }
                 cv.rect(r.x, r.y, r.w, r.h, if *on { ACCENT } else { EDGE }); cv.rect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, rgb(0x15191d));
                 if *on && *all { let tw = cv.text_width(text, 12, false); cv.rect(r.x + 5, r.y + 4, tw + 4, r.h - 8, rgb(0x2b6f9d)); }
-                let w = if text.is_empty() && !*on { cv.text(r.x + 7, r.y + (r.h - 17) / 2, hint, 12, false, rgb(0x74828b)); 0 } else { cv.text(r.x + 7, r.y + (r.h - 17) / 2, text, 12, false, TEXT) };
+                let w = if text.is_empty() && !*on { cv.text(r.x + 7, r.y + (r.h - 17) / 2, &if hint.starts_with("Search") { ui.more.bound.hint(hint) } else { hint.to_string() }, 12, false, rgb(0x74828b)); 0 } else { cv.text(r.x + 7, r.y + (r.h - 17) / 2, text, 12, false, TEXT) };
                 if *on { cv.rect(r.x + 8 + w, r.y + 5, 1, r.h - 10, TEXT); }
             }
             Elem::Glyph { r, g: k, on, .. } => {
@@ -133,16 +135,22 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
             }
         }
     }
-    // Messages lie over any window, on a dark strip of their own so that they can be read there.
+    // With a window open, messages stand beside it on dark strips of their own, folded to the room there is; only where there is next to none do they lie over it.
+    let free = scene.iter().filter_map(|e| match e { Elem::Panel { r, .. } if r.y + r.h > ui.h - 240 => Some(r.x), _ => None }).min().unwrap_or(ui.w);
+    let mut low = ui.h - 112;
     // News is at the top left already, unless a window covers it.
     let news: Vec<&str> = if ui.open == Open::None && ui.more.finding.is_none() { g.news.iter().rev().filter(|m| g.s.world.tick - m.1 < 3600).take(6).map(|m| m.0.as_str()).collect() } else { vec![] };
     // Windows as wide as the screen show the latest in their title bar.
     let wide = matches!(ui.open, Open::Tech | Open::Pedia(_));
     if let Some(m) = g.messages.last().filter(|m| wide && g.s.world.tick - m.1 < 600) { let x = 180; cv.rect(x, 14, ui.w - x - 70, 28, PANEL_HI); let t = fold(cv, &m.0, 12, true, ui.w - x - 90).swap_remove(0); cv.text(x + 6, 20, &t, 12, true, rgb(0xffe9b0)); }
     for (i, m) in g.messages.iter().rev().filter(|m| g.s.world.tick - m.1 < 600 && !wide && ui.open != Open::World && !news.contains(&m.0.as_str())).take(6).enumerate() {
-        let y = ui.h - 112 - i as i32 * 22;
-        if ui.open != Open::None { let tw = cv.text_width(&m.0, 13, true); cv.rect(6, y - 2, tw + 14, 21, [18, 22, 26, 235]); }
-        cv.text_o(12, y, &m.0, 13, rgb(0xffe9b0));
+        if ui.open == Open::None { cv.text_o(12, ui.h - 112 - i as i32 * 22, &m.0, 13, rgb(0xffe9b0)); continue; }
+        for t in if free >= 170 { fold(cv, &m.0, 13, true, free - 22) } else { vec![m.0.clone()] }.into_iter().rev() {
+            if low < 60 { break; }
+            let tw = cv.text_width(&t, 13, true); cv.rect(6, low - 2, tw + 14, 21, [18, 22, 26, 235]);
+            cv.text_o(12, low, &t, 13, rgb(0xffe9b0));
+            low -= 22;
+        }
     }
     if ui.open == Open::None { crate::circuit_draw::alerts(cv, sp, g, ui); }
     // News stays for a minute under the top left corner, for whoever was not looking.
@@ -154,7 +162,7 @@ pub fn interface(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, scene: &[
     let over = scene.iter().rposition(|e| matches!(e, Elem::Area { r, act: Act::Panel } if r.w == ui.w)).unwrap_or(0);
     let scene = &scene[over..];
     let tip = scene.iter().rev().find_map(|e| match e { Elem::Slot { r, item: Some(i), act, .. } if r.has(ui.mouse) => Some((*i, *act)), Elem::Piece { r, item, act, .. } if r.has(ui.mouse) && g.s.player.hand.n == 0 => Some((*item, *act)), _ => None });
-    let word = scene.iter().rev().find_map(|e| match e { Elem::Glyph { r, tip, .. } if r.has(ui.mouse) => Some(tip.to_string()), Elem::Paper { r, name, .. } | Elem::Prey { r, name, .. } if r.has(ui.mouse) => Some(name.clone()), Elem::Circuit(b) if b.target().map_or(false, |t| t.0.has(ui.mouse)) => crate::circuit_draw::tip(p, b), _ => None }).filter(|t| !t.is_empty());
+    let word = scene.iter().rev().find_map(|e| match e { Elem::Glyph { r, tip, .. } if r.has(ui.mouse) => Some(ui.more.bound.hint(tip)), Elem::Paper { r, name, .. } | Elem::Prey { r, name, .. } if r.has(ui.mouse) => Some(name.clone()), Elem::Circuit(b) if b.target().map_or(false, |t| t.0.has(ui.mouse)) => crate::circuit_draw::tip(p, b), _ => None }).filter(|t| !t.is_empty());
     if let Some((t, more)) = word.as_ref().and_then(|t| t.split_once('\n')) {
         let mut l = fold(cv, &more.replace('\n', " "), 12, false, 300); l.truncate(9); l.insert(0, t.to_string());
         let tw = l.iter().enumerate().map(|(k, t)| cv.text_width(t, 12, k == 0)).max().unwrap_or(0) + 16; let th = l.len() as i32 * 18 + 8;
@@ -270,7 +278,7 @@ pub fn about(g: &Game, item: Id, act: Act) -> Vec<(Option<Id>, String, C)> {
 }
 fn tooltip(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui, item: Id, act: Act) {
     let p = &*g.p;
-    let lines = about(g, item, act);
+    let lines: Vec<_> = about(g, item, act).into_iter().map(|l| (l.0, ui.more.bound.hint(&l.1), l.2)).collect();
     // A recipe goes by its own name: there may be several for one product.
     let name = match act { Act::Recipe(r) | Act::Pick(r) | Act::Look(r) | Act::Pedia(Topic::Recipe(r)) => p.recipes[r].name.clone(), Act::Pedia(Topic::Tech(t)) => g.tech_name(t), Act::Followers => "Following you".into(), _ => p.items[item as usize].name.clone() };
     let name = &name;
@@ -307,7 +315,7 @@ fn hover_panel(cv: &mut Canvas, sp: &mut Sprites, g: &Game, ui: &Ui) {
         { let (w, h) = World::dims(p, o.p, o.dir); let k = g.s.player.plans.ghost_at(tx, ty).unwrap().0; if let Some(t) = g.robots_say(2 * o.x + w, 2 * o.y + h, p.ents[o.p as usize].item, &[Task::Build(k)]) { lines.push((None, t, TEXT)); } }
         if let Some(r) = o.set.recipe { let r = &p.recipes[r as usize]; lines.push((Some(r.item), format!("Set to {}", r.name.to_lowercase()), TEXT)); }
         if !o.mods.is_empty() { lines.push((Some(o.mods[0]), format!("With {}", g.modules_text(&o.mods)), TEXT)); }
-    } else if let Some(c) = g.coach_under(wx, wy) { (title, lines) = g.car_lines(c);
+    } else if let Some(c) = g.coach_under(wx, wy) { (title, lines) = g.car_lines(c); for l in &mut lines { l.1 = ui.more.bound.hint(&l.1); }
     } else if let Some(e) = g.s.world.get(g.entity_under(wx, wy)) {
         let q = &p.ents[e.p as usize];
         title = q.name.clone();

@@ -108,7 +108,7 @@ pub fn facts(g: &Game, e: &Ent, all: bool, f: &mut Vec<String>) {
         return;
     }
     let Some(role) = q.role else { return };
-    if g.layout.robots.chest_net(e.id).is_none() { f.push("No roboport reaches this chest".into()); }
+    if g.layout.robots.chest_net(e.id).is_none() { f.push(format!("No roboport reaches this {}", if q.kind == Kind::Pad { "pad" } else { "chest" })); }
     if !all { return; }
     if role.asks() { for k in e.setup.wanted() { f.push(format!("Asks for {} {} (has {})", k.min, g.p.items[k.item as usize].name.to_lowercase(), has(e, k.item))); } if !e.setup.asks_any() { f.push("Asks for nothing yet".into()); } }
     if let (Role::Storage, Some(i)) = (role, e.setup.filters.first()) { f.push(format!("Only for {}", g.p.items[*i as usize].name.to_lowercase())); }
@@ -126,7 +126,7 @@ impl Ui {
     pub fn logistic(&self, g: &Game, e: &Ent, x: i32, y: i32, v: &mut Vec<Elem>) -> i32 {
         let Some(role) = g.p.ents[e.p as usize].role else { return 0 };
         v.push(Elem::Line { x0: x + 12, y0: y, x1: x + 420, y1: y, c: rgb(0x3a444e) });
-        label(v, x + 12, y + 8, if g.layout.robots.chest_net(e.id).is_some() { about(role) } else { "No roboport reaches this chest: robots will not come here" });
+        label(v, x + 12, y + 8, if g.layout.robots.chest_net(e.id).is_some() { about(role) } else { if g.p.ents[e.p as usize].kind == Kind::Pad { "No roboport reaches this pad: robots will not come here" } else { "No roboport reaches this chest: robots will not come here" } });
         let mut ly = y + 32;
         if role == Role::Storage {
             label(v, x + 12, ly + 12, "Only for");

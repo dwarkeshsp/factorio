@@ -36,9 +36,8 @@ fn a_game_is_saved_and_loaded_from_the_menu() {
     let t = s.now(); s.run(600); assert_eq!(s.now(), t, "the menu stops the clock");
     press(&mut s, Menu::Go(Open::Files(true)));
     let f = s.ui.scene(&s.g).iter().filter_map(|e| e.target()).find(|t| t.1 == Act::Focus(Field::File)).unwrap().0;
-    point(&mut s, (f.x + 5, f.y + 5)); typed(&mut s, "two chests"); key(&mut s, "enter");
-    show(&mut s, "save");
-    press(&mut s, Menu::Save);
+    point(&mut s, (f.x + 5, f.y + 5)); typed(&mut s, "two chests"); show(&mut s, "save");
+    key(&mut s, "enter");
     assert_eq!((s.ui.open, s.slots.len(), s.slots[0].name.as_str()), (Open::None, 1, "two chests"));
     put(&mut s, "steel-chest", 6, 4, 0); s.run(100);
     key(&mut s, "escape"); show(&mut s, "menu"); press(&mut s, Menu::Go(Open::Files(false))); show(&mut s, "load"); press(&mut s, Menu::File(0));

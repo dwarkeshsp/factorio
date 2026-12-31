@@ -63,6 +63,8 @@ impl Game {
         self.s.world.version += 1;
         self.say(format!("Robots are to bring {n} {thing} to the {name}"));
     }
+    /// Robots are to take one of these out.
+    pub fn fetch(&mut self, id: u32, i: Id) { let o = self.order(id); match o.out.iter_mut().find(|x| x.0 == i) { Some(x) => x.1 += 1, None => o.out.push((i, 1)) } }
     fn order_done(&mut self, id: u32) { let l = &mut self.s.player.plans.orders; if l.get(&id).map_or(false, |o| o.put.is_empty() && o.out.is_empty()) { l.remove(&id); } }
     /// A robot with things that were asked for. What does not fit goes back with it, and is not sent again.
     pub fn order_in(&mut self, r: &mut Robot, id: u32) {

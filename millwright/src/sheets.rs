@@ -31,7 +31,16 @@ impl Decon {
     pub fn takes_tile(&self, i: Id) -> bool { self.mode != 2 && !self.wild && (self.tiles.is_empty() || self.tiles.contains(&i) != self.tiles_except) }
 }
 /// An upgrade planner's pairs, as items: buildings or modules. A pair without its second half is not finished.
-pub type Pairs = Vec<(Id, Option<Id>)>;
+pub type Pairs = Vec<Rule>;
+/// One of them. With a module on the right and nothing on the left, free slots are filled. For modules it can be limited to one kind of machine, and to so many in each (0: as many as fit).
+#[derive(Clone, Copy, PartialEq, Default, Serialize, Deserialize, Debug)]
+#[serde(default)]
+pub struct Rule { pub from: Option<Id>, pub to: Option<Id>, pub only: Option<Id>, pub most: u8 }
+impl From<(Id, Option<Id>)> for Rule { fn from(r: (Id, Option<Id>)) -> Rule { Rule { from: Some(r.0), to: r.1, ..Default::default() } } }
+impl Rule {
+    /// Is it about modules?
+    pub fn modules(&self, p: &Protos) -> bool { self.from.or(self.to).map_or(false, |i| p.items[i as usize].module.is_some()) }
+}
 
 #[derive(Clone, PartialEq, Serialize, Deserialize, Debug)]
 pub enum What { Print(Print), Decon(Decon), Upgrade(Pairs), /** A book, with the sheet it stands for in the hand. */ Book(Option<usize>) }
@@ -145,7 +154,7 @@ impl Game {
     pub fn pairs_of(&mut self, id: Option<usize>) -> &mut Pairs { let l = &mut self.s.player.plans; match id.and_then(|i| l.shelf.get_mut(&i)).map(|s| &mut s.what) { Some(What::Upgrade(d)) => d, _ => &mut l.upgrade_rules } }
     /// Upgrade everything in a print by the planner at hand.
     pub fn upgrade_print(&self, d: &mut Print) {
-        for x in &mut d.parts { if let Some(to) = self.upgrade_for(x.p) { x.p = to; } for m in &mut x.mods { if let Some(to) = self.module_upgrade(*m) { *m = to; } } }
+        for x in &mut d.parts { if let Some(to) = self.upgrade_for(x.p) { x.p = to; } x.mods = self.fitted(x); }
         for s in &mut d.icons { let Sig::Item(i) = s else { continue }; if let Some(to) = self.p.items[*i as usize].place.and_then(|e| self.upgrade_for(e)).and_then(|e| self.p.ents[e as usize].item) { *i = to; } }
     }
     /// The same for a sheet of the library, a book with all that is in it.
@@ -168,7 +177,7 @@ impl Game {
         match &s.what {
             What::Print(p) => { let mut v = self.print_json(p); if !s.notes.is_empty() { v["description"] = json!(s.notes); } json!({ "blueprint": v }) }
             What::Decon(d) => json!({ "deconstruction_planner": head("deconstruction-planner", json!({ "settings": { "entity_filters": list(&d.only.iter().map(|e| ent(*e)).chain(d.cars.iter().map(|i| item(*i))).chain((0..SORTS.len()).filter(|k| d.sorts >> k & 1 == 1).map(|k| SORTS[k].1.to_string())).collect()), "entity_filter_mode": d.except as u8, "trees_and_rocks_only": d.wild, "tile_filters": list(&d.tiles.iter().map(|i| item(*i)).collect()), "tile_filter_mode": d.tiles_except as u8, "tile_selection_mode": d.mode } })) }),
-            What::Upgrade(l) => json!({ "upgrade_planner": head("upgrade-planner", json!({ "settings": { "mappers": l.iter().enumerate().map(|(k, (a, b))| { let one = |i: Id| json!({ "type": if self.p.items[i as usize].module.is_some() { "item" } else { "entity" }, "name": item(i) }); let mut v = json!({ "index": k, "from": one(*a) }); if let Some(b) = b { v["to"] = one(*b); } v }).collect::<Vec<_>>() } })) }),
+            What::Upgrade(l) => json!({ "upgrade_planner": head("upgrade-planner", json!({ "settings": { "mappers": l.iter().enumerate().map(|(k, r)| { let one = |i: Id| json!({ "type": if self.p.items[i as usize].module.is_some() { "item" } else { "entity" }, "name": item(i) }); let mut v = json!({ "index": k }); if let Some(a) = r.from { v["from"] = one(a); } if let Some(b) = r.to { v["to"] = one(b); } if let Some(e) = r.only { v["from"]["type"] = json!("item"); v["from"]["module_filter"] = json!({ "name": ent(e) }); } if r.most > 0 { v["to"]["module_limit"] = json!(r.most); } v }).collect::<Vec<_>>() } })) }),
             What::Book(open) => { let ids = l.sheets_in(Some(id)); let v: Vec<Value> = ids.iter().enumerate().map(|(k, i)| { let mut v = self.sheet_json(*i); v["index"] = json!(k); v }).collect(); json!({ "blueprint_book": head("blueprint-book", json!({ "blueprints": v, "active_index": open.and_then(|o| ids.iter().position(|i| *i == o)).unwrap_or(0) })) }) }
         }
     }
@@ -302,7 +311,7 @@ impl Game {
             return Some(self.s.player.plans.file(finish(Sheet::new(What::Decon(d), within), b, lost)));
         }
         if let Some(b) = v.get("upgrade_planner") {
-            let l: Pairs = b["settings"]["mappers"].as_array().map_or(vec![], |l| l.iter().filter_map(|m| Some((item(&m["from"]["name"])?, item(&m["to"]["name"])))).take(24).collect());
+            let l: Pairs = b["settings"]["mappers"].as_array().map_or(vec![], |l| l.iter().map(|m| { let f = &m["from"]["module_filter"]; Rule { from: item(&m["from"]["name"]), to: item(&m["to"]["name"]), only: ent(if f.is_string() { f } else { &f["name"] }), most: m["to"]["module_limit"].as_u64().unwrap_or(0).min(9) as u8 } }).filter(|r| r.from.is_some() || r.to.is_some() && r.modules(&p)).take(24).collect());
             return Some(self.s.player.plans.file(finish(Sheet::new(What::Upgrade(l), within), b, lost)));
         }
         if let Some(b) = v.get("blueprint_book") {

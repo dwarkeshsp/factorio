@@ -28,6 +28,8 @@ pub struct Player {
     pub quick: Vec<Option<Link>>,
     /// The inventory slot that the stack in hand came from: it stays empty, so that the rest keep their places.
     #[serde(default)] pub kept: Option<usize>,
+    /// Stacks are being swept out of the inventory: it is put in order when that is over.
+    #[serde(default)] pub still: bool,
     /// Where and when the last of what was in hand went. Q there or right after, meant to empty the hand, does not pick up what is under the pointer.
     #[serde(default)] pub spent: Option<((i32, i32), u64)>,
     /// Something has been mined since the right button went down.
@@ -60,7 +62,7 @@ impl std::ops::DerefMut for Player { fn deref_mut(&mut self) -> &mut crate::weap
 
 impl Player {
     pub fn new(p: &Protos, start: (i32, i32)) -> Player {
-        let mut pl = Player { notes: Default::default(), x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, mined: false, spent: None, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
+        let mut pl = Player { still: false, notes: Default::default(), x: start.0 * T + T / 2, y: start.1 * T + T / 2, face: 4, walking: false, mined: false, spent: None, inv: vec![Stack::default(); p.character.inventory_slots], hand: Stack::default(), hand_dir: 0, hand_flip: false, brush: 0,
             quick: vec![None; 100], kept: None, jobs: vec![], mining: None, mine_prog: 0, mining_pct: 100, afar: false, keys: [false; 4], left: false, right: false, aim: (start.0 * T, start.1 * T), aim_world: false, last_built: None, line: None, copied: None, tool: Tool::None, planning: None, picking: false, same_press: false, plans: Plans::default(), history: History::default(), rail: Default::default(), logi: Default::default(), f: Default::default() };
         for (i, n) in &p.start_items { pl.add(p, *i, *n); }
         pl
@@ -99,6 +101,7 @@ impl Player {
         sum.into_iter().all(|(i, n)| { let cap = p.stack(i); let open: u32 = self.inv.iter().filter(|s| s.n > 0 && s.item == i).map(|s| cap.saturating_sub(s.n)).sum(); let own = self.inv.iter().enumerate().filter(|(k, s)| s.n == 0 && only.get(k) == Some(&i)).count() as u32; let more = n.saturating_sub(open).div_ceil(cap).saturating_sub(own); if more > free { return false; } free -= more; true })
     }
     pub fn sort(&mut self) {
+        if self.still { return; }
         if !self.notes.only.is_empty() { self.kept = None; self.inv.sort_by_key(|s| if s.n == 0 { (u16::MAX, 0) } else { (s.item, u32::MAX - s.n) }); crate::keys::settle(&mut self.inv, &self.notes.only); return; }
         self.inv.sort_by_key(|s| if s.n == 0 { (u16::MAX, 0) } else { (s.item, u32::MAX - s.n) });
         if self.hand.n == 0 { self.kept = None; }

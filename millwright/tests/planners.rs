@@ -6,7 +6,7 @@ use millwright::{plans::*, session::*, sheets::*, ui::*};
 
 fn becomes(s: &mut Session, from: &str, to: &str) -> bool {
     let p = s.g.p.clone();
-    s.g.s.player.plans.upgrade_rules = vec![(p.item(from), Some(p.item(to)))];
+    s.g.s.player.plans.upgrade_rules = vec![(p.item(from), Some(p.item(to))).into()];
     s.g.upgrade_for(p.ent(from)) == Some(p.ent(to))
 }
 #[test]
@@ -29,7 +29,7 @@ fn a_pole_a_signal_and_an_engine_are_exchanged_by_the_robots() {
     let chest = put(&mut s, "storage-chest", -4, 0, 0);
     for i in ["medium-electric-pole", "steam-turbine", "fast-underground-belt"] { s.g.insert(chest, p.item(i), 2, true); }
     put(&mut s, "small-electric-pole", 2, 0, 0); put(&mut s, "steam-engine", 4, 0, 0); put(&mut s, "transport-belt", 0, 4, 1); put(&mut s, "transport-belt", 3, 4, 1);
-    s.g.s.player.plans.upgrade_rules = [("small-electric-pole", "medium-electric-pole"), ("steam-engine", "steam-turbine"), ("transport-belt", "fast-underground-belt")].iter().map(|k| (p.item(k.0), Some(p.item(k.1)))).collect();
+    s.g.s.player.plans.upgrade_rules = [("small-electric-pole", "medium-electric-pole"), ("steam-engine", "steam-turbine"), ("transport-belt", "fast-underground-belt")].iter().map(|k| (p.item(k.0), Some(p.item(k.1))).into()).collect();
     key(&mut s, "alt+u"); drag(&mut s, &[], "left", &[(-1, -1), (7, 5)]); key(&mut s, "q");
     s.run(2400);
     assert_eq!([name(&s, 2, 0), name(&s, 4, 0), name(&s, 0, 4), name(&s, 3, 4)], ["medium-electric-pole", "steam-turbine", "fast-underground-belt", "fast-underground-belt"]);
