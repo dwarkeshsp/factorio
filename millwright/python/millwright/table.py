@@ -27,7 +27,7 @@ def read(out):
     return {
         "world": (cfg.get("plan") or "empty map", cfg.get("rules", "base"), cfg["minutes"]), "model": cfg["model"], "score": end["score"],
         "alone": alone[min(len(points), len(alone)) - 1] if alone else 0, "minutes": end["report"]["minutes"], "usd": end["usd"],
-        "launch": rocket / 3600 if rocket else None, "waiting": time["waiting"] / max(1, sum(time.values())), "cut": end["ended"] == "budget", "by_usd": d["turn_minute_usd"], "points": points,
+        "launch": rocket / 3600 if rocket else None, "waiting": time["waiting"] / max(1, sum(time.values())), "cut": {"budget": "budget ran out", "failed": "broke off", "refusal": "refused to go on"}.get(end["ended"]), "by_usd": d["turn_minute_usd"], "points": points,
     }
 
 
@@ -57,8 +57,8 @@ def show(rows, usd=None):
             s = sorted(r["score"] for r in games)
             spread = f"{mean(s):,.0f}" + (f" ({s[0]:,.0f} to {s[-1]:,.0f})" if len(s) > 1 else "")
             cut = [r for r in games if r["cut"]]
-            if cut:
-                spread += ", budget ran out at minute " + " and ".join(f"{r['minutes']:.0f}" for r in cut)
+            for why in sorted({r["cut"] for r in cut}):
+                spread += f", {why} at minute " + " and ".join(f"{r['minutes']:.0f}" for r in cut if r["cut"] == why)
             went = [f"{r['launch']:.0f}" for r in games if r["launch"] is not None]
             text.append(f"| {model} | {len(games)} | {spread} | {mean(r['score'] - r['alone'] for r in games):,.0f} | {', '.join(went) or 'no'} | "
                         f"{mean(r['waiting'] for r in games):.0%} | ${mean(r['usd'] for r in games):,.0f} |" + (f" {mean(at_usd(r, usd) for r in games):,.0f} |" if usd else ""))

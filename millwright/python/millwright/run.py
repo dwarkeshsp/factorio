@@ -87,13 +87,17 @@ def resume(out, player, cfg):
 
 
 def go_on(out, player, cfg, g, tick, turn):
-    end, silent, why = cfg["minutes"] * MINUTE, 0, "time"
+    end, silent, why, error = cfg["minutes"] * MINUTE, 0, "time", None
     with open(out / "log.jsonl", "a", buffering=1) as log:
         while tick < end:
             if player.spent >= cfg["usd"]:
                 why = "budget"
                 break
-            r = player.step()
+            try:
+                r = player.step()
+            except Exception as e:  # after all its retries, for example a prompt that the model's maker refuses: keep the game, it can be resumed
+                why, error = "failed", f"{type(e).__name__}: {e}"[:500]
+                break
             turn += 1
             rec = {"turn": turn, "tick": tick, "think": round(r.seconds, 3), "stop": r.stop, "text": r.text, "thinking": r.thinking, "usd": r.usd, "tokens": r.tokens}
             events = []
@@ -133,13 +137,17 @@ def go_on(out, player, cfg, g, tick, turn):
                 else:
                     player.show(f"Nothing was done. {now} Use the act tool to go on playing.", shot)
             if player.full() and tick < end:
-                text, usd, tokens = player.write_notes()
+                try:
+                    text, usd, tokens = player.write_notes()
+                except Exception as e:
+                    why, error = "refusal" if type(e).__name__ == "Refused" else "failed", f"{type(e).__name__}: {e}"[:500]
+                    break
                 log.write(json.dumps({"turn": turn, "wrote_notes": text, "usd": usd, "tokens": tokens}) + "\n")
                 if text:
                     player.restart(text, shot)
             player.keep(out / "chat.jsonl", turn)
     report = g.report()
-    s = {"ended": why, "turns": turn, "game_time": clock(tick), "usd": round(player.spent, 4), **score(report, cfg["minutes"]), "report": report}
+    s = {"ended": why, **({"error": error} if error else {}), "turns": turn, "game_time": clock(tick), "usd": round(player.spent, 4), **score(report, cfg["minutes"]), "report": report}
     (out / "summary.json").write_text(json.dumps(s, indent=1))
     g.save(out / "save.json")
     return s
